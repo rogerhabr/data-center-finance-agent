@@ -1,0 +1,1401 @@
+import ExcelJS from 'exceljs';
+import type { Worksheet } from 'exceljs';
+import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
+import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
+import { FMT, IN, colLetter, yearCol } from './cells';
+import { SHEET_NAMES } from './sheets';
+
+const HEADER_ROW = 4;
+const INK = 'FF0F2135';
+const PANEL = 'FF17324B';
+const SOFT = 'FFEDF2F6';
+
+interface RowOptions {
+  fmt?: string;
+  bold?: boolean;
+  total?: boolean;
+  note?: string;
+}
+
+/**
+ * Thin writer over an ExcelJS worksheet that lays out label / unit / year-grid
+ * rows and hands back the row number so later formulas can reference it.
+ */
+class Schedule {
+  private cursor = HEADER_ROW + 1;
+
+  constructor(
+    readonly ws: Worksheet,
+    readonly horizon: number,
+  ) {}
+
+  get lastCol(): string {
+    return yearCol(this.horizon);
+  }
+
+  header(title: string, subtitle: string): void {
+    const t = this.ws.getCell('A1');
+    t.value = title;
+    t.font = { bold: true, size: 14, color: { argb: INK } };
+    const s = this.ws.getCell('A2');
+    s.value = subtitle;
+    s.font = { italic: true, size: 10, color: { argb: 'FF5B6B7D' } };
+
+    const yearCell = this.ws.getCell(`A${HEADER_ROW}`);
+    yearCell.value = 'MODEL YEAR';
+    for (let y = 1; y <= this.horizon; y += 1) {
+      const cell = this.ws.getCell(`${yearCol(y)}${HEADER_ROW}`);
+      cell.value = y;
+      cell.numFmt = '0';
+    }
+    for (let c = 1; c <= this.horizon + 2; c += 1) {
+      const cell = this.ws.getCell(HEADER_ROW, c);
+      cell.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PANEL } };
+      cell.alignment = { horizontal: c <= 2 ? 'left' : 'right' };
+    }
+    this.ws.getColumn(1).width = 44;
+    this.ws.getColumn(2).width = 14;
+    for (let y = 1; y <= this.horizon; y += 1) {
+      this.ws.getColumn(2 + y).width = 15;
+    }
+    this.ws.views = [{ state: 'frozen', xSplit: 2, ySplit: HEADER_ROW }];
+  }
+
+  blank(count = 1): void {
+    this.cursor += count;
+  }
+
+  section(label: string): number {
+    const row = this.cursor;
+    this.cursor += 1;
+    const cell = this.ws.getCell(`A${row}`);
+    cell.value = label;
+    for (let c = 1; c <= this.horizon + 2; c += 1) {
+      const target = this.ws.getCell(row, c);
+      target.font = { bold: true, size: 9, color: { argb: INK } };
+      target.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SOFT } };
+    }
+    return row;
+  }
+
+  /** Scalar row in columns A/B, outside the year grid. */
+  scalar(
+    label: string,
+    unit: string,
+    formula: string | null,
+    value: number | string,
+    opts: RowOptions = {},
+  ): number {
+    const row = this.cursor;
+    this.cursor += 1;
+    this.ws.getCell(`A${row}`).value = label;
+    this.ws.getCell(`B${row}`).value = unit;
+    this.ws.getCell(`B${row}`).font = { size: 9, color: { argb: 'FF6C7B8A' } };
+    const cell = this.ws.getCell(`C${row}`);
+    cell.value = formula ? { formula, result: value as number } : value;
+    cell.numFmt = opts.fmt ?? FMT.usd;
+    cell.font = { bold: opts.bold ?? false };
+    if (opts.note) {
+      const note = this.ws.getCell(`D${row}`);
+      note.value = opts.note;
+      note.font = { size: 9, italic: true, color: { argb: 'FF8695A5' } };
+    }
+    return row;
+  }
+
+  /** Year-grid row: one formula per model year, with the engine value cached. */
+  series(
+    label: string,
+    unit: string,
+    formula: ((year: number) => string) | null,
+    value: (year: number) => number | string,
+    opts: RowOptions = {},
+  ): number {
+    const row = this.cursor;
+    this.cursor += 1;
+    const labelCell = this.ws.getCell(`A${row}`);
+    labelCell.value = label;
+    labelCell.font = { bold: opts.bold ?? opts.total ?? false };
+    const unitCell = this.ws.getCell(`B${row}`);
+    unitCell.value = unit;
+    unitCell.font = { size: 9, color: { argb: 'FF6C7B8A' } };
+
+    for (let y = 1; y <= this.horizon; y += 1) {
+      const cell = this.ws.getCell(`${yearCol(y)}${row}`);
+      const cached = value(y);
+      cell.value = formula
+        ? ({ formula: formula(y), result: cached } as ExcelJS.CellFormulaValue)
+        : cached;
+      cell.numFmt = opts.fmt ?? FMT.usd;
+      cell.font = { bold: opts.bold ?? opts.total ?? false };
+      if (opts.total) {
+        cell.border = { top: { style: 'thin', color: { argb: 'FFB6C2CE' } } };
+      }
+    }
+    if (opts.total) {
+      labelCell.border = { top: { style: 'thin', color: { argb: 'FFB6C2CE' } } };
+    }
+    return row;
+  }
+}
+
+const pct = (addr: string) => `${addr}/100`;
+
+/** Excel transcription of `rampMonthSum` from src/engine/finance.ts. */
+function rampMonthSumFormula(codRef: string, year: number, leaseUpRef: string): string {
+  const a = `((${year}-1)*12-${codRef}+1)`;
+  const b = `(${year}*12-${codRef})`;
+  const lo = `MAX(${a},1)`;
+  const hi = `MIN(${b},${leaseUpRef}-1)`;
+  const count = `MAX(0,${hi}-${lo}+1)`;
+  const partial = `IF(${count}>0,(${lo}+${hi})*${count}/2/${leaseUpRef},0)`;
+  const full = `MAX(0,${b}-MAX(${leaseUpRef}-1,${lo}-1))`;
+  return `(${partial}+${full})`;
+}
+
+export interface WorkbookMeta {
+  generatedAt: Date;
+  appVersion: string;
+}
+
+export function buildWorkbook(
+  inputs: ModelInputs,
+  results: ModelResults,
+  checks: readonly CheckResult[],
+  meta: WorkbookMeta = { generatedAt: new Date(), appVersion: '1.0.0' },
+): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'data-center-finance-agent';
+  wb.created = meta.generatedAt;
+  wb.calcProperties.fullCalcOnLoad = true;
+
+  const sheets = Object.fromEntries(
+    SHEET_NAMES.map((name) => [name, wb.addWorksheet(name)]),
+  ) as Record<(typeof SHEET_NAMES)[number], Worksheet>;
+
+  const horizon = results.periods.length;
+  const P = (y: number): PeriodResult => results.periods[y - 1];
+  const last = yearCol(horizon);
+
+  buildInputsSheet(sheets.Inputs, inputs);
+
+  const revenue = new Schedule(sheets.Revenue, horizon);
+  const energy = new Schedule(sheets.Energy, horizon);
+  const capexSheet = new Schedule(sheets.CAPEX, horizon);
+  const opexSheet = new Schedule(sheets.OPEX, horizon);
+  const debtSheet = new Schedule(sheets.Debt, horizon);
+  const cash = new Schedule(sheets.Cashflow, horizon);
+  const returns = new Schedule(sheets.Returns, horizon);
+
+  // ---------------------------------------------------------------- Revenue 1/2
+  revenue.header(
+    'REVENUE — capacity delivery, lease-up and contracted income',
+    'Phase COD dates drive delivered MW; the lease-up ramp drives contracted MW.',
+  );
+  revenue.section('DELIVERY SCHEDULE');
+  const phases = inputs.technical.phases;
+  const codMonthRows: number[] = [];
+  for (let p = 1; p <= phases; p += 1) {
+    const cod = inputs.technical.constructionMonths + (p - 1) * inputs.technical.phaseSpacingMonths;
+    codMonthRows.push(
+      revenue.scalar(
+        `Phase ${p} — COD month from financial close`,
+        'month',
+        `${IN.constructionMonths}+(${p}-1)*${IN.phaseSpacingMonths}`,
+        cod,
+        { fmt: FMT.num },
+      ),
+    );
+  }
+  const codYearRows: number[] = [];
+  for (let p = 1; p <= phases; p += 1) {
+    const cod = inputs.technical.constructionMonths + (p - 1) * inputs.technical.phaseSpacingMonths;
+    codYearRows.push(
+      revenue.scalar(
+        `Phase ${p} — placed in service, model year`,
+        'year',
+        `INT(C${codMonthRows[p - 1]}/12)+1`,
+        Math.floor(cod / 12) + 1,
+        { fmt: FMT.num },
+      ),
+    );
+  }
+  revenue.blank();
+  revenue.section('DELIVERED AND CONTRACTED CAPACITY');
+
+  const perPhaseMw = `${IN.itLoadMw}/${IN.phases}`;
+  const targetOcc = `${pct(IN.targetOccupancyPct)}*(1-${pct(IN.churnPct)})`;
+  const onlineRows: number[] = [];
+  const contractedRows: number[] = [];
+  for (let p = 1; p <= phases; p += 1) {
+    const codRef = `$C$${codMonthRows[p - 1]}`;
+    onlineRows.push(
+      revenue.series(
+        `Phase ${p} — delivered capacity`,
+        'MW',
+        (y) => `MIN(12,MAX(0,${y}*12-${codRef}))/12*${perPhaseMw}`,
+        (y) => phaseOnlineMw(inputs, p, y),
+        { fmt: FMT.mw },
+      ),
+    );
+  }
+  for (let p = 1; p <= phases; p += 1) {
+    const codRef = `$C$${codMonthRows[p - 1]}`;
+    contractedRows.push(
+      revenue.series(
+        `Phase ${p} — contracted capacity`,
+        'MW',
+        (y) =>
+          `${perPhaseMw}*${targetOcc}*${rampMonthSumFormula(codRef, y, IN.leaseUpMonths)}/12`,
+        (y) => phaseContractedMw(inputs, p, y),
+        { fmt: FMT.mw },
+      ),
+    );
+  }
+  const rowOnline = revenue.series(
+    'Total delivered capacity',
+    'MW',
+    (y) => sumRows(onlineRows, y),
+    (y) => P(y).onlineMw,
+    { fmt: FMT.mw, total: true },
+  );
+  const rowContracted = revenue.series(
+    'Total contracted capacity',
+    'MW',
+    (y) => sumRows(contractedRows, y),
+    (y) => P(y).contractedMw,
+    { fmt: FMT.mw, total: true },
+  );
+  const rowOccupancy = revenue.series(
+    'Occupancy of delivered capacity',
+    '%',
+    (y) => `IF(${yearCol(y)}${rowOnline}=0,0,${yearCol(y)}${rowContracted}/${yearCol(y)}${rowOnline}*100)`,
+    (y) => P(y).occupancyPct,
+    { fmt: FMT.pct1 },
+  );
+  void rowOccupancy;
+
+  // ------------------------------------------------------------------- Energy
+  energy.header(
+    'ENERGY — PUE, consumption, tariff and power recharge',
+    'Consumption tracks contracted capacity at the design PUE and IT utilisation.',
+  );
+  energy.section('CONSUMPTION');
+  const cooling = COOLING[inputs.technical.coolingType];
+  const rowWue = energy.scalar(
+    'Water usage effectiveness',
+    'L/kWh',
+    null,
+    cooling.wueLitresPerKwh,
+    { fmt: FMT.num2, note: `Derived from cooling topology: ${cooling.label}` },
+  );
+  energy.blank();
+  const rowEnContracted = energy.series(
+    'Contracted capacity',
+    'MW',
+    (y) => `Revenue!${yearCol(y)}${rowContracted}`,
+    (y) => P(y).contractedMw,
+    { fmt: FMT.mw },
+  );
+  const rowItMwh = energy.series(
+    'IT energy consumed',
+    'MWh',
+    (y) => `${yearCol(y)}${rowEnContracted}*${pct(IN.itUtilisationPct)}*8760`,
+    (y) => P(y).energyMwh / inputs.technical.pue,
+    { fmt: FMT.num },
+  );
+  const rowFacilityMwh = energy.series(
+    'Facility energy consumed',
+    'MWh',
+    (y) => `${yearCol(y)}${rowItMwh}*${IN.pue}`,
+    (y) => P(y).energyMwh,
+    { fmt: FMT.num, total: true },
+  );
+  energy.blank();
+  energy.section('COST AND RECHARGE');
+  const rowTariff = energy.series(
+    'Delivered tariff',
+    'USD/kWh',
+    (y) => `${IN.tariffUsdPerKwh}*(1+${pct(IN.tariffEscalationPct)})^(${y}-1)`,
+    (y) => inputs.energy.tariffUsdPerKwh * Math.pow(1 + inputs.energy.tariffEscalationPct / 100, y - 1),
+    { fmt: '0.000' },
+  );
+  const rowEnergyCost = energy.series(
+    'Energy cost',
+    'USD',
+    (y) => `${yearCol(y)}${rowFacilityMwh}*1000*${yearCol(y)}${rowTariff}`,
+    (y) => P(y).energyCost,
+  );
+  const rowRecharge = energy.series(
+    'Power recharged to tenants',
+    'USD',
+    (y) => `${yearCol(y)}${rowEnergyCost}*${pct(IN.powerPassThroughPct)}`,
+    (y) => P(y).passThroughRevenue,
+  );
+  energy.series(
+    'Energy cost retained by owner',
+    'USD',
+    (y) => `${yearCol(y)}${rowEnergyCost}-${yearCol(y)}${rowRecharge}`,
+    (y) => P(y).energyCost - P(y).passThroughRevenue,
+    { total: true },
+  );
+  energy.blank();
+  energy.section('RESOURCE FOOTPRINT');
+  const rowCo2 = energy.series(
+    'Scope 2 emissions',
+    'tCO2e',
+    (y) => `${yearCol(y)}${rowFacilityMwh}*${IN.gridIntensityKgPerKwh}`,
+    (y) => P(y).energyMwh * inputs.energy.gridIntensityKgPerKwh,
+    { fmt: FMT.num },
+  );
+  const rowCarbonCost = energy.series(
+    'Carbon cost',
+    'USD',
+    (y) => `${yearCol(y)}${rowCo2}*${IN.carbonPriceUsdPerTon}`,
+    (y) => P(y).carbonCost,
+  );
+  energy.series(
+    'Water consumption',
+    'm3',
+    (y) => `${yearCol(y)}${rowItMwh}*$C$${rowWue}`,
+    (y) => (P(y).energyMwh / inputs.technical.pue) * cooling.wueLitresPerKwh,
+    { fmt: FMT.num },
+  );
+
+  // ---------------------------------------------------------------- Revenue 2/2
+  revenue.blank();
+  revenue.section('CONTRACTED INCOME');
+  const rowKwMonths = revenue.series(
+    'Contracted capacity',
+    'kW-months',
+    (y) => `${yearCol(y)}${rowContracted}*1000*12`,
+    (y) => P(y).contractedMw * 1000 * 12,
+    { fmt: FMT.num },
+  );
+  const rowPriceIndex = revenue.series(
+    'Contract price',
+    'USD/kW/mo',
+    (y) => `${IN.priceUsdPerKwMonth}*(1+${pct(IN.priceEscalationPct)})^(${y}-1)`,
+    (y) =>
+      inputs.commercial.priceUsdPerKwMonth *
+      Math.pow(1 + inputs.commercial.priceEscalationPct / 100, y - 1),
+    { fmt: FMT.usd2 },
+  );
+  const rowColo = revenue.series(
+    'Colocation revenue',
+    'USD',
+    (y) => `${yearCol(y)}${rowKwMonths}*${yearCol(y)}${rowPriceIndex}`,
+    (y) => P(y).coloRevenue,
+  );
+  const rowRechargeRev = revenue.series(
+    'Power recharge revenue',
+    'USD',
+    (y) => `Energy!${yearCol(y)}${rowRecharge}`,
+    (y) => P(y).passThroughRevenue,
+  );
+  const rowRevenue = revenue.series(
+    'Total revenue',
+    'USD',
+    (y) => `${yearCol(y)}${rowColo}+${yearCol(y)}${rowRechargeRev}`,
+    (y) => P(y).revenue,
+    { total: true },
+  );
+
+  // -------------------------------------------------------------------- CAPEX
+  capexSheet.header(
+    'CAPEX — cost basis, funded cost and drawdown profile',
+    'Interest during construction and the arrangement fee are solved in closed form, not iterated.',
+  );
+  capexSheet.section('COST BASIS AT FULL BUILD-OUT');
+  const c = results.capex;
+  const rowShell = capexSheet.scalar('Shell and civil', 'USD', `${IN.shellUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.shell);
+  const rowElec = capexSheet.scalar('Electrical plant', 'USD', `${IN.electricalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.electrical);
+  const rowMech = capexSheet.scalar('Mechanical plant', 'USD', `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.mechanical);
+  const rowFit = capexSheet.scalar('Fit-out and commissioning', 'USD', `${IN.fitOutUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.fitOut);
+  const rowDirect = capexSheet.scalar('Direct construction cost', 'USD', `SUM(C${rowShell}:C${rowFit})`, c.directTotal, { bold: true });
+  const rowSoft = capexSheet.scalar("Design, PM and owner's cost", 'USD', `C${rowDirect}*${pct(IN.softCostPct)}`, c.softCost);
+  const rowCont = capexSheet.scalar('Contingency', 'USD', `(C${rowDirect}+C${rowSoft})*${pct(IN.contingencyPct)}`, c.contingency);
+  const rowLand = capexSheet.scalar('Land', 'USD', `${IN.landUsd}`, c.land);
+  const rowBase = capexSheet.scalar(
+    'Base funded cost',
+    'USD',
+    `C${rowDirect}+C${rowSoft}+C${rowCont}+C${rowLand}`,
+    c.total - c.interestDuringConstruction - c.arrangementFee,
+    { bold: true },
+  );
+  capexSheet.blank();
+  capexSheet.section('FINANCING COST DURING CONSTRUCTION');
+  const baseCost = c.total - c.interestDuringConstruction - c.arrangementFee;
+  const avgYears = avgOutstandingYears(inputs, baseCost);
+  const rowAvgYears = capexSheet.scalar(
+    'Average drawdown outstanding to final COD',
+    'years',
+    null,
+    avgYears,
+    {
+      fmt: FMT.num2,
+      note: 'Weighted on the monthly drawdown profile at generation time. Regenerate after changing phasing.',
+    },
+  );
+  const rowTotal = capexSheet.scalar(
+    'Total funded cost',
+    'USD',
+    `C${rowBase}/(1-${pct(IN.gearingPct)}*(${pct(IN.interestRatePct)}*C${rowAvgYears}+${pct(IN.arrangementFeePct)}))`,
+    c.total,
+    { bold: true },
+  );
+  const rowIdc = capexSheet.scalar(
+    'Interest during construction',
+    'USD',
+    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.interestRatePct)}*C${rowAvgYears}`,
+    c.interestDuringConstruction,
+  );
+  const rowFee = capexSheet.scalar(
+    'Arrangement fee',
+    'USD',
+    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.arrangementFeePct)}`,
+    c.arrangementFee,
+  );
+  capexSheet.scalar(
+    'Check: base + IDC + fee less total funded cost',
+    'USD',
+    `C${rowBase}+C${rowIdc}+C${rowFee}-C${rowTotal}`,
+    0,
+    { fmt: FMT.usd2, note: 'Must be zero.' },
+  );
+  const rowPerMw = capexSheet.scalar('Total funded cost per MW of IT load', 'USD/MW', `C${rowTotal}/${IN.itLoadMw}`, c.usdPerMwIt);
+  void rowPerMw;
+  const rowDebtFunded = capexSheet.scalar('Debt funded', 'USD', `C${rowTotal}*${pct(IN.gearingPct)}`, results.debtFunded, { bold: true });
+  const rowEquityFunded = capexSheet.scalar('Equity funded', 'USD', `C${rowTotal}-C${rowDebtFunded}`, results.equityFunded, { bold: true });
+  capexSheet.blank();
+  capexSheet.section('DEPRECIABLE POOLS');
+  const rowGrossUp = capexSheet.scalar(
+    'Allocation factor for soft cost, contingency and financing',
+    'x',
+    `(C${rowTotal}-C${rowLand})/C${rowDirect}`,
+    c.directTotal > 0 ? (c.total - c.land) / c.directTotal : 0,
+    { fmt: FMT.ratio },
+  );
+  const grossUp = c.directTotal > 0 ? (c.total - c.land) / c.directTotal : 0;
+  const rowShellPool = capexSheet.scalar('Shell pool (long life)', 'USD', `C${rowShell}*C${rowGrossUp}`, c.shell * grossUp);
+  const rowMePool = capexSheet.scalar(
+    'M&E and fit-out pool (short life)',
+    'USD',
+    `(C${rowElec}+C${rowMech}+C${rowFit})*C${rowGrossUp}`,
+    (c.electrical + c.mechanical + c.fitOut) * grossUp,
+  );
+  const rowScale = capexSheet.scalar(
+    'Drawdown scale factor',
+    'x',
+    `C${rowTotal}/C${rowBase}`,
+    baseCost > 0 ? c.total / baseCost : 0,
+    { fmt: FMT.ratio },
+  );
+  const rowWorksPerPhase = capexSheet.scalar(
+    'Works cost per phase (base)',
+    'USD',
+    `(C${rowBase}-C${rowLand})/${IN.phases}`,
+    (baseCost - c.land) / phases,
+  );
+  capexSheet.blank();
+  capexSheet.section('DRAWDOWN PROFILE');
+  const phaseSpendRows: number[] = [];
+  for (let p = 1; p <= phases; p += 1) {
+    const start = `(${p}-1)*${IN.phaseSpacingMonths}`;
+    const end = `((${p}-1)*${IN.phaseSpacingMonths}+${IN.constructionMonths})`;
+    phaseSpendRows.push(
+      capexSheet.series(
+        `Phase ${p} works spend`,
+        'USD',
+        (y) =>
+          `$C$${rowWorksPerPhase}*MAX(0,MIN(${end},${y}*12)-MAX(${start},(${y}-1)*12))/${IN.constructionMonths}`,
+        (y) => phaseSpend(inputs, baseCost, p, y),
+      ),
+    );
+  }
+  const rowLandSpend = capexSheet.series(
+    'Land acquisition',
+    'USD',
+    (y) => (y === 1 ? `$C$${rowLand}` : '0'),
+    (y) => (y === 1 ? c.land : 0),
+  );
+  const rowBaseSpend = capexSheet.series(
+    'Base cost drawn',
+    'USD',
+    (y) => `${sumRows(phaseSpendRows, y)}+${yearCol(y)}${rowLandSpend}`,
+    (y) => phaseSpendTotal(inputs, baseCost, y) + (y === 1 ? c.land : 0),
+  );
+  const rowCapex = capexSheet.series(
+    'Total capex drawn',
+    'USD',
+    (y) => `${yearCol(y)}${rowBaseSpend}*$C$${rowScale}`,
+    (y) => P(y).capex,
+    { total: true },
+  );
+  // Cumulative capex chains off its own previous column, so the row is laid out
+  // first and the self-referencing formulas are written once the row is known.
+  const rowCumCapex = capexSheet.series(
+    'Cumulative capex deployed',
+    'USD',
+    null,
+    (y) => P(y).cumulativeCapex,
+  );
+  for (let y = 1; y <= horizon; y += 1) {
+    const cell = sheets.CAPEX.getCell(`${yearCol(y)}${rowCumCapex}`);
+    cell.value = {
+      formula:
+        y === 1
+          ? `${yearCol(1)}${rowCapex}`
+          : `${yearCol(y - 1)}${rowCumCapex}+${yearCol(y)}${rowCapex}`,
+      result: P(y).cumulativeCapex,
+    };
+    cell.numFmt = FMT.usd;
+  }
+  capexSheet.blank();
+  capexSheet.section('ASSETS PLACED IN SERVICE');
+  const codYearRange = `Revenue!$C$${codYearRows[0]}:$C$${codYearRows[codYearRows.length - 1]}`;
+  const rowShellAdd = capexSheet.series(
+    'Shell additions',
+    'USD',
+    (y) => `$C$${rowShellPool}/${IN.phases}*COUNTIF(${codYearRange},${y})`,
+    (y) => additionsInYear(inputs, c.shell * grossUp, y),
+  );
+  const rowMeAdd = capexSheet.series(
+    'M&E additions',
+    'USD',
+    (y) => `$C$${rowMePool}/${IN.phases}*COUNTIF(${codYearRange},${y})`,
+    (y) => additionsInYear(inputs, (c.electrical + c.mechanical + c.fitOut) * grossUp, y),
+  );
+
+  // --------------------------------------------------------------------- OPEX
+  opexSheet.header(
+    'OPEX — operating cost build',
+    'Energy from the Energy sheet; maintenance and insurance scale on deployed capex.',
+  );
+  opexSheet.section('OPERATING COST');
+  const rowOpEnergy = opexSheet.series('Energy', 'USD', (y) => `Energy!${yearCol(y)}${rowEnergyCost}`, (y) => P(y).energyCost);
+  const rowOpFixed = opexSheet.series(
+    'Staff, security and soft services',
+    'USD',
+    (y) => `${IN.fixedOpexUsdPerMwYear}*Revenue!${yearCol(y)}${rowOnline}*(1+${pct(IN.opexEscalationPct)})^(${y}-1)`,
+    (y) => P(y).fixedOpex,
+  );
+  const rowOpMaint = opexSheet.series(
+    'Planned maintenance',
+    'USD',
+    (y) => `CAPEX!${yearCol(y)}${rowCumCapex}*${pct(IN.maintenancePctOfCapex)}`,
+    (y) => P(y).maintenance,
+  );
+  const rowOpIns = opexSheet.series(
+    'Insurance',
+    'USD',
+    (y) => `CAPEX!${yearCol(y)}${rowCumCapex}*${pct(IN.insurancePctOfCapex)}`,
+    (y) => P(y).insurance,
+  );
+  const rowOpWater = opexSheet.series(
+    'Water',
+    'USD',
+    (y) => `${IN.waterUsdPerMwYear}*Revenue!${yearCol(y)}${rowOnline}*(1+${pct(IN.opexEscalationPct)})^(${y}-1)`,
+    (y) => P(y).water,
+  );
+  const rowOpCarbon = opexSheet.series('Carbon', 'USD', (y) => `Energy!${yearCol(y)}${rowCarbonCost}`, (y) => P(y).carbonCost);
+  const rowOpSga = opexSheet.series(
+    'Corporate overhead recharge',
+    'USD',
+    (y) => `Revenue!${yearCol(y)}${rowRevenue}*${pct(IN.sgaPctOfRevenue)}`,
+    (y) => P(y).sga,
+  );
+  const rowOpTotal = opexSheet.series(
+    'Total operating cost',
+    'USD',
+    (y) =>
+      `SUM(${yearCol(y)}${rowOpEnergy}:${yearCol(y)}${rowOpSga})`,
+    (y) => P(y).opexTotal,
+    { total: true },
+  );
+  void [rowOpFixed, rowOpMaint, rowOpIns, rowOpWater, rowOpCarbon];
+
+  // --------------------------------------------------------------------- Debt
+  debtSheet.header(
+    'DEBT — facility sizing and amortisation',
+    'Sized on funded cost, not on DSCR, so the workbook contains no circular references.',
+  );
+  debtSheet.section('FACILITY');
+  const rowFinalCod = debtSheet.scalar(
+    'Final COD month',
+    'month',
+    `${IN.constructionMonths}+(${IN.phases}-1)*${IN.phaseSpacingMonths}`,
+    results.architecture.finalCodMonth,
+    { fmt: FMT.num },
+  );
+  const rowCodYear = debtSheet.scalar(
+    'Construction complete, model year',
+    'year',
+    `MAX(1,ROUNDUP(C${rowFinalCod}/12,0))`,
+    Math.max(1, Math.ceil(results.architecture.finalCodMonth / 12)),
+    { fmt: FMT.num },
+  );
+  const rowFacility = debtSheet.scalar('Facility amount', 'USD', `CAPEX!C${rowDebtFunded}`, results.debtFunded, { bold: true });
+  const rowService = debtSheet.scalar(
+    'Level annual debt service',
+    'USD',
+    `-PMT(${pct(IN.interestRatePct)},${IN.debtTenorYears},C${rowFacility})`,
+    annualService(results),
+    { bold: true, note: 'Annuity over the tenor, first payment the year after construction completion.' },
+  );
+  debtSheet.blank();
+  debtSheet.section('AMORTISATION');
+  const rowOpening = debtSheet.series('Opening balance', 'USD', null, (y) => openingBalance(results, y));
+  const rowDraw = debtSheet.series(
+    'Drawdown',
+    'USD',
+    (y) => `${pct(IN.gearingPct)}*CAPEX!${yearCol(y)}${rowCapex}`,
+    (y) => P(y).debtDrawn,
+  );
+  const rowCashInt = debtSheet.series(
+    'Interest paid',
+    'USD',
+    (y) =>
+      `IF(AND(${y}>$C$${rowCodYear},${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw}>0.01,${y}<=$C$${rowCodYear}+${IN.debtTenorYears}),(${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw})*${pct(IN.interestRatePct)},0)`,
+    (y) => P(y).interest,
+  );
+  const rowSchedService = debtSheet.series(
+    'Scheduled service',
+    'USD',
+    (y) =>
+      `IF(AND(${y}>$C$${rowCodYear},${y}<=$C$${rowCodYear}+${IN.debtTenorYears}),$C$${rowService},0)`,
+    (y) => (P(y).debtService > 0 ? annualService(results) : 0),
+  );
+  const rowPrincipal = debtSheet.series(
+    'Principal repaid',
+    'USD',
+    (y) =>
+      `MIN(${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw},MAX(0,${yearCol(y)}${rowSchedService}-${yearCol(y)}${rowCashInt}))`,
+    (y) => P(y).principal,
+  );
+  const rowClosing = debtSheet.series(
+    'Closing balance',
+    'USD',
+    (y) =>
+      `${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw}-${yearCol(y)}${rowPrincipal}`,
+    (y) => P(y).debtBalance,
+    { total: true },
+  );
+  const rowDebtService = debtSheet.series(
+    'Total debt service',
+    'USD',
+    (y) => `${yearCol(y)}${rowCashInt}+${yearCol(y)}${rowPrincipal}`,
+    (y) => P(y).debtService,
+    { bold: true },
+  );
+  // Opening balance chains off the prior closing balance.
+  for (let y = 1; y <= horizon; y += 1) {
+    const cell = sheets.Debt.getCell(`${yearCol(y)}${rowOpening}`);
+    cell.value =
+      y === 1
+        ? 0
+        : { formula: `${yearCol(y - 1)}${rowClosing}`, result: openingBalance(results, y) };
+    cell.numFmt = FMT.usd;
+  }
+
+  // ----------------------------------------------------------------- Cashflow
+  cash.header(
+    'CASHFLOW — EBITDA to equity cash flow',
+    'Tax carries losses forward; CFADS is struck after cash tax and sustaining capex.',
+  );
+  cash.section('EARNINGS');
+  const rowCfRevenue = cash.series('Revenue', 'USD', (y) => `Revenue!${yearCol(y)}${rowRevenue}`, (y) => P(y).revenue);
+  const rowCfOpex = cash.series('Operating cost', 'USD', (y) => `-OPEX!${yearCol(y)}${rowOpTotal}`, (y) => -P(y).opexTotal);
+  const rowEbitda = cash.series(
+    'EBITDA',
+    'USD',
+    (y) => `${yearCol(y)}${rowCfRevenue}+${yearCol(y)}${rowCfOpex}`,
+    (y) => P(y).ebitda,
+    { total: true },
+  );
+  const rowMargin = cash.series(
+    'EBITDA margin',
+    '%',
+    (y) => `IF(${yearCol(y)}${rowCfRevenue}=0,0,${yearCol(y)}${rowEbitda}/${yearCol(y)}${rowCfRevenue}*100)`,
+    (y) => P(y).ebitdaMarginPct,
+    { fmt: FMT.pct1 },
+  );
+  void rowMargin;
+  cash.blank();
+  cash.section('TAX');
+  const yearHeaderRange = `$C$${HEADER_ROW}:$${last}$${HEADER_ROW}`;
+  const rowShellDep = cash.series(
+    'Depreciation — shell',
+    'USD',
+    (y) =>
+      `SUMPRODUCT((${yearHeaderRange}<=${yearCol(y)}$${HEADER_ROW})*(${yearHeaderRange}>${yearCol(y)}$${HEADER_ROW}-${IN.shellDepreciationYears})*CAPEX!$C$${rowShellAdd}:$${last}$${rowShellAdd})/${IN.shellDepreciationYears}`,
+    (y) => shellCharge(inputs, results, y),
+  );
+  const rowMeDep = cash.series(
+    'Depreciation — M&E',
+    'USD',
+    (y) =>
+      `SUMPRODUCT((${yearHeaderRange}<=${yearCol(y)}$${HEADER_ROW})*(${yearHeaderRange}>${yearCol(y)}$${HEADER_ROW}-${IN.meDepreciationYears})*CAPEX!$C$${rowMeAdd}:$${last}$${rowMeAdd})/${IN.meDepreciationYears}`,
+    (y) => P(y).depreciation - shellCharge(inputs, results, y),
+  );
+  const rowDep = cash.series(
+    'Total depreciation',
+    'USD',
+    (y) => `${yearCol(y)}${rowShellDep}+${yearCol(y)}${rowMeDep}`,
+    (y) => P(y).depreciation,
+  );
+  const rowInterest = cash.series('Interest', 'USD', (y) => `Debt!${yearCol(y)}${rowCashInt}`, (y) => P(y).interest);
+  const rowEbt = cash.series(
+    'Profit before tax',
+    'USD',
+    (y) => `${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowDep}-${yearCol(y)}${rowInterest}`,
+    (y) => P(y).ebt,
+    { total: true },
+  );
+  const rowLcfOpen = cash.series('Loss carry-forward, opening', 'USD', null, (y) => lcfOpening(results, y));
+  const rowTaxable = cash.series(
+    'Taxable profit',
+    'USD',
+    (y) => `MAX(0,${yearCol(y)}${rowEbt}-${yearCol(y)}${rowLcfOpen})`,
+    (y) => Math.max(0, P(y).ebt - lcfOpening(results, y)),
+  );
+  const rowTax = cash.series(
+    'Cash tax',
+    'USD',
+    (y) => `${yearCol(y)}${rowTaxable}*${pct(IN.taxRatePct)}`,
+    (y) => P(y).tax,
+  );
+  const rowLcfClose = cash.series(
+    'Loss carry-forward, closing',
+    'USD',
+    (y) =>
+      `${yearCol(y)}${rowLcfOpen}-MIN(${yearCol(y)}${rowLcfOpen},MAX(${yearCol(y)}${rowEbt},0))+MAX(0,-${yearCol(y)}${rowEbt})`,
+    (y) => lcfOpening(results, y + 1),
+  );
+  for (let y = 1; y <= horizon; y += 1) {
+    const cell = sheets.Cashflow.getCell(`${yearCol(y)}${rowLcfOpen}`);
+    cell.value =
+      y === 1 ? 0 : { formula: `${yearCol(y - 1)}${rowLcfClose}`, result: lcfOpening(results, y) };
+    cell.numFmt = FMT.usd;
+  }
+  cash.blank();
+  cash.section('CASH AVAILABLE AND EQUITY RETURN');
+  const rowSustaining = cash.series(
+    'Sustaining capex',
+    'USD',
+    (y) => `${yearCol(y)}${rowCfRevenue}*${pct(IN.sustainingCapexPctOfRevenue)}`,
+    (y) => P(y).sustainingCapex,
+  );
+  const rowCfads = cash.series(
+    'CFADS',
+    'USD',
+    (y) => `${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowTax}-${yearCol(y)}${rowSustaining}`,
+    (y) => P(y).cfads,
+    { total: true },
+  );
+  const rowCfService = cash.series('Debt service', 'USD', (y) => `Debt!${yearCol(y)}${rowDebtService}`, (y) => P(y).debtService);
+  const rowDscr = cash.series(
+    'DSCR',
+    'x',
+    (y) => `IF(${yearCol(y)}${rowCfService}<=0,"",${yearCol(y)}${rowCfads}/${yearCol(y)}${rowCfService})`,
+    (y) => P(y).dscr ?? '',
+    { fmt: FMT.ratio, bold: true },
+  );
+  const rowCfCapex = cash.series('Capex', 'USD', (y) => `CAPEX!${yearCol(y)}${rowCapex}`, (y) => P(y).capex);
+  const rowCfDraw = cash.series('Debt drawn', 'USD', (y) => `Debt!${yearCol(y)}${rowDraw}`, (y) => P(y).debtDrawn);
+  const rowEquityIn = cash.series(
+    'Equity injected',
+    'USD',
+    (y) => `${yearCol(y)}${rowCfCapex}-${yearCol(y)}${rowCfDraw}`,
+    (y) => P(y).equityInjection,
+  );
+  const rowEquityCf = cash.series(
+    'Equity cash flow',
+    'USD',
+    (y) =>
+      `-${yearCol(y)}${rowEquityIn}+${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}`,
+    (y) => P(y).equityCashFlow,
+    { total: true },
+  );
+  const rowUnleveredTax = cash.series(
+    'Tax on unlevered earnings',
+    'USD',
+    (y) => `MAX(0,${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowDep})*${pct(IN.taxRatePct)}`,
+    (y) => Math.max(0, P(y).ebitda - P(y).depreciation) * (inputs.finance.taxRatePct / 100),
+  );
+  const rowProjectCf = cash.series(
+    'Project cash flow',
+    'USD',
+    (y) =>
+      `-${yearCol(y)}${rowCfCapex}+${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowUnleveredTax}-${yearCol(y)}${rowSustaining}`,
+    (y) => P(y).projectCashFlow,
+    { total: true },
+  );
+
+  // ------------------------------------------------------------------ Returns
+  returns.header(
+    'RETURNS — exit, IRR, NPV and cover',
+    'Cash flows are truncated at the exit year; change the exit year on Inputs and every metric follows.',
+  );
+  returns.section('EXIT');
+  const rowExitYear = returns.scalar('Exit year', 'year', `${IN.exitYear}`, inputs.finance.exitYear, { fmt: FMT.num });
+  const rowExitMultiple = returns.scalar('Exit EBITDA multiple', 'x', `${IN.exitEbitdaMultiple}`, inputs.finance.exitEbitdaMultiple, { fmt: FMT.ratio });
+  const ebitdaRange = `Cashflow!$C$${rowEbitda}:$${last}$${rowEbitda}`;
+  const rowExitEbitda = returns.scalar(
+    'EBITDA in exit year',
+    'USD',
+    `IF($C$${rowExitYear}<1,0,INDEX(${ebitdaRange},1,$C$${rowExitYear}))`,
+    inputs.finance.exitYear >= 1 ? P(inputs.finance.exitYear).ebitda : 0,
+  );
+  const rowExitEv = returns.scalar(
+    'Exit enterprise value',
+    'USD',
+    `C${rowExitEbitda}*C${rowExitMultiple}`,
+    results.exitEnterpriseValue,
+    { bold: true },
+  );
+  const rowExitDebt = returns.scalar(
+    'Debt outstanding at exit',
+    'USD',
+    `IF($C$${rowExitYear}<1,0,INDEX(Debt!$C$${rowClosing}:$${last}$${rowClosing},1,$C$${rowExitYear}))`,
+    inputs.finance.exitYear >= 1 ? P(inputs.finance.exitYear).debtBalance : 0,
+  );
+  const rowExitEquity = returns.scalar(
+    'Exit equity value',
+    'USD',
+    `C${rowExitEv}-C${rowExitDebt}`,
+    results.exitEquityValue,
+    { bold: true },
+  );
+  returns.blank();
+  returns.section('CASH FLOWS TO THE EXIT');
+  const exitYear = Math.max(0, Math.min(horizon, Math.round(inputs.finance.exitYear)));
+  const rowProjFlow = returns.series(
+    'Project cash flow including exit',
+    'USD',
+    (y) =>
+      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEv},0))`,
+    (y) =>
+      y > exitYear
+        ? ''
+        : P(y).projectCashFlow + (y === exitYear ? results.exitEnterpriseValue : 0),
+  );
+  const rowEqFlow = returns.series(
+    'Equity cash flow including exit',
+    'USD',
+    (y) =>
+      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEquity},0))`,
+    (y) =>
+      y > exitYear ? '' : P(y).equityCashFlow + (y === exitYear ? results.exitEquityValue : 0),
+  );
+  const rowCumEq = returns.series(
+    'Cumulative equity cash flow',
+    'USD',
+    (y) => `IF(${yearCol(y)}${rowEqFlow}="","",SUM($C$${rowEqFlow}:${yearCol(y)}${rowEqFlow}))`,
+    (y) => (y > exitYear ? '' : cumulativeEquity(results, exitYear, y)),
+  );
+  returns.blank();
+  returns.section('HEADLINE METRICS');
+  const projRange = `$C$${rowProjFlow}:$${last}$${rowProjFlow}`;
+  const eqRange = `$C$${rowEqFlow}:$${last}$${rowEqFlow}`;
+  returns.scalar('Project IRR', '%', `IFERROR(IRR(${projRange})*100,"n/a")`, results.projectIrrPct ?? 0, {
+    fmt: FMT.pct1,
+    bold: true,
+  });
+  returns.scalar('Equity IRR', '%', `IFERROR(IRR(${eqRange})*100,"n/a")`, results.equityIrrPct ?? 0, {
+    fmt: FMT.pct1,
+    bold: true,
+  });
+  returns.scalar(
+    'Project NPV at the discount rate',
+    'USD',
+    `NPV(${pct(IN.discountRatePct)},${projRange})`,
+    results.projectNpv,
+    { bold: true },
+  );
+  returns.scalar('Minimum DSCR', 'x', `MIN(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.minDscr ?? 0, {
+    fmt: FMT.ratio,
+  });
+  returns.scalar('Average DSCR', 'x', `AVERAGE(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.avgDscr ?? 0, {
+    fmt: FMT.ratio,
+  });
+  returns.scalar('DSCR covenant', 'x', `${IN.dscrCovenant}`, inputs.finance.dscrCovenant, { fmt: FMT.ratio });
+  returns.scalar(
+    'Years to cumulative equity breakeven',
+    'years',
+    `COUNTIF(${`$C$${rowCumEq}:$${last}$${rowCumEq}`},"<0")`,
+    results.equityPaybackYears === null ? 0 : Math.ceil(results.equityPaybackYears),
+    { fmt: FMT.num, note: 'Whole years with negative cumulative equity cash flow.' },
+  );
+  returns.scalar(
+    'Equity multiple on invested capital',
+    'x',
+    `IF(CAPEX!C${rowEquityFunded}=0,"n/a",SUMIF(${eqRange},">0")/CAPEX!C${rowEquityFunded})`,
+    results.equityMoic ?? 0,
+    { fmt: FMT.ratio },
+  );
+  returns.scalar(
+    'Levelised capacity cost',
+    'USD/kW/mo',
+    null,
+    results.levelisedCostUsdPerKwMonth,
+    { fmt: FMT.usd2, note: 'NPV of capex and retained opex over NPV of contracted kW-months.' },
+  );
+
+  // -------------------------------------------------------------------- Cover
+  buildCoverSheet(sheets.Cover, inputs, results, checks, meta, {
+    rowTotal,
+    rowDebtFunded,
+    rowEquityFunded,
+    rowExitEquity,
+  });
+
+  return wb;
+}
+
+// --------------------------------------------------------------------- helpers
+
+function sumRows(rows: readonly number[], year: number): string {
+  return rows.map((r) => `${yearCol(year)}${r}`).join('+');
+}
+
+function phaseOnlineMw(inputs: ModelInputs, phase: number, year: number): number {
+  const t = inputs.technical;
+  const cod = t.constructionMonths + (phase - 1) * t.phaseSpacingMonths;
+  const months = Math.max(0, Math.min(12, year * 12 - cod));
+  return (months / 12) * (t.itLoadMw / t.phases);
+}
+
+function phaseContractedMw(inputs: ModelInputs, phase: number, year: number): number {
+  const t = inputs.technical;
+  const k = inputs.commercial;
+  const cod = t.constructionMonths + (phase - 1) * t.phaseSpacingMonths;
+  const leaseUp = Math.max(1, k.leaseUpMonths);
+  const target = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
+  let sum = 0;
+  for (let m = (year - 1) * 12; m < year * 12; m += 1) {
+    if (m < cod) continue;
+    sum += Math.max(0, Math.min(1, (m - cod + 1) / leaseUp));
+  }
+  return (t.itLoadMw / t.phases) * target * (sum / 12);
+}
+
+function phaseSpend(inputs: ModelInputs, baseCost: number, phase: number, year: number): number {
+  const t = inputs.technical;
+  const works = baseCost - inputs.cost.landUsd;
+  const perPhase = works / t.phases;
+  const start = (phase - 1) * t.phaseSpacingMonths;
+  const end = start + t.constructionMonths;
+  const months = Math.max(0, Math.min(end, year * 12) - Math.max(start, (year - 1) * 12));
+  return t.constructionMonths > 0 ? (perPhase * months) / t.constructionMonths : 0;
+}
+
+function phaseSpendTotal(inputs: ModelInputs, baseCost: number, year: number): number {
+  let total = 0;
+  for (let p = 1; p <= inputs.technical.phases; p += 1) {
+    total += phaseSpend(inputs, baseCost, p, year);
+  }
+  return total;
+}
+
+function additionsInYear(inputs: ModelInputs, pool: number, year: number): number {
+  const t = inputs.technical;
+  let count = 0;
+  for (let p = 0; p < t.phases; p += 1) {
+    const cod = t.constructionMonths + p * t.phaseSpacingMonths;
+    if (Math.floor(cod / 12) + 1 === year) count += 1;
+  }
+  return (pool / t.phases) * count;
+}
+
+function avgOutstandingYears(inputs: ModelInputs, baseCost: number): number {
+  const t = inputs.technical;
+  const finalCod = t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths;
+  if (baseCost <= 0) return 0;
+  let weighted = inputs.cost.landUsd * finalCod;
+  const perPhase = (baseCost - inputs.cost.landUsd) / t.phases;
+  const monthly = t.constructionMonths > 0 ? perPhase / t.constructionMonths : perPhase;
+  for (let p = 0; p < t.phases; p += 1) {
+    const start = p * t.phaseSpacingMonths;
+    for (let m = 0; m < t.constructionMonths; m += 1) {
+      weighted += monthly * Math.max(0, finalCod - (start + m));
+    }
+  }
+  return weighted / baseCost / 12;
+}
+
+function annualService(results: ModelResults): number {
+  const withService = results.periods.find((p) => p.debtService > 0);
+  return withService ? withService.debtService : 0;
+}
+
+function openingBalance(results: ModelResults, year: number): number {
+  if (year <= 1) return 0;
+  return results.periods[year - 2].debtBalance;
+}
+
+function lcfOpening(results: ModelResults, year: number): number {
+  let lcf = 0;
+  for (let y = 1; y < year && y <= results.periods.length; y += 1) {
+    const ebt = results.periods[y - 1].ebt;
+    if (ebt < 0) lcf += -ebt;
+    else lcf -= Math.min(lcf, ebt);
+  }
+  return lcf;
+}
+
+function shellCharge(inputs: ModelInputs, results: ModelResults, year: number): number {
+  const c = results.capex;
+  const grossUp = c.directTotal > 0 ? (c.total - c.land) / c.directTotal : 0;
+  const life = inputs.finance.shellDepreciationYears;
+  let charge = 0;
+  for (let placed = 1; placed <= year; placed += 1) {
+    const addition = additionsInYear(inputs, c.shell * grossUp, placed);
+    if (addition > 0 && year - placed < life) charge += addition / life;
+  }
+  return charge;
+}
+
+function cumulativeEquity(results: ModelResults, exitYear: number, year: number): number {
+  let total = 0;
+  for (let y = 1; y <= year; y += 1) {
+    total += results.periods[y - 1].equityCashFlow;
+    if (y === exitYear) total += results.exitEquityValue;
+  }
+  return total;
+}
+
+interface InputRowSpec {
+  row: number;
+  label: string;
+  value: string | number;
+  unit: string;
+  note?: string;
+  fmt?: string;
+}
+
+function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
+  const { technical: t, cost: c, commercial: k, energy: e, opex: o, finance: f } = inputs;
+  const title = ws.getCell('A1');
+  title.value = 'INPUTS — every schedule in this workbook reads from column B';
+  title.font = { bold: true, size: 14, color: { argb: INK } };
+  const sub = ws.getCell('A2');
+  sub.value =
+    'Edit any value below and the workbook recalculates. Percentages are entered as numbers, e.g. 65 for 65%.';
+  sub.font = { italic: true, size: 10, color: { argb: 'FF5B6B7D' } };
+
+  ws.getColumn(1).width = 46;
+  ws.getColumn(2).width = 18;
+  ws.getColumn(3).width = 14;
+  ws.getColumn(4).width = 66;
+
+  const sections: Array<[number, string]> = [
+    [3, 'TECHNICAL ARCHITECTURE'],
+    [17, 'COST BASIS — USD PER MW OF CRITICAL IT LOAD'],
+    [27, 'COMMERCIAL'],
+    [35, 'ENERGY'],
+    [42, 'OPERATING COST'],
+    [50, 'FINANCING AND RETURNS'],
+  ];
+  for (const [row, label] of sections) {
+    const cell = ws.getCell(`A${row}`);
+    cell.value = label;
+    for (let col = 1; col <= 4; col += 1) {
+      const target = ws.getCell(row, col);
+      target.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+      target.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PANEL } };
+    }
+  }
+
+  const rows: InputRowSpec[] = [
+    { row: 4, label: 'Project name', value: t.projectName, unit: 'text', fmt: FMT.text },
+    { row: 5, label: 'Region', value: REGIONS[t.region].label, unit: 'text', fmt: FMT.text },
+    { row: 6, label: 'Critical IT load at full build-out', value: t.itLoadMw, unit: 'MW', fmt: FMT.mw },
+    { row: 7, label: 'Design PUE', value: t.pue, unit: 'x', fmt: FMT.num2 },
+    {
+      row: 8,
+      label: 'Electrical redundancy',
+      value: REDUNDANCY[t.redundancy].label,
+      unit: 'text',
+      fmt: FMT.text,
+      note: `${REDUNDANCY[t.redundancy].tier}; installs ${REDUNDANCY[t.redundancy].factor.toFixed(2)}x critical plant`,
+    },
+    { row: 9, label: 'Design rack density', value: t.rackDensityKw, unit: 'kW/rack', fmt: FMT.num2 },
+    {
+      row: 10,
+      label: 'Cooling topology',
+      value: COOLING[t.coolingType].label,
+      unit: 'text',
+      fmt: FMT.text,
+      note: `Ceiling ${COOLING[t.coolingType].maxRackDensityKw} kW/rack; PUE floor ${COOLING[t.coolingType].pueFloor.toFixed(2)}`,
+    },
+    { row: 11, label: 'Average IT utilisation', value: t.itUtilisationPct, unit: '%', fmt: FMT.pct1 },
+    { row: 12, label: 'Delivery phases', value: t.phases, unit: 'count', fmt: FMT.num },
+    { row: 13, label: 'Months between phase starts', value: t.phaseSpacingMonths, unit: 'months', fmt: FMT.num },
+    { row: 14, label: 'Construction duration per phase', value: t.constructionMonths, unit: 'months', fmt: FMT.num },
+    {
+      row: 15,
+      label: 'Model horizon',
+      value: t.horizonYears,
+      unit: 'years',
+      fmt: FMT.num,
+      note: 'Changing this does not add columns to the schedules — regenerate the workbook.',
+    },
+
+    { row: 18, label: 'Shell and civil', value: c.shellUsdPerMw, unit: 'USD/MW' },
+    { row: 19, label: 'Electrical plant', value: c.electricalUsdPerMw, unit: 'USD/MW' },
+    { row: 20, label: 'Mechanical plant', value: c.mechanicalUsdPerMw, unit: 'USD/MW' },
+    { row: 21, label: 'Fit-out and commissioning', value: c.fitOutUsdPerMw, unit: 'USD/MW' },
+    { row: 22, label: 'Land', value: c.landUsd, unit: 'USD' },
+    { row: 23, label: "Design, PM and owner's cost", value: c.softCostPct, unit: '%', fmt: FMT.pct1 },
+    { row: 24, label: 'Contingency', value: c.contingencyPct, unit: '%', fmt: FMT.pct1 },
+    { row: 25, label: 'Regional cost index', value: c.regionalCostIndex, unit: 'x', fmt: FMT.num2 },
+
+    { row: 28, label: 'Contract price', value: k.priceUsdPerKwMonth, unit: 'USD/kW/mo', fmt: FMT.usd2 },
+    { row: 29, label: 'Price escalation', value: k.priceEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 30, label: 'Stabilised occupancy', value: k.targetOccupancyPct, unit: '%', fmt: FMT.pct1 },
+    { row: 31, label: 'Lease-up period', value: k.leaseUpMonths, unit: 'months', fmt: FMT.num },
+    { row: 32, label: 'Churn permanently unlet', value: k.churnPct, unit: '%', fmt: FMT.pct1 },
+    { row: 33, label: 'Energy recharged to tenants', value: k.powerPassThroughPct, unit: '%', fmt: FMT.pct1 },
+
+    { row: 36, label: 'Delivered power tariff', value: e.tariffUsdPerKwh, unit: 'USD/kWh', fmt: '0.000' },
+    { row: 37, label: 'Tariff escalation', value: e.tariffEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 38, label: 'Grid carbon intensity', value: e.gridIntensityKgPerKwh, unit: 'kg/kWh', fmt: FMT.num2 },
+    { row: 39, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
+    { row: 40, label: 'Water cost', value: e.waterUsdPerMwYear, unit: 'USD/MW/yr' },
+
+    { row: 43, label: 'Staff, security and soft services', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
+    { row: 44, label: 'Planned maintenance', value: o.maintenancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
+    { row: 45, label: 'Insurance', value: o.insurancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
+    { row: 46, label: 'Corporate overhead recharge', value: o.sgaPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    { row: 47, label: 'Sustaining capex', value: o.sustainingCapexPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    { row: 48, label: 'Operating cost escalation', value: o.opexEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+
+    { row: 51, label: 'Gearing', value: f.gearingPct, unit: '% of cost', fmt: FMT.pct1 },
+    { row: 52, label: 'Interest rate', value: f.interestRatePct, unit: '%/yr', fmt: FMT.pct2 },
+    { row: 53, label: 'Debt tenor', value: f.debtTenorYears, unit: 'years', fmt: FMT.num },
+    { row: 54, label: 'Arrangement fee', value: f.arrangementFeePct, unit: '% of debt', fmt: FMT.pct2 },
+    { row: 55, label: 'DSCR covenant', value: f.dscrCovenant, unit: 'x', fmt: FMT.ratio },
+    { row: 56, label: 'Corporate tax rate', value: f.taxRatePct, unit: '%', fmt: FMT.pct1 },
+    { row: 57, label: 'Shell depreciation life', value: f.shellDepreciationYears, unit: 'years', fmt: FMT.num },
+    { row: 58, label: 'M&E depreciation life', value: f.meDepreciationYears, unit: 'years', fmt: FMT.num },
+    { row: 59, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
+    { row: 60, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
+    { row: 61, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
+  ];
+
+  const expected = new Map(
+    Object.entries(IN).map(([key, addr]) => [Number(addr.split('$')[2]), key]),
+  );
+  for (const spec of rows) {
+    if (!expected.has(spec.row)) {
+      throw new Error(`Inputs row ${spec.row} (${spec.label}) is not declared in the IN cell map`);
+    }
+    ws.getCell(`A${spec.row}`).value = spec.label;
+    const value = ws.getCell(`B${spec.row}`);
+    value.value = spec.value;
+    value.numFmt = spec.fmt ?? FMT.usd;
+    value.font = { bold: true };
+    value.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF8E1' } };
+    value.border = {
+      top: { style: 'thin', color: { argb: 'FFD8DEE5' } },
+      left: { style: 'thin', color: { argb: 'FFD8DEE5' } },
+      bottom: { style: 'thin', color: { argb: 'FFD8DEE5' } },
+      right: { style: 'thin', color: { argb: 'FFD8DEE5' } },
+    };
+    const unit = ws.getCell(`C${spec.row}`);
+    unit.value = spec.unit;
+    unit.font = { size: 9, color: { argb: 'FF6C7B8A' } };
+    if (spec.note) {
+      const note = ws.getCell(`D${spec.row}`);
+      note.value = spec.note;
+      note.font = { size: 9, italic: true, color: { argb: 'FF8695A5' } };
+    }
+  }
+  if (rows.length !== expected.size) {
+    throw new Error(
+      `Inputs sheet writes ${rows.length} rows but the IN cell map declares ${expected.size}`,
+    );
+  }
+  ws.views = [{ state: 'frozen', ySplit: 3 }];
+}
+
+function buildCoverSheet(
+  ws: Worksheet,
+  inputs: ModelInputs,
+  results: ModelResults,
+  checks: readonly CheckResult[],
+  meta: WorkbookMeta,
+  refs: { rowTotal: number; rowDebtFunded: number; rowEquityFunded: number; rowExitEquity: number },
+): void {
+  ws.getColumn(1).width = 46;
+  ws.getColumn(2).width = 22;
+  ws.getColumn(3).width = 16;
+  ws.getColumn(4).width = 74;
+
+  const title = ws.getCell('A1');
+  title.value = inputs.technical.projectName || 'Unnamed campus';
+  title.font = { bold: true, size: 20, color: { argb: INK } };
+  const sub = ws.getCell('A2');
+  sub.value = `${REGIONS[inputs.technical.region].label} · ${inputs.technical.itLoadMw} MW critical IT load · ${REDUNDANCY[inputs.technical.redundancy].label}`;
+  sub.font = { size: 11, color: { argb: 'FF52657A' } };
+  const stamp = ws.getCell('A3');
+  stamp.value = `Generated ${meta.generatedAt.toISOString()} by data-center-finance-agent v${meta.appVersion}`;
+  stamp.font = { italic: true, size: 9, color: { argb: 'FF8695A5' } };
+
+  let row = 5;
+  const band = (label: string) => {
+    const cell = ws.getCell(`A${row}`);
+    cell.value = label;
+    for (let col = 1; col <= 4; col += 1) {
+      const target = ws.getCell(row, col);
+      target.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+      target.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PANEL } };
+    }
+    row += 1;
+  };
+  const line = (
+    label: string,
+    formula: string | null,
+    value: number | string,
+    fmt: string = FMT.usd,
+    note?: string,
+  ) => {
+    ws.getCell(`A${row}`).value = label;
+    const cell = ws.getCell(`B${row}`);
+    cell.value = formula ? { formula, result: value as number } : value;
+    cell.numFmt = fmt;
+    cell.font = { bold: true, color: { argb: INK } };
+    if (note) {
+      const n = ws.getCell(`D${row}`);
+      n.value = note;
+      n.font = { size: 9, italic: true, color: { argb: 'FF8695A5' } };
+    }
+    row += 1;
+  };
+
+  band('CAPITAL');
+  line('Total funded cost', `CAPEX!C${refs.rowTotal}`, results.capex.total);
+  line('Funded cost per MW of IT load', `CAPEX!C${refs.rowTotal}/Inputs!$B$6`, results.capex.usdPerMwIt);
+  line('Debt funded', `CAPEX!C${refs.rowDebtFunded}`, results.debtFunded);
+  line('Equity funded', `CAPEX!C${refs.rowEquityFunded}`, results.equityFunded);
+  row += 1;
+
+  band('RETURNS');
+  line('Project IRR', null, results.projectIrrPct ?? 'n/a', FMT.pct1, 'See Returns sheet for the live formula.');
+  line('Equity IRR', null, results.equityIrrPct ?? 'n/a', FMT.pct1);
+  line('Project NPV at the discount rate', null, results.projectNpv);
+  line('Equity multiple', null, results.equityMoic ?? 'n/a', FMT.ratio);
+  line(
+    'Equity payback',
+    null,
+    results.equityPaybackYears === null ? 'never' : results.equityPaybackYears,
+    FMT.num2,
+    'Interpolated inside the breakeven year.',
+  );
+  line('Exit equity value', `Returns!C${refs.rowExitEquity}`, results.exitEquityValue);
+  row += 1;
+
+  band('OPERATIONS AT STABILISATION');
+  line('Stabilised year', null, results.stabilisedYear, FMT.num);
+  line('Revenue', null, results.stabilisedRevenue);
+  line('EBITDA', null, results.stabilisedEbitda);
+  line('EBITDA margin', null, results.stabilisedEbitdaMarginPct, FMT.pct1);
+  line('Minimum DSCR', null, results.minDscr ?? 'n/a', FMT.ratio);
+  line('Levelised capacity cost', null, results.levelisedCostUsdPerKwMonth, FMT.usd2, 'USD/kW/month');
+  line('Blended energy cost', null, results.blendedEnergyCostUsdPerKwh, '0.000', 'USD/kWh at stabilisation');
+  row += 1;
+
+  band('ENGINEERING');
+  const a = results.architecture;
+  line('Facility load at design PUE', null, a.facilityLoadMw, FMT.mw, 'MW');
+  line('UPS capacity installed', null, a.upsCapacityMw, FMT.mw, 'MW');
+  line('Standby generation installed', null, a.gensetCapacityMw, FMT.mw, 'MW');
+  line('Heat rejection', null, a.coolingLoadTons, FMT.num, 'refrigeration tons');
+  line('White space', null, a.whiteSpaceSqm, FMT.num, 'm2');
+  line('Racks at design density', null, a.rackCount, FMT.num);
+  line('Annual facility energy', null, a.annualEnergyMwh, FMT.num, 'MWh at full build-out');
+  line('Annual scope 2 emissions', null, a.annualCo2Tonnes, FMT.num, 'tCO2e at full build-out');
+  row += 1;
+
+  band('MODEL CHECKS AT GENERATION');
+  for (const check of checks) {
+    ws.getCell(`A${row}`).value = check.label;
+    const status = ws.getCell(`B${row}`);
+    status.value = check.status.toUpperCase();
+    status.font = {
+      bold: true,
+      color: {
+        argb:
+          check.status === 'pass' ? 'FF12614E' : check.status === 'warn' ? 'FFB66D1F' : 'FF8D372E',
+      },
+    };
+    ws.getCell(`C${row}`).value = check.value;
+    const detail = ws.getCell(`D${row}`);
+    detail.value = check.detail;
+    detail.font = { size: 9, color: { argb: 'FF52657A' } };
+    row += 1;
+  }
+  row += 1;
+
+  band('HOW THIS WORKBOOK RECALCULATES');
+  const notes = [
+    'Inputs!B4:B61 are the only hard-coded assumptions. Every schedule is formula-driven from them.',
+    'Prices, tariffs, escalations, cost basis, gearing, rate, tenor, tax, exit year and multiple all recalculate live.',
+    'Three values are fixed at generation because they change the shape of the grid rather than a number: the number of phase rows, the model horizon (column count), and the average drawdown period used for interest during construction. Change those in the app and export again.',
+    'Debt is sized on funded cost rather than on a DSCR target, so the workbook contains no circular references and needs no iterative calculation.',
+    'Interest during construction is capitalised into funded cost and drawn pro-rata, so it is never charged twice.',
+  ];
+  for (const note of notes) {
+    const cell = ws.getCell(`A${row}`);
+    cell.value = note;
+    cell.alignment = { wrapText: true, vertical: 'top' };
+    cell.font = { size: 10, color: { argb: 'FF3B4B5C' } };
+    ws.mergeCells(`A${row}:D${row}`);
+    ws.getRow(row).height = 28;
+    row += 1;
+  }
+  row += 1;
+
+  band('SHEET INDEX');
+  const index: Array<[string, string]> = [
+    ['Inputs', 'Every assumption, with units and engineering notes'],
+    ['CAPEX', 'Cost basis, funded cost, IDC, drawdown profile and depreciable pools'],
+    ['Revenue', 'Phase delivery, lease-up ramp, contracted capacity and income'],
+    ['Energy', 'PUE, consumption, tariff, recharge, emissions and water'],
+    ['OPEX', 'Energy, staff, maintenance, insurance, water, carbon and overhead'],
+    ['Debt', 'Facility sizing and annuity amortisation'],
+    ['Cashflow', 'EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow'],
+    ['Returns', 'Exit, IRR, NPV, cover ratios and levelised cost'],
+  ];
+  for (const [sheet, description] of index) {
+    ws.getCell(`A${row}`).value = sheet;
+    ws.getCell(`A${row}`).font = { bold: true, color: { argb: 'FF147A62' } };
+    const d = ws.getCell(`B${row}`);
+    d.value = description;
+    d.font = { size: 10, color: { argb: 'FF52657A' } };
+    ws.mergeCells(`B${row}:D${row}`);
+    row += 1;
+  }
+}
+
+export async function workbookToBlob(wb: ExcelJS.Workbook): Promise<Blob> {
+  const buffer = await wb.xlsx.writeBuffer();
+  return new Blob([buffer as ArrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+
+export function workbookFileName(inputs: ModelInputs, at: Date = new Date()): string {
+  const slug = (inputs.technical.projectName || 'data-center')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+  const stamp = at.toISOString().slice(0, 10).replace(/-/g, '');
+  return `${slug || 'data-center'}-financial-model-${stamp}.xlsx`;
+}
+
+export { colLetter };
+export { SHEET_NAMES } from './sheets';

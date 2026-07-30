@@ -1,0 +1,253 @@
+import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { runChecks } from '../../engine/checks';
+import { defaultInputs } from '../../engine/defaults';
+import { runModel } from '../../engine/model';
+import { buildWorkbook, workbookFileName } from '../workbook';
+import { SHEET_NAMES } from '../sheets';
+import { yearCol } from '../cells';
+
+const inputs = defaultInputs('dubai');
+const results = runModel(inputs);
+const checks = runChecks(inputs, results);
+
+let reloaded: ExcelJS.Workbook;
+let archive: JSZip;
+
+beforeAll(async () => {
+  const wb = buildWorkbook(inputs, results, checks, {
+    generatedAt: new Date('2026-07-30T00:00:00.000Z'),
+    appVersion: '1.0.0',
+  });
+  const buffer = await wb.xlsx.writeBuffer();
+  reloaded = new ExcelJS.Workbook();
+  await reloaded.xlsx.load(buffer as ArrayBuffer);
+  archive = await JSZip.loadAsync(buffer as ArrayBuffer);
+});
+
+const partText = async (path: string): Promise<string> => {
+  const file = archive.file(path);
+  if (!file) throw new Error(`missing part ${path}`);
+  return file.async('string');
+};
+
+const sheet = (name: string): ExcelJS.Worksheet => {
+  const ws = reloaded.getWorksheet(name);
+  if (!ws) throw new Error(`missing sheet ${name}`);
+  return ws;
+};
+
+/** Row number whose column A label matches exactly. */
+const rowOf = (name: string, label: string): number => {
+  const ws = sheet(name);
+  for (let r = 1; r <= ws.rowCount; r += 1) {
+    if (ws.getCell(`A${r}`).value === label) return r;
+  }
+  throw new Error(`label "${label}" not found on ${name}`);
+};
+
+const cell = (name: string, address: string): ExcelJS.Cell => sheet(name).getCell(address);
+
+/**
+ * ExcelJS writes `<v>0</v>` for a zero cached result but its own reader drops
+ * falsy results on load, so a formula cell that comes back without `result` is
+ * a cached zero. The written XML is asserted directly in `xlsx payload`.
+ */
+const cachedNumber = (name: string, address: string): number => {
+  const value = cell(name, address).value;
+  if (typeof value === 'number') return value;
+  if (value && typeof value === 'object' && 'formula' in value) {
+    const result = (value as ExcelJS.CellFormulaValue).result;
+    if (result === undefined || result === '') return 0;
+    return Number(result);
+  }
+  throw new Error(`${name}!${address} is not numeric: ${JSON.stringify(value)}`);
+};
+
+const formulaOf = (name: string, address: string): string => {
+  const value = cell(name, address).value;
+  if (value && typeof value === 'object' && 'formula' in value) {
+    return (value as ExcelJS.CellFormulaValue).formula;
+  }
+  throw new Error(`${name}!${address} carries no formula`);
+};
+
+describe('workbook structure', () => {
+  it('delivers exactly the nine documented sheets, in order', () => {
+    expect(reloaded.worksheets.map((w) => w.name)).toEqual([...SHEET_NAMES]);
+  });
+
+  it('asks Excel to recalculate on open so cached values can never mislead', async () => {
+    expect(await partText('xl/workbook.xml')).toContain('fullCalcOnLoad="1"');
+  });
+
+  it('names the file from the project and the generation date', () => {
+    const named = { ...inputs, technical: { ...inputs.technical, projectName: 'Dubai South DC1' } };
+    expect(workbookFileName(named, new Date('2026-07-30T00:00:00Z'))).toBe(
+      'dubai-south-dc1-financial-model-20260730.xlsx',
+    );
+  });
+});
+
+describe('inputs sheet', () => {
+  it('writes each assumption at the address the formula map expects', () => {
+    expect(cachedNumber('Inputs', 'B6')).toBe(inputs.technical.itLoadMw);
+    expect(cachedNumber('Inputs', 'B7')).toBe(inputs.technical.pue);
+    expect(cachedNumber('Inputs', 'B28')).toBe(inputs.commercial.priceUsdPerKwMonth);
+    expect(cachedNumber('Inputs', 'B51')).toBe(inputs.finance.gearingPct);
+    expect(cachedNumber('Inputs', 'B61')).toBe(inputs.finance.exitEbitdaMultiple);
+    expect(cell('Inputs', 'B5').value).toContain('Dubai');
+  });
+
+  it('holds no formulas — it is the only hard-coded sheet', () => {
+    const ws = sheet('Inputs');
+    for (let r = 4; r <= 61; r += 1) {
+      const value = ws.getCell(`B${r}`).value;
+      expect(typeof value === 'object' && value !== null && 'formula' in value).toBe(false);
+    }
+  });
+});
+
+describe('formula wiring', () => {
+  it('drives capex off the Inputs sheet, not off pasted numbers', () => {
+    const row = rowOf('CAPEX', 'Shell and civil');
+    expect(formulaOf('CAPEX', `C${row}`)).toBe('Inputs!$B$18*Inputs!$B$6*Inputs!$B$25');
+    expect(cachedNumber('CAPEX', `C${row}`)).toBeCloseTo(results.capex.shell, 2);
+  });
+
+  it('closes the funded-cost identity in the workbook itself', () => {
+    const row = rowOf('CAPEX', 'Check: base + IDC + fee less total funded cost');
+    expect(cachedNumber('CAPEX', `C${row}`)).toBeCloseTo(0, 6);
+  });
+
+  it('references the prior column for cumulative and opening-balance rows', () => {
+    const cum = rowOf('CAPEX', 'Cumulative capex deployed');
+    expect(formulaOf('CAPEX', `D${cum}`)).toContain(`C${cum}`);
+    const opening = rowOf('Debt', 'Opening balance');
+    const closing = rowOf('Debt', 'Closing balance');
+    expect(formulaOf('Debt', `D${opening}`)).toBe(`C${closing}`);
+  });
+
+  it('sizes debt service with Excel PMT over the tenor', () => {
+    const row = rowOf('Debt', 'Level annual debt service');
+    expect(formulaOf('Debt', `C${row}`)).toContain('PMT(');
+    const period = results.periods.find((p) => p.debtService > 0);
+    expect(cachedNumber('Debt', `C${row}`)).toBeCloseTo(period?.debtService ?? 0, 2);
+  });
+
+  it('computes returns with live IRR and NPV formulas', () => {
+    const irrRow = rowOf('Returns', 'Project IRR');
+    const npvRow = rowOf('Returns', 'Project NPV at the discount rate');
+    expect(formulaOf('Returns', `C${irrRow}`)).toContain('IRR(');
+    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$59/100');
+  });
+
+  it('reads depreciation off the additions schedule rather than a constant', () => {
+    const row = rowOf('Cashflow', 'Depreciation — shell');
+    const formula = formulaOf('Cashflow', `${yearCol(6)}${row}`);
+    expect(formula).toContain('SUMPRODUCT(');
+    expect(formula).toContain('CAPEX!');
+    expect(formula).toContain('Inputs!$B$57');
+  });
+
+  it('never leaves a formula pointing at row 0 or an empty reference', () => {
+    for (const name of SHEET_NAMES) {
+      const ws = sheet(name);
+      ws.eachRow((row) => {
+        row.eachCell((c) => {
+          const value = c.value;
+          if (value && typeof value === 'object' && 'formula' in value) {
+            const formula = (value as ExcelJS.CellFormulaValue).formula;
+            expect(formula).not.toMatch(/[A-Z]0\b/);
+            expect(formula).not.toContain('undefined');
+            expect(formula).not.toContain('NaN');
+          }
+        });
+      });
+    }
+  });
+});
+
+describe('cached values tie to the engine', () => {
+  const rows: Array<[string, string, (year: number) => number]> = [
+    ['Revenue', 'Total delivered capacity', (y) => results.periods[y - 1].onlineMw],
+    ['Revenue', 'Total contracted capacity', (y) => results.periods[y - 1].contractedMw],
+    ['Revenue', 'Total revenue', (y) => results.periods[y - 1].revenue],
+    ['Energy', 'Facility energy consumed', (y) => results.periods[y - 1].energyMwh],
+    ['Energy', 'Energy cost', (y) => results.periods[y - 1].energyCost],
+    ['OPEX', 'Total operating cost', (y) => results.periods[y - 1].opexTotal],
+    ['CAPEX', 'Total capex drawn', (y) => results.periods[y - 1].capex],
+    ['Debt', 'Closing balance', (y) => results.periods[y - 1].debtBalance],
+    ['Debt', 'Total debt service', (y) => results.periods[y - 1].debtService],
+    ['Cashflow', 'EBITDA', (y) => results.periods[y - 1].ebitda],
+    ['Cashflow', 'Cash tax', (y) => results.periods[y - 1].tax],
+    ['Cashflow', 'CFADS', (y) => results.periods[y - 1].cfads],
+    ['Cashflow', 'Equity cash flow', (y) => results.periods[y - 1].equityCashFlow],
+    ['Cashflow', 'Project cash flow', (y) => results.periods[y - 1].projectCashFlow],
+  ];
+
+  it.each(rows)('%s!%s matches the model in every year', (name, label, expected) => {
+    const row = rowOf(name, label);
+    for (let y = 1; y <= results.periods.length; y += 1) {
+      expect(cachedNumber(name, `${yearCol(y)}${row}`)).toBeCloseTo(expected(y), 2);
+    }
+  });
+
+  it('reproduces the phase delivery schedule', () => {
+    for (let p = 1; p <= inputs.technical.phases; p += 1) {
+      const row = rowOf('Revenue', `Phase ${p} — COD month from financial close`);
+      const expected =
+        inputs.technical.constructionMonths + (p - 1) * inputs.technical.phaseSpacingMonths;
+      expect(cachedNumber('Revenue', `C${row}`)).toBe(expected);
+    }
+  });
+
+  it('truncates the returns cash flows at the exit year', () => {
+    const row = rowOf('Returns', 'Equity cash flow including exit');
+    const exit = inputs.finance.exitYear;
+    expect(cachedNumber('Returns', `${yearCol(exit)}${row}`)).toBeCloseTo(
+      results.periods[exit - 1].equityCashFlow + results.exitEquityValue,
+      2,
+    );
+    const beyond = cell('Returns', `${yearCol(exit + 1)}${row}`).value as ExcelJS.CellFormulaValue;
+    expect(beyond.formula).toContain('Cashflow!');
+    expect(beyond.result ?? '').toBe('');
+  });
+});
+
+describe('cover sheet', () => {
+  it('carries the project identity and the generation stamp', () => {
+    expect(cell('Cover', 'A1').value).toBe(inputs.technical.projectName);
+    expect(String(cell('Cover', 'A3').value)).toContain('2026-07-30');
+  });
+
+  it('lists every check evaluated at generation time', () => {
+    const ws = sheet('Cover');
+    const labels: string[] = [];
+    ws.eachRow((row) => {
+      const a = row.getCell('A').value;
+      if (typeof a === 'string') labels.push(a);
+    });
+    for (const check of checks) {
+      expect(labels).toContain(check.label);
+    }
+  });
+});
+
+describe('xlsx payload', () => {
+  it('caches every computed value, including zeros, in the written file', async () => {
+    const index = SHEET_NAMES.indexOf('Cashflow') + 1;
+    const xml = await partText(`xl/worksheets/sheet${index}.xml`);
+    const taxRow = rowOf('Cashflow', 'Cash tax');
+    // Year 1 cash tax is zero; the file must still carry the cached zero.
+    expect(xml).toMatch(new RegExp(`<c r="C${taxRow}"[^>]*><f>[^<]+</f><v>0</v></c>`));
+  });
+
+  it('ships one worksheet part per documented sheet', async () => {
+    for (let i = 1; i <= SHEET_NAMES.length; i += 1) {
+      expect(archive.file(`xl/worksheets/sheet${i}.xml`)).not.toBeNull();
+    }
+    expect(archive.file(`xl/worksheets/sheet${SHEET_NAMES.length + 1}.xml`)).toBeNull();
+  });
+});

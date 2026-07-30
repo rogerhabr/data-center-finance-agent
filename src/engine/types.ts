@@ -1,0 +1,238 @@
+/** Input and output contracts for the data center project finance engine. */
+
+export type RegionKey =
+  | 'dubai'
+  | 'northern-virginia'
+  | 'dublin'
+  | 'frankfurt'
+  | 'singapore'
+  | 'mumbai';
+
+export type RedundancyKey = 'N' | 'N+1' | '2N' | '2N+1';
+
+export type CoolingKey =
+  | 'air-crac'
+  | 'air-containment'
+  | 'evaporative'
+  | 'liquid-dlc'
+  | 'immersion';
+
+export interface TechnicalInputs {
+  projectName: string;
+  region: RegionKey;
+  /** Critical IT load at full build-out, MW. */
+  itLoadMw: number;
+  /** Annualised design PUE (facility power / IT power). */
+  pue: number;
+  redundancy: RedundancyKey;
+  /** Design rack density, kW per rack. */
+  rackDensityKw: number;
+  coolingType: CoolingKey;
+  /** Average IT draw as a share of contracted capacity, %. */
+  itUtilisationPct: number;
+  /** Number of delivery phases the IT load is split across. */
+  phases: number;
+  /** Months between the start of consecutive phases. */
+  phaseSpacingMonths: number;
+  /** Months from notice-to-proceed to COD for a single phase. */
+  constructionMonths: number;
+  /** Modelling horizon in years from financial close. */
+  horizonYears: number;
+}
+
+export interface CostInputs {
+  /** USD per MW of critical IT load. */
+  shellUsdPerMw: number;
+  electricalUsdPerMw: number;
+  mechanicalUsdPerMw: number;
+  fitOutUsdPerMw: number;
+  /** Land acquisition, USD total, spent at financial close. */
+  landUsd: number;
+  /** Design, PM, legal and owner's cost, % of direct cost. */
+  softCostPct: number;
+  /** Contingency, % of direct + soft cost. */
+  contingencyPct: number;
+  /** Regional cost multiplier applied to all direct cost. */
+  regionalCostIndex: number;
+}
+
+export interface CommercialInputs {
+  /** Contracted colocation price, USD per kW of IT capacity per month. */
+  priceUsdPerKwMonth: number;
+  /** Annual contractual escalation, %. */
+  priceEscalationPct: number;
+  /** Stabilised occupancy of delivered capacity, %. */
+  targetOccupancyPct: number;
+  /** Months from phase COD to stabilised occupancy. */
+  leaseUpMonths: number;
+  /** Annual churn assumed permanently unlet, %. */
+  churnPct: number;
+  /** Share of energy cost recharged to tenants, %. */
+  powerPassThroughPct: number;
+}
+
+export interface EnergyInputs {
+  /** All-in delivered power tariff, USD per kWh. */
+  tariffUsdPerKwh: number;
+  tariffEscalationPct: number;
+  /** Grid carbon intensity, kg CO2e per kWh. */
+  gridIntensityKgPerKwh: number;
+  /** Carbon price applied to scope 2 emissions, USD per tonne. */
+  carbonPriceUsdPerTon: number;
+  /** Water cost, USD per MW of IT load per year. */
+  waterUsdPerMwYear: number;
+}
+
+export interface OpexInputs {
+  /** Staff, security, soft services, USD per MW of IT load per year. */
+  fixedOpexUsdPerMwYear: number;
+  /** Planned maintenance, % of deployed capex per year. */
+  maintenancePctOfCapex: number;
+  /** Insurance, % of deployed capex per year. */
+  insurancePctOfCapex: number;
+  /** Corporate overhead recharge, % of revenue. */
+  sgaPctOfRevenue: number;
+  /** Sustaining capex, % of revenue. */
+  sustainingCapexPctOfRevenue: number;
+  opexEscalationPct: number;
+}
+
+export interface FinanceInputs {
+  /** Debt share of total funded cost, %. */
+  gearingPct: number;
+  interestRatePct: number;
+  debtTenorYears: number;
+  /** Arrangement fee on committed debt, %. */
+  arrangementFeePct: number;
+  /** Minimum DSCR the lender requires. */
+  dscrCovenant: number;
+  taxRatePct: number;
+  /** Straight-line life for shell and land improvements, years. */
+  shellDepreciationYears: number;
+  /** Straight-line life for M&E and fit-out, years. */
+  meDepreciationYears: number;
+  /** Discount rate used for project NPV, %. */
+  discountRatePct: number;
+  /** Year in which the asset is assumed sold. 0 disables the exit. */
+  exitYear: number;
+  /** Exit value as a multiple of that year's EBITDA. */
+  exitEbitdaMultiple: number;
+}
+
+export interface ModelInputs {
+  technical: TechnicalInputs;
+  cost: CostInputs;
+  commercial: CommercialInputs;
+  energy: EnergyInputs;
+  opex: OpexInputs;
+  finance: FinanceInputs;
+}
+
+export interface Architecture {
+  facilityLoadMw: number;
+  redundancyFactor: number;
+  upsCapacityMw: number;
+  gensetCapacityMw: number;
+  transformerCapacityMva: number;
+  coolingLoadTons: number;
+  rackCount: number;
+  whiteSpaceSqm: number;
+  grossBuildingSqm: number;
+  powerDensityKwPerSqm: number;
+  wueLitresPerKwh: number;
+  waterM3PerYear: number;
+  annualEnergyMwh: number;
+  annualCo2Tonnes: number;
+  tierEquivalent: string;
+  finalCodMonth: number;
+}
+
+export interface CapexBreakdown {
+  land: number;
+  shell: number;
+  electrical: number;
+  mechanical: number;
+  fitOut: number;
+  directTotal: number;
+  softCost: number;
+  contingency: number;
+  interestDuringConstruction: number;
+  arrangementFee: number;
+  total: number;
+  usdPerMwIt: number;
+  usdPerKwIt: number;
+}
+
+export interface PeriodResult {
+  year: number;
+  onlineMw: number;
+  contractedMw: number;
+  occupancyPct: number;
+  capex: number;
+  cumulativeCapex: number;
+  energyMwh: number;
+  coloRevenue: number;
+  passThroughRevenue: number;
+  revenue: number;
+  energyCost: number;
+  fixedOpex: number;
+  maintenance: number;
+  insurance: number;
+  water: number;
+  carbonCost: number;
+  sga: number;
+  opexTotal: number;
+  ebitda: number;
+  ebitdaMarginPct: number;
+  depreciation: number;
+  debtDrawn: number;
+  debtBalance: number;
+  interest: number;
+  principal: number;
+  debtService: number;
+  ebt: number;
+  tax: number;
+  sustainingCapex: number;
+  cfads: number;
+  dscr: number | null;
+  equityInjection: number;
+  equityCashFlow: number;
+  projectCashFlow: number;
+}
+
+export interface ModelResults {
+  architecture: Architecture;
+  capex: CapexBreakdown;
+  periods: PeriodResult[];
+  equityFunded: number;
+  debtFunded: number;
+  stabilisedYear: number;
+  stabilisedRevenue: number;
+  stabilisedEbitda: number;
+  stabilisedEbitdaMarginPct: number;
+  projectIrrPct: number | null;
+  equityIrrPct: number | null;
+  projectNpv: number;
+  minDscr: number | null;
+  avgDscr: number | null;
+  equityPaybackYears: number | null;
+  equityMoic: number | null;
+  exitEnterpriseValue: number;
+  exitEquityValue: number;
+  /** NPV of capex and retained opex over NPV of contracted kW-months. */
+  levelisedCostUsdPerKwMonth: number;
+  /** NPV of colocation revenue on the same basis. Excludes exit proceeds. */
+  levelisedRevenueUsdPerKwMonth: number;
+  blendedEnergyCostUsdPerKwh: number;
+  revenuePerMwIt: number;
+}
+
+export type CheckStatus = 'pass' | 'warn' | 'fail';
+
+export interface CheckResult {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  value: string;
+  detail: string;
+}

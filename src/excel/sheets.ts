@@ -1,0 +1,31 @@
+/**
+ * Sheet order in the delivered workbook.
+ *
+ * Kept in its own module with no ExcelJS import so the UI can describe the
+ * workbook without pulling the ~900 KB writer into the initial bundle.
+ */
+export const SHEET_NAMES = [
+  'Cover',
+  'Inputs',
+  'CAPEX',
+  'Revenue',
+  'Energy',
+  'OPEX',
+  'Debt',
+  'Cashflow',
+  'Returns',
+] as const;
+
+export type SheetName = (typeof SHEET_NAMES)[number];
+
+export const SHEET_DESCRIPTIONS: Record<SheetName, string> = {
+  Cover: 'Headline metrics, checks and how the model recalculates',
+  Inputs: 'Every assumption — the only hard-coded sheet',
+  CAPEX: 'Cost basis, funded cost, IDC and drawdown',
+  Revenue: 'Phase delivery, lease-up and contracted income',
+  Energy: 'PUE, consumption, tariff, emissions and water',
+  OPEX: 'Energy, staff, maintenance, insurance and overhead',
+  Debt: 'Facility sizing and annuity amortisation',
+  Cashflow: 'EBITDA to equity cash flow with tax and DSCR',
+  Returns: 'Exit, IRR, NPV, cover and levelised cost',
+};

@@ -1,0 +1,380 @@
+import { deriveArchitecture, withEmissions } from './architecture';
+import {
+  annuityPayment,
+  clamp,
+  irr,
+  npv,
+  paybackYears,
+  straightLineCharge,
+} from './finance';
+import type {
+  CapexBreakdown,
+  ModelInputs,
+  ModelResults,
+  PeriodResult,
+} from './types';
+
+const MONTHS = 12;
+const HOURS_PER_MONTH = 8760 / 12;
+
+/**
+ * Total funded cost. Interest during construction and the arrangement fee both
+ * depend on the debt quantum, which depends on total funded cost, so the three
+ * are resolved by fixed-point iteration rather than left circular.
+ */
+export function buildCapex(inputs: ModelInputs): CapexBreakdown {
+  const { technical: t, cost: c, finance: f } = inputs;
+  const idx = c.regionalCostIndex;
+  const mw = t.itLoadMw;
+
+  const shell = c.shellUsdPerMw * mw * idx;
+  const electrical = c.electricalUsdPerMw * mw * idx;
+  const mechanical = c.mechanicalUsdPerMw * mw * idx;
+  const fitOut = c.fitOutUsdPerMw * mw * idx;
+  const directTotal = shell + electrical + mechanical + fitOut;
+  const softCost = directTotal * (c.softCostPct / 100);
+  const contingency = (directTotal + softCost) * (c.contingencyPct / 100);
+  const baseCost = c.landUsd + directTotal + softCost + contingency;
+
+  // Average years each construction dollar is outstanding before the final COD.
+  const spend = monthlySpendProfile(inputs, baseCost);
+  const finalCodMonth = t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths;
+  const weightedMonths = spend.reduce(
+    (acc, amount, month) => acc + amount * Math.max(0, finalCodMonth - month),
+    0,
+  );
+  const avgOutstandingYears = baseCost > 0 ? weightedMonths / baseCost / MONTHS : 0;
+
+  const rate = f.interestRatePct / 100;
+  const gearing = f.gearingPct / 100;
+  const feeRate = f.arrangementFeePct / 100;
+
+  let total = baseCost;
+  let idc = 0;
+  let fee = 0;
+  for (let i = 0; i < 25; i += 1) {
+    const debt = gearing * total;
+    fee = debt * feeRate;
+    idc = debt * rate * avgOutstandingYears;
+    const next = baseCost + idc + fee;
+    if (Math.abs(next - total) < 1) {
+      total = next;
+      break;
+    }
+    total = next;
+  }
+
+  return {
+    land: c.landUsd,
+    shell,
+    electrical,
+    mechanical,
+    fitOut,
+    directTotal,
+    softCost,
+    contingency,
+    interestDuringConstruction: idc,
+    arrangementFee: fee,
+    total,
+    usdPerMwIt: mw > 0 ? total / mw : 0,
+    usdPerKwIt: mw > 0 ? total / (mw * 1000) : 0,
+  };
+}
+
+/** Monthly construction drawdown of `baseCost`: land at close, works per phase. */
+function monthlySpendProfile(inputs: ModelInputs, baseCost: number): number[] {
+  const { technical: t, cost: c } = inputs;
+  const finalCodMonth = t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths;
+  const profile = new Array<number>(Math.max(finalCodMonth, 1) + 1).fill(0);
+  const land = Math.min(c.landUsd, baseCost);
+  profile[0] += land;
+
+  const works = baseCost - land;
+  const perPhase = works / t.phases;
+  const monthly = t.constructionMonths > 0 ? perPhase / t.constructionMonths : perPhase;
+  for (let p = 0; p < t.phases; p += 1) {
+    const start = p * t.phaseSpacingMonths;
+    for (let m = 0; m < t.constructionMonths; m += 1) {
+      profile[start + m] = (profile[start + m] ?? 0) + monthly;
+    }
+  }
+  return profile;
+}
+
+export function runModel(inputs: ModelInputs): ModelResults {
+  const { technical: t, commercial: k, energy: e, opex: o, finance: f } = inputs;
+  const architecture = withEmissions(deriveArchitecture(t), e.gridIntensityKgPerKwh);
+  const capex = buildCapex(inputs);
+
+  const horizon = Math.max(1, Math.round(t.horizonYears));
+  const mwPerPhase = t.itLoadMw / t.phases;
+  const codMonths = Array.from(
+    { length: t.phases },
+    (_, p) => t.constructionMonths + p * t.phaseSpacingMonths,
+  );
+  const targetOccupancy = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
+  const leaseUp = Math.max(1, k.leaseUpMonths);
+
+  // Scale the base-cost spend profile up to the fully loaded capex (IDC + fee).
+  const baseCost = capex.total - capex.interestDuringConstruction - capex.arrangementFee;
+  const rawSpend = monthlySpendProfile(inputs, baseCost);
+  const scale = baseCost > 0 ? capex.total / baseCost : 0;
+  const monthlyCapex = rawSpend.map((v) => v * scale);
+
+  // Depreciable pools, with soft cost, contingency and financing cost allocated
+  // pro-rata to the direct-cost split.
+  const grossUp = capex.directTotal > 0 ? (capex.total - capex.land) / capex.directTotal : 0;
+  const shellPool = capex.shell * grossUp;
+  const mePool = (capex.electrical + capex.mechanical + capex.fitOut) * grossUp;
+  const shellAdditions = new Array<number>(horizon + 2).fill(0);
+  const meAdditions = new Array<number>(horizon + 2).fill(0);
+  for (const cod of codMonths) {
+    const year = clamp(Math.floor(cod / MONTHS) + 1, 1, horizon + 1);
+    shellAdditions[year] += shellPool / t.phases;
+    meAdditions[year] += mePool / t.phases;
+  }
+
+  const codYear = Math.max(1, Math.ceil(architecture.finalCodMonth / MONTHS));
+  const gearing = f.gearingPct / 100;
+  const rate = f.interestRatePct / 100;
+  const utilisation = t.itUtilisationPct / 100;
+
+  // Interest during construction is capitalised into the capex above and funded
+  // pro-rata from the facility, so the balance is never grossed up a second time
+  // here. Sizing is capex-driven, not DSCR-driven, which keeps the generated
+  // workbook free of circular references.
+  const debtFacility = gearing * capex.total;
+  const scheduledService = annuityPayment(debtFacility, rate, f.debtTenorYears);
+
+  const periods: PeriodResult[] = [];
+  let cumulativeCapex = 0;
+  let debtBalance = 0;
+  let lossCarryForward = 0;
+  let repaymentYearsLeft = f.debtTenorYears;
+  let debtFunded = 0;
+  let equityFunded = 0;
+
+  for (let year = 1; year <= horizon; year += 1) {
+    const escPrice = Math.pow(1 + k.priceEscalationPct / 100, year - 1);
+    const escTariff = Math.pow(1 + e.tariffEscalationPct / 100, year - 1);
+    const escOpex = Math.pow(1 + o.opexEscalationPct / 100, year - 1);
+
+    let onlineMwMonths = 0;
+    let contractedMwMonths = 0;
+    let coloRevenue = 0;
+    let energyMwh = 0;
+
+    for (let m = (year - 1) * MONTHS; m < year * MONTHS; m += 1) {
+      let onlineMw = 0;
+      let contractedMw = 0;
+      for (const cod of codMonths) {
+        if (m < cod) continue;
+        onlineMw += mwPerPhase;
+        const ramp = clamp((m - cod + 1) / leaseUp, 0, 1);
+        contractedMw += mwPerPhase * targetOccupancy * ramp;
+      }
+      onlineMwMonths += onlineMw;
+      contractedMwMonths += contractedMw;
+      coloRevenue += contractedMw * 1000 * k.priceUsdPerKwMonth * escPrice;
+      energyMwh += contractedMw * utilisation * t.pue * HOURS_PER_MONTH;
+    }
+
+    const onlineMw = onlineMwMonths / MONTHS;
+    const contractedMw = contractedMwMonths / MONTHS;
+    const capexThisYear = sumRange(monthlyCapex, (year - 1) * MONTHS, year * MONTHS);
+    cumulativeCapex += capexThisYear;
+
+    const energyCost = energyMwh * 1000 * e.tariffUsdPerKwh * escTariff;
+    const passThroughRevenue = energyCost * (k.powerPassThroughPct / 100);
+    const revenue = coloRevenue + passThroughRevenue;
+
+    const fixedOpex = o.fixedOpexUsdPerMwYear * onlineMw * escOpex;
+    const maintenance = cumulativeCapex * (o.maintenancePctOfCapex / 100);
+    const insurance = cumulativeCapex * (o.insurancePctOfCapex / 100);
+    const water = e.waterUsdPerMwYear * onlineMw * escOpex;
+    // tonnes CO2e = MWh x kg/kWh (1000 kWh/MWh cancels 1000 kg/tonne)
+    const carbonCost = energyMwh * e.gridIntensityKgPerKwh * e.carbonPriceUsdPerTon;
+    const sga = revenue * (o.sgaPctOfRevenue / 100);
+    const opexTotal =
+      energyCost + fixedOpex + maintenance + insurance + water + carbonCost + sga;
+    const ebitda = revenue - opexTotal;
+
+    const depreciation =
+      straightLineCharge(shellAdditions, f.shellDepreciationYears, year) +
+      straightLineCharge(meAdditions, f.meDepreciationYears, year);
+
+    // Debt: drawn pro-rata with capex, interest capitalised until the final COD,
+    // then amortised as a level annuity over the tenor.
+    const debtDrawn = gearing * capexThisYear;
+    debtBalance += debtDrawn;
+    debtFunded += debtDrawn;
+
+    let interest = 0;
+    let principal = 0;
+    let debtService = 0;
+    if (year > codYear && debtBalance > 0.01 && repaymentYearsLeft > 0) {
+      interest = debtBalance * rate;
+      principal = Math.min(debtBalance, Math.max(0, scheduledService - interest));
+      debtService = interest + principal;
+      debtBalance -= principal;
+      repaymentYearsLeft -= 1;
+    }
+
+    const ebt = ebitda - depreciation - interest;
+    let taxable = ebt;
+    if (taxable < 0) {
+      lossCarryForward += -taxable;
+      taxable = 0;
+    } else if (lossCarryForward > 0) {
+      const used = Math.min(lossCarryForward, taxable);
+      taxable -= used;
+      lossCarryForward -= used;
+    }
+    const tax = taxable * (f.taxRatePct / 100);
+
+    const sustainingCapex = revenue * (o.sustainingCapexPctOfRevenue / 100);
+    const cfads = ebitda - tax - sustainingCapex;
+    const dscr = debtService > 0 ? cfads / debtService : null;
+
+    const equityInjection = capexThisYear - debtDrawn;
+    equityFunded += equityInjection;
+
+    const unleveredTax = Math.max(0, ebitda - depreciation) * (f.taxRatePct / 100);
+
+    periods.push({
+      year,
+      onlineMw,
+      contractedMw,
+      occupancyPct: onlineMw > 0 ? (contractedMw / onlineMw) * 100 : 0,
+      capex: capexThisYear,
+      cumulativeCapex,
+      energyMwh,
+      coloRevenue,
+      passThroughRevenue,
+      revenue,
+      energyCost,
+      fixedOpex,
+      maintenance,
+      insurance,
+      water,
+      carbonCost,
+      sga,
+      opexTotal,
+      ebitda,
+      ebitdaMarginPct: revenue > 0 ? (ebitda / revenue) * 100 : 0,
+      depreciation,
+      debtDrawn,
+      debtBalance,
+      interest,
+      principal,
+      debtService,
+      ebt,
+      tax,
+      sustainingCapex,
+      cfads,
+      dscr,
+      equityInjection,
+      // Phases delivered before the final COD generate cash while later phases
+      // are still under construction, so operating cash counts in every year.
+      equityCashFlow: -equityInjection + cfads - debtService,
+      projectCashFlow: -capexThisYear + ebitda - unleveredTax - sustainingCapex,
+    });
+  }
+
+  // Exit
+  const exitYear = clamp(Math.round(f.exitYear), 0, horizon);
+  let exitEnterpriseValue = 0;
+  let exitEquityValue = 0;
+  if (exitYear >= 1) {
+    const p = periods[exitYear - 1];
+    exitEnterpriseValue = p.ebitda * f.exitEbitdaMultiple;
+    exitEquityValue = exitEnterpriseValue - p.debtBalance;
+  }
+
+  const stabilised = findStabilisedYear(periods, t.itLoadMw * targetOccupancy);
+  const equityFlows = buildFlows(periods, 'equityCashFlow', exitYear, exitEquityValue);
+  const projectFlows = buildFlows(periods, 'projectCashFlow', exitYear, exitEnterpriseValue);
+
+  const dscrValues = periods
+    .map((p) => p.dscr)
+    .filter((d): d is number => d !== null && Number.isFinite(d));
+
+  const discount = f.discountRatePct / 100;
+  const npvCost = periods.reduce(
+    (acc, p, i) =>
+      acc +
+      (p.capex + p.opexTotal - p.passThroughRevenue + p.sustainingCapex) /
+        Math.pow(1 + discount, i + 1),
+    0,
+  );
+  const npvKwMonths = periods.reduce(
+    (acc, p, i) => acc + (p.contractedMw * 1000 * MONTHS) / Math.pow(1 + discount, i + 1),
+    0,
+  );
+  const npvColoRevenue = periods.reduce(
+    (acc, p, i) => acc + p.coloRevenue / Math.pow(1 + discount, i + 1),
+    0,
+  );
+
+  const stabilisedPeriod = periods[stabilised - 1];
+  const equityIrrPct = irr(equityFlows);
+  const projectIrrPct = irr(projectFlows);
+  const equityReturned = equityFlows.reduce((a, v) => a + Math.max(0, v), 0);
+
+  return {
+    architecture,
+    capex,
+    periods,
+    equityFunded,
+    debtFunded,
+    stabilisedYear: stabilised,
+    stabilisedRevenue: stabilisedPeriod?.revenue ?? 0,
+    stabilisedEbitda: stabilisedPeriod?.ebitda ?? 0,
+    stabilisedEbitdaMarginPct: stabilisedPeriod?.ebitdaMarginPct ?? 0,
+    projectIrrPct: projectIrrPct === null ? null : projectIrrPct * 100,
+    equityIrrPct: equityIrrPct === null ? null : equityIrrPct * 100,
+    projectNpv: npv(discount, [0, ...projectFlows.slice(1)]),
+    minDscr: dscrValues.length ? Math.min(...dscrValues) : null,
+    avgDscr: dscrValues.length
+      ? dscrValues.reduce((a, b) => a + b, 0) / dscrValues.length
+      : null,
+    equityPaybackYears: paybackYears(equityFlows),
+    equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
+    exitEnterpriseValue,
+    exitEquityValue,
+    levelisedCostUsdPerKwMonth: npvKwMonths > 0 ? npvCost / npvKwMonths : 0,
+    levelisedRevenueUsdPerKwMonth: npvKwMonths > 0 ? npvColoRevenue / npvKwMonths : 0,
+    blendedEnergyCostUsdPerKwh:
+      stabilisedPeriod && stabilisedPeriod.energyMwh > 0
+        ? stabilisedPeriod.energyCost / (stabilisedPeriod.energyMwh * 1000)
+        : 0,
+    revenuePerMwIt: t.itLoadMw > 0 ? (stabilisedPeriod?.revenue ?? 0) / t.itLoadMw : 0,
+  };
+}
+
+function sumRange(values: readonly number[], from: number, to: number): number {
+  let total = 0;
+  for (let i = from; i < to; i += 1) total += values[i] ?? 0;
+  return total;
+}
+
+/** Cash-flow vector indexed by year, with index 0 reserved for financial close. */
+function buildFlows(
+  periods: readonly PeriodResult[],
+  key: 'equityCashFlow' | 'projectCashFlow',
+  exitYear: number,
+  exitValue: number,
+): number[] {
+  const flows = [0, ...periods.map((p) => p[key])];
+  if (exitYear >= 1 && exitYear < flows.length) {
+    flows[exitYear] += exitValue;
+    return flows.slice(0, exitYear + 1);
+  }
+  return flows;
+}
+
+function findStabilisedYear(periods: readonly PeriodResult[], targetMw: number): number {
+  const threshold = targetMw * 0.985;
+  const found = periods.find((p) => p.contractedMw >= threshold);
+  return found ? found.year : periods.length;
+}

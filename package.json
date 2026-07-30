@@ -1,0 +1,29 @@
+{
+  "name": "data-center-finance-agent",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Engineering-led data center project finance modelling. Configure architecture, cost basis, energy and financing; export a live nine-sheet Excel model.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "jszip": "^3.10.1",
+    "typescript": "^5.7.0",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.0"
+  }
+}

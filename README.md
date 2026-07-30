@@ -1,0 +1,134 @@
+# data-center-finance-agent
+
+Engineering-led project finance modelling for data center builds. Configure the technical
+architecture, regional cost basis, energy profile and financing structure, then generate a
+**nine-sheet Excel model whose every schedule is a live formula** reading from one input sheet.
+
+Runs entirely in the browser. No backend, no account, no telemetry: assumptions are held in
+`localStorage` and the workbook is written on your machine.
+
+## Quick start
+
+```bash
+npm install
+npm run dev
+```
+
+| Command | Does |
+| --- | --- |
+| `npm run dev` | Vite dev server on <http://localhost:5173> |
+| `npm test` | Engine and workbook test suite (Vitest) |
+| `npm run typecheck` | `tsc --noEmit` in strict mode |
+| `npm run build` | Typecheck, then production build to `dist/` |
+| `npm run preview` | Serve the production build locally |
+
+## What it models
+
+Five stages, each feeding the next:
+
+1. **Architecture** — IT load, PUE, electrical redundancy, rack density, cooling topology,
+   utilisation and the phased delivery programme. A design review flags combinations that are not
+   physically deliverable (density above the cooling ceiling, PUE below the topology floor, PUE
+   outside the regional climate band) before any money is priced.
+2. **Cost basis** — direct cost per MW seeded from region × cooling topology × redundancy, then
+   overridable line by line. Soft cost, contingency, land, interest during construction and the
+   arrangement fee build up to total funded cost.
+3. **Assumptions** — pricing and lease-up, the energy and operating cost stack, and the debt
+   package: gearing, rate, tenor, fee, DSCR covenant, tax, depreciation lives, discount rate and
+   the exit.
+4. **Review** — project and equity IRR, NPV, DSCR, payback, MOIC, levelised economics, plus eleven
+   engineering and credit checks.
+5. **Excel model** — the workbook.
+
+### Engineering derivations
+
+Facility load at design PUE, UPS and standby generation sized on the redundancy factor,
+transformer capacity at 0.95 pf, heat rejection in refrigeration tons, rack count, white space and
+gross building area from the topology's deliverable power density, WUE-driven water draw, annual
+energy and scope 2 emissions.
+
+### Financial mechanics
+
+- **Capacity delivery** is phase-by-phase from each phase's COD month; **lease-up** ramps
+  contracted capacity to stabilised occupancy net of churn.
+- **Revenue** is contracted kW-months × the escalated price, plus the recharged share of energy
+  cost.
+- **Interest during construction** is solved in closed form — `T = B / (1 − g·(r·y + fee))` — and
+  capitalised into funded cost, then drawn pro-rata. It is never charged twice.
+- **Debt** is sized on funded cost rather than on a DSCR target. That is a deliberate choice: it
+  keeps the generated workbook free of circular references, so Excel needs no iterative
+  calculation.
+- **Tax** carries losses forward; depreciation runs straight-line on separate shell and M&E
+  vintages from the year each phase is placed in service.
+- **CFADS** is struck after cash tax and sustaining capex; DSCR is CFADS over debt service.
+- **IRR** is found by bisection on NPV over `[-0.95, 10]`, returning `null` when no real rate
+  exists — a bracketed method that always converges beats Newton-Raphson on a cash-flow shape with
+  a long construction outflow, a ramp and a terminal exit.
+- **Levelised cost and levelised revenue** are both struck as NPV over NPV of contracted
+  kW-months, so they compare like for like on timing and escalation. Neither includes exit
+  proceeds: the check exists to show whether the asset pays for itself out of operations.
+
+## The workbook
+
+| Sheet | Contents |
+| --- | --- |
+| Cover | Headline metrics, the checks as evaluated at generation, and how the model recalculates |
+| Inputs | Every assumption, with units and engineering notes — **the only hard-coded sheet** |
+| CAPEX | Cost basis, funded cost, IDC, drawdown profile, depreciable pools |
+| Revenue | Phase COD dates, delivered and contracted capacity, lease-up, contracted income |
+| Energy | PUE, consumption, tariff, recharge, emissions, water |
+| OPEX | Energy, staff, maintenance, insurance, water, carbon, overhead |
+| Debt | Facility sizing and annuity amortisation |
+| Cashflow | EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow |
+| Returns | Exit, IRR, NPV, cover ratios, levelised cost |
+
+Prices, tariffs, escalations, the cost basis, gearing, rate, tenor, tax, exit year and exit
+multiple all recalculate live in Excel. Three things are fixed at generation because they change
+the *shape* of the grid rather than a number, and the Cover sheet says so explicitly:
+
+1. the number of phase rows,
+2. the column count implied by the model horizon,
+3. the average drawdown period behind interest during construction.
+
+Change any of those in the app and export again.
+
+## Verification
+
+`npm test` runs 78 tests:
+
+- **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
+  `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
+  straight-line depreciation recovering exactly the amount placed in service, interpolated payback.
+- **Ramp parity** — the closed-form lease-up sum used in the Excel formula is checked against the
+  month-by-month sum the engine walks, across 7 lease-up periods × 61 COD months × 8 years.
+- **Model identities** — funded cost closes (base + IDC + fee = total), capex sums to funded cost
+  across the drawdown, debt + equity = funded cost, the facility amortises to zero inside the
+  tenor, contracted capacity never exceeds delivered capacity, revenue ties to contracted
+  kW-months, energy ties to capacity × utilisation × PUE, EBITDA reconciles to the opex build,
+  DSCR is CFADS / debt service, depreciation never over-recovers the pools.
+- **Directional sensitivities** — price up moves equity IRR up, capex up moves it down, a later
+  exit raises exit value.
+- **Workbook** — the file is written, reloaded, and every headline row's cached value is compared
+  against the engine year by year; formula wiring is asserted (capex reads `Inputs!$B$18`,
+  depreciation is a `SUMPRODUCT` over the additions schedule, returns use live `IRR`/`NPV`, the
+  in-workbook funded-cost check evaluates to zero); no formula points at row 0, `undefined` or
+  `NaN`; the raw `xlsx` payload is checked for `fullCalcOnLoad="1"` and for cached zeros.
+
+## Deployment
+
+`.github/workflows/deploy.yml` builds and publishes `dist/` to GitHub Pages on every push to
+`main`. Enable it once under **Settings → Pages → Source → GitHub Actions**. `vite.config.ts` uses
+a relative `base`, so the same build works from a domain root, a Pages project path, or the local
+file system.
+
+## Stack
+
+React 19 · TypeScript (strict) · Vite 7 · ExcelJS · Vitest. ExcelJS is a lazy chunk, fetched only
+when a workbook is actually requested.
+
+## Not a substitute for advice
+
+The reference data — regional cost indices, tariffs, carbon intensities, achievable pricing, PUE
+bands, capex benchmarks — is a defensible starting point for structuring, not a market data feed.
+Every number is visible and editable, and the model states its assumptions rather than hiding
+them. Outputs are a modelling exercise, not investment advice.

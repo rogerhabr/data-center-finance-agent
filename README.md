@@ -132,3 +132,21 @@ The reference data — regional cost indices, tariffs, carbon intensities, achie
 bands, capex benchmarks — is a defensible starting point for structuring, not a market data feed.
 Every number is visible and editable, and the model states its assumptions rather than hiding
 them. Outputs are a modelling exercise, not investment advice.
+
+## Subagents
+
+Five project-scoped agents live in [`.claude/agents/`](.claude/agents) and travel with a clone. Each
+exists because it needs either an isolated context sweep or a specialist toolset — not to wrap work the
+main session already does well.
+
+| Agent | Owns | When |
+| --- | --- | --- |
+| `model-auditor` | `src/engine` correctness | After engine math changes, or when a number looks wrong. Hunts unit slips, double counting, period misalignment; reports and writes failing tests, never fixes. |
+| `formula-parity` | the `src/engine` ↔ `src/excel` seam | After any engine or workbook change. The same maths exists twice; cached values hide a wrong formula until a user recalculates. |
+| `benchmark-researcher` | `src/engine/reference.ts` market data | Adding a region, or when the shipped tariffs/indices/pricing are stale. One citation per changed value or the value stands. |
+| `scenario-runner` | sensitivity and stress grids | Downside cases, break-evens, "what breaks this first". Bisects to covenant breach and ranks fragility. |
+| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all five stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
+
+Invoke by name (`use model-auditor to …`) or let them trigger from their descriptions. `model-auditor`
+and `formula-parity` are the two that pay for themselves repeatedly — they guard the two places where
+this repo can be quietly wrong.

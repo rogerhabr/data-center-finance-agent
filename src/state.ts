@@ -38,6 +38,16 @@ export function loadInputs(): ModelInputs {
   }
 }
 
+/** True when this browser holds a saved case from an earlier session. */
+export function hasSavedCase(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function saveInputs(inputs: ModelInputs): void {
   if (typeof localStorage === 'undefined') return;
   try {

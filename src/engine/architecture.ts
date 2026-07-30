@@ -9,7 +9,10 @@ const WHITE_SPACE_RATIO = 0.55;
 const POWER_FACTOR = 0.95;
 const HOURS_PER_YEAR = 8760;
 
-export function deriveArchitecture(t: TechnicalInputs): Architecture {
+export function deriveArchitecture(
+  t: TechnicalInputs,
+  gridIntensityKgPerKwh: number,
+): Architecture {
   const cooling = COOLING[t.coolingType];
   const redundancy = REDUNDANCY[t.redundancy];
 
@@ -33,23 +36,10 @@ export function deriveArchitecture(t: TechnicalInputs): Architecture {
     wueLitresPerKwh: cooling.wueLitresPerKwh,
     waterM3PerYear: (itEnergyMwh * 1000 * cooling.wueLitresPerKwh) / 1000,
     annualEnergyMwh,
-    annualCo2Tonnes: annualEnergyMwh * 1, // placeholder, replaced below
+    // tonnes CO2e = MWh x kg/kWh: the 1000 kWh/MWh cancels the 1000 kg/tonne.
+    annualCo2Tonnes: annualEnergyMwh * gridIntensityKgPerKwh,
     tierEquivalent: redundancy.tier,
     finalCodMonth: t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths,
-  };
-}
-
-/**
- * CO2 depends on the energy inputs rather than the technical sheet, so the
- * architecture block is completed once the grid intensity is known.
- */
-export function withEmissions(
-  architecture: Architecture,
-  gridIntensityKgPerKwh: number,
-): Architecture {
-  return {
-    ...architecture,
-    annualCo2Tonnes: architecture.annualEnergyMwh * gridIntensityKgPerKwh,
   };
 }
 

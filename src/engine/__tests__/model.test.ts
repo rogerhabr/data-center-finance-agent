@@ -273,3 +273,23 @@ describe('horizon handling', () => {
     expect(single.architecture.finalCodMonth).toBe(base.technical.constructionMonths);
   });
 });
+
+describe('emissions', () => {
+  it('converts MWh and grid intensity to tonnes without a unit slip', () => {
+    const r = runModel(clone((i) => (i.energy.gridIntensityKgPerKwh = 0.5)));
+    // 1 MWh x 0.5 kg/kWh = 500 kg = 0.5 t, so tonnes = MWh x intensity.
+    expect(r.architecture.annualCo2Tonnes).toBeCloseTo(r.architecture.annualEnergyMwh * 0.5, 6);
+  });
+
+  it('prices carbon off the same tonnage the architecture reports', () => {
+    const r = runModel(
+      clone((i) => {
+        i.energy.carbonPriceUsdPerTon = 100;
+        i.energy.gridIntensityKgPerKwh = 0.42;
+      }),
+    );
+    for (const p of r.periods) {
+      expect(p.carbonCost).toBeCloseTo(p.energyMwh * 0.42 * 100, 4);
+    }
+  });
+});

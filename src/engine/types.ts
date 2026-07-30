@@ -224,7 +224,6 @@ export interface ModelResults {
   /** NPV of colocation revenue on the same basis. Excludes exit proceeds. */
   levelisedRevenueUsdPerKwMonth: number;
   blendedEnergyCostUsdPerKwh: number;
-  revenuePerMwIt: number;
 }
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';

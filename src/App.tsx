@@ -14,6 +14,7 @@ import type { Patch } from './stages/types';
 import {
   STAGES,
   clearInputs,
+  hasSavedCase,
   inputCount,
   loadInputs,
   reseedFromReference,
@@ -60,10 +61,7 @@ export default function App() {
   const [entered, setEntered] = useState(false);
   const [stage, setStage] = useState<Stage>('architecture');
   const [inputs, setInputs] = useState<ModelInputs>(loadInputs);
-  const [hasSavedCase] = useState(() => {
-    if (typeof localStorage === 'undefined') return false;
-    return localStorage.getItem('dcfa.inputs.v1') !== null;
-  });
+  const [savedCase] = useState(hasSavedCase);
 
   useEffect(() => {
     saveInputs(inputs);
@@ -80,7 +78,7 @@ export default function App() {
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
 
   if (!entered) {
-    return <Landing hasSavedCase={hasSavedCase} onOpen={() => setEntered(true)} />;
+    return <Landing hasSavedCase={savedCase} onOpen={() => setEntered(true)} />;
   }
 
   const copy = STAGE_COPY[stage];

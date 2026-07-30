@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
+import { monthsOnlineInYear } from '../engine/finance';
 import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, yearCol } from './cells';
@@ -963,8 +964,7 @@ function sumRows(rows: readonly number[], year: number): string {
 function phaseOnlineMw(inputs: ModelInputs, phase: number, year: number): number {
   const t = inputs.technical;
   const cod = t.constructionMonths + (phase - 1) * t.phaseSpacingMonths;
-  const months = Math.max(0, Math.min(12, year * 12 - cod));
-  return (months / 12) * (t.itLoadMw / t.phases);
+  return (monthsOnlineInYear(cod, year) / 12) * (t.itLoadMw / t.phases);
 }
 
 function phaseContractedMw(inputs: ModelInputs, phase: number, year: number): number {

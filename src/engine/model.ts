@@ -1,4 +1,4 @@
-import { deriveArchitecture, withEmissions } from './architecture';
+import { deriveArchitecture } from './architecture';
 import {
   annuityPayment,
   clamp,
@@ -103,7 +103,7 @@ function monthlySpendProfile(inputs: ModelInputs, baseCost: number): number[] {
 
 export function runModel(inputs: ModelInputs): ModelResults {
   const { technical: t, commercial: k, energy: e, opex: o, finance: f } = inputs;
-  const architecture = withEmissions(deriveArchitecture(t), e.gridIntensityKgPerKwh);
+  const architecture = deriveArchitecture(t, e.gridIntensityKgPerKwh);
   const capex = buildCapex(inputs);
 
   const horizon = Math.max(1, Math.round(t.horizonYears));
@@ -348,7 +348,6 @@ export function runModel(inputs: ModelInputs): ModelResults {
       stabilisedPeriod && stabilisedPeriod.energyMwh > 0
         ? stabilisedPeriod.energyCost / (stabilisedPeriod.energyMwh * 1000)
         : 0,
-    revenuePerMwIt: t.itLoadMw > 0 ? (stabilisedPeriod?.revenue ?? 0) / t.itLoadMw : 0,
   };
 }
 

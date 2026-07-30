@@ -1191,3 +1191,91 @@ i {
     display: none;
   }
 }
+
+/* ------------------------------------------------------- attached deal analysis */
+
+.dealSection {
+  border-color: #4a6b8c;
+}
+
+.dealSection h2 {
+  color: #a9d4f0;
+  background: #10283a;
+}
+
+.dealBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.dealMarking {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #f6b3b1;
+  background: #321c22;
+  border-left: 3px solid var(--coral);
+}
+
+.dealRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.dealRow b {
+  display: block;
+  font-size: 13px;
+}
+
+.dealRow small {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+
+.dealVariants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dealAttached {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #bfeadd;
+  background: #102c27;
+  border-left: 4px solid var(--mint);
+}
+
+.dealExportNote {
+  margin-top: 10px !important;
+  padding-left: 12px;
+  border-left: 2px solid #4a6b8c;
+}
+
+.dealChip {
+  color: #a9d4f0 !important;
+  border-color: #4a6b8c !important;
+}
+
+@media (max-width: 760px) {
+  .dealRow,
+  .dealAttached {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

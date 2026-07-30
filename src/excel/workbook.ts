@@ -1,9 +1,11 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
+import type { DealAnalysis } from '../deals/types';
 import { monthsOnlineInYear } from '../engine/finance';
 import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, yearCol } from './cells';
+import { buildDealSheet } from './dealSheet';
 import { SHEET_NAMES } from './sheets';
 
 const HEADER_ROW = 4;
@@ -165,6 +167,11 @@ export function buildWorkbook(
   results: ModelResults,
   checks: readonly CheckResult[],
   meta: WorkbookMeta = { generatedAt: new Date(), appVersion: '1.0.0' },
+  /**
+   * Optional attached deal analysis. When present it is written to a tenth sheet
+   * after the nine model sheets; the nine are unchanged either way.
+   */
+  deal?: DealAnalysis,
 ): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'data-center-finance-agent';
@@ -943,6 +950,11 @@ export function buildWorkbook(
     results.levelisedCostUsdPerKwMonth,
     { fmt: FMT.usd2, note: 'NPV of capex and retained opex over NPV of contracted kW-months.' },
   );
+
+  // ------------------------------------------------------- Deal analysis (opt)
+  if (deal) {
+    buildDealSheet(wb.addWorksheet('Deal Analysis'), deal, results);
+  }
 
   // -------------------------------------------------------------------- Cover
   buildCoverSheet(sheets.Cover, inputs, results, checks, meta, {

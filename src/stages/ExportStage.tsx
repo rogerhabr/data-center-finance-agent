@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { DealAnalysis } from '../deals/types';
 import { SHEET_DESCRIPTIONS, SHEET_NAMES } from '../excel/sheets';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
 import { bytes, usd } from '../format';
@@ -8,6 +9,7 @@ interface Props {
   results: ModelResults;
   checks: readonly CheckResult[];
   appVersion: string;
+  deal?: DealAnalysis;
 }
 
 interface Delivered {
@@ -17,7 +19,8 @@ interface Delivered {
 }
 
 
-export function ExportStage({ inputs, results, checks, appVersion }: Props) {
+export function ExportStage({ inputs, results, checks, appVersion, deal }: Props) {
+  const sheetCount = SHEET_NAMES.length + (deal ? 1 : 0);
   const [busy, setBusy] = useState(false);
   const [delivered, setDelivered] = useState<Delivered | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +35,7 @@ export function ExportStage({ inputs, results, checks, appVersion }: Props) {
         '../excel/workbook'
       );
       const at = new Date();
-      const wb = buildWorkbook(inputs, results, checks, { generatedAt: at, appVersion });
+      const wb = buildWorkbook(inputs, results, checks, { generatedAt: at, appVersion }, deal);
       const blob = await workbookToBlob(wb);
       const fileName = workbookFileName(inputs, at);
 
@@ -59,7 +62,7 @@ export function ExportStage({ inputs, results, checks, appVersion }: Props) {
       <div className="reviewSummary">
         <div>
           <span>WORKBOOK</span>
-          <b>{SHEET_NAMES.length} linked sheets</b>
+          <b>{sheetCount} linked sheets</b>
         </div>
         <div>
           <span>YEARS MODELLED</span>
@@ -91,7 +94,11 @@ export function ExportStage({ inputs, results, checks, appVersion }: Props) {
 
       <div className="downloadPanel">
         <div>
-          <h2>Generate the nine-sheet Excel model</h2>
+          <h2>
+            {deal
+              ? 'Generate the ten-sheet Excel model'
+              : 'Generate the nine-sheet Excel model'}
+          </h2>
           <p>
             Every schedule is written as a live formula reading from the Inputs sheet, so the
             workbook keeps working after you change an assumption in Excel. Debt is sized on funded
@@ -100,6 +107,15 @@ export function ExportStage({ inputs, results, checks, appVersion }: Props) {
             of the grid rather than a number: the phase row count, the column count from the model
             horizon, and the average drawdown period behind interest during construction.
           </p>
+          {deal ? (
+            <p className="dealExportNote">
+              A tenth sheet carries the attached <b>{deal.label}</b> analysis: the source
+              document&rsquo;s assumptions, outputs and sensitivity grids, this model&rsquo;s answer
+              for the same case, and the methodology differences between them. Those figures are
+              transcribed and fixed at generation — they do not recalculate. The exported file
+              inherits the source document&rsquo;s marking: <b>{deal.classification}</b>.
+            </p>
+          ) : null}
         </div>
         <button type="button" className="actionPrimary excelDownload" onClick={generate} disabled={busy}>
           {busy ? 'Building workbook…' : 'Download .xlsx'}
@@ -108,7 +124,7 @@ export function ExportStage({ inputs, results, checks, appVersion }: Props) {
 
       {delivered ? (
         <div className="successPanel">
-          <b>{delivered.fileName}</b> generated — {bytes(delivered.size)}, {SHEET_NAMES.length}{' '}
+          <b>{delivered.fileName}</b> generated — {bytes(delivered.size)}, {sheetCount}{' '}
           sheets, {results.periods.length} modelled years. Excel will recalculate the whole workbook
           when it opens.
         </div>
@@ -131,6 +147,7 @@ export function ExportStage({ inputs, results, checks, appVersion }: Props) {
         {SHEET_NAMES.map((name) => (
           <span key={name}>{name.toUpperCase()}</span>
         ))}
+        {deal ? <span className="dealChip">DEAL ANALYSIS</span> : null}
       </div>
     </>
   );

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DealPicker } from './components/DealPicker';
 import { Landing } from './components/Landing';
+import { availableDeals } from './deals';
+import type { DealAnalysis } from './deals/types';
 import { runChecks } from './engine/checks';
 import { defaultInputs } from './engine/defaults';
 import { runModel } from './engine/model';
@@ -62,6 +65,9 @@ export default function App() {
   const [stage, setStage] = useState<Stage>('architecture');
   const [inputs, setInputs] = useState<ModelInputs>(loadInputs);
   const [savedCase] = useState(hasSavedCase);
+  const [attachedDealId, setAttachedDealId] = useState<string | null>(null);
+  const deals = availableDeals();
+  const attachedDeal = deals.find((deal) => deal.id === attachedDealId);
 
   useEffect(() => {
     saveInputs(inputs);
@@ -123,6 +129,17 @@ export default function App() {
         </div>
 
         {stage === 'architecture' ? (
+          <DealPicker
+            deals={deals}
+            attachedDealId={attachedDealId}
+            onLoad={(deal: DealAnalysis, dealInputs) => {
+              setInputs(dealInputs);
+              setAttachedDealId(deal.id);
+            }}
+            onDetach={() => setAttachedDealId(null)}
+          />
+        ) : null}
+        {stage === 'architecture' ? (
           <ArchitectureStage
             inputs={inputs}
             architecture={results.architecture}
@@ -145,6 +162,7 @@ export default function App() {
             results={results}
             checks={checks}
             appVersion={APP_VERSION}
+            deal={attachedDeal}
           />
         ) : null}
 
@@ -176,6 +194,7 @@ export default function App() {
             onClick={() => {
               clearInputs();
               setInputs(defaultInputs(inputs.technical.region));
+              setAttachedDealId(null);
               setStage('architecture');
             }}
           >

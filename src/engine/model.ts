@@ -331,6 +331,10 @@ export function runModel(inputs: ModelInputs): ModelResults {
     stabilisedRevenue: stabilisedPeriod?.revenue ?? 0,
     stabilisedEbitda: stabilisedPeriod?.ebitda ?? 0,
     stabilisedEbitdaMarginPct: stabilisedPeriod?.ebitdaMarginPct ?? 0,
+    developmentYieldPct:
+      capex.total > 0 ? ((stabilisedPeriod?.ebitda ?? 0) / capex.total) * 100 : 0,
+    buildMultiple:
+      stabilisedPeriod && stabilisedPeriod.ebitda > 0 ? capex.total / stabilisedPeriod.ebitda : null,
     projectIrrPct: projectIrrPct === null ? null : projectIrrPct * 100,
     equityIrrPct: equityIrrPct === null ? null : equityIrrPct * 100,
     projectNpv: npv(discount, [0, ...projectFlows.slice(1)]),

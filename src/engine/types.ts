@@ -210,6 +210,10 @@ export interface ModelResults {
   stabilisedRevenue: number;
   stabilisedEbitda: number;
   stabilisedEbitdaMarginPct: number;
+  /** Stabilised EBITDA over total funded cost. The development yield. */
+  developmentYieldPct: number;
+  /** Total funded cost over stabilised EBITDA. The build multiple. */
+  buildMultiple: number | null;
   projectIrrPct: number | null;
   equityIrrPct: number | null;
   projectNpv: number;

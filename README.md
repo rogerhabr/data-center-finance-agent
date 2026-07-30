@@ -94,7 +94,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 78 tests:
+`npm test` runs 80 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage

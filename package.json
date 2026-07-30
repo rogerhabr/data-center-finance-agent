@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:artifact": "vite build --config vite.artifact.config.ts && node scripts/inline-artifact.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

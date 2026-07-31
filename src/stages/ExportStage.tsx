@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { DealAnalysis } from '../deals/types';
+import type { SensitivityRequest } from '../engine/sensitivity';
 import { SHEET_DESCRIPTIONS, SHEET_NAMES } from '../excel/sheets';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
 import { bytes, usd } from '../format';
@@ -10,6 +11,7 @@ interface Props {
   checks: readonly CheckResult[];
   appVersion: string;
   deal?: DealAnalysis;
+  sensitivity?: SensitivityRequest;
 }
 
 interface Delivered {
@@ -19,7 +21,7 @@ interface Delivered {
 }
 
 
-export function ExportStage({ inputs, results, checks, appVersion, deal }: Props) {
+export function ExportStage({ inputs, results, checks, appVersion, deal, sensitivity }: Props) {
   const sheetCount = SHEET_NAMES.length + (deal ? 1 : 0);
   const [busy, setBusy] = useState(false);
   const [delivered, setDelivered] = useState<Delivered | null>(null);
@@ -35,7 +37,14 @@ export function ExportStage({ inputs, results, checks, appVersion, deal }: Props
         '../excel/workbook'
       );
       const at = new Date();
-      const wb = buildWorkbook(inputs, results, checks, { generatedAt: at, appVersion }, deal);
+      const wb = buildWorkbook(
+        inputs,
+        results,
+        checks,
+        { generatedAt: at, appVersion },
+        deal,
+        sensitivity ? [sensitivity] : [],
+      );
       const blob = await workbookToBlob(wb);
       const fileName = workbookFileName(inputs, at);
 
@@ -95,9 +104,7 @@ export function ExportStage({ inputs, results, checks, appVersion, deal }: Props
       <div className="downloadPanel">
         <div>
           <h2>
-            {deal
-              ? 'Generate the ten-sheet Excel model'
-              : 'Generate the nine-sheet Excel model'}
+            {`Generate the ${sheetCount === 10 ? 'ten' : 'eleven'}-sheet Excel model`}
           </h2>
           <p>
             Every schedule is written as a live formula reading from the Inputs sheet, so the

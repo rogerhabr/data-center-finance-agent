@@ -171,11 +171,7 @@ function writeComparison(
   setRow: (next: number) => void,
 ): void {
   let row = getRow();
-  const withExit = runModel(variant.inputs);
-  const withoutExit = runModel({
-    ...variant.inputs,
-    finance: { ...variant.inputs.finance, exitYear: 0 },
-  });
+  const model = runModel(variant.inputs);
 
   const header = ['Metric', 'Source', 'This model', 'Difference'];
   header.forEach((label, i) => {
@@ -192,40 +188,40 @@ function writeComparison(
   };
 
   const rows: Array<[string, number | null, number | null, string]> = [
-    ['Run-rate revenue', sourceValue('Run-rate revenue'), withExit.stabilisedRevenue, FMT.usd],
-    ['Run-rate EBITDA', sourceValue('Run-rate EBITDA'), withExit.stabilisedEbitda, FMT.usd],
+    ['Run-rate revenue', sourceValue('Run-rate revenue'), model.stabilisedRevenue, FMT.usd],
+    ['Run-rate EBITDA', sourceValue('Run-rate EBITDA'), model.stabilisedEbitda, FMT.usd],
     [
       'Average EBITDA margin',
       sourceValue('Average EBITDA margin'),
-      withExit.stabilisedEbitdaMarginPct,
+      model.stabilisedEbitdaMarginPct,
       '0.0"%"',
     ],
-    ['Development yield', sourceValue('Development yield'), withExit.developmentYieldPct, '0.0"%"'],
-    ['Build multiple', sourceValue('Build multiple'), withExit.buildMultiple, '0.0"x"'],
-    ['Project debt', sourceValue('Project debt'), withExit.debtFunded, FMT.usd],
-    ['JVCo equity', sourceValue('JVCo equity'), withExit.equityFunded, FMT.usd],
+    ['Development yield', sourceValue('Development yield'), model.developmentYieldPct, '0.0"%"'],
+    ['Build multiple', sourceValue('Build multiple'), model.buildMultiple, '0.0"x"'],
+    ['Project debt', sourceValue('Project debt'), model.debtFunded, FMT.usd],
+    ['JVCo equity', sourceValue('JVCo equity'), model.equityFunded, FMT.usd],
     [
       'Unlevered IRR (without TV)',
       sourceValue('Unlevered IRR (without TV)'),
-      withoutExit.projectIrrPct,
+      model.projectIrrNoTvPct,
       '0.0"%"',
     ],
     [
       'Unlevered IRR (with TV)',
       sourceValue('Unlevered IRR (with TV)'),
-      withExit.projectIrrPct,
+      model.projectIrrWithTvPct,
       '0.0"%"',
     ],
     [
       'Levered IRR (without TV)',
       sourceValue('Levered IRR (without TV)'),
-      withoutExit.equityIrrPct,
+      model.equityIrrNoTvPct,
       '0.0"%"',
     ],
     [
       'Levered IRR (with TV)',
       sourceValue('Levered IRR (with TV)'),
-      withExit.equityIrrPct,
+      model.equityIrrWithTvPct,
       '0.0"%"',
     ],
   ];

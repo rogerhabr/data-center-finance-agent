@@ -14,14 +14,29 @@ export function ReviewStage({ inputs, results, checks }: Props) {
 
   const outputs: Array<{ label: string; value: string; detail: string }> = [
     {
-      label: 'PROJECT IRR',
-      value: pct(results.projectIrrPct),
-      detail: `Unlevered, after tax, exit in year ${inputs.finance.exitYear}`,
+      label: 'UNLEVERED IRR (WITH TV)',
+      value: pct(results.projectIrrWithTvPct),
+      detail: `Exit year ${inputs.finance.exitYear} at ${ratio(inputs.finance.exitEbitdaMultiple)} EBITDA`,
     },
     {
-      label: 'EQUITY IRR',
-      value: pct(results.equityIrrPct),
+      label: 'UNLEVERED IRR (WITHOUT TV)',
+      value: pct(results.projectIrrNoTvPct),
+      detail: 'Operating cash alone, no sale proceeds',
+    },
+    {
+      label: 'LEVERED IRR (WITH TV)',
+      value: pct(results.equityIrrWithTvPct),
       detail: `${inputs.finance.gearingPct}% gearing at ${inputs.finance.interestRatePct}%`,
+    },
+    {
+      label: 'LEVERED IRR (WITHOUT TV)',
+      value: pct(results.equityIrrNoTvPct),
+      detail: 'Equity cash alone, no sale proceeds',
+    },
+    {
+      label: 'DEVELOPMENT YIELD',
+      value: pct(results.developmentYieldPct),
+      detail: `Stabilised EBITDA over funded cost · build multiple ${ratio(results.buildMultiple)}`,
     },
     {
       label: 'PROJECT NPV',
@@ -54,9 +69,14 @@ export function ReviewStage({ inputs, results, checks }: Props) {
       detail: `Per kWh at stabilisation · ${num(stabilised?.energyMwh ?? 0)} MWh`,
     },
     {
+      label: 'TERMINAL VALUE (POST TAX)',
+      value: usd(results.exitEnterpriseValuePostTax),
+      detail: `${ratio(inputs.finance.exitEbitdaMultiple)} × ${usd(results.terminalValueEbitda)} EBITDA less ${pct(inputs.finance.exitTaxRatePct)} tax`,
+    },
+    {
       label: 'EXIT EQUITY VALUE',
       value: usd(results.exitEquityValue),
-      detail: `${ratio(inputs.finance.exitEbitdaMultiple)} EBITDA less debt outstanding`,
+      detail: 'Post-tax terminal value less debt outstanding',
     },
   ];
 
@@ -78,8 +98,12 @@ export function ReviewStage({ inputs, results, checks }: Props) {
           </b>
         </div>
         <div>
-          <span>FACILITY LOAD AT DESIGN PUE</span>
-          <b>{results.architecture.facilityLoadMw.toFixed(1)} MW</b>
+          <span>LEASE TERM</span>
+          <b>
+            {inputs.commercial.leaseTermYears > 0
+              ? `${inputs.commercial.leaseTermYears} years`
+              : 'Rolling'}
+          </b>
         </div>
       </div>
 

@@ -6,6 +6,8 @@ import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, yearCol } from './cells';
 import { buildDealSheet } from './dealSheet';
+import { buildSensitivitySheet } from './sensitivitySheet';
+import type { SensitivityRequest } from '../engine/sensitivity';
 import { SHEET_NAMES } from './sheets';
 
 const HEADER_ROW = 4;
@@ -172,6 +174,8 @@ export function buildWorkbook(
    * after the nine model sheets; the nine are unchanged either way.
    */
   deal?: DealAnalysis,
+  /** Sensitivity grids to compute onto the Sensitivity sheet. */
+  sensitivities: readonly SensitivityRequest[] = [],
 ): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'data-center-finance-agent';
@@ -869,10 +873,23 @@ export function buildWorkbook(
     `IF($C$${rowExitYear}<1,0,INDEX(Debt!$C$${rowClosing}:$${last}$${rowClosing},1,$C$${rowExitYear}))`,
     inputs.finance.exitYear >= 1 ? P(inputs.finance.exitYear).debtBalance : 0,
   );
+  const rowExitTax = returns.scalar(
+    'Tax on exit proceeds',
+    'USD',
+    `MAX(0,C${rowExitEv})*${pct(IN.exitTaxRatePct)}`,
+    results.exitTaxPaid,
+  );
+  const rowExitEvPostTax = returns.scalar(
+    'Exit enterprise value, post tax',
+    'USD',
+    `C${rowExitEv}-C${rowExitTax}`,
+    results.exitEnterpriseValuePostTax,
+    { bold: true },
+  );
   const rowExitEquity = returns.scalar(
     'Exit equity value',
     'USD',
-    `C${rowExitEv}-C${rowExitDebt}`,
+    `C${rowExitEvPostTax}-C${rowExitDebt}`,
     results.exitEquityValue,
     { bold: true },
   );
@@ -883,11 +900,11 @@ export function buildWorkbook(
     'Project cash flow including exit',
     'USD',
     (y) =>
-      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEv},0))`,
+      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEvPostTax},0))`,
     (y) =>
       y > exitYear
         ? ''
-        : P(y).projectCashFlow + (y === exitYear ? results.exitEnterpriseValue : 0),
+        : P(y).projectCashFlow + (y === exitYear ? results.exitEnterpriseValuePostTax : 0),
   );
   const rowEqFlow = returns.series(
     'Equity cash flow including exit',
@@ -903,18 +920,56 @@ export function buildWorkbook(
     (y) => `IF(${yearCol(y)}${rowEqFlow}="","",SUM($C$${rowEqFlow}:${yearCol(y)}${rowEqFlow}))`,
     (y) => (y > exitYear ? '' : cumulativeEquity(results, exitYear, y)),
   );
+  // The same two series without the sale proceeds, so the workbook can state the
+  // return with and without the terminal value the way a credit committee asks
+  // for it. Both recalculate: change the exit year and all four move.
+  const rowProjFlowNoTv = returns.series(
+    'Project cash flow excluding exit',
+    'USD',
+    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf})`,
+    (y) => (y > exitYear ? '' : P(y).projectCashFlow),
+  );
+  const rowEqFlowNoTv = returns.series(
+    'Equity cash flow excluding exit',
+    'USD',
+    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf})`,
+    (y) => (y > exitYear ? '' : P(y).equityCashFlow),
+  );
+
   returns.blank();
   returns.section('HEADLINE METRICS');
   const projRange = `$C$${rowProjFlow}:$${last}$${rowProjFlow}`;
   const eqRange = `$C$${rowEqFlow}:$${last}$${rowEqFlow}`;
-  returns.scalar('Project IRR', '%', `IFERROR(IRR(${projRange})*100,"n/a")`, results.projectIrrPct ?? 0, {
-    fmt: FMT.pct1,
-    bold: true,
-  });
-  returns.scalar('Equity IRR', '%', `IFERROR(IRR(${eqRange})*100,"n/a")`, results.equityIrrPct ?? 0, {
-    fmt: FMT.pct1,
-    bold: true,
-  });
+  const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
+  const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
+  returns.scalar(
+    'Unlevered IRR (without TV)',
+    '%',
+    `IFERROR(IRR(${projRangeNoTv})*100,"n/a")`,
+    results.projectIrrNoTvPct ?? 0,
+    { fmt: FMT.pct1 },
+  );
+  returns.scalar(
+    'Unlevered IRR (with TV)',
+    '%',
+    `IFERROR(IRR(${projRange})*100,"n/a")`,
+    results.projectIrrWithTvPct ?? 0,
+    { fmt: FMT.pct1, bold: true },
+  );
+  returns.scalar(
+    'Levered IRR (without TV)',
+    '%',
+    `IFERROR(IRR(${eqRangeNoTv})*100,"n/a")`,
+    results.equityIrrNoTvPct ?? 0,
+    { fmt: FMT.pct1 },
+  );
+  returns.scalar(
+    'Levered IRR (with TV)',
+    '%',
+    `IFERROR(IRR(${eqRange})*100,"n/a")`,
+    results.equityIrrWithTvPct ?? 0,
+    { fmt: FMT.pct1, bold: true },
+  );
   returns.scalar(
     'Project NPV at the discount rate',
     'USD',
@@ -944,12 +999,29 @@ export function buildWorkbook(
     { fmt: FMT.ratio },
   );
   returns.scalar(
+    'Development yield',
+    '%',
+    `IF(CAPEX!C${rowTotal}=0,"n/a",Cashflow!${yearCol(results.stabilisedYear)}${rowEbitda}/CAPEX!C${rowTotal}*100)`,
+    results.developmentYieldPct,
+    { fmt: FMT.pct1, note: `Stabilised EBITDA (year ${results.stabilisedYear}) over total funded cost.` },
+  );
+  returns.scalar(
+    'Build multiple',
+    'x',
+    `IF(Cashflow!${yearCol(results.stabilisedYear)}${rowEbitda}<=0,"n/a",CAPEX!C${rowTotal}/Cashflow!${yearCol(results.stabilisedYear)}${rowEbitda})`,
+    results.buildMultiple ?? 0,
+    { fmt: FMT.ratio },
+  );
+  returns.scalar(
     'Levelised capacity cost',
     'USD/kW/mo',
     null,
     results.levelisedCostUsdPerKwMonth,
     { fmt: FMT.usd2, note: 'NPV of capex and retained opex over NPV of contracted kW-months.' },
   );
+
+  // -------------------------------------------------------------- Sensitivity
+  buildSensitivitySheet(sheets.Sensitivity, inputs, sensitivities);
 
   // ------------------------------------------------------- Deal analysis (opt)
   if (deal) {
@@ -1106,9 +1178,9 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     [3, 'TECHNICAL ARCHITECTURE'],
     [17, 'COST BASIS — USD PER MW OF CRITICAL IT LOAD'],
     [27, 'COMMERCIAL'],
-    [35, 'ENERGY'],
-    [42, 'OPERATING COST'],
-    [50, 'FINANCING AND RETURNS'],
+    [36, 'ENERGY'],
+    [43, 'OPERATING COST'],
+    [51, 'FINANCING AND RETURNS'],
   ];
   for (const [row, label] of sections) {
     const cell = ws.getCell(`A${row}`);
@@ -1168,33 +1240,49 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     { row: 29, label: 'Price escalation', value: k.priceEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
     { row: 30, label: 'Stabilised occupancy', value: k.targetOccupancyPct, unit: '%', fmt: FMT.pct1 },
     { row: 31, label: 'Lease-up period', value: k.leaseUpMonths, unit: 'months', fmt: FMT.num },
-    { row: 32, label: 'Churn permanently unlet', value: k.churnPct, unit: '%', fmt: FMT.pct1 },
-    { row: 33, label: 'Energy recharged to tenants', value: k.powerPassThroughPct, unit: '%', fmt: FMT.pct1 },
+    {
+      row: 32,
+      label: 'Contracted lease term',
+      value: k.leaseTermYears,
+      unit: 'years',
+      fmt: FMT.num,
+      note: 'Runs from each phase COD. Zero is a rolling book with no expiry.',
+    },
+    { row: 33, label: 'Churn permanently unlet', value: k.churnPct, unit: '%', fmt: FMT.pct1 },
+    { row: 34, label: 'Energy recharged to tenants', value: k.powerPassThroughPct, unit: '%', fmt: FMT.pct1 },
 
-    { row: 36, label: 'Delivered power tariff', value: e.tariffUsdPerKwh, unit: 'USD/kWh', fmt: '0.000' },
-    { row: 37, label: 'Tariff escalation', value: e.tariffEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
-    { row: 38, label: 'Grid carbon intensity', value: e.gridIntensityKgPerKwh, unit: 'kg/kWh', fmt: FMT.num2 },
-    { row: 39, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
-    { row: 40, label: 'Water cost', value: e.waterUsdPerMwYear, unit: 'USD/MW/yr' },
+    { row: 37, label: 'Delivered power tariff', value: e.tariffUsdPerKwh, unit: 'USD/kWh', fmt: '0.000' },
+    { row: 38, label: 'Tariff escalation', value: e.tariffEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 39, label: 'Grid carbon intensity', value: e.gridIntensityKgPerKwh, unit: 'kg/kWh', fmt: FMT.num2 },
+    { row: 40, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
+    { row: 41, label: 'Water cost', value: e.waterUsdPerMwYear, unit: 'USD/MW/yr' },
 
-    { row: 43, label: 'Staff, security and soft services', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
-    { row: 44, label: 'Planned maintenance', value: o.maintenancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
-    { row: 45, label: 'Insurance', value: o.insurancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
-    { row: 46, label: 'Corporate overhead recharge', value: o.sgaPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
-    { row: 47, label: 'Sustaining capex', value: o.sustainingCapexPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
-    { row: 48, label: 'Operating cost escalation', value: o.opexEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 44, label: 'Staff, security and soft services', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
+    { row: 45, label: 'Planned maintenance', value: o.maintenancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
+    { row: 46, label: 'Insurance', value: o.insurancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
+    { row: 47, label: 'Corporate overhead recharge', value: o.sgaPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    { row: 48, label: 'Sustaining capex', value: o.sustainingCapexPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    { row: 49, label: 'Operating cost escalation', value: o.opexEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
 
-    { row: 51, label: 'Gearing', value: f.gearingPct, unit: '% of cost', fmt: FMT.pct1 },
-    { row: 52, label: 'Interest rate', value: f.interestRatePct, unit: '%/yr', fmt: FMT.pct2 },
-    { row: 53, label: 'Debt tenor', value: f.debtTenorYears, unit: 'years', fmt: FMT.num },
-    { row: 54, label: 'Arrangement fee', value: f.arrangementFeePct, unit: '% of debt', fmt: FMT.pct2 },
-    { row: 55, label: 'DSCR covenant', value: f.dscrCovenant, unit: 'x', fmt: FMT.ratio },
-    { row: 56, label: 'Corporate tax rate', value: f.taxRatePct, unit: '%', fmt: FMT.pct1 },
-    { row: 57, label: 'Shell depreciation life', value: f.shellDepreciationYears, unit: 'years', fmt: FMT.num },
-    { row: 58, label: 'M&E depreciation life', value: f.meDepreciationYears, unit: 'years', fmt: FMT.num },
-    { row: 59, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
-    { row: 60, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
-    { row: 61, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
+    { row: 52, label: 'Gearing', value: f.gearingPct, unit: '% of cost', fmt: FMT.pct1 },
+    { row: 53, label: 'Interest rate', value: f.interestRatePct, unit: '%/yr', fmt: FMT.pct2 },
+    { row: 54, label: 'Debt tenor', value: f.debtTenorYears, unit: 'years', fmt: FMT.num },
+    { row: 55, label: 'Arrangement fee', value: f.arrangementFeePct, unit: '% of debt', fmt: FMT.pct2 },
+    { row: 56, label: 'DSCR covenant', value: f.dscrCovenant, unit: 'x', fmt: FMT.ratio },
+    { row: 57, label: 'Corporate tax rate', value: f.taxRatePct, unit: '%', fmt: FMT.pct1 },
+    { row: 58, label: 'Shell depreciation life', value: f.shellDepreciationYears, unit: 'years', fmt: FMT.num },
+    { row: 59, label: 'M&E depreciation life', value: f.meDepreciationYears, unit: 'years', fmt: FMT.num },
+    { row: 60, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
+    { row: 61, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
+    { row: 62, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
+    {
+      row: 63,
+      label: 'Tax on exit proceeds',
+      value: f.exitTaxRatePct,
+      unit: '%',
+      fmt: FMT.pct1,
+      note: 'Charged on the terminal value before debt is repaid out of it.',
+    },
   ];
 
   const expected = new Map(
@@ -1295,8 +1383,8 @@ function buildCoverSheet(
   row += 1;
 
   band('RETURNS');
-  line('Project IRR', null, results.projectIrrPct ?? 'n/a', FMT.pct1, 'See Returns sheet for the live formula.');
-  line('Equity IRR', null, results.equityIrrPct ?? 'n/a', FMT.pct1);
+  line('Project IRR', null, results.projectIrrWithTvPct ?? 'n/a', FMT.pct1, 'See Returns sheet for the live formula.');
+  line('Equity IRR', null, results.equityIrrWithTvPct ?? 'n/a', FMT.pct1);
   line('Project NPV at the discount rate', null, results.projectNpv);
   line('Equity multiple', null, results.equityMoic ?? 'n/a', FMT.ratio);
   line(

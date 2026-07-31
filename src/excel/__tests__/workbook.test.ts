@@ -95,14 +95,16 @@ describe('inputs sheet', () => {
     expect(cachedNumber('Inputs', 'B6')).toBe(inputs.technical.itLoadMw);
     expect(cachedNumber('Inputs', 'B7')).toBe(inputs.technical.pue);
     expect(cachedNumber('Inputs', 'B28')).toBe(inputs.commercial.priceUsdPerKwMonth);
-    expect(cachedNumber('Inputs', 'B51')).toBe(inputs.finance.gearingPct);
-    expect(cachedNumber('Inputs', 'B61')).toBe(inputs.finance.exitEbitdaMultiple);
+    expect(cachedNumber('Inputs', 'B32')).toBe(inputs.commercial.leaseTermYears);
+    expect(cachedNumber('Inputs', 'B52')).toBe(inputs.finance.gearingPct);
+    expect(cachedNumber('Inputs', 'B62')).toBe(inputs.finance.exitEbitdaMultiple);
+    expect(cachedNumber('Inputs', 'B63')).toBe(inputs.finance.exitTaxRatePct);
     expect(cell('Inputs', 'B5').value).toContain('Dubai');
   });
 
   it('holds no formulas — it is the only hard-coded sheet', () => {
     const ws = sheet('Inputs');
-    for (let r = 4; r <= 61; r += 1) {
+    for (let r = 4; r <= 63; r += 1) {
       const value = ws.getCell(`B${r}`).value;
       expect(typeof value === 'object' && value !== null && 'formula' in value).toBe(false);
     }
@@ -137,10 +139,40 @@ describe('formula wiring', () => {
   });
 
   it('computes returns with live IRR and NPV formulas', () => {
-    const irrRow = rowOf('Returns', 'Project IRR');
     const npvRow = rowOf('Returns', 'Project NPV at the discount rate');
-    expect(formulaOf('Returns', `C${irrRow}`)).toContain('IRR(');
-    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$59/100');
+    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$60/100');
+    for (const label of [
+      'Unlevered IRR (without TV)',
+      'Unlevered IRR (with TV)',
+      'Levered IRR (without TV)',
+      'Levered IRR (with TV)',
+    ]) {
+      expect(formulaOf('Returns', `C${rowOf('Returns', label)}`)).toContain('IRR(');
+    }
+  });
+
+  it('states all four return measures against the engine', () => {
+    const read = (label: string) => cachedNumber('Returns', `C${rowOf('Returns', label)}`);
+    expect(read('Unlevered IRR (without TV)')).toBeCloseTo(results.projectIrrNoTvPct ?? 0, 4);
+    expect(read('Unlevered IRR (with TV)')).toBeCloseTo(results.projectIrrWithTvPct ?? 0, 4);
+    expect(read('Levered IRR (without TV)')).toBeCloseTo(results.equityIrrNoTvPct ?? 0, 4);
+    expect(read('Levered IRR (with TV)')).toBeCloseTo(results.equityIrrWithTvPct ?? 0, 4);
+    expect(read('Development yield')).toBeCloseTo(results.developmentYieldPct, 4);
+    expect(read('Build multiple')).toBeCloseTo(results.buildMultiple ?? 0, 4);
+  });
+
+  it('taxes the exit in the workbook, not just in the engine', () => {
+    const tax = cachedNumber('Returns', `C${rowOf('Returns', 'Tax on exit proceeds')}`);
+    const gross = cachedNumber('Returns', `C${rowOf('Returns', 'Exit enterprise value')}`);
+    const net = cachedNumber(
+      'Returns',
+      `C${rowOf('Returns', 'Exit enterprise value, post tax')}`,
+    );
+    expect(tax).toBeCloseTo(results.exitTaxPaid, 2);
+    expect(net).toBeCloseTo(gross - tax, 2);
+    expect(formulaOf('Returns', `C${rowOf('Returns', 'Tax on exit proceeds')}`)).toContain(
+      'Inputs!$B$63',
+    );
   });
 
   it('reads depreciation off the additions schedule rather than a constant', () => {
@@ -148,7 +180,7 @@ describe('formula wiring', () => {
     const formula = formulaOf('Cashflow', `${yearCol(6)}${row}`);
     expect(formula).toContain('SUMPRODUCT(');
     expect(formula).toContain('CAPEX!');
-    expect(formula).toContain('Inputs!$B$57');
+    expect(formula).toContain('Inputs!$B$58');
   });
 
   it('never leaves a formula pointing at row 0 or an empty reference', () => {

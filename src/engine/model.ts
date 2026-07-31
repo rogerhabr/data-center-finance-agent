@@ -114,6 +114,9 @@ export function runModel(inputs: ModelInputs): ModelResults {
   );
   const targetOccupancy = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
   const leaseUp = Math.max(1, k.leaseUpMonths);
+  // A term of zero is a rolling book with no expiry; anything else rolls the
+  // capacity off that many years after each phase's own COD.
+  const leaseMonths = k.leaseTermYears > 0 ? k.leaseTermYears * MONTHS : Number.POSITIVE_INFINITY;
 
   // Scale the base-cost spend profile up to the fully loaded capex (IDC + fee).
   const baseCost = capex.total - capex.interestDuringConstruction - capex.arrangementFee;
@@ -169,7 +172,10 @@ export function runModel(inputs: ModelInputs): ModelResults {
       let contractedMw = 0;
       for (const cod of codMonths) {
         if (m < cod) continue;
+        // The asset still exists after the lease expires — it just stops
+        // earning, and its operating cost carries on.
         onlineMw += mwPerPhase;
+        if (m >= cod + leaseMonths) continue;
         const ramp = clamp((m - cod + 1) / leaseUp, 0, 1);
         contractedMw += mwPerPhase * targetOccupancy * ramp;
       }
@@ -281,19 +287,32 @@ export function runModel(inputs: ModelInputs): ModelResults {
     });
   }
 
-  // Exit
+  // Exit. Proceeds are taxed before debt is repaid, which is the convention a
+  // sale-of-asset terminal value follows: the seller pays tax on the disposal and
+  // the lender is repaid out of what is left.
   const exitYear = clamp(Math.round(f.exitYear), 0, horizon);
+  let terminalValueEbitda = 0;
   let exitEnterpriseValue = 0;
+  let exitTaxPaid = 0;
+  let exitEnterpriseValuePostTax = 0;
   let exitEquityValue = 0;
   if (exitYear >= 1) {
     const p = periods[exitYear - 1];
+    terminalValueEbitda = p.ebitda;
     exitEnterpriseValue = p.ebitda * f.exitEbitdaMultiple;
-    exitEquityValue = exitEnterpriseValue - p.debtBalance;
+    exitTaxPaid = Math.max(0, exitEnterpriseValue) * (f.exitTaxRatePct / 100);
+    exitEnterpriseValuePostTax = exitEnterpriseValue - exitTaxPaid;
+    exitEquityValue = exitEnterpriseValuePostTax - p.debtBalance;
   }
 
   const stabilised = findStabilisedYear(periods, t.itLoadMw * targetOccupancy);
   const equityFlows = buildFlows(periods, 'equityCashFlow', exitYear, exitEquityValue);
-  const projectFlows = buildFlows(periods, 'projectCashFlow', exitYear, exitEnterpriseValue);
+  const projectFlows = buildFlows(
+    periods,
+    'projectCashFlow',
+    exitYear,
+    exitEnterpriseValuePostTax,
+  );
 
   const dscrValues = periods
     .map((p) => p.dscr)
@@ -316,10 +335,23 @@ export function runModel(inputs: ModelInputs): ModelResults {
     0,
   );
 
+  // Cash flows with no terminal value: the same series truncated at the exit year
+  // but without the sale proceeds. This is the "without TV" convention a lender or
+  // an investment committee asks for alongside the headline number.
+  const equityFlowsNoTv = buildFlows(periods, 'equityCashFlow', exitYear, 0);
+  const projectFlowsNoTv = buildFlows(periods, 'projectCashFlow', exitYear, 0);
+
   const stabilisedPeriod = periods[stabilised - 1];
   const equityIrrPct = irr(equityFlows);
   const projectIrrPct = irr(projectFlows);
+  const equityIrrNoTv = irr(equityFlowsNoTv);
+  const projectIrrNoTv = irr(projectFlowsNoTv);
   const equityReturned = equityFlows.reduce((a, v) => a + Math.max(0, v), 0);
+
+  const leaseExpiry =
+    k.leaseTermYears > 0
+      ? (periods.find((p) => p.year > 1 && p.contractedMw < 1e-9)?.year ?? null)
+      : null;
 
   return {
     architecture,
@@ -335,8 +367,10 @@ export function runModel(inputs: ModelInputs): ModelResults {
       capex.total > 0 ? ((stabilisedPeriod?.ebitda ?? 0) / capex.total) * 100 : 0,
     buildMultiple:
       stabilisedPeriod && stabilisedPeriod.ebitda > 0 ? capex.total / stabilisedPeriod.ebitda : null,
-    projectIrrPct: projectIrrPct === null ? null : projectIrrPct * 100,
-    equityIrrPct: equityIrrPct === null ? null : equityIrrPct * 100,
+    projectIrrWithTvPct: projectIrrPct === null ? null : projectIrrPct * 100,
+    projectIrrNoTvPct: projectIrrNoTv === null ? null : projectIrrNoTv * 100,
+    equityIrrWithTvPct: equityIrrPct === null ? null : equityIrrPct * 100,
+    equityIrrNoTvPct: equityIrrNoTv === null ? null : equityIrrNoTv * 100,
     projectNpv: npv(discount, [0, ...projectFlows.slice(1)]),
     minDscr: dscrValues.length ? Math.min(...dscrValues) : null,
     avgDscr: dscrValues.length
@@ -344,8 +378,12 @@ export function runModel(inputs: ModelInputs): ModelResults {
       : null,
     equityPaybackYears: paybackYears(equityFlows),
     equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
+    terminalValueEbitda,
     exitEnterpriseValue,
+    exitTaxPaid,
+    exitEnterpriseValuePostTax,
     exitEquityValue,
+    leaseExpiryYear: leaseExpiry,
     levelisedCostUsdPerKwMonth: npvKwMonths > 0 ? npvCost / npvKwMonths : 0,
     levelisedRevenueUsdPerKwMonth: npvKwMonths > 0 ? npvColoRevenue / npvKwMonths : 0,
     blendedEnergyCostUsdPerKwh:

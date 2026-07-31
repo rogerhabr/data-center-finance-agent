@@ -49,6 +49,16 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             onChange={(value) => patch('commercial', 'leaseUpMonths', value)}
           />
           <AssumptionRow
+            label="Lease term"
+            hint="Years from COD. 0 = rolling, no expiry"
+            value={k.leaseTermYears}
+            unit="years"
+            step={1}
+            onChange={(value) =>
+              patch('commercial', 'leaseTermYears', Math.max(0, Math.round(value)))
+            }
+          />
+          <AssumptionRow
             label="Churn"
             hint="Capacity assumed permanently unlet"
             value={k.churnPct}
@@ -243,6 +253,14 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             unit="×"
             step={0.5}
             onChange={(value) => patch('finance', 'exitEbitdaMultiple', value)}
+          />
+          <AssumptionRow
+            label="Tax on exit proceeds"
+            hint="Charged before debt is repaid"
+            value={f.exitTaxRatePct}
+            unit="%"
+            step={0.5}
+            onChange={(value) => patch('finance', 'exitTaxRatePct', value)}
           />
         </section>
       </div>

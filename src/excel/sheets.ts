@@ -14,6 +14,7 @@ export const SHEET_NAMES = [
   'Debt',
   'Cashflow',
   'Returns',
+  'Sensitivity',
 ] as const;
 
 export type SheetName = (typeof SHEET_NAMES)[number];
@@ -28,4 +29,5 @@ export const SHEET_DESCRIPTIONS: Record<SheetName, string> = {
   Debt: 'Facility sizing and annuity amortisation',
   Cashflow: 'EBITDA to equity cash flow with tax and DSCR',
   Returns: 'Exit, IRR, NPV, cover and levelised cost',
+  Sensitivity: 'Two-way grids over the axes you chose',
 };

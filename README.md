@@ -2,7 +2,7 @@
 
 Engineering-led project finance modelling for data center builds. Configure the technical
 architecture, regional cost basis, energy profile and financing structure, then generate a
-**nine-sheet Excel model whose every schedule is a live formula** reading from one input sheet.
+**ten-sheet Excel model whose every schedule is a live formula** reading from one input sheet.
 
 Runs entirely in the browser. No backend, no account, no telemetry: assumptions are held in
 `localStorage` and the workbook is written on your machine.
@@ -24,7 +24,7 @@ npm run dev
 
 ## What it models
 
-Five stages, each feeding the next:
+Six stages, each feeding the next:
 
 1. **Architecture** — IT load, PUE, electrical redundancy, rack density, cooling topology,
    utilisation and the phased delivery programme. A design review flags combinations that are not
@@ -36,9 +36,13 @@ Five stages, each feeding the next:
 3. **Assumptions** — pricing and lease-up, the energy and operating cost stack, and the debt
    package: gearing, rate, tenor, fee, DSCR covenant, tax, depreciation lives, discount rate and
    the exit.
-4. **Review** — project and equity IRR, NPV, DSCR, payback, MOIC, levelised economics, plus eleven
-   engineering and credit checks.
-5. **Excel model** — the workbook.
+4. **Sensitivity** — any two assumptions against each other on a live grid: lease price, lease
+   tenor, capex index, interest rate, gearing, exit multiple. Both axes and their values are set by
+   you, and a break-even solver answers "what does this input have to be to clear X?".
+5. **Review** — the four return measures a proposal is expected to quote (levered and unlevered,
+   each with and without terminal value), development yield, build multiple, NPV, DSCR, payback,
+   MOIC, levelised economics, plus fourteen engineering and credit checks.
+6. **Excel model** — the workbook.
 
 ### Engineering derivations
 
@@ -51,6 +55,13 @@ energy and scope 2 emissions.
 
 - **Capacity delivery** is phase-by-phase from each phase's COD month; **lease-up** ramps
   contracted capacity to stabilised occupancy net of churn.
+- **Lease term** rolls capacity off a set number of years after each phase's own COD. The building
+  stays online and keeps costing money to hold, so an expired lease shows up as negative EBITDA
+  rather than as a gap. A term of zero is a rolling book with no expiry.
+- **Terminal value** is struck on exit-year EBITDA, taxed at its own rate, and only then is debt
+  repaid out of the proceeds. Returns are reported **with and without** it, because a case that
+  clears its hurdle only on the sale is a different proposition from one that clears it on
+  operations.
 - **Revenue** is contracted kW-months × the escalated price, plus the recharged share of energy
   cost.
 - **Interest during construction** is solved in closed form — `T = B / (1 − g·(r·y + fee))` — and
@@ -80,7 +91,8 @@ energy and scope 2 emissions.
 | OPEX | Energy, staff, maintenance, insurance, water, carbon, overhead |
 | Debt | Facility sizing and annuity amortisation |
 | Cashflow | EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow |
-| Returns | Exit, IRR, NPV, cover ratios, levelised cost |
+| Returns | Exit and its tax, all four IRR measures, NPV, cover ratios, development yield, build multiple, levelised cost |
+| Sensitivity | The two-way grids you configured, computed cell by cell |
 
 Prices, tariffs, escalations, the cost basis, gearing, rate, tenor, tax, exit year and exit
 multiple all recalculate live in Excel. Three things are fixed at generation because they change
@@ -94,7 +106,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 80 tests:
+`npm test` runs 110 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage

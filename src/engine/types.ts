@@ -65,6 +65,12 @@ export interface CommercialInputs {
   targetOccupancyPct: number;
   /** Months from phase COD to stabilised occupancy. */
   leaseUpMonths: number;
+  /**
+   * Contracted lease term in years, running from each phase's COD. Capacity rolls
+   * off at expiry and contracted revenue stops. Zero means a rolling
+   * multi-tenant book with no fixed expiry, which runs to the horizon.
+   */
+  leaseTermYears: number;
   /** Annual churn assumed permanently unlet, %. */
   churnPct: number;
   /** Share of energy cost recharged to tenants, %. */
@@ -117,6 +123,8 @@ export interface FinanceInputs {
   exitYear: number;
   /** Exit value as a multiple of that year's EBITDA. */
   exitEbitdaMultiple: number;
+  /** Tax applied to exit proceeds, %. */
+  exitTaxRatePct: number;
 }
 
 export interface ModelInputs {
@@ -214,15 +222,31 @@ export interface ModelResults {
   developmentYieldPct: number;
   /** Total funded cost over stabilised EBITDA. The build multiple. */
   buildMultiple: number | null;
-  projectIrrPct: number | null;
-  equityIrrPct: number | null;
+  /** Unlevered IRR including the terminal value. */
+  projectIrrWithTvPct: number | null;
+  /** Unlevered IRR on operating cash flow alone, no terminal value. */
+  projectIrrNoTvPct: number | null;
+  /** Levered IRR including the terminal value. */
+  equityIrrWithTvPct: number | null;
+  /** Levered IRR on operating cash flow alone, no terminal value. */
+  equityIrrNoTvPct: number | null;
   projectNpv: number;
   minDscr: number | null;
   avgDscr: number | null;
   equityPaybackYears: number | null;
   equityMoic: number | null;
+  /** EBITDA in the exit year, the base for the terminal value. */
+  terminalValueEbitda: number;
+  /** Terminal value before exit tax. */
   exitEnterpriseValue: number;
+  /** Tax charged on the terminal value. */
+  exitTaxPaid: number;
+  /** Terminal value after exit tax. */
+  exitEnterpriseValuePostTax: number;
+  /** Post-tax terminal value less debt outstanding at exit. */
   exitEquityValue: number;
+  /** First model year in which contracted capacity has fully rolled off. */
+  leaseExpiryYear: number | null;
   /** NPV of capex and retained opex over NPV of contracted kW-months. */
   levelisedCostUsdPerKwMonth: number;
   /** NPV of colocation revenue on the same basis. Excludes exit proceeds. */

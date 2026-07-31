@@ -174,10 +174,10 @@ describe('earnings and cover', () => {
 
 describe('returns', () => {
   it('produces a bankable base case for the shipped defaults', () => {
-    expect(results.projectIrrPct).not.toBeNull();
-    expect(results.equityIrrPct).not.toBeNull();
-    expect(results.projectIrrPct as number).toBeGreaterThan(5);
-    expect(results.projectIrrPct as number).toBeLessThan(40);
+    expect(results.projectIrrWithTvPct).not.toBeNull();
+    expect(results.equityIrrWithTvPct).not.toBeNull();
+    expect(results.projectIrrWithTvPct as number).toBeGreaterThan(5);
+    expect(results.projectIrrWithTvPct as number).toBeLessThan(40);
     expect(results.minDscr as number).toBeGreaterThan(1);
     expect(results.stabilisedEbitdaMarginPct).toBeGreaterThan(30);
     expect(results.stabilisedEbitdaMarginPct).toBeLessThan(80);
@@ -185,12 +185,12 @@ describe('returns', () => {
 
   it('moves equity IRR the right way when the price rises', () => {
     const better = runModel(clone((i) => (i.commercial.priceUsdPerKwMonth *= 1.2)));
-    expect(better.equityIrrPct as number).toBeGreaterThan(results.equityIrrPct as number);
+    expect(better.equityIrrWithTvPct as number).toBeGreaterThan(results.equityIrrWithTvPct as number);
   });
 
   it('moves equity IRR the right way when capex rises', () => {
     const worse = runModel(clone((i) => (i.cost.regionalCostIndex *= 1.3)));
-    expect(worse.equityIrrPct as number).toBeLessThan(results.equityIrrPct as number);
+    expect(worse.equityIrrWithTvPct as number).toBeLessThan(results.equityIrrWithTvPct as number);
   });
 
   it('truncates the cash flows at the exit year', () => {
@@ -207,12 +207,31 @@ describe('returns', () => {
     expect(late.exitEnterpriseValue).toBeGreaterThan(early.exitEnterpriseValue);
   });
 
-  it('nets debt outstanding out of the exit equity value', () => {
+  it('taxes the exit before repaying debt out of the proceeds', () => {
     const exit = results.periods[base.finance.exitYear - 1];
-    expect(results.exitEquityValue).toBeCloseTo(
-      results.exitEnterpriseValue - exit.debtBalance,
+    expect(results.terminalValueEbitda).toBeCloseTo(exit.ebitda, 6);
+    expect(results.exitEnterpriseValue).toBeCloseTo(
+      exit.ebitda * base.finance.exitEbitdaMultiple,
       6,
     );
+    expect(results.exitTaxPaid).toBeCloseTo(
+      results.exitEnterpriseValue * (base.finance.exitTaxRatePct / 100),
+      6,
+    );
+    expect(results.exitEnterpriseValuePostTax).toBeCloseTo(
+      results.exitEnterpriseValue - results.exitTaxPaid,
+      6,
+    );
+    expect(results.exitEquityValue).toBeCloseTo(
+      results.exitEnterpriseValuePostTax - exit.debtBalance,
+      6,
+    );
+  });
+
+  it('leaves the exit untaxed when the exit tax rate is zero', () => {
+    const r = runModel(clone((i) => (i.finance.exitTaxRatePct = 0)));
+    expect(r.exitTaxPaid).toBe(0);
+    expect(r.exitEnterpriseValuePostTax).toBeCloseTo(r.exitEnterpriseValue, 6);
   });
 
   it('strikes levelised revenue above levelised cost in the base case', () => {
@@ -291,5 +310,139 @@ describe('emissions', () => {
     for (const p of r.periods) {
       expect(p.carbonCost).toBeCloseTo(p.energyMwh * 0.42 * 100, 4);
     }
+  });
+});
+
+describe('lease term', () => {
+  it('runs revenue to the horizon when the term is zero', () => {
+    expect(base.commercial.leaseTermYears).toBe(0);
+    expect(results.leaseExpiryYear).toBeNull();
+    const last = results.periods[results.periods.length - 1];
+    expect(last.contractedMw).toBeGreaterThan(0);
+  });
+
+  it('rolls capacity off at expiry, per phase from its own COD', () => {
+    const term = 8;
+    const r = runModel(
+      clone((i) => {
+        i.commercial.leaseTermYears = term;
+        i.technical.phases = 1;
+        i.technical.phaseSpacingMonths = 0;
+      }),
+    );
+    const codMonth = base.technical.constructionMonths;
+    // Fully expired once the calendar year starts after cod + term.
+    const firstFullyExpiredYear = Math.floor((codMonth + term * 12) / 12) + 2;
+    const expired = r.periods[firstFullyExpiredYear - 1];
+    expect(expired.contractedMw).toBeCloseTo(0, 9);
+    expect(expired.coloRevenue).toBeCloseTo(0, 6);
+    // The building still exists and still costs money to hold.
+    expect(expired.onlineMw).toBeGreaterThan(0);
+    expect(expired.opexTotal).toBeGreaterThan(0);
+    expect(expired.ebitda).toBeLessThan(0);
+  });
+
+  it('reports the year contracted capacity has fully rolled off', () => {
+    const r = runModel(
+      clone((i) => {
+        i.commercial.leaseTermYears = 5;
+        i.technical.phases = 1;
+        i.technical.phaseSpacingMonths = 0;
+      }),
+    );
+    expect(r.leaseExpiryYear).not.toBeNull();
+    const expiry = r.leaseExpiryYear as number;
+    expect(r.periods[expiry - 1].contractedMw).toBeCloseTo(0, 9);
+    expect(r.periods[expiry - 2].contractedMw).toBeGreaterThan(0);
+  });
+
+  it('makes a shorter term worth less once it has actually expired', () => {
+    // Single phase so there is one COD to reason about: it lands in month 22, so
+    // a 7-year term runs into year 9 and is gone by year 11, while a 15-year term
+    // is still let. Exiting in year 11 makes the term the only difference.
+    const exitYear = 11;
+    const singlePhase = (i: ModelInputs) => {
+      i.technical.phases = 1;
+      i.technical.phaseSpacingMonths = 0;
+    };
+    const short = runModel(
+      clone((i) => {
+        singlePhase(i);
+        i.commercial.leaseTermYears = 7;
+        i.finance.exitYear = exitYear;
+      }),
+    );
+    const long = runModel(
+      clone((i) => {
+        singlePhase(i);
+        i.commercial.leaseTermYears = 15;
+        i.finance.exitYear = exitYear;
+      }),
+    );
+    expect(short.periods[exitYear - 1].contractedMw).toBeCloseTo(0, 9);
+    expect(long.periods[exitYear - 1].contractedMw).toBeGreaterThan(0);
+    expect(long.exitEnterpriseValue).toBeGreaterThan(short.exitEnterpriseValue);
+    // Selling a vacant building values it on negative EBITDA.
+    expect(short.exitEnterpriseValue).toBeLessThan(0);
+    // Which may leave no real IRR at all — the honest answer, not a zero.
+    expect(
+      short.equityIrrWithTvPct === null ||
+        (short.equityIrrWithTvPct as number) < (long.equityIrrWithTvPct as number),
+    ).toBe(true);
+  });
+
+  it('leaves the exit unchanged while the term still covers the holding period', () => {
+    const seven = runModel(
+      clone((i) => {
+        i.commercial.leaseTermYears = 7;
+        i.finance.exitYear = 7;
+      }),
+    );
+    const fifteen = runModel(
+      clone((i) => {
+        i.commercial.leaseTermYears = 15;
+        i.finance.exitYear = 7;
+      }),
+    );
+    // Both are still let in year 7, so the term cannot move the exit value.
+    expect(seven.exitEnterpriseValue).toBeCloseTo(fifteen.exitEnterpriseValue, 6);
+  });
+
+  it('values a lease that expires before the exit on a vacant building', () => {
+    const r = runModel(
+      clone((i) => {
+        i.commercial.leaseTermYears = 5;
+        i.finance.exitYear = 12;
+        i.technical.phases = 1;
+        i.technical.phaseSpacingMonths = 0;
+      }),
+    );
+    expect(r.terminalValueEbitda).toBeLessThan(0);
+  });
+});
+
+describe('four return measures', () => {
+  it('separates the terminal value from operating return', () => {
+    expect(results.projectIrrWithTvPct).not.toBeNull();
+    expect(results.projectIrrNoTvPct).not.toBeNull();
+    expect(results.projectIrrWithTvPct as number).toBeGreaterThan(
+      results.projectIrrNoTvPct as number,
+    );
+    expect(results.equityIrrWithTvPct as number).toBeGreaterThan(
+      results.equityIrrNoTvPct as number,
+    );
+  });
+
+  it('collapses the with-TV and no-TV measures when the exit is disabled', () => {
+    const r = runModel(clone((i) => (i.finance.exitYear = 0)));
+    expect(r.exitEnterpriseValue).toBe(0);
+    expect(r.projectIrrWithTvPct).toBeCloseTo(r.projectIrrNoTvPct as number, 9);
+    expect(r.equityIrrWithTvPct).toBeCloseTo(r.equityIrrNoTvPct as number, 9);
+  });
+
+  it('leverage lifts the equity measure above the project measure', () => {
+    expect(results.equityIrrWithTvPct as number).toBeGreaterThan(
+      results.projectIrrWithTvPct as number,
+    );
   });
 });

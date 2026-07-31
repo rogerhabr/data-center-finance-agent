@@ -78,6 +78,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       priceEscalationPct: 2.5,
       targetOccupancyPct: 95,
       leaseUpMonths: 18,
+      // Zero means a rolling multi-tenant book: capacity re-lets and revenue runs
+      // to the horizon. Set a term to model a single-tenant lease that expires.
+      leaseTermYears: 0,
       churnPct: 2,
       powerPassThroughPct: 85,
     },
@@ -108,6 +111,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       discountRatePct: 9.5,
       exitYear: 10,
       exitEbitdaMultiple: 18,
+      exitTaxRatePct: r.taxRatePct,
     },
   };
 }

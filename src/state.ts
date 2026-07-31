@@ -4,14 +4,21 @@ import type { ModelInputs, RegionKey } from './engine/types';
 
 const STORAGE_KEY = 'dcfa.inputs.v1';
 
-export type Stage = 'architecture' | 'cost' | 'assumptions' | 'review' | 'export';
+export type Stage =
+  | 'architecture'
+  | 'cost'
+  | 'assumptions'
+  | 'sensitivity'
+  | 'review'
+  | 'export';
 
 export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
   { key: 'architecture', index: '01', label: 'Architecture' },
   { key: 'cost', index: '02', label: 'Cost basis' },
   { key: 'assumptions', index: '03', label: 'Assumptions' },
-  { key: 'review', index: '04', label: 'Review' },
-  { key: 'export', index: '05', label: 'Excel model' },
+  { key: 'sensitivity', index: '04', label: 'Sensitivity' },
+  { key: 'review', index: '05', label: 'Review' },
+  { key: 'export', index: '06', label: 'Excel model' },
 ];
 
 /**

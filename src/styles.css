@@ -1279,3 +1279,62 @@ i {
     align-items: flex-start;
   }
 }
+
+/* ------------------------------------------------------------- sensitivity */
+
+.axisField {
+  grid-column: 1 / -1;
+  border-right: 0;
+}
+
+.gridScroll {
+  overflow-x: auto;
+  padding: 4px 20px 18px;
+}
+
+.sensitivityGrid {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.sensitivityGrid th,
+.sensitivityGrid td {
+  padding: 9px 12px;
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.sensitivityGrid thead th {
+  position: sticky;
+  top: 0;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #9bafc1;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.sensitivityGrid thead th:first-child,
+.sensitivityGrid tbody th {
+  text-align: left;
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.sensitivityGrid td.meets {
+  color: var(--mint);
+  background: rgba(83, 224, 182, 0.07);
+}
+
+.sensitivityGrid td.misses {
+  color: #9aafbf;
+}
+
+.sensitivityGrid td.na {
+  color: var(--amber);
+  font-style: italic;
+}

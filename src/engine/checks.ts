@@ -138,17 +138,58 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     id: 'irr-vs-hurdle',
     label: 'Project IRR above discount rate',
     status:
-      results.projectIrrPct === null
+      results.projectIrrWithTvPct === null
         ? 'fail'
-        : results.projectIrrPct >= irrHurdle
+        : results.projectIrrWithTvPct >= irrHurdle
           ? 'pass'
           : 'fail',
-    value: `${pct(results.projectIrrPct)} vs ${irrHurdle.toFixed(1)}%`,
+    value: `${pct(results.projectIrrWithTvPct)} vs ${irrHurdle.toFixed(1)}%`,
     detail:
-      results.projectIrrPct === null
+      results.projectIrrWithTvPct === null
         ? 'No IRR exists in a real range — the project never returns its capital.'
-        : `NPV at ${irrHurdle.toFixed(1)}%: ${money(results.projectNpv)}.`,
+        : `NPV at ${irrHurdle.toFixed(1)}%: ${money(results.projectNpv)}. Without the terminal value the same case returns ${pct(results.projectIrrNoTvPct)}.`,
   });
+
+  // A terminal value carrying the whole return is the single most important
+  // structural fact about a case, so it gets its own check rather than a footnote.
+  if (f.exitYear >= 1) {
+    const withTv = results.projectIrrWithTvPct;
+    const noTv = results.projectIrrNoTvPct;
+    const carriedByExit = withTv !== null && (noTv === null || noTv < irrHurdle);
+    checks.push({
+      id: 'return-without-terminal-value',
+      label: 'Return stands up without the terminal value',
+      status: carriedByExit ? 'warn' : 'pass',
+      value: `${pct(noTv)} vs ${pct(withTv)} with TV`,
+      detail: carriedByExit
+        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on selling at ${f.exitEbitdaMultiple.toFixed(1)}x in year ${f.exitYear}.`
+        : `Operating cash alone clears the hurdle before any sale proceeds are counted.`,
+    });
+  }
+
+  if (k.leaseTermYears > 0) {
+    const expiresBeforeExit = f.exitYear >= 1 && k.leaseTermYears < f.exitYear;
+    checks.push({
+      id: 'lease-term-vs-exit',
+      label: 'Lease runs to the exit',
+      status: expiresBeforeExit ? 'fail' : 'pass',
+      value: `${k.leaseTermYears}y term vs exit year ${f.exitYear}`,
+      detail: expiresBeforeExit
+        ? `Capacity rolls off in model year ${results.leaseExpiryYear ?? k.leaseTermYears}, so the asset is valued on the EBITDA of a vacant building. Re-let it, shorten the exit, or price the vacancy.`
+        : 'The contracted term covers the holding period, so the exit is struck on let capacity.',
+    });
+
+    const tenorFitsLease = f.debtTenorYears <= k.leaseTermYears;
+    checks.push({
+      id: 'debt-tenor-vs-lease-term',
+      label: 'Debt amortises inside the lease term',
+      status: tenorFitsLease ? 'pass' : 'warn',
+      value: `${f.debtTenorYears}y debt vs ${k.leaseTermYears}y lease`,
+      detail: tenorFitsLease
+        ? 'The facility is repaid out of contracted cash flow.'
+        : 'Debt outlives the contracted income. The tail is refinancing or re-letting risk, and no lender will size on it.',
+    });
+  }
 
   return checks;
 }

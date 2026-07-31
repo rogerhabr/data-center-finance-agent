@@ -13,6 +13,11 @@ import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
+import {
+  SensitivityStage,
+  defaultSensitivityState,
+  type SensitivityState,
+} from './stages/SensitivityStage';
 import type { Patch } from './stages/types';
 import {
   STAGES,
@@ -46,14 +51,20 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string; blurb: string 
     blurb:
       'Pricing and lease-up, the energy and operating cost stack, then the debt package and exit. These are the assumptions a lender or investment committee will interrogate first.',
   },
+  sensitivity: {
+    eyebrow: 'STAGE 04 — SENSITIVITY',
+    title: 'Find where the case turns',
+    blurb:
+      'Vary any two assumptions against each other and read the return off the grid. Lease tenor, price, capex, rate, gearing and exit multiple are all axes, and the break-even solver answers the question a negotiation actually asks: what does this input have to be?',
+  },
   review: {
-    eyebrow: 'STAGE 04 — REVIEW',
+    eyebrow: 'STAGE 05 — REVIEW',
     title: 'Test the case before it leaves the room',
     blurb:
       'Returns, cover ratios and levelised economics, with engineering and credit checks run against every input. Failures are carried through onto the workbook cover sheet rather than hidden.',
   },
   export: {
-    eyebrow: 'STAGE 05 — EXCEL MODEL',
+    eyebrow: 'STAGE 06 — EXCEL MODEL',
     title: 'Generate the nine-sheet workbook',
     blurb:
       'A formula-driven model, not a value dump: change an input in Excel and every schedule, ratio and return recalculates.',
@@ -66,6 +77,9 @@ export default function App() {
   const [inputs, setInputs] = useState<ModelInputs>(loadInputs);
   const [savedCase] = useState(hasSavedCase);
   const [attachedDealId, setAttachedDealId] = useState<string | null>(null);
+  const [sensitivity, setSensitivity] = useState<SensitivityState>(() =>
+    defaultSensitivityState(loadInputs()),
+  );
   const deals = availableDeals();
   const attachedDeal = deals.find((deal) => deal.id === attachedDealId);
 
@@ -153,6 +167,13 @@ export default function App() {
         {stage === 'assumptions' ? (
           <AssumptionsStage inputs={inputs} results={results} patch={patch} />
         ) : null}
+        {stage === 'sensitivity' ? (
+          <SensitivityStage
+            inputs={inputs}
+            state={sensitivity}
+            onAxesChange={setSensitivity}
+          />
+        ) : null}
         {stage === 'review' ? (
           <ReviewStage inputs={inputs} results={results} checks={checks} />
         ) : null}
@@ -163,6 +184,7 @@ export default function App() {
             checks={checks}
             appVersion={APP_VERSION}
             deal={attachedDeal}
+            sensitivity={sensitivity}
           />
         ) : null}
 

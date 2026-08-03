@@ -4,8 +4,11 @@ Engineering-led project finance modelling for data center builds. Configure the 
 architecture, regional cost basis, energy profile and financing structure, then generate a
 **ten-sheet Excel model whose every schedule is a live formula** reading from one input sheet.
 
-Runs entirely in the browser. No backend, no account, no telemetry: assumptions are held in
-`localStorage` and the workbook is written on your machine.
+Runs entirely in the browser. No backend, no account, no telemetry.
+
+**Every session starts from the reference case.** Nothing is carried over from a previous session
+unless you explicitly saved it and opened it by name — saved models live in this browser's
+`localStorage`, and the workbook is written on your machine.
 
 ## Quick start
 
@@ -106,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 110 tests:
+`npm test` runs 114 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -157,7 +160,7 @@ main session already does well.
 | `formula-parity` | the `src/engine` ↔ `src/excel` seam | After any engine or workbook change. The same maths exists twice; cached values hide a wrong formula until a user recalculates. |
 | `benchmark-researcher` | `src/engine/reference.ts` market data | Adding a region, or when the shipped tariffs/indices/pricing are stale. One citation per changed value or the value stands. |
 | `scenario-runner` | sensitivity and stress grids | Downside cases, break-evens, "what breaks this first". Bisects to covenant breach and ranks fragility. |
-| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all five stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
+| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all six stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
 
 Invoke by name (`use model-auditor to …`) or let them trigger from their descriptions. `model-auditor`
 and `formula-parity` are the two that pay for themselves repeatedly — they guard the two places where

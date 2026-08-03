@@ -1,17 +1,33 @@
+import type { SavedModel } from '../state';
+
 interface LandingProps {
-  onOpen: () => void;
-  hasSavedCase: boolean;
+  savedModels: readonly SavedModel[];
+  onStartNew: () => void;
+  onOpen: (model: SavedModel) => void;
+  onDelete: (model: SavedModel) => void;
 }
 
 const CAPABILITIES: Array<[string, string]> = [
-  ['9', 'LINKED SHEETS'],
-  ['48', 'DRIVEN INPUTS'],
-  ['11', 'MODEL CHECKS'],
+  ['10', 'LINKED SHEETS'],
+  ['50', 'DRIVEN INPUTS'],
+  ['14', 'MODEL CHECKS'],
 ];
 
 const RAIL = ['IT CAPACITY', 'PUE', 'REDUNDANCY', 'CAPEX', 'ENERGY', 'RETURNS'];
 
-export function Landing({ onOpen, hasSavedCase }: LandingProps) {
+const when = (iso: string): string => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? 'saved'
+    : date.toLocaleString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+};
+
+export function Landing({ savedModels, onStartNew, onOpen, onDelete }: LandingProps) {
   return (
     <main className="loginGate">
       <nav className="loginNav">
@@ -31,7 +47,7 @@ export function Landing({ onOpen, hasSavedCase }: LandingProps) {
           </h1>
           <p>
             Configure the technical architecture, regional cost basis, energy profile and financing
-            structure. Generate a complete, editable nine-sheet Excel model where every schedule is
+            structure. Generate a complete, editable ten-sheet Excel model where every schedule is
             formula-driven from one input sheet.
           </p>
           <div className="modelCapabilities">
@@ -46,24 +62,51 @@ export function Landing({ onOpen, hasSavedCase }: LandingProps) {
 
         <div className="loginPanel">
           <p className="eyebrow">OPEN THE MODEL</p>
-          <h2>{hasSavedCase ? 'Resume your case' : 'Start a new case'}</h2>
+          <h2>Start a new case</h2>
           <p className="loginPanelIntro">
-            {hasSavedCase
-              ? 'A saved investment case is held in this browser. Open it to keep working, or reset to the shipped defaults.'
-              : 'Start from a 50 MW liquid-cooled reference case and adjust every assumption from there.'}
+            Every session starts from the reference case. Nothing is carried over from last time
+            unless you saved it and open it below.
           </p>
 
-          <button type="button" className="loginChoice primaryChoice" onClick={onOpen}>
-            <span className="providerIcon">DC</span>
+          <button type="button" className="loginChoice primaryChoice" onClick={onStartNew}>
+            <span className="providerIcon">NEW</span>
             <span>
-              <b>{hasSavedCase ? 'Open saved case' : 'Open the model'}</b>
-              <small>Runs entirely in this browser</small>
+              <b>New model</b>
+              <small>50 MW liquid-cooled reference case</small>
             </span>
             <em>→</em>
           </button>
 
+          {savedModels.length > 0 ? (
+            <div className="savedList">
+              <p className="savedHeading">Saved models</p>
+              {savedModels.map((model) => (
+                <div key={model.id} className="savedRow">
+                  <button type="button" className="savedOpen" onClick={() => onOpen(model)}>
+                    <span>
+                      <b>{model.name}</b>
+                      <small>
+                        {model.inputs.technical.itLoadMw} MW · {when(model.savedAt)}
+                      </small>
+                    </span>
+                    <em>→</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="savedDelete"
+                    aria-label={`Delete ${model.name}`}
+                    title={`Delete ${model.name}`}
+                    onClick={() => onDelete(model)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <p className="loginNote">
-            No account, no server, no telemetry. Inputs are held in this browser&rsquo;s local
+            No account, no server, no telemetry. Saved models are held in this browser&rsquo;s local
             storage and the workbook is generated on your machine.
           </p>
         </div>

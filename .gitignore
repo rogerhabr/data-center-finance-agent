@@ -9,6 +9,3 @@ dist/
 coverage/
 .vite/
 dist-artifact/
-
-# Commercially sensitive deal analyses (see src/deals/private/README.md)
-src/deals/private/*.deal.ts

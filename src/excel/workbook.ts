@@ -1,11 +1,9 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
-import type { DealAnalysis } from '../deals/types';
 import { monthsOnlineInYear } from '../engine/finance';
 import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, yearCol } from './cells';
-import { buildDealSheet } from './dealSheet';
 import { buildSensitivitySheet } from './sensitivitySheet';
 import type { SensitivityRequest } from '../engine/sensitivity';
 import { SHEET_NAMES } from './sheets';
@@ -169,11 +167,6 @@ export function buildWorkbook(
   results: ModelResults,
   checks: readonly CheckResult[],
   meta: WorkbookMeta = { generatedAt: new Date(), appVersion: '1.0.0' },
-  /**
-   * Optional attached deal analysis. When present it is written to a tenth sheet
-   * after the nine model sheets; the nine are unchanged either way.
-   */
-  deal?: DealAnalysis,
   /** Sensitivity grids to compute onto the Sensitivity sheet. */
   sensitivities: readonly SensitivityRequest[] = [],
 ): ExcelJS.Workbook {
@@ -1022,11 +1015,6 @@ export function buildWorkbook(
 
   // -------------------------------------------------------------- Sensitivity
   buildSensitivitySheet(sheets.Sensitivity, inputs, sensitivities);
-
-  // ------------------------------------------------------- Deal analysis (opt)
-  if (deal) {
-    buildDealSheet(wb.addWorksheet('Deal Analysis'), deal, results);
-  }
 
   // -------------------------------------------------------------------- Cover
   buildCoverSheet(sheets.Cover, inputs, results, checks, meta, {

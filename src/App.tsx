@@ -1,8 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DealPicker } from './components/DealPicker';
+import { useCallback, useMemo, useState } from 'react';
 import { Landing } from './components/Landing';
-import { availableDeals } from './deals';
-import type { DealAnalysis } from './deals/types';
 import { runChecks } from './engine/checks';
 import { defaultInputs } from './engine/defaults';
 import { runModel } from './engine/model';
@@ -21,12 +18,12 @@ import {
 import type { Patch } from './stages/types';
 import {
   STAGES,
-  clearInputs,
-  hasSavedCase,
+  deleteModel,
   inputCount,
-  loadInputs,
+  listSavedModels,
   reseedFromReference,
-  saveInputs,
+  saveModel,
+  type SavedModel,
   type Stage,
 } from './state';
 
@@ -49,7 +46,7 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string; blurb: string 
     eyebrow: 'STAGE 03 — COMMERCIAL, ENERGY AND FINANCING',
     title: 'Set the operating and capital assumptions',
     blurb:
-      'Pricing and lease-up, the energy and operating cost stack, then the debt package and exit. These are the assumptions a lender or investment committee will interrogate first.',
+      'Pricing, lease term and lease-up, the energy and operating cost stack, then the debt package and the exit. These are the assumptions a lender or investment committee will interrogate first.',
   },
   sensitivity: {
     eyebrow: 'STAGE 04 — SENSITIVITY',
@@ -65,7 +62,7 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string; blurb: string 
   },
   export: {
     eyebrow: 'STAGE 06 — EXCEL MODEL',
-    title: 'Generate the nine-sheet workbook',
+    title: 'Generate the ten-sheet workbook',
     blurb:
       'A formula-driven model, not a value dump: change an input in Excel and every schedule, ratio and return recalculates.',
   },
@@ -74,31 +71,76 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string; blurb: string 
 export default function App() {
   const [entered, setEntered] = useState(false);
   const [stage, setStage] = useState<Stage>('architecture');
-  const [inputs, setInputs] = useState<ModelInputs>(loadInputs);
-  const [savedCase] = useState(hasSavedCase);
-  const [attachedDealId, setAttachedDealId] = useState<string | null>(null);
+  // Always the reference case on boot. A saved model is only loaded when the
+  // user opens one by name.
+  const [inputs, setInputs] = useState<ModelInputs>(() => defaultInputs());
+  const [savedModels, setSavedModels] = useState<SavedModel[]>(() => listSavedModels());
+  const [openModel, setOpenModel] = useState<SavedModel | null>(null);
+  const [saveName, setSaveName] = useState('');
+  const [saveNote, setSaveNote] = useState<string | null>(null);
   const [sensitivity, setSensitivity] = useState<SensitivityState>(() =>
-    defaultSensitivityState(loadInputs()),
+    defaultSensitivityState(defaultInputs()),
   );
-  const deals = availableDeals();
-  const attachedDeal = deals.find((deal) => deal.id === attachedDealId);
-
-  useEffect(() => {
-    saveInputs(inputs);
-  }, [inputs]);
 
   const patch = useCallback<Patch>((section, key, value) => {
     setInputs((current) => ({
       ...current,
       [section]: { ...current[section], [key]: value },
     }));
+    setSaveNote(null);
   }, []);
 
   const results = useMemo(() => runModel(inputs), [inputs]);
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
 
+  const startNew = () => {
+    const fresh = defaultInputs();
+    setInputs(fresh);
+    setSensitivity(defaultSensitivityState(fresh));
+    setOpenModel(null);
+    setSaveName('');
+    setSaveNote(null);
+    setStage('architecture');
+    setEntered(true);
+  };
+
+  const open = (model: SavedModel) => {
+    setInputs(model.inputs);
+    setSensitivity(defaultSensitivityState(model.inputs));
+    setOpenModel(model);
+    setSaveName(model.name);
+    setSaveNote(null);
+    setStage('architecture');
+    setEntered(true);
+  };
+
+  const remove = (model: SavedModel) => {
+    deleteModel(model.id);
+    setSavedModels(listSavedModels());
+  };
+
+  const save = () => {
+    const name = saveName.trim() || inputs.technical.projectName.trim();
+    const outcome = saveModel(name, inputs);
+    if (!outcome.ok) {
+      setSaveNote(outcome.error ?? 'The model was not saved.');
+      return;
+    }
+    setSavedModels(listSavedModels());
+    setOpenModel(outcome.model ?? null);
+    setSaveName(outcome.model?.name ?? name);
+    setSaveNote(`Saved as "${outcome.model?.name}".`);
+  };
+
   if (!entered) {
-    return <Landing hasSavedCase={savedCase} onOpen={() => setEntered(true)} />;
+    return (
+      <Landing
+        savedModels={savedModels}
+        onStartNew={startNew}
+        onOpen={open}
+        onDelete={remove}
+      />
+    );
   }
 
   const copy = STAGE_COPY[stage];
@@ -110,8 +152,10 @@ export default function App() {
         <div>
           <span className="brand">data-center-finance-agent</span>
           <small>
-            {inputs.technical.projectName || 'Unnamed campus'} · {REGIONS[inputs.technical.region].label} ·{' '}
-            {inputs.technical.itLoadMw} MW IT · {inputs.technical.redundancy}
+            {inputs.technical.projectName || 'Unnamed campus'} ·{' '}
+            {REGIONS[inputs.technical.region].label} · {inputs.technical.itLoadMw} MW IT ·{' '}
+            {inputs.technical.redundancy}
+            {openModel ? ` · saved as "${openModel.name}"` : ' · unsaved'}
           </small>
         </div>
         <nav className="stageNav">
@@ -143,17 +187,6 @@ export default function App() {
         </div>
 
         {stage === 'architecture' ? (
-          <DealPicker
-            deals={deals}
-            attachedDealId={attachedDealId}
-            onLoad={(deal: DealAnalysis, dealInputs) => {
-              setInputs(dealInputs);
-              setAttachedDealId(deal.id);
-            }}
-            onDetach={() => setAttachedDealId(null)}
-          />
-        ) : null}
-        {stage === 'architecture' ? (
           <ArchitectureStage
             inputs={inputs}
             architecture={results.architecture}
@@ -168,11 +201,7 @@ export default function App() {
           <AssumptionsStage inputs={inputs} results={results} patch={patch} />
         ) : null}
         {stage === 'sensitivity' ? (
-          <SensitivityStage
-            inputs={inputs}
-            state={sensitivity}
-            onAxesChange={setSensitivity}
-          />
+          <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
         ) : null}
         {stage === 'review' ? (
           <ReviewStage inputs={inputs} results={results} checks={checks} />
@@ -183,10 +212,30 @@ export default function App() {
             results={results}
             checks={checks}
             appVersion={APP_VERSION}
-            deal={attachedDeal}
             sensitivity={sensitivity}
           />
         ) : null}
+
+        <section className="saveBar">
+          <div>
+            <span>Save this model</span>
+            <small>
+              Held in this browser only. Nothing is saved until you press it, and nothing is
+              restored unless you open it by name.
+            </small>
+          </div>
+          <input
+            type="text"
+            value={saveName}
+            placeholder="Model name"
+            aria-label="Model name"
+            onChange={(event) => setSaveName(event.target.value)}
+          />
+          <button type="button" className="actionPrimary" onClick={save}>
+            {openModel && openModel.name === saveName.trim() ? 'Update' : 'Save'}
+          </button>
+        </section>
+        {saveNote ? <p className="saveNote">{saveNote}</p> : null}
 
         <div className="bottomBack">
           <button
@@ -201,9 +250,7 @@ export default function App() {
             type="button"
             className="actionPrimary"
             disabled={stageIndex === STAGES.length - 1}
-            onClick={() =>
-              setStage(STAGES[Math.min(STAGES.length - 1, stageIndex + 1)].key)
-            }
+            onClick={() => setStage(STAGES[Math.min(STAGES.length - 1, stageIndex + 1)].key)}
           >
             {stageIndex === STAGES.length - 1
               ? 'Workbook ready'
@@ -214,13 +261,11 @@ export default function App() {
             type="button"
             className="outlineButton"
             onClick={() => {
-              clearInputs();
-              setInputs(defaultInputs(inputs.technical.region));
-              setAttachedDealId(null);
-              setStage('architecture');
+              setSavedModels(listSavedModels());
+              setEntered(false);
             }}
           >
-            Reset to reference case
+            Close model
           </button>
         </div>
       </div>

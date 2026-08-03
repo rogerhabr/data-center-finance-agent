@@ -2,7 +2,7 @@ import { defaultInputs, derivedCostBasis } from './engine/defaults';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 
-const STORAGE_KEY = 'dcfa.inputs.v1';
+const STORE_KEY = 'dcfa.savedModels.v1';
 
 export type Stage =
   | 'architecture'
@@ -21,56 +21,95 @@ export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
   { key: 'export', index: '06', label: 'Excel model' },
 ];
 
+export interface SavedModel {
+  id: string;
+  name: string;
+  /** ISO timestamp of the last save. */
+  savedAt: string;
+  inputs: ModelInputs;
+}
+
 /**
- * Read saved inputs, filling any key the saved payload predates from the current
- * defaults so an older localStorage entry can never produce a partial model.
+ * Saved models are explicit. Nothing is written unless the user asks for it and
+ * nothing is restored unless the user opens it, so every session starts from the
+ * reference case rather than silently resuming whatever was last touched.
  */
-export function loadInputs(): ModelInputs {
-  const fallback = defaultInputs();
-  if (typeof localStorage === 'undefined') return fallback;
+export function listSavedModels(): SavedModel[] {
+  if (typeof localStorage === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
-    const saved = JSON.parse(raw) as Partial<ModelInputs>;
-    return {
-      technical: { ...fallback.technical, ...saved.technical },
-      cost: { ...fallback.cost, ...saved.cost },
-      commercial: { ...fallback.commercial, ...saved.commercial },
-      energy: { ...fallback.energy, ...saved.energy },
-      opex: { ...fallback.opex, ...saved.opex },
-      finance: { ...fallback.finance, ...saved.finance },
-    };
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedModel[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry) => entry && typeof entry.id === 'string' && entry.inputs)
+      .map((entry) => ({ ...entry, inputs: hydrate(entry.inputs) }))
+      .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   } catch {
-    return fallback;
+    return [];
   }
 }
 
-/** True when this browser holds a saved case from an earlier session. */
-export function hasSavedCase(): boolean {
+/**
+ * Fill any key a saved payload predates from the current defaults, so a model
+ * saved by an older build can never produce a partial set of inputs.
+ */
+function hydrate(saved: Partial<ModelInputs>): ModelInputs {
+  const fallback = defaultInputs();
+  return {
+    technical: { ...fallback.technical, ...saved.technical },
+    cost: { ...fallback.cost, ...saved.cost },
+    commercial: { ...fallback.commercial, ...saved.commercial },
+    energy: { ...fallback.energy, ...saved.energy },
+    opex: { ...fallback.opex, ...saved.opex },
+    finance: { ...fallback.finance, ...saved.finance },
+  };
+}
+
+function write(models: SavedModel[]): boolean {
   if (typeof localStorage === 'undefined') return false;
   try {
-    return localStorage.getItem(STORAGE_KEY) !== null;
+    localStorage.setItem(STORE_KEY, JSON.stringify(models));
+    return true;
   } catch {
+    // Storage disabled or full. The model still works; it just will not persist,
+    // and the caller surfaces that rather than pretending the save succeeded.
     return false;
   }
 }
 
-export function saveInputs(inputs: ModelInputs): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(inputs));
-  } catch {
-    // Storage disabled or full: the model still works, it just will not persist.
-  }
+export interface SaveOutcome {
+  ok: boolean;
+  model?: SavedModel;
+  error?: string;
 }
 
-export function clearInputs(): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Nothing to do.
+/** Saves under `name`, overwriting an existing model with the same name. */
+export function saveModel(name: string, inputs: ModelInputs): SaveOutcome {
+  const trimmed = name.trim();
+  if (!trimmed) return { ok: false, error: 'Give the model a name before saving.' };
+
+  const models = listSavedModels();
+  const existing = models.find((m) => m.name.toLowerCase() === trimmed.toLowerCase());
+  const model: SavedModel = {
+    id: existing?.id ?? `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+    name: trimmed,
+    savedAt: new Date().toISOString(),
+    inputs: structuredClone(inputs),
+  };
+  const next = [model, ...models.filter((m) => m.id !== model.id)];
+  if (!write(next)) {
+    return { ok: false, error: 'This browser is blocking local storage, so the model was not saved.' };
   }
+  return { ok: true, model };
+}
+
+export function deleteModel(id: string): boolean {
+  return write(listSavedModels().filter((m) => m.id !== id));
+}
+
+export function findSavedModel(id: string): SavedModel | undefined {
+  return listSavedModels().find((m) => m.id === id);
 }
 
 /**

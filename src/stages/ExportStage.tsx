@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { DealAnalysis } from '../deals/types';
 import type { SensitivityRequest } from '../engine/sensitivity';
 import { SHEET_DESCRIPTIONS, SHEET_NAMES } from '../excel/sheets';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
@@ -10,7 +9,6 @@ interface Props {
   results: ModelResults;
   checks: readonly CheckResult[];
   appVersion: string;
-  deal?: DealAnalysis;
   sensitivity?: SensitivityRequest;
 }
 
@@ -21,8 +19,8 @@ interface Delivered {
 }
 
 
-export function ExportStage({ inputs, results, checks, appVersion, deal, sensitivity }: Props) {
-  const sheetCount = SHEET_NAMES.length + (deal ? 1 : 0);
+export function ExportStage({ inputs, results, checks, appVersion, sensitivity }: Props) {
+  const sheetCount = SHEET_NAMES.length;
   const [busy, setBusy] = useState(false);
   const [delivered, setDelivered] = useState<Delivered | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +40,6 @@ export function ExportStage({ inputs, results, checks, appVersion, deal, sensiti
         results,
         checks,
         { generatedAt: at, appVersion },
-        deal,
         sensitivity ? [sensitivity] : [],
       );
       const blob = await workbookToBlob(wb);
@@ -104,7 +101,7 @@ export function ExportStage({ inputs, results, checks, appVersion, deal, sensiti
       <div className="downloadPanel">
         <div>
           <h2>
-            {`Generate the ${sheetCount === 10 ? 'ten' : 'eleven'}-sheet Excel model`}
+            Generate the ten-sheet Excel model
           </h2>
           <p>
             Every schedule is written as a live formula reading from the Inputs sheet, so the
@@ -114,15 +111,6 @@ export function ExportStage({ inputs, results, checks, appVersion, deal, sensiti
             of the grid rather than a number: the phase row count, the column count from the model
             horizon, and the average drawdown period behind interest during construction.
           </p>
-          {deal ? (
-            <p className="dealExportNote">
-              A tenth sheet carries the attached <b>{deal.label}</b> analysis: the source
-              document&rsquo;s assumptions, outputs and sensitivity grids, this model&rsquo;s answer
-              for the same case, and the methodology differences between them. Those figures are
-              transcribed and fixed at generation — they do not recalculate. The exported file
-              inherits the source document&rsquo;s marking: <b>{deal.classification}</b>.
-            </p>
-          ) : null}
         </div>
         <button type="button" className="actionPrimary excelDownload" onClick={generate} disabled={busy}>
           {busy ? 'Building workbook…' : 'Download .xlsx'}
@@ -154,7 +142,6 @@ export function ExportStage({ inputs, results, checks, appVersion, deal, sensiti
         {SHEET_NAMES.map((name) => (
           <span key={name}>{name.toUpperCase()}</span>
         ))}
-        {deal ? <span className="dealChip">DEAL ANALYSIS</span> : null}
       </div>
     </>
   );

@@ -1192,94 +1192,6 @@ i {
   }
 }
 
-/* ------------------------------------------------------- attached deal analysis */
-
-.dealSection {
-  border-color: #4a6b8c;
-}
-
-.dealSection h2 {
-  color: #a9d4f0;
-  background: #10283a;
-}
-
-.dealBody {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px 20px;
-}
-
-.dealMarking {
-  margin: 0;
-  padding: 8px 12px;
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  color: #f6b3b1;
-  background: #321c22;
-  border-left: 3px solid var(--coral);
-}
-
-.dealRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.dealRow b {
-  display: block;
-  font-size: 13px;
-}
-
-.dealRow small {
-  display: block;
-  margin-top: 3px;
-  font-size: 10px;
-  color: var(--muted-2);
-}
-
-.dealVariants {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.dealAttached {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 13px 16px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: #bfeadd;
-  background: #102c27;
-  border-left: 4px solid var(--mint);
-}
-
-.dealExportNote {
-  margin-top: 10px !important;
-  padding-left: 12px;
-  border-left: 2px solid #4a6b8c;
-}
-
-.dealChip {
-  color: #a9d4f0 !important;
-  border-color: #4a6b8c !important;
-}
-
-@media (max-width: 760px) {
-  .dealRow,
-  .dealAttached {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-
 /* ------------------------------------------------------------- sensitivity */
 
 .axisField {
@@ -1337,4 +1249,158 @@ i {
 .sensitivityGrid td.na {
   color: var(--amber);
   font-style: italic;
+}
+
+/* ---------------------------------------------------------- saved models */
+
+.savedList {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.savedHeading {
+  margin: 0 0 12px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.savedRow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.savedOpen {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 16px;
+  text-align: left;
+  color: #edf5f8;
+  background: #0d1b29;
+  border: 1px solid var(--field-line);
+  transition:
+    transform 0.18s,
+    border-color 0.18s,
+    background 0.18s;
+}
+
+.savedOpen:hover,
+.savedOpen:focus-visible {
+  outline: 0;
+  transform: translateX(4px);
+  border-color: var(--mint);
+  background: #12283a;
+}
+
+.savedOpen b {
+  display: block;
+  font-size: 14px;
+}
+
+.savedOpen small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #7e91a4;
+}
+
+.savedOpen em {
+  font-style: normal;
+  font-size: 18px;
+  color: var(--mint);
+}
+
+.savedDelete {
+  width: 42px;
+  font-size: 18px;
+  line-height: 1;
+  color: #7e91a4;
+  background: #0d1b29;
+  border: 1px solid var(--field-line);
+}
+
+.savedDelete:hover,
+.savedDelete:focus-visible {
+  outline: 0;
+  color: var(--coral);
+  border-color: var(--coral);
+}
+
+/* ------------------------------------------------------------- save bar */
+
+.saveBar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  background: linear-gradient(135deg, #102638, #0b1825);
+  border: 1px solid var(--line);
+}
+
+.saveBar > div {
+  flex: 1;
+}
+
+.saveBar span {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8da1b3;
+}
+
+.saveBar small {
+  display: block;
+  margin-top: 5px;
+  max-width: 620px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.saveBar input {
+  width: 240px;
+  height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  outline: none;
+  color-scheme: dark;
+}
+
+.saveBar input:focus {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15);
+}
+
+.saveNote {
+  margin: 10px 0 0;
+  padding: 11px 16px;
+  font-size: 12px;
+  color: #bcebdc;
+  background: #102c27;
+  border-left: 4px solid var(--mint);
+}
+
+@media (max-width: 760px) {
+  .saveBar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .saveBar input {
+    width: 100%;
+  }
 }

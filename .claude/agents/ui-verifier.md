@@ -1,7 +1,7 @@
 ---
 name: ui-verifier
 description: |
-  Drives the running app in the browser pane and proves it still works end to end: all five stages
+  Drives the running app in the browser pane and proves it still works end to end: all six stages
   render, the console is clean, inputs round-trip through localStorage, and the workbook actually
   downloads. Use after changing anything under src/components, src/stages, src/App.tsx, src/styles.css
   or src/state.ts, and before any release or deploy. Verifies behaviour in a real browser, which the
@@ -64,8 +64,8 @@ a third-party sign-in — the provider buttons were removed deliberately because
 backend, and reintroducing UI that imitates an OAuth flow it cannot perform is a defect, not a
 feature.
 
-**Enter and walk all five stages** via the `stageNav` buttons: Architecture, Cost basis, Assumptions,
-Review, Excel model. On each: `get_page_text` for content, `read_console_messages({onlyErrors:true})`
+**Enter and walk all six stages** via the `stageNav` buttons: Architecture, Cost basis, Assumptions,
+Sensitivity, Review, Excel model. On each: `get_page_text` for content, `read_console_messages({onlyErrors:true})`
 for errors. React key warnings and controlled/uncontrolled input warnings both count as failures here.
 
 **Interaction.** On Architecture, change region via `form_input` and confirm the field notes update
@@ -75,10 +75,13 @@ fields change. Confirm a bad configuration is caught: set rack density above the
 ceiling (try 200 kW on air containment) and check `architectureStatus` flips to the `not-aligned`
 styling with an explanatory message, and that the Review stage shows a FAIL.
 
-**Persistence.** Change the project name, `window.location.reload()`, confirm the landing copy now
-offers to resume and the name survives into the header.
+**Persistence — the contract is explicit, not implicit.** Change the project name and reload:
+the app must come back at the **reference case**, not the edited one. Nothing is restored unless the
+user saved it and opened it by name. Then exercise the real path: edit a value, type a name into the
+save bar, press Save, Close model, confirm it appears under Saved models, reopen it and confirm the
+value survived. Delete it and confirm it disappears.
 
-**Export — the part only a browser can prove.** On stage 05, click "Download .xlsx". Confirm the
+**Export — the part only a browser can prove.** On stage 06, click "Download .xlsx". Confirm the
 success panel appears with a filename, a size and the sheet count, and that no console error fired.
 ExcelJS is a lazy ~940 KB chunk, so also confirm via `read_network_requests` that the `exceljs` chunk
 is fetched **only on this stage** and not on initial load — that code-splitting is deliberate and easy

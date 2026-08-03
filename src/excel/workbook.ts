@@ -1175,6 +1175,7 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     [37, 'ENERGY'],
     [44, 'OPERATING COST'],
     [52, 'FINANCING AND RETURNS'],
+    [66, 'COOLING LOOPS'],
   ];
   for (const [row, label] of sections) {
     const cell = ws.getCell(`A${row}`);
@@ -1277,6 +1278,34 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     { row: 61, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
     { row: 62, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
     { row: 63, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
+    {
+      row: 67,
+      label: 'Heat captured to liquid',
+      value: t.liquidHeatFractionPct,
+      unit: '% of IT',
+      fmt: FMT.pct1,
+      note: 'Cold plates never take the whole load; fans, PSUs, memory and network reject to air.',
+    },
+    { row: 68, label: 'TCS supply to cold plates', value: t.tcsSupplyTempC, unit: 'degC', fmt: FMT.num2 },
+    { row: 69, label: 'TCS return from cold plates', value: t.tcsReturnTempC, unit: 'degC', fmt: FMT.num2 },
+    {
+      row: 70,
+      label: 'FWS supply to CDU',
+      value: t.fwsLiquidSupplyTempC,
+      unit: 'degC',
+      fmt: FMT.num2,
+      note: 'Must run colder than TCS supply for the heat exchanger to work.',
+    },
+    { row: 71, label: 'FWS return from CDU', value: t.fwsLiquidReturnTempC, unit: 'degC', fmt: FMT.num2 },
+    {
+      row: 72,
+      label: 'FWS supply to CRAHs',
+      value: t.fwsAirSupplyTempC,
+      unit: 'degC',
+      fmt: FMT.num2,
+      note: 'Every degree warmer improves chiller COP and buys free-cooling hours.',
+    },
+    { row: 73, label: 'FWS return from CRAHs', value: t.fwsAirReturnTempC, unit: 'degC', fmt: FMT.num2 },
     {
       row: 64,
       label: 'Tax on exit proceeds',
@@ -1410,6 +1439,20 @@ function buildCoverSheet(
   line('Minimum DSCR', null, results.minDscr ?? 'n/a', FMT.ratio);
   line('Levelised capacity cost', null, results.levelisedCostUsdPerKwMonth, FMT.usd2, 'USD/kW/month');
   line('Blended energy cost', null, results.blendedEnergyCostUsdPerKwh, '0.000', 'USD/kWh at stabilisation');
+  row += 1;
+
+  band('COOLING LOOPS');
+  const th = results.architecture.thermal;
+  line('Heat to liquid', null, th.liquidHeatKw / 1000, FMT.mw, 'MW on the TCS loop');
+  line('Heat to air', null, th.airHeatKw / 1000, FMT.mw, 'MW on the CRAH loop');
+  line('TCS flow', null, th.tcs.flowM3PerHour, FMT.num, 'm3/h to the cold plates');
+  line('FWS flow, liquid side', null, th.fwsLiquid.flowM3PerHour, FMT.num, 'm3/h through the CDUs');
+  line('FWS flow, air side', null, th.fwsAir.flowM3PerHour, FMT.num, 'm3/h through the CRAHs');
+  line('Chiller COP, liquid side', null, th.liquidChillerCop, FMT.num2);
+  line('Chiller COP, air side', null, th.airChillerCop, FMT.num2);
+  line('Free cooling, liquid side', null, th.liquidFreeCoolingFraction * 100, FMT.pct1, 'Indicative, not a bin-hour study');
+  line('Free cooling, air side', null, th.airFreeCoolingFraction * 100, FMT.pct1);
+  line('PUE implied by these loops', null, th.indicativePue, FMT.num2, `Against ${inputs.technical.pue.toFixed(2)} entered, which is what the model uses`);
   row += 1;
 
   band('ENGINEERING');

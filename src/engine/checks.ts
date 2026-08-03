@@ -1,3 +1,4 @@
+import { CDU_APPROACH_C } from './thermal';
 import {
   CAPEX_BENCHMARK_USD_PER_MW,
   COOLING,
@@ -87,6 +88,105 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       gap >= 2
         ? `The ${limiting} side caps the facility ${gap} tiers below the other. Spend on the stronger discipline is buying resilience the weaker one gives away.`
         : 'Neither discipline is carrying materially more redundancy than the other can use.',
+  });
+
+
+  // ---------------------------------------------------------- cooling loops
+  const thermal = results.architecture.thermal;
+  const hasLiquid = t.liquidHeatFractionPct > 0;
+
+  checks.push({
+    id: 'liquid-fraction-vs-topology',
+    label: 'Liquid heat capture matches the topology',
+    status:
+      (hasLiquid && cooling.defaultLiquidFractionPct === 0) ||
+      (!hasLiquid && cooling.defaultLiquidFractionPct > 0)
+        ? 'fail'
+        : Math.abs(t.liquidHeatFractionPct - cooling.defaultLiquidFractionPct) > 20
+          ? 'warn'
+          : 'pass',
+    value: `${t.liquidHeatFractionPct.toFixed(0)}% liquid vs ${cooling.defaultLiquidFractionPct}% typical`,
+    detail:
+      hasLiquid && cooling.defaultLiquidFractionPct === 0
+        ? `${cooling.label} has no liquid loop, so heat cannot be captured to water. Pick a hybrid or liquid topology.`
+        : !hasLiquid && cooling.defaultLiquidFractionPct > 0
+          ? `${cooling.label} is a liquid topology but nothing is being captured to water. The mechanical cost basis is wrong for this split.`
+          : 'Cold plates never take the whole load: fans, PSUs, memory and network gear always reject to air.',
+  });
+
+  if (hasLiquid) {
+    // The CDU can only move heat from TCS to FWS if the facility loop is colder.
+    const approachOk = thermal.cduApproachC >= CDU_APPROACH_C;
+    checks.push({
+      id: 'cdu-approach',
+      label: 'FWS runs colder than TCS across the CDU',
+      status: approachOk ? 'pass' : 'fail',
+      value: `${thermal.cduApproachC.toFixed(1)}°C approach`,
+      detail: approachOk
+        ? `TCS supply ${t.tcsSupplyTempC}°C against FWS supply ${t.fwsLiquidSupplyTempC}°C. The heat exchanger has a workable approach.`
+        : `TCS supply ${t.tcsSupplyTempC}°C is not at least ${CDU_APPROACH_C}°C above FWS supply ${t.fwsLiquidSupplyTempC}°C. Heat will not cross the CDU in that direction.`,
+    });
+
+    const tcsDeltaOk = thermal.tcs.deltaTempC >= 3 && thermal.tcs.deltaTempC <= 20;
+    checks.push({
+      id: 'tcs-delta',
+      label: 'TCS delta-T workable',
+      status: thermal.tcs.deltaTempC <= 0 ? 'fail' : tcsDeltaOk ? 'pass' : 'warn',
+      value: `${thermal.tcs.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.tcs.flowM3PerHour).toLocaleString()} m³/h`,
+      detail:
+        thermal.tcs.deltaTempC <= 0
+          ? 'TCS return is not above supply. The loop is specified backwards and carries no heat.'
+          : tcsDeltaOk
+            ? `Cold plates take ${Math.round(thermal.liquidHeatKw).toLocaleString()} kW at this delta.`
+            : thermal.tcs.deltaTempC < 3
+              ? 'A narrow delta means high flow, large pipework and heavy pumping energy.'
+              : 'A wide delta risks the far end of the cold plate running hot. Confirm with the server vendor.',
+    });
+  }
+
+  const airDeltaOk = thermal.fwsAir.deltaTempC >= 4 && thermal.fwsAir.deltaTempC <= 14;
+  checks.push({
+    id: 'fws-air-delta',
+    label: 'Air-side FWS delta-T workable',
+    status:
+      thermal.airHeatKw > 0 && thermal.fwsAir.deltaTempC <= 0
+        ? 'fail'
+        : thermal.airHeatKw > 0 && !airDeltaOk
+          ? 'warn'
+          : 'pass',
+    value: `${thermal.fwsAir.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h`,
+    detail:
+      thermal.airHeatKw <= 0
+        ? 'No air-side load to reject.'
+        : thermal.fwsAir.deltaTempC <= 0
+          ? 'CRAH return is not above supply. The loop is specified backwards.'
+          : `CRAHs take ${Math.round(thermal.airHeatKw).toLocaleString()} kW. Chiller COP ${thermal.airChillerCop.toFixed(2)} at ${t.fwsAirSupplyTempC}°C supply.`,
+  });
+
+  // The commercial point of a warm loop: free cooling hours and chiller COP.
+  const blendedFree =
+    (t.liquidHeatFractionPct / 100) * thermal.liquidFreeCoolingFraction +
+    (1 - t.liquidHeatFractionPct / 100) * thermal.airFreeCoolingFraction;
+  checks.push({
+    id: 'free-cooling',
+    label: 'Loop temperatures buy free cooling',
+    status: blendedFree >= 0.3 ? 'pass' : blendedFree >= 0.1 ? 'warn' : 'fail',
+    value: `${(blendedFree * 100).toFixed(0)}% of hours`,
+    detail: `${region.label} design dry-bulb ${region.designDryBulbC}°C. Indicative only — a real design uses 8,760 bin hours for the site. Raising FWS supply is the cheapest PUE lever available.`,
+  });
+
+  const pueGap = t.pue - thermal.indicativePue;
+  checks.push({
+    id: 'pue-vs-loops',
+    label: 'Design PUE consistent with the cooling loops',
+    status: Math.abs(pueGap) <= 0.06 ? 'pass' : 'warn',
+    value: `${t.pue.toFixed(2)} entered vs ${thermal.indicativePue.toFixed(2)} implied`,
+    detail:
+      pueGap > 0.06
+        ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is conservative by ${pueGap.toFixed(2)}, which overstates the energy line.`
+        : pueGap < -0.06
+          ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is optimistic by ${Math.abs(pueGap).toFixed(2)} and understates energy cost.`
+          : 'The entered PUE matches what these loop temperatures and this liquid split would deliver.',
   });
 
   const perMw = results.capex.usdPerMwIt;

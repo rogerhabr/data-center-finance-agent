@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Landing } from './components/Landing';
 import { runChecks } from './engine/checks';
-import { blankInputs, isBlank } from './engine/defaults';
+import { blankInputs, isBlank, loopDefaults } from './engine/defaults';
 import { runModel } from './engine/model';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs } from './engine/types';
@@ -86,6 +86,17 @@ export default function App() {
     setInputs((current) => ({
       ...current,
       [section]: { ...current[section], [key]: value },
+    }));
+    setSaveNote(null);
+  }, []);
+
+  // Changing the cooling topology re-seeds the loop temperatures and the liquid
+  // split, because the old ones are usually meaningless for the new topology —
+  // an air hall has no TCS loop at all.
+  const changeCooling = useCallback((cooling: ModelInputs['technical']['coolingType']) => {
+    setInputs((current) => ({
+      ...current,
+      technical: { ...current.technical, coolingType: cooling, ...loopDefaults(cooling) },
     }));
     setSaveNote(null);
   }, []);
@@ -207,6 +218,7 @@ export default function App() {
             architecture={results.architecture}
             patch={patch}
             onReseed={() => setInputs((current) => reseedFromReference(current))}
+            onCoolingChange={changeCooling}
           />
         ) : null}
         {stage === 'cost' && !blank ? (

@@ -405,6 +405,17 @@ export interface CoolingProfile {
   mechanicalCostFactor: number;
   /** PUE floor this topology can realistically achieve. */
   pueFloor: number;
+  /**
+   * Share of IT heat this topology captures in liquid, %. Zero for air. Never
+   * 100 even for immersion, because switch gear and some ancillaries stay on air.
+   */
+  defaultLiquidFractionPct: number;
+  /** Typical TCS supply/return to the cold plates, degC. Zero when there is no liquid loop. */
+  typicalTcs: [number, number];
+  /** Typical FWS supply/return on the liquid side, degC. */
+  typicalFwsLiquid: [number, number];
+  /** Typical FWS supply/return on the air side, degC. */
+  typicalFwsAir: [number, number];
 }
 
 export const COOLING: Record<CoolingKey, CoolingProfile> = {
@@ -416,6 +427,10 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.1,
     mechanicalCostFactor: 0.9,
     pueFloor: 1.45,
+    defaultLiquidFractionPct: 0,
+    typicalTcs: [0, 0],
+    typicalFwsLiquid: [0, 0],
+    typicalFwsAir: [7, 13],
   },
   'air-containment': {
     key: 'air-containment',
@@ -425,6 +440,11 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.15,
     mechanicalCostFactor: 1.0,
     pueFloor: 1.25,
+    defaultLiquidFractionPct: 0,
+    // Containment lets the loop run warmer than a perimeter CRAC hall.
+    typicalTcs: [0, 0],
+    typicalFwsLiquid: [0, 0],
+    typicalFwsAir: [14, 20],
   },
   evaporative: {
     key: 'evaporative',
@@ -434,6 +454,25 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 1.6,
     mechanicalCostFactor: 1.05,
     pueFloor: 1.15,
+    defaultLiquidFractionPct: 0,
+    typicalTcs: [0, 0],
+    typicalFwsLiquid: [0, 0],
+    typicalFwsAir: [18, 26],
+  },
+  'hybrid-dlc-air': {
+    key: 'hybrid-dlc-air',
+    label: 'Hybrid — direct-to-chip liquid plus air',
+    maxRackDensityKw: 120,
+    kwPerSqm: 6.5,
+    wueLitresPerKwh: 0.25,
+    mechanicalCostFactor: 1.28,
+    pueFloor: 1.12,
+    // The split most GPU halls actually run: cold plates take the accelerators
+    // and CPUs, air takes fans, PSUs, memory and network.
+    defaultLiquidFractionPct: 70,
+    typicalTcs: [32, 42],
+    typicalFwsLiquid: [27, 37],
+    typicalFwsAir: [14, 20],
   },
   'liquid-dlc': {
     key: 'liquid-dlc',
@@ -443,6 +482,10 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.3,
     mechanicalCostFactor: 1.35,
     pueFloor: 1.1,
+    defaultLiquidFractionPct: 80,
+    typicalTcs: [35, 45],
+    typicalFwsLiquid: [30, 40],
+    typicalFwsAir: [14, 20],
   },
   immersion: {
     key: 'immersion',
@@ -452,6 +495,10 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.05,
     mechanicalCostFactor: 1.6,
     pueFloor: 1.03,
+    defaultLiquidFractionPct: 95,
+    typicalTcs: [40, 50],
+    typicalFwsLiquid: [35, 45],
+    typicalFwsAir: [16, 22],
   },
 };
 

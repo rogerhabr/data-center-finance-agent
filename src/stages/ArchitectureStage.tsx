@@ -16,6 +16,7 @@ import type {
   ModelInputs,
   RegionKey,
 } from '../engine/types';
+import { CDU_APPROACH_C } from '../engine/thermal';
 import { num } from '../format';
 import type { Patch } from './types';
 
@@ -24,14 +25,23 @@ interface Props {
   architecture: Architecture;
   patch: Patch;
   onReseed: () => void;
+  /** Changing topology re-seeds the loop temperatures, which patch cannot do alone. */
+  onCoolingChange: (cooling: CoolingKey) => void;
 }
 
-export function ArchitectureStage({ inputs, architecture, patch, onReseed }: Props) {
+export function ArchitectureStage({
+  inputs,
+  architecture,
+  patch,
+  onReseed,
+  onCoolingChange,
+}: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
+  const thermal = architecture.thermal;
   const review = reviewArchitecture(t, architecture);
 
   return (
@@ -133,7 +143,7 @@ export function ArchitectureStage({ inputs, architecture, patch, onReseed }: Pro
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
           note={`Ceiling ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
-          onChange={(value) => patch('technical', 'coolingType', value)}
+          onChange={(value) => onCoolingChange(value)}
         />
         <NumberField
           label="Design rack density"
@@ -163,6 +173,110 @@ export function ArchitectureStage({ inputs, architecture, patch, onReseed }: Pro
           note="Drives energy consumption, not billed capacity"
           onChange={(value) => patch('technical', 'itUtilisationPct', value)}
         />
+      </FormSection>
+
+
+      <FormSection title="Cooling loops" className="loopSection">
+        <NumberField
+          label="Heat captured to liquid"
+          value={t.liquidHeatFractionPct}
+          unit="% of IT"
+          step={5}
+          min={0}
+          max={100}
+          note={
+            <>
+              {(thermal.liquidHeatKw / 1000).toFixed(1)} MW to liquid ·{' '}
+              {(thermal.airHeatKw / 1000).toFixed(1)} MW to air. Typical for{' '}
+              {cooling.label}: {cooling.defaultLiquidFractionPct}%.
+              <br />
+              Cold plates never take everything — fans, PSUs, memory and network gear stay on air.
+            </>
+          }
+          onChange={(value) => patch('technical', 'liquidHeatFractionPct', value)}
+        />
+        <NumberField
+          label="TCS supply to cold plates"
+          value={t.tcsSupplyTempC}
+          unit="°C"
+          step={1}
+          note={`Secondary loop. Must sit at least ${CDU_APPROACH_C}°C above FWS supply for the CDU to move heat.`}
+          onChange={(value) => patch('technical', 'tcsSupplyTempC', value)}
+        />
+        <NumberField
+          label="TCS return from cold plates"
+          value={t.tcsReturnTempC}
+          unit="°C"
+          step={1}
+          note={
+            thermal.tcs.deltaTempC > 0
+              ? `ΔT ${thermal.tcs.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.tcs.flowM3PerHour).toLocaleString()} m³/h`
+              : 'Return must be above supply.'
+          }
+          onChange={(value) => patch('technical', 'tcsReturnTempC', value)}
+        />
+        <NumberField
+          label="FWS supply to CDU"
+          value={t.fwsLiquidSupplyTempC}
+          unit="°C"
+          step={1}
+          note={
+            <>
+              Chiller COP {thermal.liquidChillerCop.toFixed(2)} · free cooling{' '}
+              {(thermal.liquidFreeCoolingFraction * 100).toFixed(0)}% of hours
+              <br />
+              Every degree warmer here buys COP and free-cooling hours.
+            </>
+          }
+          onChange={(value) => patch('technical', 'fwsLiquidSupplyTempC', value)}
+        />
+        <NumberField
+          label="FWS return from CDU"
+          value={t.fwsLiquidReturnTempC}
+          unit="°C"
+          step={1}
+          note={
+            thermal.fwsLiquid.deltaTempC > 0
+              ? `ΔT ${thermal.fwsLiquid.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsLiquid.flowM3PerHour).toLocaleString()} m³/h`
+              : 'Return must be above supply.'
+          }
+          onChange={(value) => patch('technical', 'fwsLiquidReturnTempC', value)}
+        />
+        <NumberField
+          label="FWS supply to CRAHs"
+          value={t.fwsAirSupplyTempC}
+          unit="°C"
+          step={1}
+          note={
+            <>
+              Air-side chiller COP {thermal.airChillerCop.toFixed(2)} · free cooling{' '}
+              {(thermal.airFreeCoolingFraction * 100).toFixed(0)}% of hours
+            </>
+          }
+          onChange={(value) => patch('technical', 'fwsAirSupplyTempC', value)}
+        />
+        <NumberField
+          label="FWS return from CRAHs"
+          value={t.fwsAirReturnTempC}
+          unit="°C"
+          step={1}
+          note={
+            thermal.fwsAir.deltaTempC > 0
+              ? `ΔT ${thermal.fwsAir.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h`
+              : 'Return must be above supply.'
+          }
+          onChange={(value) => patch('technical', 'fwsAirReturnTempC', value)}
+        />
+        <div className="engField loopImplied">
+          <span>Implied PUE from these loops</span>
+          <div>
+            <b>{thermal.indicativePue.toFixed(2)}</b>
+          </div>
+          <span className="fieldNote">
+            Against {t.pue.toFixed(2)} entered above. The model uses the PUE you entered; this is
+            what the split and the loop temperatures would actually deliver.
+          </span>
+        </div>
       </FormSection>
 
       <FormSection title="Delivery programme">

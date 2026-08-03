@@ -55,6 +55,35 @@ function round(value: number): number {
   return Math.round(value / 1000) * 1000;
 }
 
+
+/**
+ * Loop temperatures and the liquid share that go with a cooling topology. These
+ * are the starting point a mechanical engineer would sketch; every one of them is
+ * editable, and changing the topology does not overwrite an edited loop unless
+ * the user asks for it.
+ */
+export function loopDefaults(cooling: CoolingKey): Pick<
+  ModelInputs['technical'],
+  | 'liquidHeatFractionPct'
+  | 'tcsSupplyTempC'
+  | 'tcsReturnTempC'
+  | 'fwsLiquidSupplyTempC'
+  | 'fwsLiquidReturnTempC'
+  | 'fwsAirSupplyTempC'
+  | 'fwsAirReturnTempC'
+> {
+  const c = COOLING[cooling];
+  return {
+    liquidHeatFractionPct: c.defaultLiquidFractionPct,
+    tcsSupplyTempC: c.typicalTcs[0],
+    tcsReturnTempC: c.typicalTcs[1],
+    fwsLiquidSupplyTempC: c.typicalFwsLiquid[0],
+    fwsLiquidReturnTempC: c.typicalFwsLiquid[1],
+    fwsAirSupplyTempC: c.typicalFwsAir[0],
+    fwsAirReturnTempC: c.typicalFwsAir[1],
+  };
+}
+
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
@@ -70,6 +99,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       mechanicalRedundancy: 'N+1',
       rackDensityKw: 60,
       coolingType: 'liquid-dlc',
+      ...loopDefaults('liquid-dlc'),
       itUtilisationPct: 80,
       phases: 4,
       phaseSpacingMonths: 9,
@@ -146,6 +176,15 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       mechanicalRedundancy: 'N+1',
       rackDensityKw: 0,
       coolingType: 'air-containment',
+      // Loop temperatures start at zero like every other number. Picking a
+      // cooling topology seeds them; nothing is assumed before that.
+      liquidHeatFractionPct: 0,
+      tcsSupplyTempC: 0,
+      tcsReturnTempC: 0,
+      fwsLiquidSupplyTempC: 0,
+      fwsLiquidReturnTempC: 0,
+      fwsAirSupplyTempC: 0,
+      fwsAirReturnTempC: 0,
       itUtilisationPct: 0,
       phases: 1,
       phaseSpacingMonths: 0,

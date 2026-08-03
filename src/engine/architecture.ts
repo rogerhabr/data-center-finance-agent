@@ -6,6 +6,7 @@ import {
   TIER_LABELS,
   overallTierLevel,
 } from './reference';
+import { solveThermal } from './thermal';
 import type { Architecture, TechnicalInputs } from './types';
 
 /** Refrigeration ton in kW. */
@@ -31,6 +32,17 @@ export function deriveArchitecture(
   // Guard the two ratios that divide by a user-supplied number: an empty case,
   // or a typed zero, must not produce NaN and poison every panel downstream.
   const whiteSpaceSqm = (t.itLoadMw * 1000) / cooling.kwPerSqm;
+  const thermal = solveThermal({
+    itLoadKw: t.itLoadMw * 1000,
+    liquidFraction: t.liquidHeatFractionPct / 100,
+    tcsSupplyTempC: t.tcsSupplyTempC,
+    tcsReturnTempC: t.tcsReturnTempC,
+    fwsLiquidSupplyTempC: t.fwsLiquidSupplyTempC,
+    fwsLiquidReturnTempC: t.fwsLiquidReturnTempC,
+    fwsAirSupplyTempC: t.fwsAirSupplyTempC,
+    fwsAirReturnTempC: t.fwsAirReturnTempC,
+    designDryBulbC: REGIONS[t.region].designDryBulbC,
+  });
   const rackCount = t.rackDensityKw > 0 ? Math.ceil((t.itLoadMw * 1000) / t.rackDensityKw) : 0;
   const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;
 
@@ -43,6 +55,7 @@ export function deriveArchitecture(
     transformerCapacityMva: (facilityLoadMw * electrical.factor) / POWER_FACTOR,
     coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
     installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
+    thermal,
     rackCount,
     whiteSpaceSqm,
     grossBuildingSqm: whiteSpaceSqm / WHITE_SPACE_RATIO,
@@ -146,6 +159,26 @@ export function reviewArchitecture(
         footnote: `${TIER_LABELS[mechanical.tierLevel]} · concurrently maintainable: ${
           mechanical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${mechanical.faultTolerant ? 'yes' : 'no'} · PUE floor ${cooling.pueFloor.toFixed(2)}`,
+      },
+      {
+        discipline: 'COOLING LOOPS',
+        title:
+          a.thermal.liquidHeatKw > 0
+            ? `${(a.thermal.liquidHeatKw / 1000).toFixed(1)} MW liquid · ${(a.thermal.airHeatKw / 1000).toFixed(1)} MW air`
+            : `${(a.thermal.airHeatKw / 1000).toFixed(1)} MW to air`,
+        body:
+          (a.thermal.liquidHeatKw > 0
+            ? `TCS ${t.tcsSupplyTempC}/${t.tcsReturnTempC}°C at ` +
+              `${Math.round(a.thermal.tcs.flowM3PerHour).toLocaleString()} m³/h. ` +
+              `FWS ${t.fwsLiquidSupplyTempC}/${t.fwsLiquidReturnTempC}°C, chiller COP ` +
+              `${a.thermal.liquidChillerCop.toFixed(2)}, free cooling ` +
+              `${(a.thermal.liquidFreeCoolingFraction * 100).toFixed(0)}% of hours. `
+            : '') +
+          `Air FWS ${t.fwsAirSupplyTempC}/${t.fwsAirReturnTempC}°C at ` +
+          `${Math.round(a.thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h, COP ` +
+          `${a.thermal.airChillerCop.toFixed(2)}, free cooling ` +
+          `${(a.thermal.airFreeCoolingFraction * 100).toFixed(0)}%.`,
+        footnote: `These loops imply PUE ${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered. Free-cooling hours are indicative, not a bin-hour study.`,
       },
       {
         discipline: 'SPACE & PHASING',

@@ -101,12 +101,17 @@ describe('inputs sheet', () => {
     expect(cachedNumber('Inputs', 'B53')).toBe(inputs.finance.gearingPct);
     expect(cachedNumber('Inputs', 'B63')).toBe(inputs.finance.exitEbitdaMultiple);
     expect(cachedNumber('Inputs', 'B64')).toBe(inputs.finance.exitTaxRatePct);
+    expect(cachedNumber('Inputs', 'B67')).toBe(inputs.technical.liquidHeatFractionPct);
+    expect(cachedNumber('Inputs', 'B68')).toBe(inputs.technical.tcsSupplyTempC);
+    expect(cachedNumber('Inputs', 'B70')).toBe(inputs.technical.fwsLiquidSupplyTempC);
+    expect(cachedNumber('Inputs', 'B73')).toBe(inputs.technical.fwsAirReturnTempC);
     expect(cell('Inputs', 'B5').value).toContain('Dubai');
   });
 
   it('holds no formulas — it is the only hard-coded sheet', () => {
     const ws = sheet('Inputs');
-    for (let r = 4; r <= 64; r += 1) {
+    for (let r = 4; r <= 73; r += 1) {
+      if (r === 65 || r === 66) continue; // blank row and the section band
       const value = ws.getCell(`B${r}`).value;
       expect(typeof value === 'object' && value !== null && 'formula' in value).toBe(false);
     }

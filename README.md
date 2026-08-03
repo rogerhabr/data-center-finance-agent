@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 143 tests:
+`npm test` runs 166 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -140,6 +140,33 @@ file system.
 
 React 19 · TypeScript (strict) · Vite 7 · ExcelJS · Vitest. ExcelJS is a lazy chunk, fetched only
 when a workbook is actually requested.
+
+## Cooling
+
+Six topologies, including **hybrid DLC plus air** — which is how GPU halls are actually built. Cold
+plates never take the whole load: fans, PSUs, memory and network gear reject to air, so the liquid
+share is an input (`Heat captured to liquid`, % of IT) and the two loops are modelled separately.
+
+Four loop temperatures are set by the user:
+
+| Loop | What it is |
+| --- | --- |
+| **TCS supply / return** | Technology cooling system — the secondary loop to the cold plates |
+| **FWS supply / return, liquid** | Facility water through the CDU heat exchanger |
+| **FWS supply / return, air** | Facility water into the CRAHs |
+
+From those the engine derives, per loop, ΔT and volumetric flow from `Q = ṁ·cp·ΔT`, chiller COP,
+free-cooling hours against the region's design dry-bulb, and a blended effective COP. Those roll up
+into a **PUE implied by the cooling design**, shown beside the PUE you entered — the model still
+uses yours, but it tells you what the loops would actually deliver.
+
+That is the commercial point: FWS supply temperature is the cheapest PUE lever there is. Raising the
+liquid loop from 27/37 °C to 40/50 °C on a 30 MW hybrid hall moves implied PUE from 1.33 to 1.26,
+and warming the air loop too takes it to 1.24 — straight onto the energy line.
+
+Five checks guard the loops: the CDU approach must be positive (FWS colder than TCS or heat will not
+cross the exchanger), each ΔT must be positive and workable, the liquid split must match the
+topology, and the entered PUE is compared against what the loops imply.
 
 ## Redundancy
 

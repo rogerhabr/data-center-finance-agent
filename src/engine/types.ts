@@ -1,3 +1,5 @@
+import type { ThermalResult } from './thermal';
+
 /** Input and output contracts for the data center project finance engine. */
 
 export type RegionKey =
@@ -51,6 +53,7 @@ export type CoolingKey =
   | 'air-crac'
   | 'air-containment'
   | 'evaporative'
+  | 'hybrid-dlc-air'
   | 'liquid-dlc'
   | 'immersion';
 
@@ -68,6 +71,24 @@ export interface TechnicalInputs {
   /** Design rack density, kW per rack. */
   rackDensityKw: number;
   coolingType: CoolingKey;
+  /**
+   * Share of IT heat captured by the liquid loop, %. Cold plates never take all
+   * of it: fans, PSUs, memory and network gear reject to air, so even a fully
+   * liquid-cooled hall runs a parallel air system.
+   */
+  liquidHeatFractionPct: number;
+  /** TCS supply to the cold plates, degC. */
+  tcsSupplyTempC: number;
+  /** TCS return from the cold plates, degC. */
+  tcsReturnTempC: number;
+  /** FWS supply into the CDU heat exchanger, degC. */
+  fwsLiquidSupplyTempC: number;
+  /** FWS return from the CDU heat exchanger, degC. */
+  fwsLiquidReturnTempC: number;
+  /** FWS supply into the CRAHs on the air side, degC. */
+  fwsAirSupplyTempC: number;
+  /** FWS return from the CRAHs, degC. */
+  fwsAirReturnTempC: number;
   /** Average IT draw as a share of contracted capacity, %. */
   itUtilisationPct: number;
   /** Number of delivery phases the IT load is split across. */
@@ -189,6 +210,8 @@ export interface Architecture {
   coolingLoadTons: number;
   /** Cooling plant actually installed, after mechanical redundancy. */
   installedCoolingTons: number;
+  /** Loop thermodynamics: flows, chiller COPs, free cooling and implied PUE. */
+  thermal: ThermalResult;
   rackCount: number;
   whiteSpaceSqm: number;
   grossBuildingSqm: number;

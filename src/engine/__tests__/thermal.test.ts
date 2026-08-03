@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CDU_APPROACH_C,
+  chillerCop,
+  effectiveCop,
+  freeCoolingFraction,
+  solveLoop,
+  solveThermal,
+} from '../thermal';
+import { COOLING } from '../reference';
+import { runChecks } from '../checks';
+import { defaultInputs, loopDefaults } from '../defaults';
+import { runModel } from '../model';
+import type { CoolingKey } from '../types';
+
+describe('loop hydraulics', () => {
+  it('solves flow from Q = m x cp x dT', () => {
+    // 418 kW across a 10 degC delta needs 10 L/s: 418 / (4.18 x 10).
+    const loop = solveLoop({ heatKw: 418, supplyTempC: 30, returnTempC: 40 });
+    expect(loop.deltaTempC).toBe(10);
+    expect(loop.flowLitresPerSecond).toBeCloseTo(10, 9);
+    expect(loop.flowM3PerHour).toBeCloseTo(36, 9);
+  });
+
+  it('halves the flow when the delta doubles', () => {
+    const narrow = solveLoop({ heatKw: 1000, supplyTempC: 30, returnTempC: 35 });
+    const wide = solveLoop({ heatKw: 1000, supplyTempC: 30, returnTempC: 40 });
+    expect(wide.flowLitresPerSecond).toBeCloseTo(narrow.flowLitresPerSecond / 2, 9);
+  });
+
+  it('returns no flow rather than infinity on a backwards or flat loop', () => {
+    expect(solveLoop({ heatKw: 1000, supplyTempC: 30, returnTempC: 30 }).flowLitresPerSecond).toBe(0);
+    const backwards = solveLoop({ heatKw: 1000, supplyTempC: 40, returnTempC: 30 });
+    expect(backwards.flowLitresPerSecond).toBe(0);
+    expect(backwards.deltaTempC).toBe(-10);
+  });
+});
+
+describe('chiller performance', () => {
+  it('improves with a warmer chilled water supply', () => {
+    expect(chillerCop(7)).toBeCloseTo(3.0, 6);
+    expect(chillerCop(20)).toBeGreaterThan(chillerCop(7));
+    expect(chillerCop(32)).toBeGreaterThan(chillerCop(20));
+  });
+
+  it('stays inside a physically sane band at the extremes', () => {
+    expect(chillerCop(-40)).toBeGreaterThanOrEqual(1.5);
+    expect(chillerCop(200)).toBeLessThanOrEqual(8);
+  });
+
+  it('buys free-cooling hours as the loop warms past ambient', () => {
+    const hot = 45;
+    expect(freeCoolingFraction(10, hot)).toBe(0);
+    expect(freeCoolingFraction(35, hot)).toBeGreaterThan(0);
+    expect(freeCoolingFraction(55, hot)).toBe(1);
+    // A mild climate free-cools at a temperature a hot one cannot.
+    expect(freeCoolingFraction(25, 24)).toBeGreaterThan(freeCoolingFraction(25, 45));
+  });
+
+  it('blends mechanical and free hours into an effective COP', () => {
+    const warm = effectiveCop(35, 30);
+    const cold = effectiveCop(7, 30);
+    expect(warm).toBeGreaterThan(cold);
+    // Never better than pure free cooling, never worse than pure mechanical.
+    expect(warm).toBeLessThanOrEqual(20);
+    expect(cold).toBeGreaterThanOrEqual(chillerCop(7) - 1e-9);
+  });
+});
+
+describe('hybrid split', () => {
+  const base = {
+    itLoadKw: 10_000,
+    tcsSupplyTempC: 32,
+    tcsReturnTempC: 42,
+    fwsLiquidSupplyTempC: 27,
+    fwsLiquidReturnTempC: 37,
+    fwsAirSupplyTempC: 14,
+    fwsAirReturnTempC: 20,
+    designDryBulbC: 46,
+  };
+
+  it('splits IT heat between the two loops and conserves it', () => {
+    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    expect(r.liquidHeatKw).toBeCloseTo(7000, 6);
+    expect(r.airHeatKw).toBeCloseTo(3000, 6);
+    expect(r.liquidHeatKw + r.airHeatKw).toBeCloseTo(base.itLoadKw, 6);
+  });
+
+  it('carries the split through to loop flows', () => {
+    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    expect(r.tcs.heatKw).toBeCloseTo(7000, 6);
+    expect(r.fwsLiquid.heatKw).toBeCloseTo(7000, 6);
+    expect(r.fwsAir.heatKw).toBeCloseTo(3000, 6);
+    expect(r.tcs.flowLitresPerSecond).toBeGreaterThan(0);
+    expect(r.fwsAir.flowLitresPerSecond).toBeGreaterThan(0);
+  });
+
+  it('leaves no liquid flow at all on a pure air hall', () => {
+    const r = solveThermal({ ...base, liquidFraction: 0 });
+    expect(r.liquidHeatKw).toBe(0);
+    expect(r.tcs.flowLitresPerSecond).toBe(0);
+    expect(r.airHeatKw).toBeCloseTo(base.itLoadKw, 6);
+  });
+
+  it('clamps a nonsense split rather than inventing heat', () => {
+    const over = solveThermal({ ...base, liquidFraction: 1.8 });
+    expect(over.liquidHeatKw).toBeCloseTo(base.itLoadKw, 6);
+    expect(over.airHeatKw).toBeCloseTo(0, 6);
+    const under = solveThermal({ ...base, liquidFraction: -3 });
+    expect(under.airHeatKw).toBeCloseTo(base.itLoadKw, 6);
+  });
+
+  it('reports the CDU approach between the two liquid loops', () => {
+    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    expect(r.cduApproachC).toBeCloseTo(base.tcsSupplyTempC - base.fwsLiquidSupplyTempC, 9);
+    expect(r.cduApproachC).toBeGreaterThanOrEqual(CDU_APPROACH_C);
+  });
+
+  it('improves implied PUE as more heat moves to a warm liquid loop', () => {
+    const air = solveThermal({ ...base, liquidFraction: 0 });
+    const hybrid = solveThermal({ ...base, liquidFraction: 0.7 });
+    const mostlyLiquid = solveThermal({ ...base, liquidFraction: 0.95 });
+    expect(hybrid.indicativePue).toBeLessThan(air.indicativePue);
+    expect(mostlyLiquid.indicativePue).toBeLessThan(hybrid.indicativePue);
+  });
+
+  it('improves implied PUE as the facility loop is allowed to run warmer', () => {
+    const cold = solveThermal({ ...base, liquidFraction: 0.7, fwsLiquidSupplyTempC: 12 });
+    const warm = solveThermal({ ...base, liquidFraction: 0.7, fwsLiquidSupplyTempC: 32 });
+    expect(warm.indicativePue).toBeLessThan(cold.indicativePue);
+    expect(warm.liquidFreeCoolingFraction).toBeGreaterThan(cold.liquidFreeCoolingFraction);
+  });
+
+  it('lands in a believable PUE band for a real hybrid hall', () => {
+    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    expect(r.indicativePue).toBeGreaterThan(1.05);
+    expect(r.indicativePue).toBeLessThan(1.45);
+  });
+});
+
+describe('topology loop defaults', () => {
+  const keys = Object.keys(COOLING) as CoolingKey[];
+
+  it('offers a hybrid DLC plus air topology', () => {
+    expect(COOLING['hybrid-dlc-air']).toBeDefined();
+    expect(COOLING['hybrid-dlc-air'].defaultLiquidFractionPct).toBeGreaterThan(0);
+    expect(COOLING['hybrid-dlc-air'].defaultLiquidFractionPct).toBeLessThan(100);
+  });
+
+  it('gives air topologies no liquid loop and liquid topologies a real one', () => {
+    for (const key of keys) {
+      const c = COOLING[key];
+      if (c.defaultLiquidFractionPct === 0) {
+        expect(c.typicalTcs, key).toEqual([0, 0]);
+      } else {
+        expect(c.typicalTcs[1], key).toBeGreaterThan(c.typicalTcs[0]);
+        expect(c.typicalFwsLiquid[1], key).toBeGreaterThan(c.typicalFwsLiquid[0]);
+        // The facility loop has to be colder than the technology loop.
+        expect(c.typicalTcs[0] - c.typicalFwsLiquid[0], key).toBeGreaterThanOrEqual(
+          CDU_APPROACH_C,
+        );
+      }
+      expect(c.typicalFwsAir[1], key).toBeGreaterThan(c.typicalFwsAir[0]);
+      // Nothing captures the whole load to liquid.
+      expect(c.defaultLiquidFractionPct, key).toBeLessThan(100);
+    }
+  });
+
+  it('builds a workable case from every topology default', () => {
+    for (const key of keys) {
+      const inputs = defaultInputs('dubai');
+      inputs.technical = { ...inputs.technical, coolingType: key, ...loopDefaults(key) };
+      const r = runModel(inputs);
+      expect.soft(Number.isFinite(r.architecture.thermal.indicativePue), key).toBe(true);
+      expect.soft(r.architecture.thermal.indicativePue, key).toBeGreaterThan(1);
+      const failures = runChecks(inputs, r).filter(
+        (c) =>
+          c.status === 'fail' &&
+          ['cdu-approach', 'tcs-delta', 'fws-air-delta', 'liquid-fraction-vs-topology'].includes(
+            c.id,
+          ),
+      );
+      expect.soft(failures.map((f) => f.id), `${key} loop checks`).toEqual([]);
+    }
+  });
+});
+
+describe('loop checks', () => {
+  const withLoops = (patch: Partial<ReturnType<typeof defaultInputs>['technical']>) => {
+    const i = defaultInputs('dubai');
+    i.technical = { ...i.technical, coolingType: 'hybrid-dlc-air', ...loopDefaults('hybrid-dlc-air'), ...patch };
+    return i;
+  };
+  const check = (id: string, inputs: ReturnType<typeof defaultInputs>) =>
+    runChecks(inputs, runModel(inputs)).find((c) => c.id === id);
+
+  it('fails when the CDU cannot move heat the right way', () => {
+    const inputs = withLoops({ fwsLiquidSupplyTempC: 40, tcsSupplyTempC: 32 });
+    expect(check('cdu-approach', inputs)?.status).toBe('fail');
+  });
+
+  it('fails a loop specified backwards', () => {
+    expect(check('tcs-delta', withLoops({ tcsReturnTempC: 20 }))?.status).toBe('fail');
+    expect(check('fws-air-delta', withLoops({ fwsAirReturnTempC: 8 }))?.status).toBe('fail');
+  });
+
+  it('fails a liquid split on a topology with no liquid loop', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical = {
+      ...inputs.technical,
+      coolingType: 'air-containment',
+      ...loopDefaults('air-containment'),
+      liquidHeatFractionPct: 60,
+    };
+    expect(check('liquid-fraction-vs-topology', inputs)?.status).toBe('fail');
+  });
+
+  it('flags an entered PUE that the loops do not support', () => {
+    const optimistic = withLoops({ pue: 1.02 });
+    expect(check('pue-vs-loops', optimistic)?.status).toBe('warn');
+    expect(check('pue-vs-loops', optimistic)?.detail).toContain('optimistic');
+  });
+
+  it('rewards warm loops with free-cooling hours', () => {
+    const warm = withLoops({ fwsLiquidSupplyTempC: 40, fwsLiquidReturnTempC: 50, fwsAirSupplyTempC: 30, fwsAirReturnTempC: 38 });
+    const cold = withLoops({ fwsLiquidSupplyTempC: 10, fwsLiquidReturnTempC: 18, fwsAirSupplyTempC: 6, fwsAirReturnTempC: 12 });
+    const warmValue = check('free-cooling', warm)?.value ?? '0';
+    const coldValue = check('free-cooling', cold)?.value ?? '0';
+    expect(parseFloat(warmValue)).toBeGreaterThan(parseFloat(coldValue));
+  });
+});

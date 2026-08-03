@@ -1438,3 +1438,24 @@ i {
   border: 0;
   border-bottom: 1px solid var(--mint);
 }
+
+/* ------------------------------------------------------------ cooling loops */
+
+.loopSection {
+  border-color: #2f6a8c;
+}
+
+.loopSection h2 {
+  color: #a9d4f0;
+  background: #10283a;
+}
+
+.loopImplied {
+  background: rgba(98, 201, 255, 0.05);
+  border-left: 3px solid var(--cyan);
+}
+
+.loopImplied b {
+  font-size: 30px;
+  color: var(--cyan);
+}

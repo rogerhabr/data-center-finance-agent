@@ -62,6 +62,16 @@ export const IN = {
   exitYear: 'Inputs!$B$62',
   exitEbitdaMultiple: 'Inputs!$B$63',
   exitTaxRatePct: 'Inputs!$B$64',
+
+  // Cooling loops sit in their own block at the end so adding them renumbered
+  // nothing above.
+  liquidHeatFractionPct: 'Inputs!$B$67',
+  tcsSupplyTempC: 'Inputs!$B$68',
+  tcsReturnTempC: 'Inputs!$B$69',
+  fwsLiquidSupplyTempC: 'Inputs!$B$70',
+  fwsLiquidReturnTempC: 'Inputs!$B$71',
+  fwsAirSupplyTempC: 'Inputs!$B$72',
+  fwsAirReturnTempC: 'Inputs!$B$73',
 } as const;
 
 export const FMT = {

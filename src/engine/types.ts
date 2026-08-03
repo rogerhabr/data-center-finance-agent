@@ -1,12 +1,31 @@
 /** Input and output contracts for the data center project finance engine. */
 
 export type RegionKey =
+  // Arabian Gulf
+  | 'abu-dhabi'
   | 'dubai'
-  | 'northern-virginia'
+  | 'riyadh'
+  | 'jeddah'
+  | 'dammam'
+  | 'doha'
+  | 'kuwait-city'
+  | 'manama'
+  | 'muscat'
+  | 'salalah'
+  // Africa
+  | 'lagos'
+  | 'abuja'
+  | 'casablanca'
+  | 'rabat'
+  // Asia Pacific
+  | 'kuala-lumpur'
+  | 'johor-bahru'
+  | 'singapore'
+  | 'mumbai'
+  // Europe and North America
   | 'dublin'
   | 'frankfurt'
-  | 'singapore'
-  | 'mumbai';
+  | 'northern-virginia';
 
 export type RedundancyKey = 'N' | 'N+1' | '2N' | '2N+1';
 

@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 114 tests:
+`npm test` runs 128 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -140,6 +140,30 @@ file system.
 
 React 19 · TypeScript (strict) · Vite 7 · ExcelJS · Vitest. ExcelJS is a lazy chunk, fetched only
 when a workbook is actually requested.
+
+## Markets
+
+21 markets, grouped by country in the picker:
+
+| Region | Markets |
+| --- | --- |
+| Arabian Gulf | Abu Dhabi, Dubai, Riyadh, Jeddah, Dammam, Doha, Kuwait City, Manama, Muscat, Salalah |
+| Africa | Lagos, Abuja, Casablanca, Rabat |
+| Asia Pacific | Kuala Lumpur, Johor Bahru, Singapore, Mumbai |
+| Europe / North America | Dublin, Frankfurt, Northern Virginia |
+
+Each carries a cost index, delivered industrial tariff, grid carbon intensity, statutory tax rate,
+serviced land cost per MW, achievable colocation price, design dry-bulb, a climate-plausible PUE
+band and a water cost. Several carry a note the picker surfaces — Lagos and Abuja price captive
+generation rather than the Band A grid rate, Manama's nil headline tax needs overriding for a group
+inside the 15% domestic minimum top-up, and Johor Bahru sits under a Singapore price umbrella.
+
+**Read the sourcing note at the top of `src/engine/reference.ts` before relying on any of it.**
+Tax rates are statutory and reliable; tariffs and grid intensities follow published figures; cost
+index, land and colocation price are structured estimates anchored to the Northern Virginia and
+Singapore reference points, because wholesale pricing for these markets is behind paywalled reports.
+Every value is an editable default, and none of it is applied to a case until you press
+**Re-seed cost basis, tariff and tax from reference data**.
 
 ## Not a substitute for advice
 

@@ -1,6 +1,6 @@
 import { NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { reviewArchitecture } from '../engine/architecture';
-import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
+import { COOLING, REDUNDANCY, REGIONS, REGION_GROUPS } from '../engine/reference';
 import type {
   Architecture,
   CoolingKey,
@@ -43,8 +43,23 @@ export function ArchitectureStage({ inputs, architecture, patch, onReseed }: Pro
         <SelectField<RegionKey>
           label="Region"
           value={t.region}
-          options={Object.values(REGIONS).map((r) => ({ value: r.key, label: r.label }))}
-          note={`Tariff $${region.tariffUsdPerKwh.toFixed(3)}/kWh · cost index ${region.costIndex.toFixed(2)} · tax ${region.taxRatePct}%`}
+          groups={REGION_GROUPS.map((group) => ({
+            label: group.country,
+            options: group.keys.map((key) => ({ value: key, label: REGIONS[key].label })),
+          }))}
+          note={
+            <>
+              Tariff ${region.tariffUsdPerKwh.toFixed(3)}/kWh · cost index{' '}
+              {region.costIndex.toFixed(2)} · tax {region.taxRatePct}% · grid{' '}
+              {region.gridIntensityKgPerKwh.toFixed(2)} kg/kWh
+              {region.note ? (
+                <>
+                  <br />
+                  {region.note}
+                </>
+              ) : null}
+            </>
+          }
           onChange={(value) => patch('technical', 'region', value)}
         />
         <NumberField

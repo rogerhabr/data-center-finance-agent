@@ -65,7 +65,9 @@ export function TextField({ label, value, note, onChange }: TextFieldProps) {
 interface SelectFieldProps<T extends string> {
   label: string;
   value: T;
-  options: Array<{ value: T; label: string }>;
+  /** Flat list, or grouped when the list is long enough to need headings. */
+  options?: Array<{ value: T; label: string }>;
+  groups?: Array<{ label: string; options: Array<{ value: T; label: string }> }>;
   note?: ReactNode;
   onChange: (value: T) => void;
 }
@@ -74,6 +76,7 @@ export function SelectField<T extends string>({
   label,
   value,
   options,
+  groups,
   note,
   onChange,
 }: SelectFieldProps<T>) {
@@ -82,11 +85,21 @@ export function SelectField<T extends string>({
       <span>{label}</span>
       <div>
         <select value={value} onChange={(event) => onChange(event.target.value as T)}>
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          {groups
+            ? groups.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            : options?.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
         </select>
       </div>
       {note ? <span className="fieldNote">{note}</span> : null}

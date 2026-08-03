@@ -56,8 +56,21 @@ export function listSavedModels(): SavedModel[] {
  */
 function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   const fallback = defaultInputs();
+  // Models saved before electrical and mechanical redundancy were separated
+  // carry a single `redundancy` key. Carry it across to both sides rather than
+  // silently dropping the user's choice back to the default.
+  const legacy = (saved.technical as { redundancy?: string } | undefined)?.redundancy;
+  const migrated =
+    legacy && !saved.technical?.electricalRedundancy
+      ? {
+          electricalRedundancy: legacy as ModelInputs['technical']['electricalRedundancy'],
+          mechanicalRedundancy: (legacy === '2N+1'
+            ? '2N'
+            : legacy) as ModelInputs['technical']['mechanicalRedundancy'],
+        }
+      : {};
   return {
-    technical: { ...fallback.technical, ...saved.technical },
+    technical: { ...fallback.technical, ...saved.technical, ...migrated },
     cost: { ...fallback.cost, ...saved.cost },
     commercial: { ...fallback.commercial, ...saved.commercial },
     energy: { ...fallback.energy, ...saved.energy },
@@ -120,7 +133,12 @@ export function findSavedModel(id: string): SavedModel | undefined {
 export function reseedFromReference(inputs: ModelInputs): ModelInputs {
   const region: RegionKey = inputs.technical.region;
   const r = REGIONS[region];
-  const basis = derivedCostBasis(region, inputs.technical.coolingType, inputs.technical.redundancy);
+  const basis = derivedCostBasis(
+    region,
+    inputs.technical.coolingType,
+    inputs.technical.electricalRedundancy,
+    inputs.technical.mechanicalRedundancy,
+  );
   return {
     ...inputs,
     cost: {

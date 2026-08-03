@@ -1,7 +1,13 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { monthsOnlineInYear } from '../engine/finance';
-import { COOLING, REDUNDANCY, REGIONS } from '../engine/reference';
+import {
+  COOLING,
+  ELECTRICAL_REDUNDANCY,
+  MECHANICAL_REDUNDANCY,
+  REGIONS,
+  TIER_LABELS,
+} from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, yearCol } from './cells';
 import { buildSensitivitySheet } from './sensitivitySheet';
@@ -1164,11 +1170,11 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
 
   const sections: Array<[number, string]> = [
     [3, 'TECHNICAL ARCHITECTURE'],
-    [17, 'COST BASIS — USD PER MW OF CRITICAL IT LOAD'],
-    [27, 'COMMERCIAL'],
-    [36, 'ENERGY'],
-    [43, 'OPERATING COST'],
-    [51, 'FINANCING AND RETURNS'],
+    [18, 'COST BASIS — USD PER MW OF CRITICAL IT LOAD'],
+    [28, 'COMMERCIAL'],
+    [37, 'ENERGY'],
+    [44, 'OPERATING COST'],
+    [52, 'FINANCING AND RETURNS'],
   ];
   for (const [row, label] of sections) {
     const cell = ws.getCell(`A${row}`);
@@ -1188,26 +1194,34 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     {
       row: 8,
       label: 'Electrical redundancy',
-      value: REDUNDANCY[t.redundancy].label,
+      value: ELECTRICAL_REDUNDANCY[t.electricalRedundancy].label,
       unit: 'text',
       fmt: FMT.text,
-      note: `${REDUNDANCY[t.redundancy].tier}; installs ${REDUNDANCY[t.redundancy].factor.toFixed(2)}x critical plant`,
+      note: `${TIER_LABELS[ELECTRICAL_REDUNDANCY[t.electricalRedundancy].tierLevel]}; installs ${ELECTRICAL_REDUNDANCY[t.electricalRedundancy].factor.toFixed(2)}x critical plant`,
     },
-    { row: 9, label: 'Design rack density', value: t.rackDensityKw, unit: 'kW/rack', fmt: FMT.num2 },
     {
-      row: 10,
+      row: 9,
+      label: 'Mechanical redundancy',
+      value: MECHANICAL_REDUNDANCY[t.mechanicalRedundancy].label,
+      unit: 'text',
+      fmt: FMT.text,
+      note: `${TIER_LABELS[MECHANICAL_REDUNDANCY[t.mechanicalRedundancy].tierLevel]}; installs ${MECHANICAL_REDUNDANCY[t.mechanicalRedundancy].factor.toFixed(2)}x cooling plant`,
+    },
+    { row: 10, label: 'Design rack density', value: t.rackDensityKw, unit: 'kW/rack', fmt: FMT.num2 },
+    {
+      row: 11,
       label: 'Cooling topology',
       value: COOLING[t.coolingType].label,
       unit: 'text',
       fmt: FMT.text,
       note: `Ceiling ${COOLING[t.coolingType].maxRackDensityKw} kW/rack; PUE floor ${COOLING[t.coolingType].pueFloor.toFixed(2)}`,
     },
-    { row: 11, label: 'Average IT utilisation', value: t.itUtilisationPct, unit: '%', fmt: FMT.pct1 },
-    { row: 12, label: 'Delivery phases', value: t.phases, unit: 'count', fmt: FMT.num },
-    { row: 13, label: 'Months between phase starts', value: t.phaseSpacingMonths, unit: 'months', fmt: FMT.num },
-    { row: 14, label: 'Construction duration per phase', value: t.constructionMonths, unit: 'months', fmt: FMT.num },
+    { row: 12, label: 'Average IT utilisation', value: t.itUtilisationPct, unit: '%', fmt: FMT.pct1 },
+    { row: 13, label: 'Delivery phases', value: t.phases, unit: 'count', fmt: FMT.num },
+    { row: 14, label: 'Months between phase starts', value: t.phaseSpacingMonths, unit: 'months', fmt: FMT.num },
+    { row: 15, label: 'Construction duration per phase', value: t.constructionMonths, unit: 'months', fmt: FMT.num },
     {
-      row: 15,
+      row: 16,
       label: 'Model horizon',
       value: t.horizonYears,
       unit: 'years',
@@ -1215,56 +1229,56 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
       note: 'Changing this does not add columns to the schedules — regenerate the workbook.',
     },
 
-    { row: 18, label: 'Shell and civil', value: c.shellUsdPerMw, unit: 'USD/MW' },
-    { row: 19, label: 'Electrical plant', value: c.electricalUsdPerMw, unit: 'USD/MW' },
-    { row: 20, label: 'Mechanical plant', value: c.mechanicalUsdPerMw, unit: 'USD/MW' },
-    { row: 21, label: 'Fit-out and commissioning', value: c.fitOutUsdPerMw, unit: 'USD/MW' },
-    { row: 22, label: 'Land', value: c.landUsd, unit: 'USD' },
-    { row: 23, label: "Design, PM and owner's cost", value: c.softCostPct, unit: '%', fmt: FMT.pct1 },
-    { row: 24, label: 'Contingency', value: c.contingencyPct, unit: '%', fmt: FMT.pct1 },
-    { row: 25, label: 'Regional cost index', value: c.regionalCostIndex, unit: 'x', fmt: FMT.num2 },
+    { row: 19, label: 'Shell and civil', value: c.shellUsdPerMw, unit: 'USD/MW' },
+    { row: 20, label: 'Electrical plant', value: c.electricalUsdPerMw, unit: 'USD/MW' },
+    { row: 21, label: 'Mechanical plant', value: c.mechanicalUsdPerMw, unit: 'USD/MW' },
+    { row: 22, label: 'Fit-out and commissioning', value: c.fitOutUsdPerMw, unit: 'USD/MW' },
+    { row: 23, label: 'Land', value: c.landUsd, unit: 'USD' },
+    { row: 24, label: "Design, PM and owner's cost", value: c.softCostPct, unit: '%', fmt: FMT.pct1 },
+    { row: 25, label: 'Contingency', value: c.contingencyPct, unit: '%', fmt: FMT.pct1 },
+    { row: 26, label: 'Regional cost index', value: c.regionalCostIndex, unit: 'x', fmt: FMT.num2 },
 
-    { row: 28, label: 'Contract price', value: k.priceUsdPerKwMonth, unit: 'USD/kW/mo', fmt: FMT.usd2 },
-    { row: 29, label: 'Price escalation', value: k.priceEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
-    { row: 30, label: 'Stabilised occupancy', value: k.targetOccupancyPct, unit: '%', fmt: FMT.pct1 },
-    { row: 31, label: 'Lease-up period', value: k.leaseUpMonths, unit: 'months', fmt: FMT.num },
+    { row: 29, label: 'Contract price', value: k.priceUsdPerKwMonth, unit: 'USD/kW/mo', fmt: FMT.usd2 },
+    { row: 30, label: 'Price escalation', value: k.priceEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 31, label: 'Stabilised occupancy', value: k.targetOccupancyPct, unit: '%', fmt: FMT.pct1 },
+    { row: 32, label: 'Lease-up period', value: k.leaseUpMonths, unit: 'months', fmt: FMT.num },
     {
-      row: 32,
+      row: 33,
       label: 'Contracted lease term',
       value: k.leaseTermYears,
       unit: 'years',
       fmt: FMT.num,
       note: 'Runs from each phase COD. Zero is a rolling book with no expiry.',
     },
-    { row: 33, label: 'Churn permanently unlet', value: k.churnPct, unit: '%', fmt: FMT.pct1 },
-    { row: 34, label: 'Energy recharged to tenants', value: k.powerPassThroughPct, unit: '%', fmt: FMT.pct1 },
+    { row: 34, label: 'Churn permanently unlet', value: k.churnPct, unit: '%', fmt: FMT.pct1 },
+    { row: 35, label: 'Energy recharged to tenants', value: k.powerPassThroughPct, unit: '%', fmt: FMT.pct1 },
 
-    { row: 37, label: 'Delivered power tariff', value: e.tariffUsdPerKwh, unit: 'USD/kWh', fmt: '0.000' },
-    { row: 38, label: 'Tariff escalation', value: e.tariffEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
-    { row: 39, label: 'Grid carbon intensity', value: e.gridIntensityKgPerKwh, unit: 'kg/kWh', fmt: FMT.num2 },
-    { row: 40, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
-    { row: 41, label: 'Water cost', value: e.waterUsdPerMwYear, unit: 'USD/MW/yr' },
+    { row: 38, label: 'Delivered power tariff', value: e.tariffUsdPerKwh, unit: 'USD/kWh', fmt: '0.000' },
+    { row: 39, label: 'Tariff escalation', value: e.tariffEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 40, label: 'Grid carbon intensity', value: e.gridIntensityKgPerKwh, unit: 'kg/kWh', fmt: FMT.num2 },
+    { row: 41, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
+    { row: 42, label: 'Water cost', value: e.waterUsdPerMwYear, unit: 'USD/MW/yr' },
 
-    { row: 44, label: 'Staff, security and soft services', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
-    { row: 45, label: 'Planned maintenance', value: o.maintenancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
-    { row: 46, label: 'Insurance', value: o.insurancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
-    { row: 47, label: 'Corporate overhead recharge', value: o.sgaPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
-    { row: 48, label: 'Sustaining capex', value: o.sustainingCapexPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
-    { row: 49, label: 'Operating cost escalation', value: o.opexEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
+    { row: 45, label: 'Staff, security and soft services', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
+    { row: 46, label: 'Planned maintenance', value: o.maintenancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
+    { row: 47, label: 'Insurance', value: o.insurancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
+    { row: 48, label: 'Corporate overhead recharge', value: o.sgaPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    { row: 49, label: 'Sustaining capex', value: o.sustainingCapexPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    { row: 50, label: 'Operating cost escalation', value: o.opexEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
 
-    { row: 52, label: 'Gearing', value: f.gearingPct, unit: '% of cost', fmt: FMT.pct1 },
-    { row: 53, label: 'Interest rate', value: f.interestRatePct, unit: '%/yr', fmt: FMT.pct2 },
-    { row: 54, label: 'Debt tenor', value: f.debtTenorYears, unit: 'years', fmt: FMT.num },
-    { row: 55, label: 'Arrangement fee', value: f.arrangementFeePct, unit: '% of debt', fmt: FMT.pct2 },
-    { row: 56, label: 'DSCR covenant', value: f.dscrCovenant, unit: 'x', fmt: FMT.ratio },
-    { row: 57, label: 'Corporate tax rate', value: f.taxRatePct, unit: '%', fmt: FMT.pct1 },
-    { row: 58, label: 'Shell depreciation life', value: f.shellDepreciationYears, unit: 'years', fmt: FMT.num },
-    { row: 59, label: 'M&E depreciation life', value: f.meDepreciationYears, unit: 'years', fmt: FMT.num },
-    { row: 60, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
-    { row: 61, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
-    { row: 62, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
+    { row: 53, label: 'Gearing', value: f.gearingPct, unit: '% of cost', fmt: FMT.pct1 },
+    { row: 54, label: 'Interest rate', value: f.interestRatePct, unit: '%/yr', fmt: FMT.pct2 },
+    { row: 55, label: 'Debt tenor', value: f.debtTenorYears, unit: 'years', fmt: FMT.num },
+    { row: 56, label: 'Arrangement fee', value: f.arrangementFeePct, unit: '% of debt', fmt: FMT.pct2 },
+    { row: 57, label: 'DSCR covenant', value: f.dscrCovenant, unit: 'x', fmt: FMT.ratio },
+    { row: 58, label: 'Corporate tax rate', value: f.taxRatePct, unit: '%', fmt: FMT.pct1 },
+    { row: 59, label: 'Shell depreciation life', value: f.shellDepreciationYears, unit: 'years', fmt: FMT.num },
+    { row: 60, label: 'M&E depreciation life', value: f.meDepreciationYears, unit: 'years', fmt: FMT.num },
+    { row: 61, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
+    { row: 62, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
+    { row: 63, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
     {
-      row: 63,
+      row: 64,
       label: 'Tax on exit proceeds',
       value: f.exitTaxRatePct,
       unit: '%',
@@ -1326,7 +1340,10 @@ function buildCoverSheet(
   title.value = inputs.technical.projectName || 'Unnamed campus';
   title.font = { bold: true, size: 20, color: { argb: INK } };
   const sub = ws.getCell('A2');
-  sub.value = `${REGIONS[inputs.technical.region].label} · ${inputs.technical.itLoadMw} MW critical IT load · ${REDUNDANCY[inputs.technical.redundancy].label}`;
+  sub.value =
+    `${REGIONS[inputs.technical.region].label} · ${inputs.technical.itLoadMw} MW critical IT load · ` +
+    `${ELECTRICAL_REDUNDANCY[inputs.technical.electricalRedundancy].label} electrical · ` +
+    `${MECHANICAL_REDUNDANCY[inputs.technical.mechanicalRedundancy].label} mechanical`;
   sub.font = { size: 11, color: { argb: 'FF52657A' } };
   const stamp = ws.getCell('A3');
   stamp.value = `Generated ${meta.generatedAt.toISOString()} by data-center-finance-agent v${meta.appVersion}`;

@@ -1,11 +1,19 @@
 import { NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { reviewArchitecture } from '../engine/architecture';
-import { COOLING, REDUNDANCY, REGIONS, REGION_GROUPS } from '../engine/reference';
+import {
+  COOLING,
+  ELECTRICAL_REDUNDANCY,
+  MECHANICAL_REDUNDANCY,
+  REGIONS,
+  REGION_GROUPS,
+  TIER_LABELS,
+} from '../engine/reference';
 import type {
   Architecture,
   CoolingKey,
+  ElectricalRedundancyKey,
+  MechanicalRedundancyKey,
   ModelInputs,
-  RedundancyKey,
   RegionKey,
 } from '../engine/types';
 import { num } from '../format';
@@ -21,6 +29,8 @@ interface Props {
 export function ArchitectureStage({ inputs, architecture, patch, onReseed }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
+  const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
+  const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const review = reviewArchitecture(t, architecture);
 
@@ -82,12 +92,41 @@ export function ArchitectureStage({ inputs, architecture, patch, onReseed }: Pro
       </FormSection>
 
       <FormSection title="Electrical and mechanical architecture">
-        <SelectField<RedundancyKey>
+        <SelectField<ElectricalRedundancyKey>
           label="Electrical redundancy"
-          value={t.redundancy}
-          options={Object.values(REDUNDANCY).map((r) => ({ value: r.key, label: r.label }))}
-          note={`${REDUNDANCY[t.redundancy].tier} · installs ${REDUNDANCY[t.redundancy].factor.toFixed(2)}× critical plant`}
-          onChange={(value) => patch('technical', 'redundancy', value)}
+          value={t.electricalRedundancy}
+          options={Object.values(ELECTRICAL_REDUNDANCY).map((r) => ({
+            value: r.key,
+            label: r.label,
+          }))}
+          note={
+            <>
+              {TIER_LABELS[electrical.tierLevel]} · installs{' '}
+              {electrical.factor.toFixed(2)}× critical plant · capex{' '}
+              {electrical.costFactor.toFixed(2)}× vs N+1
+              <br />
+              {electrical.note}
+            </>
+          }
+          onChange={(value) => patch('technical', 'electricalRedundancy', value)}
+        />
+        <SelectField<MechanicalRedundancyKey>
+          label="Mechanical redundancy"
+          value={t.mechanicalRedundancy}
+          options={Object.values(MECHANICAL_REDUNDANCY).map((r) => ({
+            value: r.key,
+            label: r.label,
+          }))}
+          note={
+            <>
+              {TIER_LABELS[mechanical.tierLevel]} · installs{' '}
+              {mechanical.factor.toFixed(2)}× cooling plant · capex{' '}
+              {mechanical.costFactor.toFixed(2)}× vs N+1
+              <br />
+              {mechanical.note}
+            </>
+          }
+          onChange={(value) => patch('technical', 'mechanicalRedundancy', value)}
         />
         <SelectField<CoolingKey>
           label="Cooling topology"

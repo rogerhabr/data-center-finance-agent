@@ -27,7 +27,25 @@ export type RegionKey =
   | 'frankfurt'
   | 'northern-virginia';
 
-export type RedundancyKey = 'N' | 'N+1' | '2N' | '2N+1';
+/**
+ * Electrical redundancy topology. Separate from the mechanical topology because
+ * they are independent design decisions: a 2N electrical build with N+1 cooling
+ * is an ordinary configuration, and forcing one choice on both misprices the
+ * plant on either side.
+ */
+export type ElectricalRedundancyKey =
+  | 'N'
+  | 'N+1'
+  | 'N+2'
+  | 'block'
+  | '4N/3'
+  | '3N/2'
+  | '2N'
+  | '2N+1'
+  | '2(N+1)';
+
+/** Mechanical (heat rejection) redundancy topology. */
+export type MechanicalRedundancyKey = 'N' | 'N+1' | 'N+2' | '3N/2' | '2N' | '2(N+1)';
 
 export type CoolingKey =
   | 'air-crac'
@@ -43,7 +61,10 @@ export interface TechnicalInputs {
   itLoadMw: number;
   /** Annualised design PUE (facility power / IT power). */
   pue: number;
-  redundancy: RedundancyKey;
+  /** Redundancy on UPS, generation and electrical distribution. */
+  electricalRedundancy: ElectricalRedundancyKey;
+  /** Redundancy on chillers, pumps and heat rejection. */
+  mechanicalRedundancy: MechanicalRedundancyKey;
   /** Design rack density, kW per rack. */
   rackDensityKw: number;
   coolingType: CoolingKey;
@@ -157,11 +178,17 @@ export interface ModelInputs {
 
 export interface Architecture {
   facilityLoadMw: number;
-  redundancyFactor: number;
+  /** Installed electrical plant as a multiple of the load it serves. */
+  electricalRedundancyFactor: number;
+  /** Installed cooling plant as a multiple of the heat it rejects. */
+  mechanicalRedundancyFactor: number;
   upsCapacityMw: number;
   gensetCapacityMw: number;
   transformerCapacityMva: number;
+  /** Heat to reject at full IT load. */
   coolingLoadTons: number;
+  /** Cooling plant actually installed, after mechanical redundancy. */
+  installedCoolingTons: number;
   rackCount: number;
   whiteSpaceSqm: number;
   grossBuildingSqm: number;

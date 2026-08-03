@@ -94,17 +94,19 @@ describe('inputs sheet', () => {
   it('writes each assumption at the address the formula map expects', () => {
     expect(cachedNumber('Inputs', 'B6')).toBe(inputs.technical.itLoadMw);
     expect(cachedNumber('Inputs', 'B7')).toBe(inputs.technical.pue);
-    expect(cachedNumber('Inputs', 'B28')).toBe(inputs.commercial.priceUsdPerKwMonth);
-    expect(cachedNumber('Inputs', 'B32')).toBe(inputs.commercial.leaseTermYears);
-    expect(cachedNumber('Inputs', 'B52')).toBe(inputs.finance.gearingPct);
-    expect(cachedNumber('Inputs', 'B62')).toBe(inputs.finance.exitEbitdaMultiple);
-    expect(cachedNumber('Inputs', 'B63')).toBe(inputs.finance.exitTaxRatePct);
+    expect(cell('Inputs', 'B8').value).toContain('N+1');
+    expect(cell('Inputs', 'B9').value).toContain('N+1');
+    expect(cachedNumber('Inputs', 'B29')).toBe(inputs.commercial.priceUsdPerKwMonth);
+    expect(cachedNumber('Inputs', 'B33')).toBe(inputs.commercial.leaseTermYears);
+    expect(cachedNumber('Inputs', 'B53')).toBe(inputs.finance.gearingPct);
+    expect(cachedNumber('Inputs', 'B63')).toBe(inputs.finance.exitEbitdaMultiple);
+    expect(cachedNumber('Inputs', 'B64')).toBe(inputs.finance.exitTaxRatePct);
     expect(cell('Inputs', 'B5').value).toContain('Dubai');
   });
 
   it('holds no formulas — it is the only hard-coded sheet', () => {
     const ws = sheet('Inputs');
-    for (let r = 4; r <= 63; r += 1) {
+    for (let r = 4; r <= 64; r += 1) {
       const value = ws.getCell(`B${r}`).value;
       expect(typeof value === 'object' && value !== null && 'formula' in value).toBe(false);
     }
@@ -114,7 +116,7 @@ describe('inputs sheet', () => {
 describe('formula wiring', () => {
   it('drives capex off the Inputs sheet, not off pasted numbers', () => {
     const row = rowOf('CAPEX', 'Shell and civil');
-    expect(formulaOf('CAPEX', `C${row}`)).toBe('Inputs!$B$18*Inputs!$B$6*Inputs!$B$25');
+    expect(formulaOf('CAPEX', `C${row}`)).toBe('Inputs!$B$19*Inputs!$B$6*Inputs!$B$26');
     expect(cachedNumber('CAPEX', `C${row}`)).toBeCloseTo(results.capex.shell, 2);
   });
 
@@ -140,7 +142,7 @@ describe('formula wiring', () => {
 
   it('computes returns with live IRR and NPV formulas', () => {
     const npvRow = rowOf('Returns', 'Project NPV at the discount rate');
-    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$60/100');
+    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$61/100');
     for (const label of [
       'Unlevered IRR (without TV)',
       'Unlevered IRR (with TV)',
@@ -171,7 +173,7 @@ describe('formula wiring', () => {
     expect(tax).toBeCloseTo(results.exitTaxPaid, 2);
     expect(net).toBeCloseTo(gross - tax, 2);
     expect(formulaOf('Returns', `C${rowOf('Returns', 'Tax on exit proceeds')}`)).toContain(
-      'Inputs!$B$63',
+      'Inputs!$B$64',
     );
   });
 
@@ -180,7 +182,7 @@ describe('formula wiring', () => {
     const formula = formulaOf('Cashflow', `${yearCol(6)}${row}`);
     expect(formula).toContain('SUMPRODUCT(');
     expect(formula).toContain('CAPEX!');
-    expect(formula).toContain('Inputs!$B$58');
+    expect(formula).toContain('Inputs!$B$59');
   });
 
   it('never leaves a formula pointing at row 0 or an empty reference', () => {

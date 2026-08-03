@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 128 tests:
+`npm test` runs 143 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -140,6 +140,33 @@ file system.
 
 React 19 · TypeScript (strict) · Vite 7 · ExcelJS · Vitest. ExcelJS is a lazy chunk, fetched only
 when a workbook is actually requested.
+
+## Redundancy
+
+Electrical and mechanical redundancy are chosen **independently**, because they are independent
+design decisions — a 2N electrical build behind N+1 cooling is an ordinary configuration.
+
+| Electrical | Installed | Tier | Fault tolerant |
+| --- | --- | --- | --- |
+| N | 1.00× | I | no |
+| N+1 | 1.25× | III | no |
+| N+2 | 1.50× | III | no |
+| Block redundant (catcher) | 1.33× | III | yes |
+| 4N/3 distributed | 1.33× | IV | yes |
+| 3N/2 distributed | 1.50× | IV | yes |
+| 2N | 2.00× | IV | yes |
+| 2N+1 | 2.25× | IV | yes |
+| 2(N+1) | 2.50× | IV | yes |
+
+Mechanical offers N, N+1, N+2, 3N/2, 2N and 2(N+1). Block and 2N+1 are deliberately absent:
+chilled water plant is built as modules on a common ring, so spare capacity is expressed as N+x or
+as full duplication.
+
+Each side drives its own plant sizing and its own capex line — electrical sets UPS, generation and
+transformer capacity; mechanical sets installed cooling tons. **The facility tier is the weaker of
+the two**, and two checks enforce it: one fails if either discipline cannot be maintained without
+dropping load, and one warns when the two sit two or more tiers apart, because spend on the stronger
+side is buying resilience the weaker side gives away.
 
 ## Markets
 

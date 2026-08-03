@@ -20,7 +20,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
   const basis = derivedCostBasis(
     inputs.technical.region,
     inputs.technical.coolingType,
-    inputs.technical.redundancy,
+    inputs.technical.electricalRedundancy,
+    inputs.technical.mechanicalRedundancy,
   );
 
   const delta = (actual: number, reference: number) => {

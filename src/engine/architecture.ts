@@ -1,4 +1,11 @@
-import { COOLING, REDUNDANCY, REGIONS } from './reference';
+import {
+  COOLING,
+  ELECTRICAL_REDUNDANCY,
+  MECHANICAL_REDUNDANCY,
+  REGIONS,
+  TIER_LABELS,
+  overallTierLevel,
+} from './reference';
 import type { Architecture, TechnicalInputs } from './types';
 
 /** Refrigeration ton in kW. */
@@ -14,7 +21,8 @@ export function deriveArchitecture(
   gridIntensityKgPerKwh: number,
 ): Architecture {
   const cooling = COOLING[t.coolingType];
-  const redundancy = REDUNDANCY[t.redundancy];
+  const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
+  const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
 
   const facilityLoadMw = t.itLoadMw * t.pue;
   const utilisation = t.itUtilisationPct / 100;
@@ -28,11 +36,13 @@ export function deriveArchitecture(
 
   return {
     facilityLoadMw,
-    redundancyFactor: redundancy.factor,
-    upsCapacityMw: t.itLoadMw * redundancy.factor,
-    gensetCapacityMw: facilityLoadMw * redundancy.factor,
-    transformerCapacityMva: (facilityLoadMw * redundancy.factor) / POWER_FACTOR,
+    electricalRedundancyFactor: electrical.factor,
+    mechanicalRedundancyFactor: mechanical.factor,
+    upsCapacityMw: t.itLoadMw * electrical.factor,
+    gensetCapacityMw: facilityLoadMw * electrical.factor,
+    transformerCapacityMva: (facilityLoadMw * electrical.factor) / POWER_FACTOR,
     coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
+    installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
     rackCount,
     whiteSpaceSqm,
     grossBuildingSqm: whiteSpaceSqm / WHITE_SPACE_RATIO,
@@ -42,7 +52,7 @@ export function deriveArchitecture(
     annualEnergyMwh,
     // tonnes CO2e = MWh x kg/kWh: the 1000 kWh/MWh cancels the 1000 kg/tonne.
     annualCo2Tonnes: annualEnergyMwh * gridIntensityKgPerKwh,
-    tierEquivalent: redundancy.tier,
+    tierEquivalent: TIER_LABELS[overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy)],
     finalCodMonth: t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths,
   };
 }
@@ -68,8 +78,12 @@ export function reviewArchitecture(
   a: Architecture,
 ): ArchitectureReview {
   const cooling = COOLING[t.coolingType];
-  const redundancy = REDUNDANCY[t.redundancy];
+  const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
+  const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
+  const tier = TIER_LABELS[overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy)];
+  const weakest =
+    electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
   const densityBreach = t.rackDensityKw > cooling.maxRackDensityKw;
   const pueBelowFloor = t.pue < cooling.pueFloor;
@@ -81,7 +95,8 @@ export function reviewArchitecture(
   let summary =
     `${t.rackDensityKw} kW/rack on ${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
     `sits inside the deliverable envelope for ${region.label}. ` +
-    `${redundancy.label.split(' — ')[0]} electrical topology maps to ${redundancy.tier}.`;
+    `${electrical.label.split(' — ')[0]} electrical with ${mechanical.label.split(' — ')[0]} ` +
+    `cooling maps to ${tier}, set by the ${weakest} side.`;
 
   if (densityBreach || pueBelowFloor) {
     alignment = 'not-aligned';
@@ -112,21 +127,25 @@ export function reviewArchitecture(
         discipline: 'ELECTRICAL',
         title: `${a.upsCapacityMw.toFixed(1)} MW UPS · ${a.gensetCapacityMw.toFixed(1)} MW standby`,
         body:
-          `${t.redundancy} topology installs ${a.redundancyFactor.toFixed(2)}× critical plant. ` +
+          `${electrical.label} installs ${a.electricalRedundancyFactor.toFixed(2)}× critical plant. ` +
           `Incoming capacity ${a.transformerCapacityMva.toFixed(1)} MVA at ${POWER_FACTOR} pf, ` +
           `facility load ${a.facilityLoadMw.toFixed(1)} MW at PUE ${t.pue.toFixed(2)}.`,
-        footnote: `${redundancy.tier} · concurrently maintainable: ${
-          redundancy.concurrentlyMaintainable ? 'yes' : 'no'
-        } · fault tolerant: ${redundancy.faultTolerant ? 'yes' : 'no'}`,
+        footnote: `${TIER_LABELS[electrical.tierLevel]} · concurrently maintainable: ${
+          electrical.concurrentlyMaintainable ? 'yes' : 'no'
+        } · fault tolerant: ${electrical.faultTolerant ? 'yes' : 'no'}`,
       },
       {
         discipline: 'MECHANICAL',
-        title: `${Math.round(a.coolingLoadTons).toLocaleString()} tons heat rejection`,
+        title: `${Math.round(a.installedCoolingTons).toLocaleString()} tons installed · ${Math.round(a.coolingLoadTons).toLocaleString()} tons rejected`,
         body:
           `${cooling.label} carries ${t.rackDensityKw} kW/rack against a ` +
-          `${cooling.maxRackDensityKw} kW/rack ceiling. WUE ${a.wueLitresPerKwh.toFixed(2)} L/kWh ` +
-          `implies ${Math.round(a.waterM3PerYear).toLocaleString()} m³/year at full load.`,
-        footnote: `PUE floor for this topology: ${cooling.pueFloor.toFixed(2)} · regional band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`,
+          `${cooling.maxRackDensityKw} kW/rack ceiling. ${mechanical.label} installs ` +
+          `${a.mechanicalRedundancyFactor.toFixed(2)}× the plant the heat load needs. ` +
+          `WUE ${a.wueLitresPerKwh.toFixed(2)} L/kWh implies ` +
+          `${Math.round(a.waterM3PerYear).toLocaleString()} m³/year at full load.`,
+        footnote: `${TIER_LABELS[mechanical.tierLevel]} · concurrently maintainable: ${
+          mechanical.concurrentlyMaintainable ? 'yes' : 'no'
+        } · fault tolerant: ${mechanical.faultTolerant ? 'yes' : 'no'} · PUE floor ${cooling.pueFloor.toFixed(2)}`,
       },
       {
         discipline: 'SPACE & PHASING',

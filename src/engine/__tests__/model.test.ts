@@ -256,7 +256,7 @@ describe('architecture', () => {
   it('derives facility load, plant sizing and space from the technical inputs', () => {
     const a = results.architecture;
     expect(a.facilityLoadMw).toBeCloseTo(base.technical.itLoadMw * base.technical.pue, 8);
-    expect(a.upsCapacityMw).toBeCloseTo(base.technical.itLoadMw * a.redundancyFactor, 8);
+    expect(a.upsCapacityMw).toBeCloseTo(base.technical.itLoadMw * a.electricalRedundancyFactor, 8);
     expect(a.rackCount).toBe(
       Math.ceil((base.technical.itLoadMw * 1000) / base.technical.rackDensityKw),
     );

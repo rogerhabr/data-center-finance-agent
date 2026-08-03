@@ -155,7 +155,8 @@ export default function App() {
           <small>
             {inputs.technical.projectName || 'Unnamed campus'} ·{' '}
             {REGIONS[inputs.technical.region].label} · {inputs.technical.itLoadMw} MW IT ·{' '}
-            {inputs.technical.redundancy}
+            {inputs.technical.electricalRedundancy} elec /{' '}
+            {inputs.technical.mechanicalRedundancy} mech
             {openModel ? ` · saved as "${openModel.name}"` : ' · unsaved'}
           </small>
         </div>

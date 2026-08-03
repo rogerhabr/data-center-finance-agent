@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { REGIONS, REGION_GROUPS, COOLING, REDUNDANCY } from '../reference';
+import {
+  REGIONS,
+  REGION_GROUPS,
+  COOLING,
+  ELECTRICAL_REDUNDANCY,
+  MECHANICAL_REDUNDANCY,
+} from '../reference';
 import { defaultInputs, derivedCostBasis } from '../defaults';
 import { runModel } from '../model';
 import type { RegionKey } from '../types';
@@ -102,10 +108,17 @@ describe('region table', () => {
   it('derives a cost basis for every region and topology pairing', () => {
     for (const key of keys) {
       for (const cooling of Object.keys(COOLING) as Array<keyof typeof COOLING>) {
-        for (const redundancy of Object.keys(REDUNDANCY) as Array<keyof typeof REDUNDANCY>) {
-          const basis = derivedCostBasis(key, cooling, redundancy);
-          expect.soft(basis.electricalUsdPerMw, `${key}/${cooling}/${redundancy}`).toBeGreaterThan(0);
-          expect.soft(basis.mechanicalUsdPerMw, `${key}/${cooling}/${redundancy}`).toBeGreaterThan(0);
+        for (const e of Object.keys(ELECTRICAL_REDUNDANCY) as Array<
+          keyof typeof ELECTRICAL_REDUNDANCY
+        >) {
+          for (const m of Object.keys(MECHANICAL_REDUNDANCY) as Array<
+            keyof typeof MECHANICAL_REDUNDANCY
+          >) {
+            const basis = derivedCostBasis(key, cooling, e, m);
+            const where = `${String(key)}/${String(cooling)}/${String(e)}/${String(m)}`;
+            expect.soft(basis.electricalUsdPerMw, where).toBeGreaterThan(0);
+            expect.soft(basis.mechanicalUsdPerMw, where).toBeGreaterThan(0);
+          }
         }
       }
     }

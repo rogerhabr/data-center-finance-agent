@@ -1,4 +1,9 @@
-import type { CoolingKey, RedundancyKey, RegionKey } from './types';
+import type {
+  CoolingKey,
+  ElectricalRedundancyKey,
+  MechanicalRedundancyKey,
+  RegionKey,
+} from './types';
 
 export interface RegionProfile {
   key: RegionKey;
@@ -450,57 +455,217 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
   },
 };
 
-export interface RedundancyProfile {
-  key: RedundancyKey;
+export interface RedundancyProfile<K extends string> {
+  key: K;
   label: string;
-  /** Installed capacity multiplier on critical electrical plant. */
+  /** Installed capacity as a multiple of the capacity actually required. */
   factor: number;
-  /** Nearest Uptime Institute tier equivalence. */
-  tier: string;
+  /**
+   * Uptime Institute tier this topology can support, 1 to 4. It is a ceiling,
+   * not a certificate: tier also depends on distribution paths, which this model
+   * does not describe.
+   */
+  tierLevel: 1 | 2 | 3 | 4;
+  /** Can plant be taken out for maintenance without dropping load? */
   concurrentlyMaintainable: boolean;
+  /** Does the topology ride through an unplanned single failure? */
   faultTolerant: boolean;
-  /** Electrical capex multiplier relative to the N+1 baseline. */
-  electricalCostFactor: number;
+  /** Capex multiplier on that discipline, relative to N+1 at 1.00. */
+  costFactor: number;
+  note: string;
 }
 
-export const REDUNDANCY: Record<RedundancyKey, RedundancyProfile> = {
+export type ElectricalRedundancyProfile = RedundancyProfile<ElectricalRedundancyKey>;
+export type MechanicalRedundancyProfile = RedundancyProfile<MechanicalRedundancyKey>;
+
+/**
+ * Electrical topologies, ordered from least to most redundant by installed
+ * capacity. Cost factors are relative to N+1, which is the market default for a
+ * wholesale build.
+ */
+export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRedundancyProfile> = {
   N: {
     key: 'N',
     label: 'N — no redundancy',
     factor: 1.0,
-    tier: 'Tier I equivalent',
+    tierLevel: 1,
     concurrentlyMaintainable: false,
     faultTolerant: false,
-    electricalCostFactor: 0.82,
+    costFactor: 0.82,
+    note: 'Capacity exactly meets load. Any maintenance or failure drops IT.',
   },
   'N+1': {
     key: 'N+1',
-    label: 'N+1 — redundant component',
+    label: 'N+1 — one redundant module',
     factor: 1.25,
-    tier: 'Tier III equivalent',
+    tierLevel: 3,
     concurrentlyMaintainable: true,
     faultTolerant: false,
-    electricalCostFactor: 1.0,
+    costFactor: 1.0,
+    note: 'The wholesale market default. One module can be serviced; a second concurrent failure drops load.',
+  },
+  'N+2': {
+    key: 'N+2',
+    label: 'N+2 — two redundant modules',
+    factor: 1.5,
+    tierLevel: 3,
+    concurrentlyMaintainable: true,
+    faultTolerant: false,
+    costFactor: 1.12,
+    note: 'Maintenance can run with a module already failed. Still a single system.',
+  },
+  block: {
+    key: 'block',
+    label: 'Block redundant (catcher)',
+    factor: 1.33,
+    tierLevel: 3,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.15,
+    note: 'N working blocks share one catcher block. Hyperscale favourite: 2N-like resilience at far less installed plant.',
+  },
+  '4N/3': {
+    key: '4N/3',
+    label: '4N/3 — distributed redundancy',
+    factor: 1.333,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.16,
+    note: 'Four systems carry three systems worth of load. The tightest distributed topology: fault tolerant on a third more plant, at the cost of more complex bus-tie control.',
+  },
+  '3N/2': {
+    key: '3N/2',
+    label: '3N/2 — distributed redundancy',
+    factor: 1.5,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.18,
+    note: 'Three systems carry two systems worth of load. Fault tolerant on 50% more plant rather than 100% more.',
   },
   '2N': {
     key: '2N',
-    label: '2N — redundant system',
+    label: '2N — fully duplicated system',
     factor: 2.0,
-    tier: 'Tier IV equivalent',
+    tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
-    electricalCostFactor: 1.32,
+    costFactor: 1.32,
+    note: 'Two independent systems, each able to carry the whole load.',
   },
   '2N+1': {
     key: '2N+1',
-    label: '2N+1 — redundant system plus spare',
+    label: '2N+1 — duplicated plus a spare',
     factor: 2.25,
-    tier: 'Tier IV equivalent (enhanced)',
+    tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
-    electricalCostFactor: 1.45,
+    costFactor: 1.45,
+    note: 'Duplication with a spare module, so one side can be down for maintenance and still hold a failure.',
+  },
+  '2(N+1)': {
+    key: '2(N+1)',
+    label: '2(N+1) — two N+1 systems',
+    factor: 2.5,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.48,
+    note: 'The most redundant common topology, and the most expensive. Each of two systems is itself N+1.',
   },
 };
+
+/**
+ * Mechanical topologies. 2N+1 and block redundancy are not offered here: chilled
+ * water plant is normally built as modules on a common ring, so spare capacity is
+ * expressed as N+x or as full duplication.
+ */
+export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRedundancyProfile> = {
+  N: {
+    key: 'N',
+    label: 'N — no redundancy',
+    factor: 1.0,
+    tierLevel: 1,
+    concurrentlyMaintainable: false,
+    faultTolerant: false,
+    costFactor: 0.85,
+    note: 'Every chiller is needed at design day. No unit can be serviced in summer.',
+  },
+  'N+1': {
+    key: 'N+1',
+    label: 'N+1 — one spare unit',
+    factor: 1.25,
+    tierLevel: 3,
+    concurrentlyMaintainable: true,
+    faultTolerant: false,
+    costFactor: 1.0,
+    note: 'One chiller can be down at design day. The market default.',
+  },
+  'N+2': {
+    key: 'N+2',
+    label: 'N+2 — two spare units',
+    factor: 1.5,
+    tierLevel: 3,
+    concurrentlyMaintainable: true,
+    faultTolerant: false,
+    costFactor: 1.1,
+    note: 'Servicing can continue with a unit already failed. Common where summer design margins are thin.',
+  },
+  '3N/2': {
+    key: '3N/2',
+    label: '3N/2 — distributed redundancy',
+    factor: 1.5,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.16,
+    note: 'Three plant blocks carry two blocks of heat load, with independent rings.',
+  },
+  '2N': {
+    key: '2N',
+    label: '2N — fully duplicated plant',
+    factor: 2.0,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.3,
+    note: 'Two independent cooling systems, each able to reject the full heat load.',
+  },
+  '2(N+1)': {
+    key: '2(N+1)',
+    label: '2(N+1) — two N+1 plants',
+    factor: 2.5,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.45,
+    note: 'Duplicated plant, each side with its own spare unit. Rare outside Tier IV certification.',
+  },
+};
+
+/** Uptime tier wording for a level. */
+export const TIER_LABELS: Record<1 | 2 | 3 | 4, string> = {
+  1: 'Tier I equivalent',
+  2: 'Tier II equivalent',
+  3: 'Tier III equivalent',
+  4: 'Tier IV equivalent',
+};
+
+/**
+ * A facility is only as resilient as its weaker discipline: 2N switchgear behind
+ * N cooling still drops load when a chiller fails on a summer afternoon.
+ */
+export function overallTierLevel(
+  electrical: ElectricalRedundancyKey,
+  mechanical: MechanicalRedundancyKey,
+): 1 | 2 | 3 | 4 {
+  return Math.min(
+    ELECTRICAL_REDUNDANCY[electrical].tierLevel,
+    MECHANICAL_REDUNDANCY[mechanical].tierLevel,
+  ) as 1 | 2 | 3 | 4;
+}
+
 
 /** Capex benchmark band for a turnkey hyperscale build, USD per MW of IT load. */
 export const CAPEX_BENCHMARK_USD_PER_MW: [number, number] = [7_000_000, 15_000_000];

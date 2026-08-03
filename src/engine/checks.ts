@@ -1,4 +1,12 @@
-import { CAPEX_BENCHMARK_USD_PER_MW, COOLING, REDUNDANCY, REGIONS } from './reference';
+import {
+  CAPEX_BENCHMARK_USD_PER_MW,
+  COOLING,
+  ELECTRICAL_REDUNDANCY,
+  MECHANICAL_REDUNDANCY,
+  REGIONS,
+  TIER_LABELS,
+  overallTierLevel,
+} from './reference';
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
 
 const money = (v: number) => `$${(v / 1_000_000).toFixed(1)}M`;
@@ -11,7 +19,8 @@ const pct = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
 export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResult[] {
   const { technical: t, cost: c, commercial: k, finance: f } = inputs;
   const cooling = COOLING[t.coolingType];
-  const redundancy = REDUNDANCY[t.redundancy];
+  const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
+  const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const checks: CheckResult[] = [];
 
@@ -51,14 +60,33 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     }`,
   });
 
+  // A facility is only as resilient as its weaker discipline, so this check
+  // names which side sets the ceiling rather than reporting a single topology.
+  const bothMaintainable =
+    electrical.concurrentlyMaintainable && mechanical.concurrentlyMaintainable;
+  const limiting = electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
   checks.push({
     id: 'redundancy-vs-tier',
-    label: 'Concurrently maintainable electrical topology',
-    status: redundancy.concurrentlyMaintainable ? 'pass' : 'fail',
-    value: `${t.redundancy} · ${redundancy.tier}`,
-    detail: redundancy.concurrentlyMaintainable
-      ? 'Maintenance can be performed without dropping critical load.'
-      : 'N topology cannot be maintained without load loss; not fundable for hyperscale offtake.',
+    label: 'Concurrently maintainable on both disciplines',
+    status: bothMaintainable ? 'pass' : 'fail',
+    value: `${t.electricalRedundancy} / ${t.mechanicalRedundancy} · ${TIER_LABELS[overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy)]}`,
+    detail: bothMaintainable
+      ? `Both sides can be serviced without dropping critical load. The ${limiting} topology sets the tier ceiling.`
+      : `${electrical.concurrentlyMaintainable ? 'Cooling' : 'Electrical'} plant cannot be maintained without load loss. Not fundable for hyperscale offtake.`,
+  });
+
+  // Wildly mismatched disciplines are a costly mistake in one direction and a
+  // resilience hole in the other, and neither is obvious from the returns.
+  const gap = Math.abs(electrical.tierLevel - mechanical.tierLevel);
+  checks.push({
+    id: 'redundancy-balance',
+    label: 'Electrical and mechanical redundancy balanced',
+    status: gap >= 2 ? 'warn' : 'pass',
+    value: `${TIER_LABELS[electrical.tierLevel].replace(' equivalent', '')} vs ${TIER_LABELS[mechanical.tierLevel].replace(' equivalent', '')}`,
+    detail:
+      gap >= 2
+        ? `The ${limiting} side caps the facility ${gap} tiers below the other. Spend on the stronger discipline is buying resilience the weaker one gives away.`
+        : 'Neither discipline is carrying materially more redundancy than the other can use.',
   });
 
   const perMw = results.capex.usdPerMwIt;

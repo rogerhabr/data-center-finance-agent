@@ -1,14 +1,16 @@
 import {
   BASE_DIRECT_COST_USD_PER_MW,
   COOLING,
-  REDUNDANCY,
+  ELECTRICAL_REDUNDANCY,
+  MECHANICAL_REDUNDANCY,
   REGIONS,
 } from './reference';
 import type {
   CoolingKey,
   CostInputs,
+  ElectricalRedundancyKey,
+  MechanicalRedundancyKey,
   ModelInputs,
-  RedundancyKey,
   RegionKey,
 } from './types';
 
@@ -20,7 +22,8 @@ import type {
 export function derivedCostBasis(
   region: RegionKey,
   cooling: CoolingKey,
-  redundancy: RedundancyKey,
+  electricalRedundancy: ElectricalRedundancyKey,
+  mechanicalRedundancy: MechanicalRedundancyKey,
 ): Pick<
   CostInputs,
   | 'shellUsdPerMw'
@@ -32,11 +35,16 @@ export function derivedCostBasis(
 > {
   const r = REGIONS[region];
   const c = COOLING[cooling];
-  const e = REDUNDANCY[redundancy];
+  const e = ELECTRICAL_REDUNDANCY[electricalRedundancy];
+  const m = MECHANICAL_REDUNDANCY[mechanicalRedundancy];
   return {
     shellUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.shell),
-    electricalUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.electrical * e.electricalCostFactor),
-    mechanicalUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.mechanical * c.mechanicalCostFactor),
+    electricalUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.electrical * e.costFactor),
+    // Cooling topology sets the plant type; mechanical redundancy sets how much
+    // of it is installed. Both move the mechanical line.
+    mechanicalUsdPerMw: round(
+      BASE_DIRECT_COST_USD_PER_MW.mechanical * c.mechanicalCostFactor * m.costFactor,
+    ),
     fitOutUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.fitOut),
     regionalCostIndex: r.costIndex,
     landUsd: 0,
@@ -50,7 +58,7 @@ function round(value: number): number {
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
-  const basis = derivedCostBasis(region, 'liquid-dlc', 'N+1');
+  const basis = derivedCostBasis(region, 'liquid-dlc', 'N+1', 'N+1');
 
   return {
     technical: {
@@ -58,7 +66,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       region,
       itLoadMw,
       pue: 1.32,
-      redundancy: 'N+1',
+      electricalRedundancy: 'N+1',
+      mechanicalRedundancy: 'N+1',
       rackDensityKw: 60,
       coolingType: 'liquid-dlc',
       itUtilisationPct: 80,
@@ -133,7 +142,8 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       region,
       itLoadMw: 0,
       pue: 0,
-      redundancy: 'N+1',
+      electricalRedundancy: 'N+1',
+      mechanicalRedundancy: 'N+1',
       rackDensityKw: 0,
       coolingType: 'air-containment',
       itUtilisationPct: 0,

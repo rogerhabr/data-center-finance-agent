@@ -1404,3 +1404,37 @@ i {
     width: 100%;
   }
 }
+
+/* ------------------------------------------------------------- empty case */
+
+.emptyCase {
+  padding: 22px 24px;
+  margin-bottom: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--cyan);
+}
+
+.emptyCase b {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.emptyCase span {
+  display: block;
+  max-width: 640px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.emptyCase button {
+  padding: 0;
+  font: inherit;
+  color: var(--mint);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--mint);
+}

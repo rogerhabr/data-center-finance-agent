@@ -64,15 +64,15 @@ export function Landing({ savedModels, onStartNew, onOpen, onDelete }: LandingPr
           <p className="eyebrow">OPEN THE MODEL</p>
           <h2>Start a new case</h2>
           <p className="loginPanelIntro">
-            Every session starts from the reference case. Nothing is carried over from last time
-            unless you saved it and open it below.
+            A new model starts empty. Nothing is carried over from last time, and no example
+            figures are filled in for you — open a saved model below to pick up where you left off.
           </p>
 
           <button type="button" className="loginChoice primaryChoice" onClick={onStartNew}>
             <span className="providerIcon">NEW</span>
             <span>
               <b>New model</b>
-              <small>50 MW liquid-cooled reference case</small>
+              <small>Empty case — you enter every assumption</small>
             </span>
             <em>→</em>
           </button>

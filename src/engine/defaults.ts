@@ -115,3 +115,85 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
     },
   };
 }
+
+/**
+ * An empty case. Every number the user is meant to decide starts at zero and
+ * every name starts blank, so a new model is their case from the first keystroke
+ * rather than an example they have to notice and overwrite.
+ *
+ * The three enum fields carry a value because a dropdown cannot be empty — they
+ * are a starting selection, not an assumed design. Region also determines which
+ * reference data the "seed from reference" action would pull, and nothing is
+ * pulled until that action is taken.
+ */
+export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
+  return {
+    technical: {
+      projectName: '',
+      region,
+      itLoadMw: 0,
+      pue: 0,
+      redundancy: 'N+1',
+      rackDensityKw: 0,
+      coolingType: 'air-containment',
+      itUtilisationPct: 0,
+      phases: 1,
+      phaseSpacingMonths: 0,
+      constructionMonths: 0,
+      horizonYears: 0,
+    },
+    cost: {
+      shellUsdPerMw: 0,
+      electricalUsdPerMw: 0,
+      mechanicalUsdPerMw: 0,
+      fitOutUsdPerMw: 0,
+      landUsd: 0,
+      softCostPct: 0,
+      contingencyPct: 0,
+      regionalCostIndex: 1,
+    },
+    commercial: {
+      priceUsdPerKwMonth: 0,
+      priceEscalationPct: 0,
+      targetOccupancyPct: 0,
+      leaseUpMonths: 0,
+      leaseTermYears: 0,
+      churnPct: 0,
+      powerPassThroughPct: 0,
+    },
+    energy: {
+      tariffUsdPerKwh: 0,
+      tariffEscalationPct: 0,
+      gridIntensityKgPerKwh: 0,
+      carbonPriceUsdPerTon: 0,
+      waterUsdPerMwYear: 0,
+    },
+    opex: {
+      fixedOpexUsdPerMwYear: 0,
+      maintenancePctOfCapex: 0,
+      insurancePctOfCapex: 0,
+      sgaPctOfRevenue: 0,
+      sustainingCapexPctOfRevenue: 0,
+      opexEscalationPct: 0,
+    },
+    finance: {
+      gearingPct: 0,
+      interestRatePct: 0,
+      debtTenorYears: 0,
+      arrangementFeePct: 0,
+      dscrCovenant: 0,
+      taxRatePct: 0,
+      shellDepreciationYears: 0,
+      meDepreciationYears: 0,
+      discountRatePct: 0,
+      exitYear: 0,
+      exitEbitdaMultiple: 0,
+      exitTaxRatePct: 0,
+    },
+  };
+}
+
+/** True when the case has nothing in it yet. */
+export function isBlank(inputs: ModelInputs): boolean {
+  return inputs.technical.itLoadMw <= 0 || inputs.technical.horizonYears <= 0;
+}

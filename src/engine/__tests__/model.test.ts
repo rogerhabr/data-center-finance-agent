@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
+import { blankInputs, defaultInputs, isBlank } from '../defaults';
+import { runChecks } from '../checks';
 import { buildCapex, runModel } from '../model';
 import type { ModelInputs } from '../types';
 
@@ -444,5 +445,63 @@ describe('four return measures', () => {
     expect(results.equityIrrWithTvPct as number).toBeGreaterThan(
       results.projectIrrWithTvPct as number,
     );
+  });
+});
+
+describe('empty case', () => {
+  const blank = blankInputs();
+
+  it('is recognised as blank until capacity and a horizon are entered', () => {
+    expect(isBlank(blank)).toBe(true);
+    expect(isBlank({ ...blank, technical: { ...blank.technical, itLoadMw: 10 } })).toBe(true);
+    expect(
+      isBlank({ ...blank, technical: { ...blank.technical, itLoadMw: 10, horizonYears: 20 } }),
+    ).toBe(false);
+  });
+
+  it('carries no numbers a user did not enter', () => {
+    for (const [group, values] of Object.entries(blank)) {
+      for (const [key, value] of Object.entries(values)) {
+        if (typeof value !== 'number') continue;
+        // Phases and the cost index are structural: a build has at least one
+        // phase, and an index of 1.0 is "no adjustment", not an assumption.
+        if (key === 'phases' || key === 'regionalCostIndex') continue;
+        expect(`${group}.${key}=${value}`).toBe(`${group}.${key}=0`);
+      }
+    }
+    expect(blank.technical.projectName).toBe('');
+  });
+
+  it('runs without producing a single NaN or Infinity', () => {
+    const r = runModel(blank);
+    const bad: string[] = [];
+    const walk = (o: object, path = '') => {
+      for (const [k, v] of Object.entries(o)) {
+        const q = path ? `${path}.${k}` : k;
+        if (typeof v === 'number' && !Number.isFinite(v)) bad.push(q);
+        else if (v && typeof v === 'object') walk(v as object, q);
+      }
+    };
+    walk({ capex: r.capex, architecture: r.architecture, periods: r.periods });
+    for (const key of [
+      'projectNpv',
+      'developmentYieldPct',
+      'stabilisedEbitda',
+      'exitEquityValue',
+      'levelisedCostUsdPerKwMonth',
+    ] as const) {
+      if (!Number.isFinite(r[key] as number)) bad.push(key);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('survives a zero rack density typed into a real case', () => {
+    const r = runModel(clone((i) => (i.technical.rackDensityKw = 0)));
+    expect(r.architecture.rackCount).toBe(0);
+    expect(Number.isFinite(r.architecture.powerDensityKwPerSqm)).toBe(true);
+  });
+
+  it('still runs every check rather than hiding them', () => {
+    expect(runChecks(blank, runModel(blank)).length).toBeGreaterThan(8);
   });
 });

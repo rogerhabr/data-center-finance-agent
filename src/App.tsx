@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Landing } from './components/Landing';
 import { runChecks } from './engine/checks';
-import { defaultInputs } from './engine/defaults';
+import { blankInputs, isBlank } from './engine/defaults';
 import { runModel } from './engine/model';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs } from './engine/types';
@@ -71,15 +71,15 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string; blurb: string 
 export default function App() {
   const [entered, setEntered] = useState(false);
   const [stage, setStage] = useState<Stage>('architecture');
-  // Always the reference case on boot. A saved model is only loaded when the
-  // user opens one by name.
-  const [inputs, setInputs] = useState<ModelInputs>(() => defaultInputs());
+  // An empty case on boot. A saved model is only loaded when the user opens one
+  // by name, and no example figures are ever put in front of them.
+  const [inputs, setInputs] = useState<ModelInputs>(() => blankInputs());
   const [savedModels, setSavedModels] = useState<SavedModel[]>(() => listSavedModels());
   const [openModel, setOpenModel] = useState<SavedModel | null>(null);
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [sensitivity, setSensitivity] = useState<SensitivityState>(() =>
-    defaultSensitivityState(defaultInputs()),
+    defaultSensitivityState(blankInputs()),
   );
 
   const patch = useCallback<Patch>((section, key, value) => {
@@ -94,7 +94,7 @@ export default function App() {
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
 
   const startNew = () => {
-    const fresh = defaultInputs();
+    const fresh = blankInputs();
     setInputs(fresh);
     setSensitivity(defaultSensitivityState(fresh));
     setOpenModel(null);
@@ -143,6 +143,7 @@ export default function App() {
     );
   }
 
+  const blank = isBlank(inputs);
   const copy = STAGE_COPY[stage];
   const stageIndex = STAGES.findIndex((s) => s.key === stage);
 
@@ -186,6 +187,19 @@ export default function App() {
           </div>
         </div>
 
+        {stage !== 'architecture' && blank ? (
+          <div className="emptyCase">
+            <b>This model is empty.</b>
+            <span>
+              Enter the critical IT load and a model horizon on{' '}
+              <button type="button" onClick={() => setStage('architecture')}>
+                Architecture
+              </button>{' '}
+              and every schedule here fills in. Nothing is assumed on your behalf.
+            </span>
+          </div>
+        ) : null}
+
         {stage === 'architecture' ? (
           <ArchitectureStage
             inputs={inputs}
@@ -194,19 +208,19 @@ export default function App() {
             onReseed={() => setInputs((current) => reseedFromReference(current))}
           />
         ) : null}
-        {stage === 'cost' ? (
+        {stage === 'cost' && !blank ? (
           <CostBasisStage inputs={inputs} results={results} patch={patch} />
         ) : null}
-        {stage === 'assumptions' ? (
+        {stage === 'assumptions' && !blank ? (
           <AssumptionsStage inputs={inputs} results={results} patch={patch} />
         ) : null}
-        {stage === 'sensitivity' ? (
+        {stage === 'sensitivity' && !blank ? (
           <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
         ) : null}
-        {stage === 'review' ? (
+        {stage === 'review' && !blank ? (
           <ReviewStage inputs={inputs} results={results} checks={checks} />
         ) : null}
-        {stage === 'export' ? (
+        {stage === 'export' && !blank ? (
           <ExportStage
             inputs={inputs}
             results={results}

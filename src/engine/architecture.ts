@@ -20,7 +20,11 @@ export function deriveArchitecture(
   const utilisation = t.itUtilisationPct / 100;
   const itEnergyMwh = t.itLoadMw * utilisation * HOURS_PER_YEAR;
   const annualEnergyMwh = itEnergyMwh * t.pue;
+  // Guard the two ratios that divide by a user-supplied number: an empty case,
+  // or a typed zero, must not produce NaN and poison every panel downstream.
   const whiteSpaceSqm = (t.itLoadMw * 1000) / cooling.kwPerSqm;
+  const rackCount = t.rackDensityKw > 0 ? Math.ceil((t.itLoadMw * 1000) / t.rackDensityKw) : 0;
+  const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;
 
   return {
     facilityLoadMw,
@@ -29,10 +33,10 @@ export function deriveArchitecture(
     gensetCapacityMw: facilityLoadMw * redundancy.factor,
     transformerCapacityMva: (facilityLoadMw * redundancy.factor) / POWER_FACTOR,
     coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
-    rackCount: Math.ceil((t.itLoadMw * 1000) / t.rackDensityKw),
+    rackCount,
     whiteSpaceSqm,
     grossBuildingSqm: whiteSpaceSqm / WHITE_SPACE_RATIO,
-    powerDensityKwPerSqm: (t.itLoadMw * 1000) / whiteSpaceSqm,
+    powerDensityKwPerSqm,
     wueLitresPerKwh: cooling.wueLitresPerKwh,
     waterM3PerYear: (itEnergyMwh * 1000 * cooling.wueLitresPerKwh) / 1000,
     annualEnergyMwh,

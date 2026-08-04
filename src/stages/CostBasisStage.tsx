@@ -51,6 +51,14 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
         <div className="technicalWarning">
           {usd(capex.usdPerMwIt, 2)}/MW is outside the {usd(benchLo, 0)}–{usd(benchHi, 0)}/MW
           benchmark band.
+          {Math.max(c.softCostPct, c.contingencyPct) > 100 ? (
+            <>
+              {' '}
+              Soft cost is {c.softCostPct.toLocaleString()}% and contingency{' '}
+              {c.contingencyPct.toLocaleString()}% <b>of direct cost</b> — these two fields take
+              percentages, not amounts.
+            </>
+          ) : null}
         </div>
       ) : null}
 

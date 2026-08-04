@@ -12,6 +12,14 @@ import {
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
 
 const money = (v: number) => `$${(v / 1_000_000).toFixed(1)}M`;
+// A number that has gone wrong by orders of magnitude is unreadable in millions,
+// and unreadable is what let it through in the first place.
+const scaledMoney = (v: number) =>
+  Math.abs(v) >= 1e12
+    ? `$${(v / 1e12).toFixed(1)}tn`
+    : Math.abs(v) >= 1e9
+      ? `$${(v / 1e9).toFixed(1)}bn`
+      : money(v);
 const pct = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
 
 /**
@@ -252,6 +260,23 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         : `One unit down leaves ${Math.round(ah.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(loadPerSide).toLocaleString()} kW per side.`,
     });
   }
+
+  // A percentage entered as if it were a dollar figure produces an arithmetically
+  // correct answer that is wrong by five orders of magnitude. The benchmark band
+  // catches the symptom; this names the cause.
+  const indirectPct = Math.max(c.softCostPct, c.contingencyPct);
+  checks.push({
+    id: 'indirects-plausible',
+    label: 'Indirect cost percentages plausible',
+    status: indirectPct > 100 ? 'fail' : indirectPct > 40 ? 'warn' : 'pass',
+    value: `${c.softCostPct.toFixed(1)}% soft · ${c.contingencyPct.toFixed(1)}% contingency`,
+    detail:
+      indirectPct > 100
+        ? `These are percentages of direct cost, not amounts. ${indirectPct.toLocaleString()}% turns ${money(results.capex.directTotal)} of direct cost into ${scaledMoney(results.capex.softCost + results.capex.contingency)} of indirects.`
+        : indirectPct > 40
+          ? 'Soft cost and contingency above 40% of direct are high for a turnkey build. Confirm the basis.'
+          : `${money(results.capex.softCost + results.capex.contingency)} of indirects on ${money(results.capex.directTotal)} direct.`,
+  });
 
   const perMw = results.capex.usdPerMwIt;
   const [lo, hi] = CAPEX_BENCHMARK_USD_PER_MW;

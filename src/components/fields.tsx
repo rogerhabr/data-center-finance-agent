@@ -31,6 +31,11 @@ export function NumberField({
           step={step}
           min={min}
           max={max}
+          // A blank model starts every number at zero, and typing into a field
+          // showing "0" appends to it: "5" becomes "05", "15" becomes "015".
+          // Harmless in a USD field, catastrophic in a percentage one. Selecting
+          // on focus makes the first keystroke replace rather than extend.
+          onFocus={(event) => event.target.select()}
           onChange={(event) => {
             const next = event.target.valueAsNumber;
             onChange(Number.isFinite(next) ? next : 0);
@@ -134,6 +139,7 @@ export function AssumptionRow({
         type="number"
         step={step}
         value={Number.isFinite(value) ? value : ''}
+        onFocus={(event) => event.target.select()}
         onChange={(event) => {
           const next = event.target.valueAsNumber;
           onChange(Number.isFinite(next) ? next : 0);

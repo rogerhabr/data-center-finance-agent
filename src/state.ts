@@ -1,4 +1,4 @@
-import { defaultInputs, derivedCostBasis } from './engine/defaults';
+import { defaultInputs, derivedCostBasis, withDerivedLoad } from './engine/defaults';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 
@@ -69,14 +69,19 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
             : legacy) as ModelInputs['technical']['mechanicalRedundancy'],
         }
       : {};
-  return {
+  // itLoadMw is derived from the DLC and air totals, so a payload written before
+  // the split existed — or written from a stale field — carries a load that
+  // disagrees with the costs built on it. Deriving here means every reader of a
+  // saved model sees the same number, including the card on the landing page,
+  // which reads the stored payload and never goes near the engine.
+  return withDerivedLoad({
     technical: { ...fallback.technical, ...saved.technical, ...migrated },
     cost: { ...fallback.cost, ...saved.cost },
     commercial: { ...fallback.commercial, ...saved.commercial },
     energy: { ...fallback.energy, ...saved.energy },
     opex: { ...fallback.opex, ...saved.opex },
     finance: { ...fallback.finance, ...saved.finance },
-  };
+  });
 }
 
 function write(models: SavedModel[]): boolean {
@@ -108,7 +113,9 @@ export function saveModel(name: string, inputs: ModelInputs): SaveOutcome {
     id: existing?.id ?? `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
     name: trimmed,
     savedAt: new Date().toISOString(),
-    inputs: structuredClone(inputs),
+    // Derive on the way out too, so the stored payload stops being wrong rather
+    // than being corrected on every read for the rest of its life.
+    inputs: structuredClone(withDerivedLoad(inputs)),
   };
   const next = [model, ...models.filter((m) => m.id !== model.id)];
   if (!write(next)) {

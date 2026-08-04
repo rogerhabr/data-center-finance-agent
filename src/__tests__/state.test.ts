@@ -34,7 +34,8 @@ describe('saved models', () => {
 
   it('round-trips a model by name', () => {
     const inputs = defaultInputs('dubai');
-    inputs.technical.itLoadMw = 42;
+    inputs.technical.dlcLoadKw = 34_000;
+    inputs.technical.airLoadKw = 8_000;
     const outcome = saveModel('Riyadh phase 1', inputs);
     expect(outcome.ok).toBe(true);
 
@@ -43,6 +44,33 @@ describe('saved models', () => {
     expect(models[0].name).toBe('Riyadh phase 1');
     expect(models[0].inputs.technical.itLoadMw).toBe(42);
     expect(findSavedModel(models[0].id)?.name).toBe('Riyadh phase 1');
+  });
+
+  // itLoadMw is derived, never entered. A payload carrying one that disagrees
+  // with the split behind it put a wrong load on the landing card and in the
+  // header while the costs used the right one.
+  it('derives the load on save rather than storing a stale one', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical.dlcLoadKw = 8_000;
+    inputs.technical.airLoadKw = 2_000;
+    inputs.technical.itLoadMw = 0;
+    saveModel('Stale', inputs);
+    expect(listSavedModels()[0].inputs.technical.itLoadMw).toBe(10);
+  });
+
+  it('derives the load on read for a payload already written stale', () => {
+    store.set(
+      'dcfa.savedModels.v1',
+      JSON.stringify([
+        {
+          id: 'stale',
+          name: 'Aleria',
+          savedAt: new Date().toISOString(),
+          inputs: { technical: { itLoadMw: 0, dlcLoadKw: 8_000, airLoadKw: 2_000 } },
+        },
+      ]),
+    );
+    expect(listSavedModels()[0].inputs.technical.itLoadMw).toBe(10);
   });
 
   it('snapshots the inputs rather than aliasing them', () => {
@@ -86,7 +114,7 @@ describe('saved models', () => {
         id: 'old',
         name: 'Legacy',
         savedAt: new Date().toISOString(),
-        inputs: { technical: { itLoadMw: 12 } },
+        inputs: { technical: { dlcLoadKw: 10_000, airLoadKw: 2_000 } },
       },
     ];
     store.set('dcfa.savedModels.v1', JSON.stringify(partial));

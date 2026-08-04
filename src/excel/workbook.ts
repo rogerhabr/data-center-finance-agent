@@ -1468,8 +1468,11 @@ function buildCoverSheet(
   line('FWS flow, air side', null, th.fwsAir.flowM3PerHour, FMT.num, 'm3/h through the CRAHs');
   line('Chiller COP, liquid side', null, th.liquidChillerCop, FMT.num2);
   line('Chiller COP, air side', null, th.airChillerCop, FMT.num2);
-  line('Free cooling, liquid side', null, th.liquidFreeCoolingFraction * 100, FMT.pct1, 'Indicative, not a bin-hour study');
-  line('Free cooling, air side', null, th.airFreeCoolingFraction * 100, FMT.pct1);
+  line('Free cooling, DLC bank', null, th.liquidFreeCooling.effectiveHours, FMT.num, 'effective hours per year');
+  line('  of which chillers fully off', null, th.liquidFreeCooling.fullHours, FMT.num, `below ${th.liquidFreeCooling.fullThresholdC.toFixed(0)} degC ambient`);
+  line('  integrated economiser', null, th.liquidFreeCooling.partialHours, FMT.num, `to ${th.liquidFreeCooling.partialThresholdC.toFixed(0)} degC ambient`);
+  line('  mechanical only', null, th.liquidFreeCooling.mechanicalHours, FMT.num);
+  line('Free cooling, air bank', null, th.airFreeCooling.effectiveHours, FMT.num, 'effective hours per year');
   line('PUE implied by these loops', null, th.indicativePue, FMT.num2, `Against ${inputs.technical.pue.toFixed(2)} entered, which is what the model uses`);
   row += 1;
 

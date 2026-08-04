@@ -3,12 +3,11 @@ import {
   CDU_APPROACH_C,
   chillerCop,
   effectiveCop,
-  freeCoolingFraction,
   sizeAirHandling,
   solveLoop,
   solveThermal,
 } from '../thermal';
-import { AIR_DESIGN, COOLING } from '../reference';
+import { AIR_DESIGN, COOLING, REGIONS } from '../reference';
 import { runChecks } from '../checks';
 import { defaultInputs, loopDefaults } from '../defaults';
 import { runModel } from '../model';
@@ -50,22 +49,13 @@ describe('chiller performance', () => {
     expect(chillerCop(200)).toBeLessThanOrEqual(8);
   });
 
-  it('buys free-cooling hours as the loop warms past ambient', () => {
-    const hot = 45;
-    expect(freeCoolingFraction(10, hot)).toBe(0);
-    expect(freeCoolingFraction(35, hot)).toBeGreaterThan(0);
-    expect(freeCoolingFraction(55, hot)).toBe(1);
-    // A mild climate free-cools at a temperature a hot one cannot.
-    expect(freeCoolingFraction(25, 24)).toBeGreaterThan(freeCoolingFraction(25, 45));
-  });
-
   it('blends mechanical and free hours into an effective COP', () => {
-    const warm = effectiveCop(35, 30);
-    const cold = effectiveCop(7, 30);
-    expect(warm).toBeGreaterThan(cold);
+    const manyFreeHours = effectiveCop(35, 0.8);
+    const noFreeHours = effectiveCop(7, 0);
+    expect(manyFreeHours).toBeGreaterThan(noFreeHours);
     // Never better than pure free cooling, never worse than pure mechanical.
-    expect(warm).toBeLessThanOrEqual(20);
-    expect(cold).toBeGreaterThanOrEqual(chillerCop(7) - 1e-9);
+    expect(manyFreeHours).toBeLessThanOrEqual(20);
+    expect(noFreeHours).toBeCloseTo(chillerCop(7), 9);
   });
 });
 
@@ -78,7 +68,7 @@ describe('hybrid split', () => {
     fwsLiquidReturnTempC: 37,
     fwsAirSupplyTempC: 14,
     fwsAirReturnTempC: 20,
-    designDryBulbC: 46,
+    climate: REGIONS.dubai.climate,
   };
 
   it('splits IT heat between the two loops and conserves it', () => {
@@ -245,9 +235,11 @@ describe('loop checks', () => {
   it('rewards warm loops with free-cooling hours', () => {
     const warm = withLoops({ fwsLiquidSupplyTempC: 40, fwsLiquidReturnTempC: 50, fwsAirSupplyTempC: 30, fwsAirReturnTempC: 38 });
     const cold = withLoops({ fwsLiquidSupplyTempC: 10, fwsLiquidReturnTempC: 18, fwsAirSupplyTempC: 6, fwsAirReturnTempC: 12 });
-    const warmValue = check('free-cooling', warm)?.value ?? '0';
-    const coldValue = check('free-cooling', cold)?.value ?? '0';
-    expect(parseFloat(warmValue)).toBeGreaterThan(parseFloat(coldValue));
+    // Compare the modelled hours rather than a formatted string.
+    expect(runModel(warm).architecture.thermal.liquidFreeCooling.effectiveHours).toBeGreaterThan(
+      runModel(cold).architecture.thermal.liquidFreeCooling.effectiveHours,
+    );
+    expect(check('free-cooling', warm)?.status).toBe('pass');
   });
 });
 

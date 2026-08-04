@@ -6,6 +6,7 @@ import {
   TIER_LABELS,
   overallTierLevel,
 } from './reference';
+import { atSiteDesignCondition } from './climate';
 import { resolveDeployment } from './deployment';
 import { AIR_DESIGN } from './reference';
 import { sizeAirHandling, solveThermal } from './thermal';
@@ -49,7 +50,7 @@ export function deriveArchitecture(
     fwsLiquidReturnTempC: t.fwsLiquidReturnTempC,
     fwsAirSupplyTempC: t.fwsAirSupplyTempC,
     fwsAirReturnTempC: t.fwsAirReturnTempC,
-    designDryBulbC: t.designDryBulbC,
+    climate: atSiteDesignCondition(REGIONS[t.region].climate, t.designDryBulbC),
   });
   const rackCount = deployment.totalRacks;
   const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;
@@ -203,13 +204,14 @@ export function reviewArchitecture(
               `${Math.round(a.thermal.tcs.flowM3PerHour).toLocaleString()} m³/h. ` +
               `FWS ${t.fwsLiquidSupplyTempC}/${t.fwsLiquidReturnTempC}°C, chiller COP ` +
               `${a.thermal.liquidChillerCop.toFixed(2)}, free cooling ` +
-              `${(a.thermal.liquidFreeCoolingFraction * 100).toFixed(0)}% of hours. `
+              `${Math.round(a.thermal.liquidFreeCooling.effectiveHours).toLocaleString()} h/yr ` +
+              `(${Math.round(a.thermal.liquidFreeCooling.fullHours).toLocaleString()} h chillers off). `
             : '') +
           `Air FWS ${t.fwsAirSupplyTempC}/${t.fwsAirReturnTempC}°C at ` +
           `${Math.round(a.thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h, COP ` +
           `${a.thermal.airChillerCop.toFixed(2)}, free cooling ` +
-          `${(a.thermal.airFreeCoolingFraction * 100).toFixed(0)}%.`,
-        footnote: `These loops imply PUE ${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered. Free-cooling hours are indicative, not a bin-hour study.`,
+          `${Math.round(a.thermal.airFreeCooling.effectiveHours).toLocaleString()} h/yr.`,
+        footnote: `These loops imply PUE ${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered. Hours counted against ASHRAE annual design conditions at a ${t.designDryBulbC}°C site design day.`,
       },
       {
         discipline: 'SPACE & PHASING',

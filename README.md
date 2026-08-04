@@ -193,9 +193,28 @@ Four loop temperatures are set by the user:
 | **FWS supply / return, air** | Facility water into the air handlers |
 
 From those the engine derives, per loop, ΔT and volumetric flow from `Q = ṁ·cp·ΔT`, chiller COP,
-free-cooling hours against the region's design dry-bulb, and a blended effective COP. Those roll up
-into a **PUE implied by the cooling design**, shown beside the PUE you entered — the model still
-uses yours.
+**annual free-cooling hours on a bin-hour basis**, and a blended effective COP. Those roll up into a
+**PUE implied by the cooling design**, shown beside the PUE you entered — the model still uses yours.
+
+### Free-cooling hours
+
+Counted against **ASHRAE annual design conditions**, not estimated from a single temperature. Each
+region carries the published percentiles — 0.4%, 1% and 2% cooling dry-bulb, 99% and 99.6% heating,
+and the annual mean — which are cumulative frequencies over the 8,760 hours and together describe a
+distribution the model integrates. The site design dry-bulb you enter translates that curve onto your
+own design day, so the shape comes from the station and the level from the plot.
+
+The economiser logic uses **both** loop temperatures, as a water-side economiser actually does:
+
+| Band | Condition | Chillers |
+| --- | --- | --- |
+| Full | ambient ≤ FWS supply − approach | off |
+| Integrated | up to FWS return − approach | carrying part load |
+| Mechanical | above that | full duty |
+
+Effective hours are the full band plus half the integrated band. Dubai on a 32/42 °C DLC loop:
+**4,223 h chillers fully off, 3,010 h integrated, 1,527 h mechanical — 5,728 effective hours, 65% of
+the year.** The same bank on a legacy 7/13 °C loop gets **5 hours**.
 
 FWS supply temperature is the cheapest PUE lever there is. Raising the liquid loop from 27/37 °C to
 40/50 °C on a 30 MW hall moves implied PUE from 1.33 to 1.26, and warming the air loop too takes it

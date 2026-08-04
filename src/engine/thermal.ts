@@ -13,6 +13,8 @@
  * on PUE and therefore on the energy line.
  */
 
+import { freeCoolingHours, type ClimateProfile, type FreeCoolingHours } from './climate';
+
 /** Specific heat of water, kJ/kg·K. Density is taken as 1 kg/L. */
 const CP_WATER = 4.18;
 
@@ -30,9 +32,6 @@ const MAX_MECHANICAL_COP = 8;
 
 /** Effective COP when rejecting heat with fans and pumps only. */
 const FREE_COOLING_COP = 20;
-
-/** Approach temperature a dry cooler needs over ambient to reject heat. */
-const DRY_COOLER_APPROACH_C = 5;
 
 /** Approach across the CDU heat exchanger between the FWS and TCS loops. */
 export const CDU_APPROACH_C = 2;
@@ -93,26 +92,10 @@ export function chillerCop(fwsSupplyTempC: number): number {
   return Math.max(1.5, Math.min(MAX_MECHANICAL_COP, cop));
 }
 
-/**
- * Share of the year a dry cooler alone can reject the load.
- *
- * Indicative, not a bin-hour calculation: it ramps linearly from no free cooling
- * when the loop needs water 25 degC colder than the design dry-bulb, to full free
- * cooling once the loop can accept water warmer than the design day. A real
- * design uses 8,760 bin hours for the site, and the model says so rather than
- * implying this is that.
- */
-export function freeCoolingFraction(fwsSupplyTempC: number, designDryBulbC: number): number {
-  const usableTempC = fwsSupplyTempC - DRY_COOLER_APPROACH_C;
-  const headroomC = usableTempC - designDryBulbC;
-  const fraction = (headroomC + 25) / 25;
-  return Math.max(0, Math.min(1, fraction));
-}
-
 /** Blended COP once free-cooling hours are taken at the free-cooling COP. */
-export function effectiveCop(fwsSupplyTempC: number, designDryBulbC: number): number {
+export function effectiveCop(fwsSupplyTempC: number, freeFraction: number): number {
   const mechanical = chillerCop(fwsSupplyTempC);
-  const free = freeCoolingFraction(fwsSupplyTempC, designDryBulbC);
+  const free = Math.max(0, Math.min(1, freeFraction));
   // Harmonic blend: energy is the sum of hours divided by their own COP.
   return 1 / ((1 - free) / mechanical + free / FREE_COOLING_COP);
 }
@@ -128,7 +111,8 @@ export interface CoolingSplitInput {
   fwsLiquidReturnTempC: number;
   fwsAirSupplyTempC: number;
   fwsAirReturnTempC: number;
-  designDryBulbC: number;
+  /** ASHRAE design conditions for the site, used to count free-cooling hours. */
+  climate: ClimateProfile;
 }
 
 export interface ThermalResult {
@@ -144,6 +128,10 @@ export interface ThermalResult {
   cduApproachC: number;
   liquidChillerCop: number;
   airChillerCop: number;
+  /** Annual free-cooling hours for the chiller bank on the liquid loop. */
+  liquidFreeCooling: FreeCoolingHours;
+  /** The same for the air-side bank. */
+  airFreeCooling: FreeCoolingHours;
   liquidFreeCoolingFraction: number;
   airFreeCoolingFraction: number;
   liquidEffectiveCop: number;
@@ -178,16 +166,23 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
 
   const liquidChillerCop = chillerCop(input.fwsLiquidSupplyTempC);
   const airChillerCop = chillerCop(input.fwsAirSupplyTempC);
-  const liquidFreeCoolingFraction = freeCoolingFraction(
+  // Counted against the ASHRAE distribution, using both loop temperatures: the
+  // supply sets when the chillers can stop, the return sets when the economiser
+  // stops helping at all.
+  const liquidFreeCooling = freeCoolingHours(
+    input.climate,
     input.fwsLiquidSupplyTempC,
-    input.designDryBulbC,
+    input.fwsLiquidReturnTempC,
   );
-  const airFreeCoolingFraction = freeCoolingFraction(
+  const airFreeCooling = freeCoolingHours(
+    input.climate,
     input.fwsAirSupplyTempC,
-    input.designDryBulbC,
+    input.fwsAirReturnTempC,
   );
-  const liquidEffectiveCop = effectiveCop(input.fwsLiquidSupplyTempC, input.designDryBulbC);
-  const airEffectiveCop = effectiveCop(input.fwsAirSupplyTempC, input.designDryBulbC);
+  const liquidFreeCoolingFraction = liquidFreeCooling.fraction;
+  const airFreeCoolingFraction = airFreeCooling.fraction;
+  const liquidEffectiveCop = effectiveCop(input.fwsLiquidSupplyTempC, liquidFreeCoolingFraction);
+  const airEffectiveCop = effectiveCop(input.fwsAirSupplyTempC, airFreeCoolingFraction);
 
   // PUE = 1 + everything drawn that is not IT, per unit of IT.
   const liquidTerm =
@@ -205,6 +200,8 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     cduApproachC: input.tcsSupplyTempC - input.fwsLiquidSupplyTempC,
     liquidChillerCop,
     airChillerCop,
+    liquidFreeCooling,
+    airFreeCooling,
     liquidFreeCoolingFraction,
     airFreeCoolingFraction,
     liquidEffectiveCop,

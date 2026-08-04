@@ -1,3 +1,4 @@
+import type { ClimateProfile } from './climate';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
@@ -31,6 +32,13 @@ export interface RegionProfile {
   puePlausible: [number, number];
   /** Cost of water, USD per MW of IT load per year. */
   waterUsdPerMwYear: number;
+  /**
+   * ASHRAE annual design conditions for a representative station. Free-cooling
+   * hours are counted against this rather than estimated from a single design
+   * temperature. Replace with the station data for the actual site before
+   * relying on the hours.
+   */
+  climate: ClimateProfile;
 }
 
 /**
@@ -74,6 +82,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 46,
     puePlausible: [1.28, 1.55],
     waterUsdPerMwYear: 40_000,
+    climate: {
+      heating996C: 11.5,
+      heating99C: 12.9,
+      meanC: 27.6,
+      cooling2C: 42.5,
+      cooling1C: 43.7,
+      cooling04C: 45.2,
+    },
   },
   dubai: {
     key: 'dubai',
@@ -88,6 +104,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 46,
     puePlausible: [1.28, 1.55],
     waterUsdPerMwYear: 42_000,
+    climate: {
+      heating996C: 12.4,
+      heating99C: 13.8,
+      meanC: 27.5,
+      cooling2C: 41.5,
+      cooling1C: 42.7,
+      cooling04C: 44.4,
+    },
   },
   riyadh: {
     key: 'riyadh',
@@ -104,6 +128,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 45,
     puePlausible: [1.3, 1.58],
     waterUsdPerMwYear: 46_000,
+    climate: {
+      heating996C: 5.0,
+      heating99C: 6.6,
+      meanC: 26.0,
+      cooling2C: 42.5,
+      cooling1C: 43.6,
+      cooling04C: 45.0,
+    },
   },
   jeddah: {
     key: 'jeddah',
@@ -120,6 +152,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 42,
     puePlausible: [1.32, 1.58],
     waterUsdPerMwYear: 44_000,
+    climate: {
+      heating996C: 15.5,
+      heating99C: 16.8,
+      meanC: 28.5,
+      cooling2C: 40.0,
+      cooling1C: 41.0,
+      cooling04C: 42.5,
+    },
   },
   dammam: {
     key: 'dammam',
@@ -136,6 +176,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 46,
     puePlausible: [1.3, 1.58],
     waterUsdPerMwYear: 44_000,
+    climate: {
+      heating996C: 7.5,
+      heating99C: 9.0,
+      meanC: 26.8,
+      cooling2C: 44.0,
+      cooling1C: 45.2,
+      cooling04C: 46.5,
+    },
   },
   doha: {
     key: 'doha',
@@ -150,6 +198,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 45,
     puePlausible: [1.3, 1.56],
     waterUsdPerMwYear: 48_000,
+    climate: {
+      heating996C: 11.0,
+      heating99C: 12.5,
+      meanC: 27.5,
+      cooling2C: 42.5,
+      cooling1C: 43.5,
+      cooling04C: 45.0,
+    },
   },
   'kuwait-city': {
     key: 'kuwait-city',
@@ -166,6 +222,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 48,
     puePlausible: [1.32, 1.6],
     waterUsdPerMwYear: 50_000,
+    climate: {
+      heating996C: 4.0,
+      heating99C: 5.6,
+      meanC: 26.5,
+      cooling2C: 45.5,
+      cooling1C: 46.6,
+      cooling04C: 48.0,
+    },
   },
   manama: {
     key: 'manama',
@@ -182,6 +246,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 42,
     puePlausible: [1.3, 1.56],
     waterUsdPerMwYear: 46_000,
+    climate: {
+      heating996C: 11.5,
+      heating99C: 12.8,
+      meanC: 26.8,
+      cooling2C: 39.5,
+      cooling1C: 40.5,
+      cooling04C: 41.8,
+    },
   },
   muscat: {
     key: 'muscat',
@@ -196,6 +268,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 44,
     puePlausible: [1.3, 1.55],
     waterUsdPerMwYear: 42_000,
+    climate: {
+      heating996C: 15.0,
+      heating99C: 16.3,
+      meanC: 28.5,
+      cooling2C: 42.0,
+      cooling1C: 43.0,
+      cooling04C: 44.5,
+    },
   },
   salalah: {
     key: 'salalah',
@@ -212,6 +292,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 34,
     puePlausible: [1.25, 1.48],
     waterUsdPerMwYear: 38_000,
+    climate: {
+      heating996C: 17.0,
+      heating99C: 18.2,
+      meanC: 26.5,
+      cooling2C: 33.5,
+      cooling1C: 34.5,
+      cooling04C: 35.8,
+    },
   },
   lagos: {
     key: 'lagos',
@@ -228,6 +316,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 33,
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 30_000,
+    climate: {
+      heating996C: 21.0,
+      heating99C: 22.0,
+      meanC: 27.0,
+      cooling2C: 32.5,
+      cooling1C: 33.2,
+      cooling04C: 34.0,
+    },
   },
   abuja: {
     key: 'abuja',
@@ -244,6 +340,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 36,
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 32_000,
+    climate: {
+      heating996C: 15.5,
+      heating99C: 16.8,
+      meanC: 26.5,
+      cooling2C: 36.5,
+      cooling1C: 37.5,
+      cooling04C: 38.5,
+    },
   },
   casablanca: {
     key: 'casablanca',
@@ -260,6 +364,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 32,
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 34_000,
+    climate: {
+      heating996C: 5.5,
+      heating99C: 6.8,
+      meanC: 18.0,
+      cooling2C: 30.0,
+      cooling1C: 32.0,
+      cooling04C: 34.5,
+    },
   },
   rabat: {
     key: 'rabat',
@@ -274,6 +386,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 32,
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 33_000,
+    climate: {
+      heating996C: 4.5,
+      heating99C: 5.8,
+      meanC: 17.8,
+      cooling2C: 32.0,
+      cooling1C: 34.0,
+      cooling04C: 36.5,
+    },
   },
   'kuala-lumpur': {
     key: 'kuala-lumpur',
@@ -288,6 +408,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 34,
     puePlausible: [1.3, 1.52],
     waterUsdPerMwYear: 24_000,
+    climate: {
+      heating996C: 22.5,
+      heating99C: 23.2,
+      meanC: 27.2,
+      cooling2C: 33.5,
+      cooling1C: 34.0,
+      cooling04C: 34.8,
+    },
   },
   'johor-bahru': {
     key: 'johor-bahru',
@@ -304,6 +432,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 34,
     puePlausible: [1.3, 1.52],
     waterUsdPerMwYear: 26_000,
+    climate: {
+      heating996C: 22.5,
+      heating99C: 23.0,
+      meanC: 27.0,
+      cooling2C: 33.0,
+      cooling1C: 33.6,
+      cooling04C: 34.4,
+    },
   },
   singapore: {
     key: 'singapore',
@@ -320,6 +456,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 34,
     puePlausible: [1.3, 1.5],
     waterUsdPerMwYear: 55_000,
+    climate: {
+      heating996C: 23.0,
+      heating99C: 23.6,
+      meanC: 27.6,
+      cooling2C: 32.5,
+      cooling1C: 33.0,
+      cooling04C: 33.8,
+    },
   },
   mumbai: {
     key: 'mumbai',
@@ -334,6 +478,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 38,
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 36_000,
+    climate: {
+      heating996C: 16.5,
+      heating99C: 18.0,
+      meanC: 27.5,
+      cooling2C: 34.5,
+      cooling1C: 35.5,
+      cooling04C: 36.8,
+    },
   },
   dublin: {
     key: 'dublin',
@@ -348,6 +500,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 24,
     puePlausible: [1.14, 1.3],
     waterUsdPerMwYear: 18_000,
+    climate: {
+      heating996C: -3.0,
+      heating99C: -1.8,
+      meanC: 9.8,
+      cooling2C: 20.0,
+      cooling1C: 21.5,
+      cooling04C: 23.5,
+    },
   },
   frankfurt: {
     key: 'frankfurt',
@@ -362,6 +522,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 32,
     puePlausible: [1.16, 1.34],
     waterUsdPerMwYear: 22_000,
+    climate: {
+      heating996C: -9.5,
+      heating99C: -7.0,
+      meanC: 10.5,
+      cooling2C: 28.0,
+      cooling1C: 30.0,
+      cooling04C: 32.0,
+    },
   },
   'northern-virginia': {
     key: 'northern-virginia',
@@ -378,6 +546,14 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     designDryBulbC: 35,
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 28_000,
+    climate: {
+      heating996C: -11.5,
+      heating99C: -9.0,
+      meanC: 12.8,
+      cooling2C: 31.5,
+      cooling1C: 32.8,
+      cooling04C: 34.5,
+    },
   },
 };
 

@@ -199,16 +199,27 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   });
 
   // The commercial point of a warm loop: free cooling hours and chiller COP.
-  const liquidShare = d.liquidFractionPct / 100;
-  const blendedFree =
-    liquidShare * thermal.liquidFreeCoolingFraction +
-    (1 - liquidShare) * thermal.airFreeCoolingFraction;
+  const liquidFc = thermal.liquidFreeCooling;
+  const airFc = thermal.airFreeCooling;
   checks.push({
     id: 'free-cooling',
-    label: 'Loop temperatures buy free cooling',
-    status: blendedFree >= 0.3 ? 'pass' : blendedFree >= 0.1 ? 'warn' : 'fail',
-    value: `${(blendedFree * 100).toFixed(0)}% of hours`,
-    detail: `Site design dry-bulb ${t.designDryBulbC}°C. Indicative only — a real design uses 8,760 bin hours for the site. Raising FWS supply is the cheapest PUE lever available.`,
+    label: 'Free-cooling hours on the DLC chiller bank',
+    status: hasLiquid
+      ? liquidFc.fraction >= 0.3
+        ? 'pass'
+        : liquidFc.fraction >= 0.1
+          ? 'warn'
+          : 'fail'
+      : 'pass',
+    value: hasLiquid
+      ? `${Math.round(liquidFc.effectiveHours).toLocaleString()} h/yr`
+      : 'no liquid loop',
+    detail: hasLiquid
+      ? `${Math.round(liquidFc.fullHours).toLocaleString()} h chillers off below ${liquidFc.fullThresholdC.toFixed(0)}°C, ` +
+        `${Math.round(liquidFc.partialHours).toLocaleString()} h integrated to ${liquidFc.partialThresholdC.toFixed(0)}°C, ` +
+        `${Math.round(liquidFc.mechanicalHours).toLocaleString()} h mechanical. Air bank ${Math.round(airFc.effectiveHours).toLocaleString()} h/yr. ` +
+        `Counted against ASHRAE annual design conditions shifted to a ${t.designDryBulbC}°C site design day.`
+      : 'All heat is on the air side.',
   });
 
   const pueGap = t.pue - thermal.indicativePue;

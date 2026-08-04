@@ -273,7 +273,7 @@ export function ArchitectureStage({
           value={t.fwsLiquidSupplyTempC}
           unit="°C"
           step={1}
-          note={`COP ${thermal.liquidChillerCop.toFixed(2)} · free cooling ${(thermal.liquidFreeCoolingFraction * 100).toFixed(0)}%`}
+          note={`COP ${thermal.liquidChillerCop.toFixed(2)} · ${Math.round(thermal.liquidFreeCooling.effectiveHours).toLocaleString()} free-cooling h/yr`}
           onChange={(value) => patch('technical', 'fwsLiquidSupplyTempC', value)}
         />
         <NumberField
@@ -293,7 +293,7 @@ export function ArchitectureStage({
           value={t.fwsAirSupplyTempC}
           unit="°C"
           step={1}
-          note={`COP ${thermal.airChillerCop.toFixed(2)} · free cooling ${(thermal.airFreeCoolingFraction * 100).toFixed(0)}%`}
+          note={`COP ${thermal.airChillerCop.toFixed(2)} · ${Math.round(thermal.airFreeCooling.effectiveHours).toLocaleString()} free-cooling h/yr`}
           onChange={(value) => patch('technical', 'fwsAirSupplyTempC', value)}
         />
         <NumberField

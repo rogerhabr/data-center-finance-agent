@@ -2,7 +2,7 @@ import { FormSection, NumberField } from '../components/fields';
 import { derivedCostBasis } from '../engine/defaults';
 import { CAPEX_BENCHMARK_USD_PER_MW } from '../engine/reference';
 import type { ModelInputs, ModelResults } from '../engine/types';
-import { usd, usdExact } from '../format';
+import { num, usd, usdExact } from '../format';
 import type { Patch } from './types';
 
 interface Props {
@@ -136,6 +136,21 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
 
       <section className="formSection">
         <h2>Funded cost build-up</h2>
+        {/* Every direct line is a rate above multiplied by the IT load, and that
+            load is set two stages back on Architecture. With the multiplier
+            off-screen the totals look invented; stating it here is the
+            difference between a build-up you can argue with and one you cannot. */}
+        <p className="capexBasis">
+          Direct lines are the rates above × <b>{num(mw, 2)} MW</b> IT load
+          {c.regionalCostIndex !== 1 ? (
+            <>
+              {' '}
+              × <b>{num(c.regionalCostIndex, 2)}</b> regional index
+            </>
+          ) : null}
+          . The load comes from the DLC and air totals on <b>01 Architecture</b> — change it there,
+          not here.
+        </p>
         <div className="capexTable">
           {buildUp.map((row) => (
             <div key={row.label} className="capexRow">

@@ -557,6 +557,21 @@ i {
   padding: 4px 0;
 }
 
+.capexBasis {
+  margin: 0;
+  padding: 12px 20px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8fa5b6;
+  background: rgba(83, 224, 182, 0.04);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.capexBasis b {
+  color: #d7e4ec;
+  font-variant-numeric: tabular-nums;
+}
+
 .capexRow {
   display: grid;
   grid-template-columns: 1fr 150px 130px;

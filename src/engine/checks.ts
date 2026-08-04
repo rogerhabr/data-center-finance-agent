@@ -77,11 +77,39 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     id: 'redundancy-vs-tier',
     label: 'Concurrently maintainable on both disciplines',
     status: bothMaintainable ? 'pass' : 'fail',
-    value: `${t.electricalRedundancy} / ${t.mechanicalRedundancy} · ${TIER_LABELS[overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy)]}`,
+    value: `${t.electricalRedundancy} / ${t.mechanicalRedundancy}`,
     detail: bothMaintainable
-      ? `Both sides can be serviced without dropping critical load. The ${limiting} topology sets the tier ceiling.`
+      ? `Both sides can be serviced without dropping critical load. The ${limiting} topology sets the ceiling.`
       : `${electrical.concurrentlyMaintainable ? 'Cooling' : 'Electrical'} plant cannot be maintained without load loss. Not fundable for hyperscale offtake.`,
   });
+
+  // Tier is a requirement the client states. The topologies either meet it or
+  // they do not, and this is the check that says which.
+  const supported = overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy);
+  if (t.targetTierLevel > 0) {
+    const meetsTarget = supported >= t.targetTierLevel;
+    const overBuilt = supported > t.targetTierLevel;
+    checks.push({
+      id: 'tier-target',
+      label: 'Redundancy meets the target tier',
+      status: meetsTarget ? (overBuilt ? 'warn' : 'pass') : 'fail',
+      value: `target ${TIER_LABELS[t.targetTierLevel]} · supports ${TIER_LABELS[supported]}`,
+      detail: !meetsTarget
+        ? `The ${limiting} topology tops out at ${TIER_LABELS[supported]}. Lift ${limiting} redundancy or lower the target.`
+        : overBuilt
+          ? `Both disciplines support ${TIER_LABELS[supported]}, above the ${TIER_LABELS[t.targetTierLevel]} being paid for. Either the target is understated or there is capex to take out.`
+          : `Electrical ${t.electricalRedundancy} and mechanical ${t.mechanicalRedundancy} meet the target exactly.`,
+    });
+  } else {
+    checks.push({
+      id: 'tier-target',
+      label: 'Target tier stated',
+      status: 'warn',
+      value: `none set · supports ${TIER_LABELS[supported]}`,
+      detail:
+        'No tier target is set, so nothing tests whether the redundancy is what the offtaker asked for.',
+    });
+  }
 
   // Wildly mismatched disciplines are a costly mistake in one direction and a
   // resilience hole in the other, and neither is obvious from the returns.

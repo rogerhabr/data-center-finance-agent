@@ -78,6 +78,13 @@ export interface TechnicalInputs {
   platformId: string;
   /** Annualised design PUE (facility power / IT power). */
   pue: number;
+  /**
+   * Uptime tier the facility is being designed to, 1 to 4. Zero means no target
+   * is set. This is a requirement the client states, not something the model
+   * derives: the redundancy choices below are how it is met, and a check tests
+   * whether they actually meet it.
+   */
+  targetTierLevel: 0 | 1 | 2 | 3 | 4;
   /** Redundancy on UPS, generation and electrical distribution. */
   electricalRedundancy: ElectricalRedundancyKey;
   /** Redundancy on chillers, pumps and heat rejection. */

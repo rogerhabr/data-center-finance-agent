@@ -79,6 +79,7 @@ export function deriveArchitecture(
     annualEnergyMwh,
     // tonnes CO2e = MWh x kg/kWh: the 1000 kWh/MWh cancels the 1000 kg/tonne.
     annualCo2Tonnes: annualEnergyMwh * gridIntensityKgPerKwh,
+    // What the topologies support. The target the user set lives on the inputs.
     tierEquivalent: TIER_LABELS[overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy)],
     finalCodMonth: t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths,
   };
@@ -108,7 +109,8 @@ export function reviewArchitecture(
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
-  const tier = TIER_LABELS[overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy)];
+  const supportedTier = overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy);
+  const tier = TIER_LABELS[supportedTier];
   const weakest =
     electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
@@ -124,7 +126,8 @@ export function reviewArchitecture(
     `${a.deployment.dlcRackKw} kW liquid racks on ${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
     `sits inside the deliverable envelope for ${region.label}. ` +
     `${electrical.label.split(' — ')[0]} electrical with ${mechanical.label.split(' — ')[0]} ` +
-    `cooling maps to ${tier}, set by the ${weakest} side.`;
+    `cooling supports ${tier}, set by the ${weakest} side` +
+    `${t.targetTierLevel > 0 ? `, against a ${TIER_LABELS[t.targetTierLevel]} target` : ''}.`;
 
   if (densityBreach || pueBelowFloor) {
     alignment = 'not-aligned';
@@ -156,7 +159,7 @@ export function reviewArchitecture(
           `${electrical.label} installs ${a.electricalRedundancyFactor.toFixed(2)}× critical plant. ` +
           `Incoming capacity ${a.transformerCapacityMva.toFixed(1)} MVA at ${POWER_FACTOR} pf, ` +
           `facility load ${a.facilityLoadMw.toFixed(1)} MW at PUE ${t.pue.toFixed(2)}.`,
-        footnote: `${TIER_LABELS[electrical.tierLevel]} · concurrently maintainable: ${
+        footnote: `supports ${TIER_LABELS[electrical.tierLevel]} · concurrently maintainable: ${
           electrical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${electrical.faultTolerant ? 'yes' : 'no'}`,
       },
@@ -169,7 +172,7 @@ export function reviewArchitecture(
           `${a.mechanicalRedundancyFactor.toFixed(2)}× the plant the heat load needs. ` +
           `WUE ${a.wueLitresPerKwh.toFixed(2)} L/kWh implies ` +
           `${Math.round(a.waterM3PerYear).toLocaleString()} m³/year at full load.`,
-        footnote: `${TIER_LABELS[mechanical.tierLevel]} · concurrently maintainable: ${
+        footnote: `supports ${TIER_LABELS[mechanical.tierLevel]} · concurrently maintainable: ${
           mechanical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${mechanical.faultTolerant ? 'yes' : 'no'} · PUE floor ${cooling.pueFloor.toFixed(2)}`,
       },

@@ -184,3 +184,51 @@ describe('electrical and mechanical are independent', () => {
     expect(pairings).toBe(electricalKeys.length * mechanicalKeys.length);
   });
 });
+
+describe('tier is a target, not a result', () => {
+  const at = (
+    target: 0 | 1 | 2 | 3 | 4,
+    e: ElectricalRedundancyKey,
+    m: MechanicalRedundancyKey,
+  ) => {
+    const i = defaultInputs('dubai');
+    i.technical.targetTierLevel = target;
+    i.technical.electricalRedundancy = e;
+    i.technical.mechanicalRedundancy = m;
+    return i;
+  };
+  const tierCheck = (inputs: ReturnType<typeof defaultInputs>) =>
+    runChecks(inputs, runModel(inputs)).find((c) => c.id === 'tier-target');
+
+  it('passes when the topologies meet the target exactly', () => {
+    const c = tierCheck(at(3, 'N+1', 'N+1'));
+    expect(c?.status).toBe('pass');
+    expect(c?.value).toContain('target Tier III');
+  });
+
+  it('fails when the topologies fall short, and names the limiting side', () => {
+    const c = tierCheck(at(4, '2N', 'N+1'));
+    expect(c?.status).toBe('fail');
+    expect(c?.detail).toContain('mechanical');
+  });
+
+  it('warns when the build overshoots what is being paid for', () => {
+    const c = tierCheck(at(2, '2N', '2N'));
+    expect(c?.status).toBe('warn');
+    expect(c?.detail).toContain('capex');
+  });
+
+  it('warns when no target has been stated at all', () => {
+    const c = tierCheck(at(0, 'N+1', 'N+1'));
+    expect(c?.status).toBe('warn');
+    expect(c?.value).toContain('none set');
+  });
+
+  it('does not let the target change what the topologies actually support', () => {
+    // Claiming Tier IV does not make N+1 fault tolerant.
+    const claimed = runModel(at(4, 'N+1', 'N+1'));
+    const honest = runModel(at(1, 'N+1', 'N+1'));
+    expect(claimed.architecture.tierEquivalent).toBe(honest.architecture.tierEquivalent);
+    expect(claimed.architecture.tierEquivalent).toBe('Tier III equivalent');
+  });
+});

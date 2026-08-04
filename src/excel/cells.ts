@@ -74,6 +74,7 @@ export const IN = {
   fwsAirReturnTempC: 'Inputs!$B$73',
   airLoadKw: 'Inputs!$B$74',
   airRackKw: 'Inputs!$B$75',
+  targetTierLevel: 'Inputs!$B$76',
 } as const;
 
 export const FMT = {

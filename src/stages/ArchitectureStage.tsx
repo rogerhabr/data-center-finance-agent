@@ -7,6 +7,7 @@ import {
   REGIONS,
   REGION_GROUPS,
   TIER_LABELS,
+  overallTierLevel,
 } from '../engine/reference';
 import type {
   Architecture,
@@ -44,6 +45,7 @@ export function ArchitectureStage({
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
+  const supportedTier = overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy);
   const thermal = architecture.thermal;
   const deployment = architecture.deployment;
   const platform = t.platformId ? findPlatform(t.platformId) : undefined;
@@ -170,6 +172,25 @@ export function ArchitectureStage({
       </FormSection>
 
       <FormSection title="Electrical and mechanical architecture">
+        <SelectField<string>
+          label="Target Uptime tier"
+          value={String(t.targetTierLevel)}
+          options={[
+            { value: '0', label: 'No target set' },
+            { value: '1', label: 'Tier I' },
+            { value: '2', label: 'Tier II' },
+            { value: '3', label: 'Tier III' },
+            { value: '4', label: 'Tier IV' },
+          ]}
+          note={`Redundancy below supports ${TIER_LABELS[supportedTier]}`}
+          onChange={(value) =>
+            patch(
+              'technical',
+              'targetTierLevel',
+              Number(value) as ModelInputs['technical']['targetTierLevel'],
+            )
+          }
+        />
         <SelectField<ElectricalRedundancyKey>
           label="Electrical redundancy"
           value={t.electricalRedundancy}
@@ -177,7 +198,7 @@ export function ArchitectureStage({
             value: r.key,
             label: r.label,
           }))}
-          note={`${TIER_LABELS[electrical.tierLevel]} · ${electrical.factor.toFixed(2)}× plant · ${electrical.costFactor.toFixed(2)}× capex`}
+          note={`supports ${TIER_LABELS[electrical.tierLevel]} · ${electrical.factor.toFixed(2)}× plant · ${electrical.costFactor.toFixed(2)}× capex`}
           onChange={(value) => patch('technical', 'electricalRedundancy', value)}
         />
         <SelectField<MechanicalRedundancyKey>
@@ -187,7 +208,7 @@ export function ArchitectureStage({
             value: r.key,
             label: r.label,
           }))}
-          note={`${TIER_LABELS[mechanical.tierLevel]} · ${mechanical.factor.toFixed(2)}× plant · ${mechanical.costFactor.toFixed(2)}× capex`}
+          note={`supports ${TIER_LABELS[mechanical.tierLevel]} · ${mechanical.factor.toFixed(2)}× plant · ${mechanical.costFactor.toFixed(2)}× capex`}
           onChange={(value) => patch('technical', 'mechanicalRedundancy', value)}
         />
         <SelectField<CoolingKey>

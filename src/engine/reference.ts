@@ -650,8 +650,9 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   },
 };
 
-/** Uptime tier wording for a level. */
-export const TIER_LABELS: Record<1 | 2 | 3 | 4, string> = {
+/** Uptime tier wording for a level. Level 0 means no target has been set. */
+export const TIER_LABELS: Record<0 | 1 | 2 | 3 | 4, string> = {
+  0: 'no target',
   1: 'Tier I equivalent',
   2: 'Tier II equivalent',
   3: 'Tier III equivalent',

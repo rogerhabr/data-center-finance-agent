@@ -1288,6 +1288,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     },
     { row: 74, label: 'Air racks — total load', value: t.airLoadKw, unit: 'kW', fmt: FMT.num },
     { row: 75, label: 'Air rack density', value: t.airRackKw, unit: 'kW/rack', fmt: FMT.num2 },
+    {
+      row: 76,
+      label: 'Target Uptime tier',
+      value: t.targetTierLevel === 0 ? 'No target set' : TIER_LABELS[t.targetTierLevel],
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'A requirement, not a result. The redundancy choices are how it is met.',
+    },
     { row: 68, label: 'TCS supply to cold plates', value: t.tcsSupplyTempC, unit: 'degC', fmt: FMT.num2 },
     { row: 69, label: 'TCS return from cold plates', value: t.tcsReturnTempC, unit: 'degC', fmt: FMT.num2 },
     {

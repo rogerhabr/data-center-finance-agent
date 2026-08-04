@@ -92,6 +92,11 @@ export interface TechnicalInputs {
 
   coolingType: CoolingKey;
 
+  /**
+   * Design ambient dry-bulb, degC. Drives free-cooling hours, so it is entered
+   * for the actual site rather than taken from a regional figure.
+   */
+  designDryBulbC: number;
   /** TCS supply to the cold plates, degC. */
   tcsSupplyTempC: number;
   /** TCS return from the cold plates, degC. */

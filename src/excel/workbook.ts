@@ -1296,6 +1296,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
       fmt: FMT.text,
       note: 'A requirement, not a result. The redundancy choices are how it is met.',
     },
+    {
+      row: 77,
+      label: 'Design ambient dry-bulb',
+      value: t.designDryBulbC,
+      unit: 'degC',
+      fmt: FMT.num2,
+      note: 'Site figure. Drives free-cooling hours.',
+    },
     { row: 68, label: 'TCS supply to cold plates', value: t.tcsSupplyTempC, unit: 'degC', fmt: FMT.num2 },
     { row: 69, label: 'TCS return from cold plates', value: t.tcsReturnTempC, unit: 'degC', fmt: FMT.num2 },
     {

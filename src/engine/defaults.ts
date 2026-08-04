@@ -92,16 +92,18 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       projectName: 'Unnamed campus',
       region,
       itLoadMw,
-      dlcLoadKw: 0,
-      dlcRackKw: 0,
-      airLoadKw: 0,
-      airRackKw: 0,
+      // 50 MW as 80% liquid, matching the DLC topology's capture share.
+      dlcLoadKw: 40_000,
+      dlcRackKw: 200,
+      airLoadKw: 10_000,
+      airRackKw: 12,
       platformId: '',
       pue: 1.32,
       targetTierLevel: 3,
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
       coolingType: 'liquid-dlc',
+      designDryBulbC: r.designDryBulbC,
       ...loopDefaults('liquid-dlc'),
       itUtilisationPct: 80,
       phases: 4,
@@ -184,6 +186,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
       coolingType: 'none',
+      designDryBulbC: 0,
       // Loop temperatures start at zero like every other number. Picking a
       // cooling topology seeds them; nothing is assumed before that.
       tcsSupplyTempC: 0,
@@ -249,7 +252,21 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
   };
 }
 
+/**
+ * Critical IT load is the DLC and air totals added together, so it is derived
+ * here rather than stored. Every entry point into the engine normalises through
+ * this, which stops the stored field drifting away from the split that defines
+ * it.
+ */
+export function withDerivedLoad(inputs: ModelInputs): ModelInputs {
+  const itLoadMw =
+    (Math.max(0, inputs.technical.dlcLoadKw) + Math.max(0, inputs.technical.airLoadKw)) / 1000;
+  if (inputs.technical.itLoadMw === itLoadMw) return inputs;
+  return { ...inputs, technical: { ...inputs.technical, itLoadMw } };
+}
+
 /** True when the case has nothing in it yet. */
 export function isBlank(inputs: ModelInputs): boolean {
-  return inputs.technical.itLoadMw <= 0 || inputs.technical.horizonYears <= 0;
+  const loadKw = inputs.technical.dlcLoadKw + inputs.technical.airLoadKw;
+  return loadKw <= 0 || inputs.technical.horizonYears <= 0;
 }

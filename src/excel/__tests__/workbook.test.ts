@@ -110,7 +110,7 @@ describe('inputs sheet', () => {
 
   it('holds no formulas — it is the only hard-coded sheet', () => {
     const ws = sheet('Inputs');
-    for (let r = 4; r <= 76; r += 1) {
+    for (let r = 4; r <= 77; r += 1) {
       if (r === 65 || r === 66) continue; // blank row and the section band
       const value = ws.getCell(`B${r}`).value;
       expect(typeof value === 'object' && value !== null && 'formula' in value).toBe(false);

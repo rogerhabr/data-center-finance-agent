@@ -170,7 +170,16 @@ describe('topology loop defaults', () => {
   it('builds a workable case from every topology default', () => {
     for (const key of keys) {
       const inputs = defaultInputs('dubai');
-      inputs.technical = { ...inputs.technical, coolingType: key, ...loopDefaults(key) };
+      // The load split has to match the topology: a hall with no liquid
+      // technology cannot have load on liquid racks.
+      const liquid = COOLING[key].defaultLiquidFractionPct > 0;
+      inputs.technical = {
+        ...inputs.technical,
+        coolingType: key,
+        ...loopDefaults(key),
+        dlcLoadKw: liquid ? 40_000 : 0,
+        airLoadKw: liquid ? 10_000 : 50_000,
+      };
       const r = runModel(inputs);
       expect.soft(Number.isFinite(r.architecture.thermal.indicativePue), key).toBe(true);
       expect.soft(r.architecture.thermal.indicativePue, key).toBeGreaterThan(1);

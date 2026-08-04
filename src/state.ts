@@ -141,6 +141,7 @@ export function reseedFromReference(inputs: ModelInputs): ModelInputs {
   );
   return {
     ...inputs,
+    technical: { ...inputs.technical, designDryBulbC: r.designDryBulbC },
     cost: {
       ...inputs.cost,
       ...basis,

@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 198 tests:
+`npm test` runs 201 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -144,8 +144,12 @@ when a workbook is actually requested.
 ## IT load and rack split
 
 Load is entered as two totals — **DLC racks (kW)** and **air-cooled racks (kW)** — each with its own
-rack density. Critical IT load is their sum, and the liquid share of heat is derived from the split
-rather than typed.
+rack density. Critical IT load is their sum and the liquid share of heat is derived from the split;
+both are computed at the engine boundary, so the stored load can never drift from the split that
+defines it.
+
+**Design ambient dry-bulb is a user input**, entered for the actual site rather than taken from a
+regional figure. It drives free-cooling hours, so it belongs to the site.
 
 That is the shape an accelerator deployment actually takes: a row of 230 kW NVL-class compute racks
 beside the 12–15 kW network, storage and management racks that serve it. Each side is checked against

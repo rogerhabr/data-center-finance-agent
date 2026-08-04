@@ -61,7 +61,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     label: 'PUE consistent with climate band',
     status: climateStatus,
     value: `${t.pue.toFixed(2)} vs ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`,
-    detail: `${region.label} design dry-bulb ${region.designDryBulbC}°C. ${
+    detail: `Site design dry-bulb ${t.designDryBulbC}°C. ${
       climateStatus === 'pass'
         ? 'Inside the observed band for the market.'
         : 'Outside the observed band — treat the energy line as a sensitivity, not a base case.'
@@ -208,7 +208,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     label: 'Loop temperatures buy free cooling',
     status: blendedFree >= 0.3 ? 'pass' : blendedFree >= 0.1 ? 'warn' : 'fail',
     value: `${(blendedFree * 100).toFixed(0)}% of hours`,
-    detail: `${region.label} design dry-bulb ${region.designDryBulbC}°C. Indicative only — a real design uses 8,760 bin hours for the site. Raising FWS supply is the cheapest PUE lever available.`,
+    detail: `Site design dry-bulb ${t.designDryBulbC}°C. Indicative only — a real design uses 8,760 bin hours for the site. Raising FWS supply is the cheapest PUE lever available.`,
   });
 
   const pueGap = t.pue - thermal.indicativePue;

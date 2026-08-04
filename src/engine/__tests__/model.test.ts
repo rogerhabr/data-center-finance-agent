@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, isBlank } from '../defaults';
+import { blankInputs, defaultInputs, isBlank, withDerivedLoad } from '../defaults';
 import { runChecks } from '../checks';
 import { buildCapex, runModel } from '../model';
 import type { ModelInputs } from '../types';
@@ -449,12 +449,35 @@ describe('four return measures', () => {
 describe('empty case', () => {
   const blank = blankInputs();
 
-  it('is recognised as blank until capacity and a horizon are entered', () => {
+  it('is recognised as blank until load and a horizon are entered', () => {
     expect(isBlank(blank)).toBe(true);
-    expect(isBlank({ ...blank, technical: { ...blank.technical, itLoadMw: 10 } })).toBe(true);
+    // Load alone is not enough, and it is the DLC and air totals that count —
+    // the stored itLoadMw is derived from them, never entered.
+    expect(isBlank({ ...blank, technical: { ...blank.technical, dlcLoadKw: 10_000 } })).toBe(true);
     expect(
-      isBlank({ ...blank, technical: { ...blank.technical, itLoadMw: 10, horizonYears: 20 } }),
+      isBlank({
+        ...blank,
+        technical: { ...blank.technical, dlcLoadKw: 10_000, horizonYears: 20 },
+      }),
     ).toBe(false);
+    // A stale itLoadMw with no split behind it is still blank.
+    expect(
+      isBlank({ ...blank, technical: { ...blank.technical, itLoadMw: 50, horizonYears: 20 } }),
+    ).toBe(true);
+  });
+
+  it('derives critical IT load from the two totals', () => {
+    const withLoad = withDerivedLoad({
+      ...blank,
+      technical: { ...blank.technical, dlcLoadKw: 40_000, airLoadKw: 10_000 },
+    });
+    expect(withLoad.technical.itLoadMw).toBe(50);
+    // And it overrides whatever was stored, so the two can never disagree.
+    const stale = withDerivedLoad({
+      ...blank,
+      technical: { ...blank.technical, itLoadMw: 999, dlcLoadKw: 8_000, airLoadKw: 1_000 },
+    });
+    expect(stale.technical.itLoadMw).toBe(9);
   });
 
   it('carries no numbers a user did not enter', () => {
@@ -500,5 +523,47 @@ describe('empty case', () => {
 
   it('still runs every check rather than hiding them', () => {
     expect(runChecks(blank, runModel(blank)).length).toBeGreaterThan(8);
+  });
+});
+
+describe('drawdown identity holds at every construction duration', () => {
+  it('draws every funded dollar, including at a zero duration', () => {
+    for (const months of [0, 1, 2, 10, 22, 36]) {
+      const r = runModel(clone((i) => (i.technical.constructionMonths = months)));
+      const drawn = r.periods.reduce((a, p) => a + p.capex, 0);
+      expect.soft(drawn, `${months} months`).toBeCloseTo(r.capex.total, 0);
+      expect.soft(r.debtFunded, `${months} months debt`).toBeGreaterThan(0);
+      expect.soft(r.equityFunded, `${months} months equity`).toBeGreaterThan(0);
+    }
+  });
+
+  it('funds a case built entirely from user-entered cost', () => {
+    // The path a real user takes: blank model, own load split, own cost per MW.
+    const i = blankInputs();
+    i.technical = {
+      ...i.technical,
+      horizonYears: 20,
+      dlcLoadKw: 8000,
+      dlcRackKw: 200,
+      airLoadKw: 1000,
+      airRackKw: 12,
+    };
+    i.cost = {
+      ...i.cost,
+      shellUsdPerMw: 3_000_000,
+      electricalUsdPerMw: 5_500_000,
+      mechanicalUsdPerMw: 3_500_000,
+      fitOutUsdPerMw: 800_000,
+    };
+    i.commercial = { ...i.commercial, priceUsdPerKwMonth: 165, targetOccupancyPct: 95 };
+    i.finance = { ...i.finance, gearingPct: 65 };
+
+    const r = runModel(i);
+    expect(r.capex.usdPerMwIt).toBeCloseTo(12_800_000, 0);
+    expect(r.capex.total).toBeCloseTo(12_800_000 * 9, 0);
+    expect(r.periods.reduce((a, p) => a + p.capex, 0)).toBeCloseTo(r.capex.total, 0);
+    expect(r.debtFunded).toBeGreaterThan(0);
+    expect(r.equityFunded).toBeGreaterThan(0);
+    expect(r.debtFunded + r.equityFunded).toBeCloseTo(r.capex.total, 0);
   });
 });

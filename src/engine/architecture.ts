@@ -49,7 +49,7 @@ export function deriveArchitecture(
     fwsLiquidReturnTempC: t.fwsLiquidReturnTempC,
     fwsAirSupplyTempC: t.fwsAirSupplyTempC,
     fwsAirReturnTempC: t.fwsAirReturnTempC,
-    designDryBulbC: REGIONS[t.region].designDryBulbC,
+    designDryBulbC: t.designDryBulbC,
   });
   const rackCount = deployment.totalRacks;
   const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;

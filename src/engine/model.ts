@@ -1,4 +1,5 @@
 import { deriveArchitecture } from './architecture';
+import { withDerivedLoad } from './defaults';
 import {
   annuityPayment,
   clamp,
@@ -22,7 +23,8 @@ const HOURS_PER_MONTH = 8760 / 12;
  * depend on the debt quantum, which depends on total funded cost, so the three
  * are resolved by fixed-point iteration rather than left circular.
  */
-export function buildCapex(inputs: ModelInputs): CapexBreakdown {
+export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
+  const inputs = withDerivedLoad(rawInputs);
   const { technical: t, cost: c, finance: f } = inputs;
   const idx = c.regionalCostIndex;
   const mw = t.itLoadMw;
@@ -91,17 +93,22 @@ function monthlySpendProfile(inputs: ModelInputs, baseCost: number): number[] {
 
   const works = baseCost - land;
   const perPhase = works / t.phases;
-  const monthly = t.constructionMonths > 0 ? perPhase / t.constructionMonths : perPhase;
+  // A zero duration means instantaneous, not free. Spreading over at least one
+  // month keeps the drawdown identity — every funded dollar is drawn — which a
+  // bare `m < constructionMonths` loop silently breaks at zero.
+  const months = Math.max(1, t.constructionMonths);
+  const monthly = perPhase / months;
   for (let p = 0; p < t.phases; p += 1) {
     const start = p * t.phaseSpacingMonths;
-    for (let m = 0; m < t.constructionMonths; m += 1) {
+    for (let m = 0; m < months; m += 1) {
       profile[start + m] = (profile[start + m] ?? 0) + monthly;
     }
   }
   return profile;
 }
 
-export function runModel(inputs: ModelInputs): ModelResults {
+export function runModel(rawInputs: ModelInputs): ModelResults {
+  const inputs = withDerivedLoad(rawInputs);
   const { technical: t, commercial: k, energy: e, opex: o, finance: f } = inputs;
   const architecture = deriveArchitecture(t, e.gridIntensityKgPerKwh);
   const capex = buildCapex(inputs);

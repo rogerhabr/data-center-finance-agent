@@ -241,6 +241,14 @@ export function ArchitectureStage({
 
       <FormSection title="Cooling loops" className="loopSection">
         <NumberField
+          label="Design ambient dry-bulb"
+          value={t.designDryBulbC}
+          unit="°C"
+          step={1}
+          note={`${region.label} reference ${region.designDryBulbC}°C`}
+          onChange={(value) => patch('technical', 'designDryBulbC', value)}
+        />
+        <NumberField
           label="TCS supply to cold plates"
           value={t.tcsSupplyTempC}
           unit="°C"

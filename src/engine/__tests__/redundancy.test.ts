@@ -140,9 +140,9 @@ describe('electrical and mechanical are independent', () => {
   });
 
   it('moves the electrical and mechanical capex lines separately', () => {
-    const base = derivedCostBasis('dubai', 'air-containment', 'N+1', 'N+1');
-    const richerElectrical = derivedCostBasis('dubai', 'air-containment', '2N', 'N+1');
-    const richerMechanical = derivedCostBasis('dubai', 'air-containment', 'N+1', '2N');
+    const base = derivedCostBasis('dubai', 'none', 'N+1', 'N+1');
+    const richerElectrical = derivedCostBasis('dubai', 'none', '2N', 'N+1');
+    const richerMechanical = derivedCostBasis('dubai', 'none', 'N+1', '2N');
 
     expect(richerElectrical.electricalUsdPerMw).toBeGreaterThan(base.electricalUsdPerMw);
     expect(richerElectrical.mechanicalUsdPerMw).toBe(base.mechanicalUsdPerMw);

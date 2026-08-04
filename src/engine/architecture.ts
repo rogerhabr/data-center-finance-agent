@@ -1,5 +1,4 @@
 import {
-  AIR_SUPPORT_RACK_CEILING_KW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -108,8 +107,7 @@ export function reviewArchitecture(
     electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
   const densityBreach =
-    (a.deployment.dlcLoadKw > 0 && a.deployment.dlcRackKw > cooling.maxRackDensityKw) ||
-    (a.deployment.airLoadKw > 0 && a.deployment.airRackKw > AIR_SUPPORT_RACK_CEILING_KW);
+    a.deployment.dlcLoadKw > 0 && a.deployment.dlcRackKw > cooling.maxRackDensityKw;
   const pueBelowFloor = t.pue < cooling.pueFloor;
   const pueOutsideClimate = t.pue < region.puePlausible[0];
   const puePoor = t.pue > region.puePlausible[1];
@@ -117,8 +115,7 @@ export function reviewArchitecture(
   let alignment: ArchitectureAlignment = 'aligned';
   let headline = 'Architecture is internally consistent';
   let summary =
-    `${a.deployment.dlcRackKw} kW liquid and ${a.deployment.airRackKw} kW air racks on ` +
-    `${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
+    `${a.deployment.dlcRackKw} kW liquid racks on ${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
     `sits inside the deliverable envelope for ${region.label}. ` +
     `${electrical.label.split(' — ')[0]} electrical with ${mechanical.label.split(' — ')[0]} ` +
     `cooling maps to ${tier}, set by the ${weakest} side.`;
@@ -127,9 +124,7 @@ export function reviewArchitecture(
     alignment = 'not-aligned';
     headline = 'Architecture is not deliverable as configured';
     summary = densityBreach
-      ? a.deployment.dlcRackKw > cooling.maxRackDensityKw
-        ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
-        : `Air racks at ${a.deployment.airRackKw} kW exceed the ${AIR_SUPPORT_RACK_CEILING_KW} kW ceiling for a contained air row.`
+      ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
       : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +
         `${cooling.label}. The energy line understates cost at this setting.`;
   } else if (pueOutsideClimate || puePoor) {

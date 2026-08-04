@@ -141,10 +141,10 @@ describe('hybrid split', () => {
 describe('topology loop defaults', () => {
   const keys = Object.keys(COOLING) as CoolingKey[];
 
-  it('offers a hybrid DLC plus air topology', () => {
-    expect(COOLING['hybrid-dlc-air']).toBeDefined();
-    expect(COOLING['hybrid-dlc-air'].defaultLiquidFractionPct).toBeGreaterThan(0);
-    expect(COOLING['hybrid-dlc-air'].defaultLiquidFractionPct).toBeLessThan(100);
+  it('offers liquid technologies without asking for an air method', () => {
+    expect(Object.keys(COOLING).sort()).toEqual(['immersion', 'liquid-dlc', 'none']);
+    expect(COOLING['liquid-dlc'].defaultLiquidFractionPct).toBeGreaterThan(0);
+    expect(COOLING['liquid-dlc'].defaultLiquidFractionPct).toBeLessThan(100);
   });
 
   it('gives air topologies no liquid loop and liquid topologies a real one', () => {
@@ -190,8 +190,8 @@ describe('loop checks', () => {
     const i = defaultInputs('dubai');
     i.technical = {
       ...i.technical,
-      coolingType: 'hybrid-dlc-air',
-      ...loopDefaults('hybrid-dlc-air'),
+      coolingType: 'liquid-dlc',
+      ...loopDefaults('liquid-dlc'),
       dlcLoadKw: 7000,
       dlcRackKw: 140,
       airLoadKw: 3000,
@@ -217,8 +217,8 @@ describe('loop checks', () => {
     const inputs = defaultInputs('dubai');
     inputs.technical = {
       ...inputs.technical,
-      coolingType: 'air-containment',
-      ...loopDefaults('air-containment'),
+      coolingType: 'none',
+      ...loopDefaults('none'),
       dlcLoadKw: 6000,
       airLoadKw: 4000,
     };
@@ -246,7 +246,7 @@ describe('loop temperatures belong to the user', () => {
     const mine = defaultInputs('dubai');
     mine.technical = {
       ...mine.technical,
-      coolingType: 'hybrid-dlc-air',
+      coolingType: 'liquid-dlc',
       tcsSupplyTempC: 37,
       tcsReturnTempC: 47,
       fwsLiquidSupplyTempC: 33,
@@ -263,8 +263,8 @@ describe('loop temperatures belong to the user', () => {
   });
 
   it('seeds typical values only when asked, and only for the chosen topology', () => {
-    const hybrid = loopDefaults('hybrid-dlc-air');
-    const air = loopDefaults('air-containment');
+    const hybrid = loopDefaults('liquid-dlc');
+    const air = loopDefaults('none');
     expect(hybrid.tcsSupplyTempC).toBeGreaterThan(0);
     // An air hall has no technology loop to seed.
     expect(air.tcsSupplyTempC).toBe(0);
@@ -275,7 +275,7 @@ describe('loop temperatures belong to the user', () => {
     const inputs = defaultInputs('dubai');
     inputs.technical = {
       ...inputs.technical,
-      coolingType: 'hybrid-dlc-air',
+      coolingType: 'liquid-dlc',
       dlcLoadKw: 7000,
       airLoadKw: 3000,
       tcsSupplyTempC: 45,

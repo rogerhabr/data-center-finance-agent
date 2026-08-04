@@ -1,7 +1,6 @@
 import { NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { reviewArchitecture } from '../engine/architecture';
 import {
-  AIR_SUPPORT_RACK_CEILING_KW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -86,7 +85,7 @@ export function ArchitectureStage({
             <b>{(deployment.totalItKw / 1000).toFixed(2)}</b>
             <b>MW</b>
           </div>
-          <span className="fieldNote">DLC + air, below</span>
+
         </div>
         <NumberField
           label="Model horizon"
@@ -133,7 +132,11 @@ export function ArchitectureStage({
           unit="kW/rack"
           step={10}
           min={0}
-          note={`Max ${cooling.maxRackDensityKw} kW for ${cooling.label}`}
+          note={
+            cooling.maxRackDensityKw > 0
+              ? `Max ${cooling.maxRackDensityKw} kW for ${cooling.label}`
+              : 'Select a liquid technology'
+          }
           onChange={(value) => patch('technical', 'dlcRackKw', value)}
         />
         <NumberField
@@ -151,7 +154,7 @@ export function ArchitectureStage({
           unit="kW/rack"
           step={1}
           min={0}
-          note={`Max ${AIR_SUPPORT_RACK_CEILING_KW} kW in a contained row`}
+          note={`${deployment.airRacks.toLocaleString()} racks`}
           onChange={(value) => patch('technical', 'airRackKw', value)}
         />
         <div className="engField loopImplied">
@@ -188,7 +191,7 @@ export function ArchitectureStage({
           onChange={(value) => patch('technical', 'mechanicalRedundancy', value)}
         />
         <SelectField<CoolingKey>
-          label="Cooling topology"
+          label="Liquid cooling"
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
           note={`Max ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}

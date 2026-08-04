@@ -50,13 +50,13 @@ export type ElectricalRedundancyKey =
 /** Mechanical (heat rejection) redundancy topology. */
 export type MechanicalRedundancyKey = 'N' | 'N+1' | 'N+2' | '3N/2' | '2N' | '2(N+1)';
 
-export type CoolingKey =
-  | 'air-crac'
-  | 'air-containment'
-  | 'evaporative'
-  | 'hybrid-dlc-air'
-  | 'liquid-dlc'
-  | 'immersion';
+/**
+ * Liquid cooling technology. The air side carries no method: how air is
+ * distributed — flooded room on peripheral handlers, containment, in-row — is a
+ * design choice that does not change what this model computes, and the DLC and
+ * air load split already says how much heat goes each way.
+ */
+export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion';
 
 export interface TechnicalInputs {
   projectName: string;

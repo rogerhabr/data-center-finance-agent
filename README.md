@@ -163,9 +163,10 @@ renames rather than treat them as new products, and to label estimates as estima
 
 ## Cooling
 
-Six topologies, including **hybrid DLC plus air** — which is how GPU halls are actually built. Cold
-plates never take the whole load: fans, PSUs, memory and network gear reject to air, so the liquid
-share is an input (`Heat captured to liquid`, % of IT) and the two loops are modelled separately.
+Liquid technology only: **none**, **direct-to-chip liquid**, or **single-phase immersion**. The air
+side carries no method — flooded room on peripheral handlers, containment, in-row are all design
+choices that do not change what the model computes, and the DLC/air load split already says how much
+heat goes each way.
 
 Four loop temperatures are set by the user:
 
@@ -173,20 +174,17 @@ Four loop temperatures are set by the user:
 | --- | --- |
 | **TCS supply / return** | Technology cooling system — the secondary loop to the cold plates |
 | **FWS supply / return, liquid** | Facility water through the CDU heat exchanger |
-| **FWS supply / return, air** | Facility water into the CRAHs |
+| **FWS supply / return, air** | Facility water into the air handlers |
 
 From those the engine derives, per loop, ΔT and volumetric flow from `Q = ṁ·cp·ΔT`, chiller COP,
 free-cooling hours against the region's design dry-bulb, and a blended effective COP. Those roll up
 into a **PUE implied by the cooling design**, shown beside the PUE you entered — the model still
-uses yours, but it tells you what the loops would actually deliver.
+uses yours.
 
-That is the commercial point: FWS supply temperature is the cheapest PUE lever there is. Raising the
-liquid loop from 27/37 °C to 40/50 °C on a 30 MW hybrid hall moves implied PUE from 1.33 to 1.26,
-and warming the air loop too takes it to 1.24 — straight onto the energy line.
+FWS supply temperature is the cheapest PUE lever there is. Raising the liquid loop from 27/37 °C to
+40/50 °C on a 30 MW hall moves implied PUE from 1.33 to 1.26, and warming the air loop too takes it
+to 1.24.
 
-Five checks guard the loops: the CDU approach must be positive (FWS colder than TCS or heat will not
-cross the exchanger), each ΔT must be positive and workable, the liquid split must match the
-topology, and the entered PUE is compared against what the loops imply.
 
 ## Redundancy
 

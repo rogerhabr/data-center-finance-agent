@@ -181,7 +181,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       pue: 0,
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
-      coolingType: 'air-containment',
+      coolingType: 'none',
       // Loop temperatures start at zero like every other number. Picking a
       // cooling topology seeds them; nothing is assumed before that.
       tcsSupplyTempC: 0,

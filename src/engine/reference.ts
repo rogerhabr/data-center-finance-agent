@@ -419,59 +419,17 @@ export interface CoolingProfile {
 }
 
 export const COOLING: Record<CoolingKey, CoolingProfile> = {
-  'air-crac': {
-    key: 'air-crac',
-    label: 'Air — perimeter CRAC/CRAH',
-    maxRackDensityKw: 8,
-    kwPerSqm: 1.2,
-    wueLitresPerKwh: 0.1,
-    mechanicalCostFactor: 0.9,
-    pueFloor: 1.45,
-    defaultLiquidFractionPct: 0,
-    typicalTcs: [0, 0],
-    typicalFwsLiquid: [0, 0],
-    typicalFwsAir: [7, 13],
-  },
-  'air-containment': {
-    key: 'air-containment',
-    label: 'Air — hot/cold aisle containment',
-    maxRackDensityKw: 20,
-    kwPerSqm: 2.2,
+  none: {
+    key: 'none',
+    label: 'Air only — no liquid',
+    maxRackDensityKw: 0,
+    kwPerSqm: 2.0,
     wueLitresPerKwh: 0.15,
-    mechanicalCostFactor: 1.0,
+    mechanicalCostFactor: 0.95,
     pueFloor: 1.25,
     defaultLiquidFractionPct: 0,
-    // Containment lets the loop run warmer than a perimeter CRAC hall.
     typicalTcs: [0, 0],
     typicalFwsLiquid: [0, 0],
-    typicalFwsAir: [14, 20],
-  },
-  evaporative: {
-    key: 'evaporative',
-    label: 'Indirect evaporative / adiabatic',
-    maxRackDensityKw: 25,
-    kwPerSqm: 2.6,
-    wueLitresPerKwh: 1.6,
-    mechanicalCostFactor: 1.05,
-    pueFloor: 1.15,
-    defaultLiquidFractionPct: 0,
-    typicalTcs: [0, 0],
-    typicalFwsLiquid: [0, 0],
-    typicalFwsAir: [18, 26],
-  },
-  'hybrid-dlc-air': {
-    key: 'hybrid-dlc-air',
-    label: 'Hybrid — direct-to-chip liquid plus air',
-    maxRackDensityKw: 150,
-    kwPerSqm: 6.5,
-    wueLitresPerKwh: 0.25,
-    mechanicalCostFactor: 1.28,
-    pueFloor: 1.12,
-    // The split most GPU halls actually run: cold plates take the accelerators
-    // and CPUs, air takes fans, PSUs, memory and network.
-    defaultLiquidFractionPct: 70,
-    typicalTcs: [32, 42],
-    typicalFwsLiquid: [27, 37],
     typicalFwsAir: [14, 20],
   },
   'liquid-dlc': {
@@ -501,6 +459,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     typicalFwsAir: [16, 22],
   },
 };
+
 
 export interface RedundancyProfile<K extends string> {
   key: K;
@@ -713,12 +672,6 @@ export function overallTierLevel(
   ) as 1 | 2 | 3 | 4;
 }
 
-
-/**
- * Ceiling for an air-cooled rack in a contained row. Support racks beside a
- * liquid POD are ordinary kit and are held to this, not to the liquid ceiling.
- */
-export const AIR_SUPPORT_RACK_CEILING_KW = 30;
 
 /** Capex benchmark band for a turnkey hyperscale build, USD per MW of IT load. */
 export const CAPEX_BENCHMARK_USD_PER_MW: [number, number] = [7_000_000, 15_000_000];

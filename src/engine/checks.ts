@@ -1,6 +1,5 @@
 import { CDU_APPROACH_C } from './thermal';
 import {
-  AIR_SUPPORT_RACK_CEILING_KW,
   CAPEX_BENCHMARK_USD_PER_MW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
@@ -41,20 +40,6 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         : liquidBreach
           ? `${cooling.label} tops out at ${cooling.maxRackDensityKw} kW/rack.`
           : `${d.dlcRacks.toLocaleString()} liquid racks at ${d.dlcRackKw} kW.`,
-  });
-
-  const airBreach = d.airLoadKw > 0 && d.airRackKw > AIR_SUPPORT_RACK_CEILING_KW;
-  checks.push({
-    id: 'air-density',
-    label: 'Air rack density within a contained row',
-    status: d.airLoadKw <= 0 ? 'pass' : airBreach ? 'fail' : 'pass',
-    value: `${d.airRackKw} / ${AIR_SUPPORT_RACK_CEILING_KW} kW`,
-    detail:
-      d.airLoadKw <= 0
-        ? 'No air-cooled load.'
-        : airBreach
-          ? `${d.airRackKw} kW cannot be rejected to air in a contained row.`
-          : `${d.airRacks.toLocaleString()} air racks at ${d.airRackKw} kW.`,
   });
 
   checks.push({
@@ -127,10 +112,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     value: `${d.liquidFractionPct.toFixed(0)}% liquid · ${(d.dlcLoadKw / 1000).toFixed(1)} MW liquid, ${(d.airLoadKw / 1000).toFixed(1)} MW air`,
     detail:
       hasLiquid && cooling.defaultLiquidFractionPct === 0
-        ? `${cooling.label} has no liquid loop, so heat cannot be captured to water. Pick a hybrid or liquid topology.`
+        ? `${cooling.label} has no liquid loop, so heat cannot be captured to water.`
         : !hasLiquid && cooling.defaultLiquidFractionPct > 0
-          ? `${cooling.label} is a liquid topology but nothing is being captured to water. The mechanical cost basis is wrong for this split.`
-          : 'Cold plates never take the whole load: fans, PSUs, memory and network gear always reject to air.',
+          ? `${cooling.label} is selected but no load sits on liquid racks.`
+          : 'Split follows the DLC and air load totals.',
   });
 
   if (hasLiquid) {

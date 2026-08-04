@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveDeployment } from '../deployment';
 import { AI_PLATFORMS, findPlatform, platformDataAgeDays, sizeFromPlatform } from '../platforms';
-import { AIR_SUPPORT_RACK_CEILING_KW, COOLING } from '../reference';
+import { COOLING } from '../reference';
 import { runChecks } from '../checks';
 import { defaultInputs } from '../defaults';
 import { runModel } from '../model';
@@ -9,7 +9,7 @@ import type { ModelInputs } from '../types';
 
 const hall = (patch: Partial<ModelInputs['technical']>): ModelInputs => {
   const i = defaultInputs('dubai');
-  i.technical = { ...i.technical, coolingType: 'hybrid-dlc-air', ...patch };
+  i.technical = { ...i.technical, coolingType: 'liquid-dlc', ...patch };
   return i;
 };
 
@@ -72,12 +72,11 @@ describe('per-side density checks', () => {
     });
     expect(COOLING['liquid-dlc'].maxRackDensityKw).toBeGreaterThanOrEqual(230);
     expect(check('density-vs-cooling', inputs)?.status).toBe('pass');
-    expect(check('air-density', inputs)?.status).toBe('pass');
   });
 
   it('does not judge the air racks by the liquid ceiling', () => {
-    // 15 kW support racks beside 230 kW compute racks must not fail on the
-    // liquid ceiling, and must not pass on it either.
+    // Air racks carry no method and therefore no ceiling: how air is
+    // distributed is a design choice this model does not need to know.
     const inputs = hall({
       coolingType: 'liquid-dlc',
       dlcLoadKw: 1840,
@@ -86,13 +85,12 @@ describe('per-side density checks', () => {
       airRackKw: 45,
     });
     expect(check('density-vs-cooling', inputs)?.status).toBe('pass');
-    expect(check('air-density', inputs)?.status).toBe('fail');
-    expect(AIR_SUPPORT_RACK_CEILING_KW).toBeLessThan(45);
+    expect(check('air-density', inputs)).toBeUndefined();
   });
 
   it('fails a liquid rack above the topology ceiling', () => {
     const inputs = hall({
-      coolingType: 'air-containment',
+      coolingType: 'none',
       dlcLoadKw: 1840,
       dlcRackKw: 230,
     });

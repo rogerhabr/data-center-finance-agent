@@ -85,7 +85,7 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
       </div>
 
       <section className="formSection">
-        <h2>What the file contains</h2>
+        <h2>Sheets</h2>
         <div className="sheetList">
           {SHEET_NAMES.map((name, index) => (
             <div key={name}>
@@ -103,14 +103,7 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
           <h2>
             Generate the ten-sheet Excel model
           </h2>
-          <p>
-            Every schedule is written as a live formula reading from the Inputs sheet, so the
-            workbook keeps working after you change an assumption in Excel. Debt is sized on funded
-            cost rather than on a DSCR target, so there are no circular references and no iterative
-            calculation to enable. Three things are fixed at generation because they change the shape
-            of the grid rather than a number: the phase row count, the column count from the model
-            horizon, and the average drawdown period behind interest during construction.
-          </p>
+          <p>Every schedule is a live formula reading from the Inputs sheet.</p>
         </div>
         <button type="button" className="actionPrimary excelDownload" onClick={generate} disabled={busy}>
           {busy ? 'Building workbook…' : 'Download .xlsx'}
@@ -119,9 +112,8 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
 
       {delivered ? (
         <div className="successPanel">
-          <b>{delivered.fileName}</b> generated — {bytes(delivered.size)}, {sheetCount}{' '}
-          sheets, {results.periods.length} modelled years. Excel will recalculate the whole workbook
-          when it opens.
+          <b>{delivered.fileName}</b> — {bytes(delivered.size)}, {sheetCount} sheets,{' '}
+          {results.periods.length} years.
         </div>
       ) : null}
 
@@ -131,10 +123,7 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
             <b>The workbook could not be generated.</b>
           </p>
           <p>{error}</p>
-          <p>
-            Nothing was written to disk. Adjust the inputs and try again — if it repeats, the browser
-            console carries the full stack.
-          </p>
+          <p>Nothing was written to disk.</p>
         </div>
       ) : null}
 

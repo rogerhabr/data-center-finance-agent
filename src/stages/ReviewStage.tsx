@@ -16,12 +16,12 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     {
       label: 'UNLEVERED IRR (WITH TV)',
       value: pct(results.projectIrrWithTvPct),
-      detail: `Exit year ${inputs.finance.exitYear} at ${ratio(inputs.finance.exitEbitdaMultiple)} EBITDA`,
+      detail: `Exit year ${inputs.finance.exitYear} · ${ratio(inputs.finance.exitEbitdaMultiple)}`,
     },
     {
       label: 'UNLEVERED IRR (WITHOUT TV)',
       value: pct(results.projectIrrNoTvPct),
-      detail: 'Operating cash alone, no sale proceeds',
+      detail: 'No exit proceeds',
     },
     {
       label: 'LEVERED IRR (WITH TV)',
@@ -31,52 +31,52 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     {
       label: 'LEVERED IRR (WITHOUT TV)',
       value: pct(results.equityIrrNoTvPct),
-      detail: 'Equity cash alone, no sale proceeds',
+      detail: 'No exit proceeds',
     },
     {
       label: 'DEVELOPMENT YIELD',
       value: pct(results.developmentYieldPct),
-      detail: `Stabilised EBITDA over funded cost · build multiple ${ratio(results.buildMultiple)}`,
+      detail: `Build multiple ${ratio(results.buildMultiple)}`,
     },
     {
       label: 'PROJECT NPV',
       value: usd(results.projectNpv),
-      detail: `Discounted at ${inputs.finance.discountRatePct}%`,
+      detail: `At ${inputs.finance.discountRatePct}%`,
     },
     {
       label: 'MINIMUM DSCR',
       value: ratio(results.minDscr),
-      detail: `Covenant ${ratio(inputs.finance.dscrCovenant)} · average ${ratio(results.avgDscr)}`,
+      detail: `Covenant ${ratio(inputs.finance.dscrCovenant)} · avg ${ratio(results.avgDscr)}`,
     },
     {
       label: 'EQUITY PAYBACK',
       value: years(results.equityPaybackYears),
-      detail: `Multiple on invested capital ${ratio(results.equityMoic)}`,
+      detail: `MOIC ${ratio(results.equityMoic)}`,
     },
     {
       label: 'STABILISED EBITDA',
       value: usd(results.stabilisedEbitda),
-      detail: `${pct(results.stabilisedEbitdaMarginPct)} margin in year ${results.stabilisedYear}`,
+      detail: `${pct(results.stabilisedEbitdaMarginPct)} margin · year ${results.stabilisedYear}`,
     },
     {
       label: 'LEVELISED CAPACITY COST',
       value: `$${results.levelisedCostUsdPerKwMonth.toFixed(0)}`,
-      detail: `Per kW/month vs $${results.levelisedRevenueUsdPerKwMonth.toFixed(0)} levelised revenue`,
+      detail: `/kW/mo vs $${results.levelisedRevenueUsdPerKwMonth.toFixed(0)} revenue`,
     },
     {
       label: 'BLENDED ENERGY COST',
       value: `$${results.blendedEnergyCostUsdPerKwh.toFixed(3)}`,
-      detail: `Per kWh at stabilisation · ${num(stabilised?.energyMwh ?? 0)} MWh`,
+      detail: `/kWh · ${num(stabilised?.energyMwh ?? 0)} MWh`,
     },
     {
       label: 'TERMINAL VALUE (POST TAX)',
       value: usd(results.exitEnterpriseValuePostTax),
-      detail: `${ratio(inputs.finance.exitEbitdaMultiple)} × ${usd(results.terminalValueEbitda)} EBITDA less ${pct(inputs.finance.exitTaxRatePct)} tax`,
+      detail: `${ratio(inputs.finance.exitEbitdaMultiple)} × ${usd(results.terminalValueEbitda)} less ${pct(inputs.finance.exitTaxRatePct)} tax`,
     },
     {
       label: 'EXIT EQUITY VALUE',
       value: usd(results.exitEquityValue),
-      detail: 'Post-tax terminal value less debt outstanding',
+      detail: 'Less debt outstanding',
     },
   ];
 
@@ -109,9 +109,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
 
       {summary.fail > 0 ? (
         <div className="technicalWarning">
-          {summary.fail} check{summary.fail === 1 ? '' : 's'} failed. The workbook will still
-          generate, and the failures are written onto its cover sheet, but the case is not
-          investable as configured.
+          {summary.fail} check{summary.fail === 1 ? '' : 's'} failed.
         </div>
       ) : null}
 
@@ -126,7 +124,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
       </div>
 
       <section className="modelChecks">
-        <h2>Engineering and credit checks</h2>
+        <h2>Checks</h2>
         {checks.map((check) => (
           <div key={check.id}>
             <span>{check.label}</span>

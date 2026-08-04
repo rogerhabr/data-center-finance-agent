@@ -29,43 +29,13 @@ import {
 
 const APP_VERSION = '1.0.0';
 
-const STAGE_COPY: Record<Stage, { eyebrow: string; title: string; blurb: string }> = {
-  architecture: {
-    eyebrow: 'STAGE 01 — TECHNICAL ARCHITECTURE',
-    title: 'Define what is being built',
-    blurb:
-      'Capacity, PUE, redundancy, density and the delivery programme. Every downstream cost and revenue line is derived from these, and the design review below flags any combination that is not deliverable.',
-  },
-  cost: {
-    eyebrow: 'STAGE 02 — COST BASIS',
-    title: 'Price the build',
-    blurb:
-      'Direct cost per MW is seeded from the region, cooling topology and electrical redundancy, then overridden line by line. Interest during construction and the arrangement fee are solved in closed form against the funded cost.',
-  },
-  assumptions: {
-    eyebrow: 'STAGE 03 — COMMERCIAL, ENERGY AND FINANCING',
-    title: 'Set the operating and capital assumptions',
-    blurb:
-      'Pricing, lease term and lease-up, the energy and operating cost stack, then the debt package and the exit. These are the assumptions a lender or investment committee will interrogate first.',
-  },
-  sensitivity: {
-    eyebrow: 'STAGE 04 — SENSITIVITY',
-    title: 'Find where the case turns',
-    blurb:
-      'Vary any two assumptions against each other and read the return off the grid. Lease tenor, price, capex, rate, gearing and exit multiple are all axes, and the break-even solver answers the question a negotiation actually asks: what does this input have to be?',
-  },
-  review: {
-    eyebrow: 'STAGE 05 — REVIEW',
-    title: 'Test the case before it leaves the room',
-    blurb:
-      'Returns, cover ratios and levelised economics, with engineering and credit checks run against every input. Failures are carried through onto the workbook cover sheet rather than hidden.',
-  },
-  export: {
-    eyebrow: 'STAGE 06 — EXCEL MODEL',
-    title: 'Generate the ten-sheet workbook',
-    blurb:
-      'A formula-driven model, not a value dump: change an input in Excel and every schedule, ratio and return recalculates.',
-  },
+const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = {
+  architecture: { eyebrow: 'STAGE 01', title: 'Architecture' },
+  cost: { eyebrow: 'STAGE 02', title: 'Cost basis' },
+  assumptions: { eyebrow: 'STAGE 03', title: 'Assumptions' },
+  sensitivity: { eyebrow: 'STAGE 04', title: 'Sensitivity' },
+  review: { eyebrow: 'STAGE 05', title: 'Review' },
+  export: { eyebrow: 'STAGE 06', title: 'Excel model' },
 };
 
 export default function App() {
@@ -191,7 +161,6 @@ export default function App() {
           <div>
             <p>{copy.eyebrow}</p>
             <h1>{copy.title}</h1>
-            <span>{copy.blurb}</span>
           </div>
           <div className="inputCount">
             <b>{inputCount(inputs)}</b>
@@ -245,11 +214,7 @@ export default function App() {
 
         <section className="saveBar">
           <div>
-            <span>Save this model</span>
-            <small>
-              Held in this browser only. Nothing is saved until you press it, and nothing is
-              restored unless you open it by name.
-            </small>
+            <span>Save model</span>
           </div>
           <input
             type="text"

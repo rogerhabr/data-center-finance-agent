@@ -27,7 +27,7 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
   const delta = (actual: number, reference: number) => {
     if (Math.abs(actual - reference) < 1) return 'at reference';
     const pctDelta = reference === 0 ? 0 : ((actual - reference) / reference) * 100;
-    return `${pctDelta > 0 ? '+' : ''}${pctDelta.toFixed(0)}% vs reference ${usd(reference, 2)}/MW`;
+    return `${pctDelta > 0 ? '+' : ''}${pctDelta.toFixed(0)}% vs ${usd(reference, 2)}/MW`;
   };
 
   const buildUp = [
@@ -49,9 +49,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
     <>
       {outsideBenchmark ? (
         <div className="technicalWarning">
-          Funded cost of {usd(capex.usdPerMwIt, 2)}/MW sits outside the {usd(benchLo, 0)}–
-          {usd(benchHi, 0)}/MW turnkey benchmark band. Confirm the cost basis before relying on the
-          returns.
+          {usd(capex.usdPerMwIt, 2)}/MW is outside the {usd(benchLo, 0)}–{usd(benchHi, 0)}/MW
+          benchmark band.
         </div>
       ) : null}
 
@@ -122,7 +121,7 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="×"
           step={0.01}
           min={0.1}
-          note={`Reference ${basis.regionalCostIndex.toFixed(2)} for this region`}
+          note={`Reference ${basis.regionalCostIndex.toFixed(2)}`}
           onChange={(value) => patch('cost', 'regionalCostIndex', value)}
         />
       </FormSection>
@@ -147,11 +146,11 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
 
       <div className="actionBar">
         <div>
-          <span>Funded cost per MW of critical IT load</span>
+          <span>Funded cost per MW</span>
           <b>{usd(capex.usdPerMwIt, 2)}</b>
         </div>
         <div>
-          <span>Debt / equity split at {inputs.finance.gearingPct}% gearing</span>
+          <span>Debt / equity at {inputs.finance.gearingPct}% debt</span>
           <b>
             {usd(results.debtFunded)} / {usd(results.equityFunded)}
           </b>

@@ -71,19 +71,7 @@ export function ArchitectureStage({
             label: group.country,
             options: group.keys.map((key) => ({ value: key, label: REGIONS[key].label })),
           }))}
-          note={
-            <>
-              Tariff ${region.tariffUsdPerKwh.toFixed(3)}/kWh · cost index{' '}
-              {region.costIndex.toFixed(2)} · tax {region.taxRatePct}% · grid{' '}
-              {region.gridIntensityKgPerKwh.toFixed(2)} kg/kWh
-              {region.note ? (
-                <>
-                  <br />
-                  {region.note}
-                </>
-              ) : null}
-            </>
-          }
+          note={`$${region.tariffUsdPerKwh.toFixed(3)}/kWh · index ${region.costIndex.toFixed(2)} · tax ${region.taxRatePct}% · grid ${region.gridIntensityKgPerKwh.toFixed(2)} kg/kWh`}
           onChange={(value) => patch('technical', 'region', value)}
         />
         <NumberField
@@ -113,15 +101,7 @@ export function ArchitectureStage({
             value: r.key,
             label: r.label,
           }))}
-          note={
-            <>
-              {TIER_LABELS[electrical.tierLevel]} · installs{' '}
-              {electrical.factor.toFixed(2)}× critical plant · capex{' '}
-              {electrical.costFactor.toFixed(2)}× vs N+1
-              <br />
-              {electrical.note}
-            </>
-          }
+          note={`${TIER_LABELS[electrical.tierLevel]} · ${electrical.factor.toFixed(2)}× plant · ${electrical.costFactor.toFixed(2)}× capex`}
           onChange={(value) => patch('technical', 'electricalRedundancy', value)}
         />
         <SelectField<MechanicalRedundancyKey>
@@ -131,22 +111,14 @@ export function ArchitectureStage({
             value: r.key,
             label: r.label,
           }))}
-          note={
-            <>
-              {TIER_LABELS[mechanical.tierLevel]} · installs{' '}
-              {mechanical.factor.toFixed(2)}× cooling plant · capex{' '}
-              {mechanical.costFactor.toFixed(2)}× vs N+1
-              <br />
-              {mechanical.note}
-            </>
-          }
+          note={`${TIER_LABELS[mechanical.tierLevel]} · ${mechanical.factor.toFixed(2)}× plant · ${mechanical.costFactor.toFixed(2)}× capex`}
           onChange={(value) => patch('technical', 'mechanicalRedundancy', value)}
         />
         <SelectField<CoolingKey>
           label="Cooling topology"
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
-          note={`Ceiling ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
+          note={`Max ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
           onChange={(value) => patch('technical', 'coolingType', value)}
         />
         <NumberField
@@ -174,7 +146,7 @@ export function ArchitectureStage({
           step={1}
           min={1}
           max={100}
-          note="Drives energy consumption, not billed capacity"
+          note="% of contracted capacity"
           onChange={(value) => patch('technical', 'itUtilisationPct', value)}
         />
       </FormSection>
@@ -188,15 +160,7 @@ export function ArchitectureStage({
           step={5}
           min={0}
           max={100}
-          note={
-            <>
-              {(thermal.liquidHeatKw / 1000).toFixed(1)} MW to liquid ·{' '}
-              {(thermal.airHeatKw / 1000).toFixed(1)} MW to air. Typical for{' '}
-              {cooling.label}: {cooling.defaultLiquidFractionPct}%.
-              <br />
-              Cold plates never take everything — fans, PSUs, memory and network gear stay on air.
-            </>
-          }
+          note={`${(thermal.liquidHeatKw / 1000).toFixed(1)} MW liquid · ${(thermal.airHeatKw / 1000).toFixed(1)} MW air · typical ${cooling.defaultLiquidFractionPct}%`}
           onChange={(value) => patch('technical', 'liquidHeatFractionPct', value)}
         />
         <NumberField
@@ -204,7 +168,7 @@ export function ArchitectureStage({
           value={t.tcsSupplyTempC}
           unit="°C"
           step={1}
-          note={`Secondary loop. Must sit at least ${CDU_APPROACH_C}°C above FWS supply for the CDU to move heat.`}
+          note={`Min ${CDU_APPROACH_C}°C above FWS supply`}
           onChange={(value) => patch('technical', 'tcsSupplyTempC', value)}
         />
         <NumberField
@@ -215,7 +179,7 @@ export function ArchitectureStage({
           note={
             thermal.tcs.deltaTempC > 0
               ? `ΔT ${thermal.tcs.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.tcs.flowM3PerHour).toLocaleString()} m³/h`
-              : 'Return must be above supply.'
+              : 'Return must exceed supply'
           }
           onChange={(value) => patch('technical', 'tcsReturnTempC', value)}
         />
@@ -224,14 +188,7 @@ export function ArchitectureStage({
           value={t.fwsLiquidSupplyTempC}
           unit="°C"
           step={1}
-          note={
-            <>
-              Chiller COP {thermal.liquidChillerCop.toFixed(2)} · free cooling{' '}
-              {(thermal.liquidFreeCoolingFraction * 100).toFixed(0)}% of hours
-              <br />
-              Every degree warmer here buys COP and free-cooling hours.
-            </>
-          }
+          note={`COP ${thermal.liquidChillerCop.toFixed(2)} · free cooling ${(thermal.liquidFreeCoolingFraction * 100).toFixed(0)}%`}
           onChange={(value) => patch('technical', 'fwsLiquidSupplyTempC', value)}
         />
         <NumberField
@@ -242,7 +199,7 @@ export function ArchitectureStage({
           note={
             thermal.fwsLiquid.deltaTempC > 0
               ? `ΔT ${thermal.fwsLiquid.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsLiquid.flowM3PerHour).toLocaleString()} m³/h`
-              : 'Return must be above supply.'
+              : 'Return must exceed supply'
           }
           onChange={(value) => patch('technical', 'fwsLiquidReturnTempC', value)}
         />
@@ -251,12 +208,7 @@ export function ArchitectureStage({
           value={t.fwsAirSupplyTempC}
           unit="°C"
           step={1}
-          note={
-            <>
-              Air-side chiller COP {thermal.airChillerCop.toFixed(2)} · free cooling{' '}
-              {(thermal.airFreeCoolingFraction * 100).toFixed(0)}% of hours
-            </>
-          }
+          note={`COP ${thermal.airChillerCop.toFixed(2)} · free cooling ${(thermal.airFreeCoolingFraction * 100).toFixed(0)}%`}
           onChange={(value) => patch('technical', 'fwsAirSupplyTempC', value)}
         />
         <NumberField
@@ -267,7 +219,7 @@ export function ArchitectureStage({
           note={
             thermal.fwsAir.deltaTempC > 0
               ? `ΔT ${thermal.fwsAir.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h`
-              : 'Return must be above supply.'
+              : 'Return must exceed supply'
           }
           onChange={(value) => patch('technical', 'fwsAirReturnTempC', value)}
         />
@@ -276,16 +228,13 @@ export function ArchitectureStage({
           <div>
             <b>{thermal.indicativePue.toFixed(2)}</b>
           </div>
-          <span className="fieldNote">
-            Against {t.pue.toFixed(2)} entered above. The model uses the PUE you entered; this is
-            what the split and the loop temperatures would actually deliver.
-          </span>
+          <span className="fieldNote">Entered {t.pue.toFixed(2)}</span>
         </div>
       </FormSection>
 
       <div className="actionBar">
         <div>
-          <span>Loop temperatures are yours — nothing here changes them on its own</span>
+          <span>Loop temperatures</span>
           <b>
             {loopsAreBlank
               ? 'Not set'
@@ -293,7 +242,7 @@ export function ArchitectureStage({
           </b>
         </div>
         <button type="button" className="outlineButton" onClick={onSeedLoops}>
-          {loopsAreBlank ? 'Fill with' : 'Reset to'} typical values for {cooling.label}
+          {loopsAreBlank ? 'Fill' : 'Reset'} to typical for {cooling.label}
         </button>
       </div>
 
@@ -340,11 +289,11 @@ export function ArchitectureStage({
 
       <div className="actionBar">
         <div>
-          <span>Region and topology reference data</span>
+          <span>Reference data</span>
           <b>{region.label}</b>
         </div>
         <button type="button" className="outlineButton" onClick={onReseed}>
-          Re-seed cost basis, tariff and tax from reference data
+          Seed cost basis, tariff and tax
         </button>
       </div>
     </>

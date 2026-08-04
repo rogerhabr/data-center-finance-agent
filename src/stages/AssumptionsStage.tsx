@@ -20,7 +20,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           <h2>Commercial</h2>
           <AssumptionRow
             label="Contract price"
-            hint="Per kW of contracted IT capacity, per month"
+            hint="Per kW/month"
             value={k.priceUsdPerKwMonth}
             unit="USD"
             step={1}
@@ -28,21 +28,21 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Price escalation"
-            hint="Contractual annual uplift"
+            hint="Annual uplift"
             value={k.priceEscalationPct}
             unit="%/yr"
             onChange={(value) => patch('commercial', 'priceEscalationPct', value)}
           />
           <AssumptionRow
             label="Stabilised occupancy"
-            hint="Share of delivered capacity contracted"
+            hint="Of delivered capacity"
             value={k.targetOccupancyPct}
             unit="%"
             onChange={(value) => patch('commercial', 'targetOccupancyPct', value)}
           />
           <AssumptionRow
             label="Lease-up period"
-            hint="Phase COD to stabilised occupancy"
+            hint="COD to stabilised"
             value={k.leaseUpMonths}
             unit="months"
             step={1}
@@ -50,7 +50,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Lease term"
-            hint="Years from COD. 0 = rolling, no expiry"
+            hint="From COD. 0 = rolling"
             value={k.leaseTermYears}
             unit="years"
             step={1}
@@ -60,14 +60,14 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Churn"
-            hint="Capacity assumed permanently unlet"
+            hint="Permanently unlet"
             value={k.churnPct}
             unit="%"
             onChange={(value) => patch('commercial', 'churnPct', value)}
           />
           <AssumptionRow
             label="Energy recharge"
-            hint="Share of power cost billed to tenants"
+            hint="Billed to tenants"
             value={k.powerPassThroughPct}
             unit="%"
             onChange={(value) => patch('commercial', 'powerPassThroughPct', value)}
@@ -78,7 +78,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           <h2>Energy and operating cost</h2>
           <AssumptionRow
             label="Delivered tariff"
-            hint="All-in industrial power price"
+            hint="All-in delivered"
             value={e.tariffUsdPerKwh}
             unit="USD/kWh"
             step={0.005}
@@ -86,14 +86,14 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Tariff escalation"
-            hint="Annual uplift on delivered power"
+            hint="Annual uplift"
             value={e.tariffEscalationPct}
             unit="%/yr"
             onChange={(value) => patch('energy', 'tariffEscalationPct', value)}
           />
           <AssumptionRow
             label="Grid carbon intensity"
-            hint="Scope 2 emissions factor"
+            hint="Scope 2 factor"
             value={e.gridIntensityKgPerKwh}
             unit="kg/kWh"
             step={0.01}
@@ -101,7 +101,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Carbon price"
-            hint="Applied to scope 2 emissions"
+            hint="On scope 2"
             value={e.carbonPriceUsdPerTon}
             unit="USD/t"
             step={5}
@@ -109,7 +109,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Water cost"
-            hint="Per MW of IT load per year"
+            hint="Per MW/year"
             value={e.waterUsdPerMwYear}
             unit="USD"
             step={1000}
@@ -117,7 +117,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Staff and soft services"
-            hint="Per MW of delivered load per year"
+            hint="Per MW/year"
             value={o.fixedOpexUsdPerMwYear}
             unit="USD"
             step={10_000}
@@ -125,7 +125,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Planned maintenance"
-            hint="Annual, on deployed capex"
+            hint="Of deployed capex"
             value={o.maintenancePctOfCapex}
             unit="%"
             step={0.05}
@@ -133,7 +133,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Insurance"
-            hint="Annual, on deployed capex"
+            hint="Of deployed capex"
             value={o.insurancePctOfCapex}
             unit="%"
             step={0.05}
@@ -141,7 +141,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Corporate overhead"
-            hint="Recharge as a share of revenue"
+            hint="Of revenue"
             value={o.sgaPctOfRevenue}
             unit="%"
             step={0.25}
@@ -149,7 +149,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Sustaining capex"
-            hint="Share of revenue, deducted from CFADS"
+            hint="Of revenue"
             value={o.sustainingCapexPctOfRevenue}
             unit="%"
             step={0.25}
@@ -157,7 +157,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Operating cost escalation"
-            hint="Annual uplift on fixed cost"
+            hint="Annual uplift"
             value={o.opexEscalationPct}
             unit="%/yr"
             onChange={(value) => patch('opex', 'opexEscalationPct', value)}
@@ -167,16 +167,16 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
         <section className="assumptionGroup">
           <h2>Financing and returns</h2>
           <AssumptionRow
-            label="Gearing"
-            hint="Debt share of funded cost"
+            label="Debt / equity"
+            hint={`${f.gearingPct.toFixed(0)}% debt · ${(100 - f.gearingPct).toFixed(0)}% equity`}
             value={f.gearingPct}
-            unit="%"
+            unit="% debt"
             step={1}
             onChange={(value) => patch('finance', 'gearingPct', value)}
           />
           <AssumptionRow
             label="Interest rate"
-            hint="All-in cost of debt"
+            hint="All-in"
             value={f.interestRatePct}
             unit="%/yr"
             step={0.05}
@@ -184,7 +184,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Debt tenor"
-            hint="Amortisation from construction completion"
+            hint="From COD"
             value={f.debtTenorYears}
             unit="years"
             step={1}
@@ -192,7 +192,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Arrangement fee"
-            hint="Capitalised into funded cost"
+            hint="Capitalised"
             value={f.arrangementFeePct}
             unit="%"
             step={0.05}
@@ -200,7 +200,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="DSCR covenant"
-            hint="Minimum cover the lender requires"
+            hint="Lender minimum"
             value={f.dscrCovenant}
             unit="×"
             step={0.05}
@@ -208,7 +208,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Corporate tax rate"
-            hint="Applied after loss carry-forward"
+            hint="After loss carry-forward"
             value={f.taxRatePct}
             unit="%"
             step={0.5}
@@ -216,7 +216,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Shell depreciation life"
-            hint="Straight line from placed in service"
+            hint="Straight line"
             value={f.shellDepreciationYears}
             unit="years"
             step={1}
@@ -224,7 +224,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="M&E depreciation life"
-            hint="Straight line from placed in service"
+            hint="Straight line"
             value={f.meDepreciationYears}
             unit="years"
             step={1}
@@ -232,7 +232,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Discount rate"
-            hint="Used for NPV and levelised cost"
+            hint="For NPV"
             value={f.discountRatePct}
             unit="%"
             step={0.25}
@@ -240,7 +240,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Exit year"
-            hint="0 holds the asset to the horizon"
+            hint="0 = hold to horizon"
             value={f.exitYear}
             unit="year"
             step={1}
@@ -248,7 +248,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Exit EBITDA multiple"
-            hint="Applied to exit-year EBITDA"
+            hint="On exit-year EBITDA"
             value={f.exitEbitdaMultiple}
             unit="×"
             step={0.5}
@@ -256,7 +256,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
           />
           <AssumptionRow
             label="Tax on exit proceeds"
-            hint="Charged before debt is repaid"
+            hint="Before debt repayment"
             value={f.exitTaxRatePct}
             unit="%"
             step={0.5}

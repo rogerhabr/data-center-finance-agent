@@ -166,7 +166,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
           </label>
 
           <label className="engField">
-            <span>Target for break-even</span>
+            <span>Break-even target</span>
             <div>
               <input
                 type="number"
@@ -192,9 +192,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
                 }}
               />
             </div>
-            <span className="fieldNote">
-              Comma separated. Any values you like — these are the columns of the grid below.
-            </span>
+            <span className="fieldNote">Comma separated</span>
           </label>
 
           <label className="engField axisField">
@@ -211,11 +209,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
                 }}
               />
             </div>
-            <span className="fieldNote">
-              {state.rowAxis === 'lease-term'
-                ? 'Lease tenor in years — 7, 10, 12, 15, anything. The exit year follows the term when the term is shorter.'
-                : 'Comma separated.'}
-            </span>
+            <span className="fieldNote">Comma separated</span>
           </label>
         </div>
       </section>

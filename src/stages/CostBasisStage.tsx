@@ -173,7 +173,12 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           <b>{usd(capex.usdPerMwIt, 2)}</b>
         </div>
         <div>
-          <span>Debt / equity at {inputs.finance.gearingPct}% debt</span>
+          {/* Gearing is shown here because it splits this page's number, but it
+              is set on Assumptions. Showing a value without saying where it is
+              entered reads as a value that cannot be entered at all. */}
+          <span>
+            Debt / equity at {inputs.finance.gearingPct}% debt · set on 03 Assumptions
+          </span>
           <b>
             {usd(results.debtFunded)} / {usd(results.equityFunded)}
           </b>

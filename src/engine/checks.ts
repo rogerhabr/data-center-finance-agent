@@ -89,25 +89,27 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   if (t.targetTierLevel > 0) {
     const meetsTarget = supported >= t.targetTierLevel;
     const overBuilt = supported > t.targetTierLevel;
+    // Informational, never blocking. Overriding the conventional redundancy for a
+    // tier is the whole point of having both disciplines editable, and a build
+    // that reaches the target on less plant is a better build, not an error.
     checks.push({
       id: 'tier-target',
-      label: 'Redundancy meets the target tier',
-      status: meetsTarget ? (overBuilt ? 'warn' : 'pass') : 'fail',
+      label: 'Redundancy against the target tier',
+      status: meetsTarget ? 'pass' : 'warn',
       value: `target ${TIER_LABELS[t.targetTierLevel]} · supports ${TIER_LABELS[supported]}`,
       detail: !meetsTarget
-        ? `The ${limiting} topology tops out at ${TIER_LABELS[supported]}. Lift ${limiting} redundancy or lower the target.`
+        ? `The ${limiting} topology supports ${TIER_LABELS[supported]}. Deliberate if the target is aspirational; lift ${limiting} redundancy if it is contractual.`
         : overBuilt
-          ? `Both disciplines support ${TIER_LABELS[supported]}, above the ${TIER_LABELS[t.targetTierLevel]} being paid for. Either the target is understated or there is capex to take out.`
-          : `Electrical ${t.electricalRedundancy} and mechanical ${t.mechanicalRedundancy} meet the target exactly.`,
+          ? `Reaches ${TIER_LABELS[supported]} on ${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical, above the target. Headroom, or capex to take out.`
+          : `${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical meet the target.`,
     });
   } else {
     checks.push({
       id: 'tier-target',
-      label: 'Target tier stated',
-      status: 'warn',
-      value: `none set · supports ${TIER_LABELS[supported]}`,
-      detail:
-        'No tier target is set, so nothing tests whether the redundancy is what the offtaker asked for.',
+      label: 'Redundancy against the target tier',
+      status: 'pass',
+      value: `no target · supports ${TIER_LABELS[supported]}`,
+      detail: `${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical support ${TIER_LABELS[supported]}.`,
     });
   }
 

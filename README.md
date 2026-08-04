@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 195 tests:
+`npm test` runs 198 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -220,11 +220,15 @@ chilled water plant is built as modules on a common ring, so spare capacity is e
 as full duplication.
 
 **Target Uptime tier is a user input.** It is a requirement the offtaker states, not something the
-model derives, so the tier is set on the Architecture stage and a check tests whether the chosen
-topologies actually meet it — fail if they fall short and name the limiting discipline, warn if they
-overshoot what is being paid for, warn if no target has been stated at all. The redundancy tables
-still report the tier each topology *supports*, and setting a target never changes that: claiming
-Tier IV does not make N+1 fault tolerant.
+model derives. Choosing a tier seeds the conventional redundancy for it — N/N for Tier I, N+1/N+1 for
+Tier III, 2N/2N for Tier IV — and then gets out of the way. Both disciplines stay editable, and
+reaching the same tier on less plant is the point: 4N/3 with 3N/2 is fault tolerant on 1.33× and 1.5×
+installed capacity where 2N costs 2.0× on both.
+
+The tier check informs, it never blocks. It passes when the topologies meet the target, notes
+headroom when they exceed it, and warns rather than fails when they fall short, because a target can
+be aspirational. Setting a target cannot change what the topologies deliver: claiming Tier IV does
+not make N+1 fault tolerant, and a test pins that.
 
 Each side drives its own plant sizing and its own capex line — electrical sets UPS, generation and
 transformer capacity; mechanical sets installed cooling tons. **The facility tier is the weaker of

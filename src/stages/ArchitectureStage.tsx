@@ -28,6 +28,8 @@ interface Props {
   onReseed: () => void;
   /** Sizes the DLC and air totals from a chosen platform. */
   onPlatformChange: (platformId: string) => void;
+  /** Seeds the conventional redundancy for a tier. Both stay editable after. */
+  onTargetTierChange: (tier: ModelInputs['technical']['targetTierLevel']) => void;
   /** Fills the loop fields with typical values for the chosen topology, on request. */
   onSeedLoops: () => void;
 }
@@ -39,6 +41,7 @@ export function ArchitectureStage({
   onReseed,
   onSeedLoops,
   onPlatformChange,
+  onTargetTierChange,
 }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
@@ -182,13 +185,9 @@ export function ArchitectureStage({
             { value: '3', label: 'Tier III' },
             { value: '4', label: 'Tier IV' },
           ]}
-          note={`Redundancy below supports ${TIER_LABELS[supportedTier]}`}
+          note={`Seeds the usual redundancy · currently supports ${TIER_LABELS[supportedTier]}`}
           onChange={(value) =>
-            patch(
-              'technical',
-              'targetTierLevel',
-              Number(value) as ModelInputs['technical']['targetTierLevel'],
-            )
+            onTargetTierChange(Number(value) as ModelInputs['technical']['targetTierLevel'])
           }
         />
         <SelectField<ElectricalRedundancyKey>

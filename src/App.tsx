@@ -3,6 +3,7 @@ import { Landing } from './components/Landing';
 import { runChecks } from './engine/checks';
 import { blankInputs, isBlank, loopDefaults } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
+import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs } from './engine/types';
@@ -97,6 +98,24 @@ export default function App() {
     });
     setSaveNote(null);
   }, []);
+
+  // Picking a tier seeds the conventional redundancy for it as a starting point.
+  // Both disciplines stay editable, and reaching the same tier on less plant is
+  // the point of being able to override them.
+  const changeTargetTier = useCallback(
+    (tier: ModelInputs['technical']['targetTierLevel']) => {
+      setInputs((current) => ({
+        ...current,
+        technical: {
+          ...current.technical,
+          targetTierLevel: tier,
+          ...(tier > 0 ? tierRedundancyDefaults(tier) : {}),
+        },
+      }));
+      setSaveNote(null);
+    },
+    [],
+  );
 
   const results = useMemo(() => runModel(inputs), [inputs]);
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
@@ -216,6 +235,7 @@ export default function App() {
             onReseed={() => setInputs((current) => reseedFromReference(current))}
             onSeedLoops={seedLoops}
             onPlatformChange={changePlatform}
+            onTargetTierChange={changeTargetTier}
           />
         ) : null}
         {stage === 'cost' && !blank ? (

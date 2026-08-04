@@ -650,6 +650,30 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   },
 };
 
+/**
+ * Conventional redundancy for a tier target, used as a starting point when the
+ * target is chosen. It is a suggestion and nothing more: the point of having
+ * both disciplines editable is that a build can reach the same tier on less
+ * plant. 4N/3 is fault tolerant on a third more capacity where 2N costs double,
+ * and the model should not argue with that choice.
+ */
+export function tierRedundancyDefaults(tier: 0 | 1 | 2 | 3 | 4): {
+  electricalRedundancy: ElectricalRedundancyKey;
+  mechanicalRedundancy: MechanicalRedundancyKey;
+} {
+  switch (tier) {
+    case 1:
+      return { electricalRedundancy: 'N', mechanicalRedundancy: 'N' };
+    case 2:
+    case 3:
+      return { electricalRedundancy: 'N+1', mechanicalRedundancy: 'N+1' };
+    case 4:
+      return { electricalRedundancy: '2N', mechanicalRedundancy: '2N' };
+    default:
+      return { electricalRedundancy: 'N+1', mechanicalRedundancy: 'N+1' };
+  }
+}
+
 /** Uptime tier wording for a level. Level 0 means no target has been set. */
 export const TIER_LABELS: Record<0 | 1 | 2 | 3 | 4, string> = {
   0: 'no target',

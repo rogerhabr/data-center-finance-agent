@@ -3,10 +3,12 @@ import {
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   overallTierLevel,
+  tierRedundancyDefaults,
 } from '../reference';
 import { runChecks } from '../checks';
 import { defaultInputs, derivedCostBasis } from '../defaults';
 import { runModel } from '../model';
+import { reseedFromReference } from '../../state';
 import type { ElectricalRedundancyKey, MechanicalRedundancyKey } from '../types';
 
 const electricalKeys = Object.keys(ELECTRICAL_REDUNDANCY) as ElectricalRedundancyKey[];
@@ -206,22 +208,61 @@ describe('tier is a target, not a result', () => {
     expect(c?.value).toContain('target Tier III');
   });
 
-  it('fails when the topologies fall short, and names the limiting side', () => {
+  it('warns rather than fails when the topologies fall short', () => {
+    // Below target is information, not an error: the target may be aspirational.
     const c = tierCheck(at(4, '2N', 'N+1'));
-    expect(c?.status).toBe('fail');
+    expect(c?.status).toBe('warn');
     expect(c?.detail).toContain('mechanical');
   });
 
-  it('warns when the build overshoots what is being paid for', () => {
-    const c = tierCheck(at(2, '2N', '2N'));
-    expect(c?.status).toBe('warn');
-    expect(c?.detail).toContain('capex');
+  it('never blocks a deliberate redundancy choice', () => {
+    for (const [target, e, m] of [
+      [4, '2N', 'N+1'],
+      [2, '2N', '2N'],
+      [3, '4N/3', 'N+1'],
+      [1, 'N', 'N'],
+      [0, 'N+1', 'N+1'],
+    ] as Array<[0 | 1 | 2 | 3 | 4, ElectricalRedundancyKey, MechanicalRedundancyKey]>) {
+      expect.soft(tierCheck(at(target, e, m))?.status, `${target}/${e}/${m}`).not.toBe('fail');
+    }
   });
 
-  it('warns when no target has been stated at all', () => {
+  it('accepts a cheaper route to the same tier', () => {
+    // 4N/3 is fault tolerant on 1.33x plant where 2N costs 2.0x. Same tier.
+    const distributed = tierCheck(at(4, '4N/3', '3N/2'));
+    expect(distributed?.status).toBe('pass');
+    expect(ELECTRICAL_REDUNDANCY['4N/3'].factor).toBeLessThan(
+      ELECTRICAL_REDUNDANCY['2N'].factor,
+    );
+  });
+
+  it('passes with no target set', () => {
     const c = tierCheck(at(0, 'N+1', 'N+1'));
-    expect(c?.status).toBe('warn');
-    expect(c?.value).toContain('none set');
+    expect(c?.status).toBe('pass');
+    expect(c?.value).toContain('no target');
+  });
+
+  it('seeds the conventional redundancy for a tier without pinning it', () => {
+    expect(tierRedundancyDefaults(1)).toEqual({
+      electricalRedundancy: 'N',
+      mechanicalRedundancy: 'N',
+    });
+    expect(tierRedundancyDefaults(3)).toEqual({
+      electricalRedundancy: 'N+1',
+      mechanicalRedundancy: 'N+1',
+    });
+    expect(tierRedundancyDefaults(4)).toEqual({
+      electricalRedundancy: '2N',
+      mechanicalRedundancy: '2N',
+    });
+    // The seed meets its own tier, so the starting point is never already short.
+    for (const tier of [1, 3, 4] as const) {
+      const seed = tierRedundancyDefaults(tier);
+      expect.soft(
+        overallTierLevel(seed.electricalRedundancy, seed.mechanicalRedundancy),
+        `tier ${tier}`,
+      ).toBeGreaterThanOrEqual(tier);
+    }
   });
 
   it('does not let the target change what the topologies actually support', () => {
@@ -230,5 +271,27 @@ describe('tier is a target, not a result', () => {
     const honest = runModel(at(1, 'N+1', 'N+1'));
     expect(claimed.architecture.tierEquivalent).toBe(honest.architecture.tierEquivalent);
     expect(claimed.architecture.tierEquivalent).toBe('Tier III equivalent');
+  });
+});
+
+describe('optimising a tier', () => {
+  const at = (e: ElectricalRedundancyKey, m: MechanicalRedundancyKey, seed: boolean) => {
+    let i = defaultInputs('dubai');
+    i.technical.targetTierLevel = 4;
+    i.technical.electricalRedundancy = e;
+    i.technical.mechanicalRedundancy = m;
+    if (seed) i = reseedFromReference(i);
+    return i;
+  };
+
+  it('prices the distributed route below 2N at the same tier', () => {
+    // Only once the cost basis is seeded for each topology. Entered costs are
+    // the user's own quotes and the model never overwrites them.
+    const conventional = runModel(at('2N', '2N', true));
+    const distributed = runModel(at('4N/3', '3N/2', true));
+    // Both reach Tier IV; the distributed route installs less plant.
+    expect(overallTierLevel('2N', '2N')).toBe(4);
+    expect(overallTierLevel('4N/3', '3N/2')).toBe(4);
+    expect(distributed.capex.total).toBeLessThan(conventional.capex.total);
   });
 });

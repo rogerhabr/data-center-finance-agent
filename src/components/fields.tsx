@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { readNumberInput } from './numberInput';
 
 interface NumberFieldProps {
   label: string;
@@ -34,12 +35,10 @@ export function NumberField({
           // A blank model starts every number at zero, and typing into a field
           // showing "0" appends to it: "5" becomes "05", "15" becomes "015".
           // Harmless in a USD field, catastrophic in a percentage one. Selecting
-          // on focus makes the first keystroke replace rather than extend.
+          // on focus makes the first keystroke replace rather than extend; the
+          // strip on change clears any zero that survives another route in.
           onFocus={(event) => event.target.select()}
-          onChange={(event) => {
-            const next = event.target.valueAsNumber;
-            onChange(Number.isFinite(next) ? next : 0);
-          }}
+          onChange={(event) => onChange(readNumberInput(event.target))}
         />
         {unit ? <b>{unit}</b> : null}
       </div>
@@ -140,10 +139,7 @@ export function AssumptionRow({
         step={step}
         value={Number.isFinite(value) ? value : ''}
         onFocus={(event) => event.target.select()}
-        onChange={(event) => {
-          const next = event.target.valueAsNumber;
-          onChange(Number.isFinite(next) ? next : 0);
-        }}
+        onChange={(event) => onChange(readNumberInput(event.target))}
       />
       <em>{unit}</em>
     </div>

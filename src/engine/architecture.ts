@@ -140,7 +140,7 @@ export function reviewArchitecture(
     alignment = 'conditional';
     headline = 'Architecture is deliverable with conditions';
     summary = pueOutsideClimate
-      ? `PUE ${t.pue.toFixed(2)} is optimistic for a ${region.designDryBulbC}°C design ` +
+      ? `PUE ${t.pue.toFixed(2)} is optimistic for a ${t.designDryBulbC}°C design ` +
         `dry-bulb; ${region.label} facilities land at ${region.puePlausible[0].toFixed(2)}–` +
         `${region.puePlausible[1].toFixed(2)}. Treat the energy line as a best case.`
       : `PUE ${t.pue.toFixed(2)} is above the ${region.puePlausible[1].toFixed(2)} upper band for ` +

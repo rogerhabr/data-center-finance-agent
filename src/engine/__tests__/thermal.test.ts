@@ -12,6 +12,7 @@ import { AIR_DESIGN, COOLING } from '../reference';
 import { runChecks } from '../checks';
 import { defaultInputs, loopDefaults } from '../defaults';
 import { runModel } from '../model';
+import { reviewArchitecture } from '../architecture';
 import type { CoolingKey } from '../types';
 
 describe('loop hydraulics', () => {
@@ -367,5 +368,38 @@ describe('air-side design basis', () => {
     expect(runChecks(inputs, r).find((c) => c.id === 'air-handler-redundancy')?.status).toBe(
       'pass',
     );
+  });
+});
+
+describe('design ambient is the site figure, not the regional one', () => {
+  it('drives free cooling off the entered value, not the region table', () => {
+    const hot = defaultInputs('dublin');
+    hot.technical = { ...hot.technical, designDryBulbC: 50, ...loopDefaults('liquid-dlc') };
+    const mild = defaultInputs('dublin');
+    mild.technical = { ...mild.technical, designDryBulbC: 20, ...loopDefaults('liquid-dlc') };
+
+    // Same region, same loops: only the site ambient differs.
+    expect(runModel(mild).architecture.thermal.liquidFreeCoolingFraction).toBeGreaterThan(
+      runModel(hot).architecture.thermal.liquidFreeCoolingFraction,
+    );
+  });
+
+  it('quotes the entered ambient in the design review, not the regional one', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical = { ...inputs.technical, designDryBulbC: 51, pue: 1.05 };
+    const review = reviewArchitecture(inputs.technical, runModel(inputs).architecture);
+    const checkDetail = runChecks(inputs, runModel(inputs)).find(
+      (c) => c.id === 'pue-vs-climate',
+    )?.detail;
+    expect(`${review.summary} ${checkDetail}`).toContain('51');
+  });
+
+  it('is never rewritten by the engine', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical.designDryBulbC = 51;
+    const before = inputs.technical.designDryBulbC;
+    runModel(inputs);
+    runChecks(inputs, runModel(inputs));
+    expect(inputs.technical.designDryBulbC).toBe(before);
   });
 });

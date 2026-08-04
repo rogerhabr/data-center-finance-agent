@@ -673,6 +673,30 @@ export function overallTierLevel(
 }
 
 
+/**
+ * Standing air-side design basis. Fixed by convention rather than entered, so
+ * every case is built the same way and the assumption is stated rather than
+ * implied:
+ *
+ * - Supply-air flooded room, no raised floor. Overhead distribution onto slab.
+ * - Peripheral air handlers sized for the air-cooled load.
+ * - N+1 on each side of the room, the two sides independent.
+ * - Hot aisle containment on return.
+ *
+ * Hot aisle containment is what lets the air-side facility water run warm, which
+ * is where the PUE benefit sits.
+ */
+export const AIR_DESIGN = {
+  distribution: 'Supply-air flooded room, peripheral air handlers',
+  containment: 'Hot aisle containment on return',
+  raisedFloor: false,
+  /** Handlers are split across two sides of the room, each carrying N+1. */
+  sidesOfRoom: 2,
+  redundancyPerSide: 'N+1',
+  /** Nominal sensible capacity of one peripheral air handler, kW. */
+  unitSensibleKw: 200,
+} as const;
+
 /** Capex benchmark band for a turnkey hyperscale build, USD per MW of IT load. */
 export const CAPEX_BENCHMARK_USD_PER_MW: [number, number] = [7_000_000, 15_000_000];
 

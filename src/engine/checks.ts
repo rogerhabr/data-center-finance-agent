@@ -1,5 +1,6 @@
 import { CDU_APPROACH_C } from './thermal';
 import {
+  AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
@@ -193,6 +194,23 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
           ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is optimistic by ${Math.abs(pueGap).toFixed(2)} and understates energy cost.`
           : 'The entered PUE matches what these loop temperatures and this liquid split would deliver.',
   });
+
+  // The air side is built to a fixed basis, so the check is that the basis holds
+  // rather than that the user chose it well.
+  const ah = results.architecture.airHandling;
+  if (ah.loadKw > 0) {
+    const loadPerSide = ah.loadKw / ah.sidesOfRoom;
+    const holdsOneDown = ah.capacityPerSideOneDownKw >= loadPerSide;
+    checks.push({
+      id: 'air-handler-redundancy',
+      label: 'Air handlers hold the load with one unit down',
+      status: holdsOneDown ? 'pass' : 'fail',
+      value: `${ah.totalUnits} units · ${ah.unitsPerSideInstalled} per side`,
+      detail: holdsOneDown
+        ? `${AIR_DESIGN.distribution}. ${ah.unitsPerSideRequired} required per side plus one spare at ${ah.unitSensibleKw} kW each.`
+        : `One unit down leaves ${Math.round(ah.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(loadPerSide).toLocaleString()} kW per side.`,
+    });
+  }
 
   const perMw = results.capex.usdPerMwIt;
   const [lo, hi] = CAPEX_BENCHMARK_USD_PER_MW;

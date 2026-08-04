@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 183 tests:
+`npm test` runs 190 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -163,8 +163,20 @@ renames rather than treat them as new products, and to label estimates as estima
 
 ## Cooling
 
-Liquid technology only: **none**, **direct-to-chip liquid**, or **single-phase immersion**. The air
-side carries no method — flooded room on peripheral handlers, containment, in-row are all design
+Liquid technology is chosen: **none**, **direct-to-chip liquid**, or **single-phase immersion**.
+
+The air side is a **fixed design basis**, not a set of inputs:
+
+- Supply-air flooded room from peripheral air handlers, **no raised floor**
+- Handlers sized for the air-cooled load, **N+1 on each of two sides** of the room
+- **Hot aisle containment** on return
+
+Handler count falls out of it: the air load is split across the two sides, each side sized for its
+own half plus one spare, so a unit lost on one side is covered by that side rather than by borrowing
+across the room. A check confirms the remaining units still carry the side with one down. Hot aisle
+containment is what lets the air-side facility water run warm, which is where the PUE benefit sits.
+
+The air distribution method carries no other effect — flooded room on peripheral handlers, containment, in-row are all design
 choices that do not change what the model computes, and the DLC/air load split already says how much
 heat goes each way.
 

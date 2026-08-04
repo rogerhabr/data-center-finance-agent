@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { monthsOnlineInYear } from '../engine/finance';
 import {
+  AIR_DESIGN,
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -1454,6 +1455,19 @@ function buildCoverSheet(
   line('Free cooling, liquid side', null, th.liquidFreeCoolingFraction * 100, FMT.pct1, 'Indicative, not a bin-hour study');
   line('Free cooling, air side', null, th.airFreeCoolingFraction * 100, FMT.pct1);
   line('PUE implied by these loops', null, th.indicativePue, FMT.num2, `Against ${inputs.technical.pue.toFixed(2)} entered, which is what the model uses`);
+  row += 1;
+
+  band('AIR-SIDE DESIGN BASIS');
+  const ah = results.architecture.airHandling;
+  line('Distribution', null, AIR_DESIGN.distribution, FMT.text);
+  line('Return', null, AIR_DESIGN.containment, FMT.text);
+  line('Raised floor', null, AIR_DESIGN.raisedFloor ? 'Yes' : 'No', FMT.text);
+  line('Redundancy', null, `${AIR_DESIGN.redundancyPerSide} on each of ${AIR_DESIGN.sidesOfRoom} sides`, FMT.text);
+  line('Handler sensible capacity', null, ah.unitSensibleKw, FMT.num, 'kW each');
+  line('Handlers required per side', null, ah.unitsPerSideRequired, FMT.num);
+  line('Handlers installed per side', null, ah.unitsPerSideInstalled, FMT.num);
+  line('Handlers installed in total', null, ah.totalUnits, FMT.num);
+  line('Installed sensible capacity', null, ah.installedCapacityKw, FMT.num, 'kW');
   row += 1;
 
   band('ENGINEERING');

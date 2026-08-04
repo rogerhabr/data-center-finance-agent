@@ -212,3 +212,68 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     indicativePue,
   };
 }
+
+export interface AirHandlingResult {
+  /** Air-cooled load the handlers must reject, kW. */
+  loadKw: number;
+  sidesOfRoom: number;
+  unitSensibleKw: number;
+  /** Handlers each side needs to carry its share of the load. */
+  unitsPerSideRequired: number;
+  /** Those plus the redundant unit that side carries. */
+  unitsPerSideInstalled: number;
+  totalUnits: number;
+  installedCapacityKw: number;
+  /** Installed over required. Above 1.0 by construction on any real load. */
+  redundancyFactor: number;
+  /** Load one side still carries with a unit down. */
+  capacityPerSideOneDownKw: number;
+}
+
+/**
+ * Sizes the peripheral air handlers against the standing design basis: the load
+ * split across two sides of the room, each side carrying N+1 independently.
+ *
+ * Each side is sized for its own half of the load, so a unit lost on one side is
+ * covered by that side's spare rather than by borrowing across the room.
+ */
+export function sizeAirHandling(
+  loadKw: number,
+  sidesOfRoom: number,
+  unitSensibleKw: number,
+): AirHandlingResult {
+  const load = Math.max(0, loadKw);
+  const sides = Math.max(1, sidesOfRoom);
+  const unit = Math.max(1, unitSensibleKw);
+
+  if (load <= 0) {
+    return {
+      loadKw: 0,
+      sidesOfRoom: sides,
+      unitSensibleKw: unit,
+      unitsPerSideRequired: 0,
+      unitsPerSideInstalled: 0,
+      totalUnits: 0,
+      installedCapacityKw: 0,
+      redundancyFactor: 0,
+      capacityPerSideOneDownKw: 0,
+    };
+  }
+
+  const loadPerSide = load / sides;
+  const unitsPerSideRequired = Math.ceil(loadPerSide / unit);
+  const unitsPerSideInstalled = unitsPerSideRequired + 1;
+  const totalUnits = unitsPerSideInstalled * sides;
+
+  return {
+    loadKw: load,
+    sidesOfRoom: sides,
+    unitSensibleKw: unit,
+    unitsPerSideRequired,
+    unitsPerSideInstalled,
+    totalUnits,
+    installedCapacityKw: totalUnits * unit,
+    redundancyFactor: unitsPerSideInstalled / unitsPerSideRequired,
+    capacityPerSideOneDownKw: (unitsPerSideInstalled - 1) * unit,
+  };
+}

@@ -7,7 +7,8 @@ import {
   overallTierLevel,
 } from './reference';
 import { resolveDeployment } from './deployment';
-import { solveThermal } from './thermal';
+import { AIR_DESIGN } from './reference';
+import { sizeAirHandling, solveThermal } from './thermal';
 import type { Architecture, TechnicalInputs } from './types';
 
 /** Refrigeration ton in kW. */
@@ -64,6 +65,11 @@ export function deriveArchitecture(
     installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
     thermal,
     deployment,
+    airHandling: sizeAirHandling(
+      deployment.airLoadKw,
+      AIR_DESIGN.sidesOfRoom,
+      AIR_DESIGN.unitSensibleKw,
+    ),
     rackCount,
     whiteSpaceSqm,
     grossBuildingSqm: whiteSpaceSqm / WHITE_SPACE_RATIO,
@@ -166,6 +172,21 @@ export function reviewArchitecture(
         footnote: `${TIER_LABELS[mechanical.tierLevel]} · concurrently maintainable: ${
           mechanical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${mechanical.faultTolerant ? 'yes' : 'no'} · PUE floor ${cooling.pueFloor.toFixed(2)}`,
+      },
+      {
+        discipline: 'AIR HANDLING',
+        title:
+          a.airHandling.totalUnits > 0
+            ? `${a.airHandling.totalUnits} handlers · ${a.airHandling.unitsPerSideInstalled} per side`
+            : 'No air-cooled load',
+        body:
+          a.airHandling.totalUnits > 0
+            ? `${AIR_DESIGN.distribution}, ${AIR_DESIGN.unitSensibleKw} kW each. ` +
+              `${a.airHandling.unitsPerSideRequired} required per side plus one spare, so a unit down ` +
+              `still carries ${Math.round(a.airHandling.capacityPerSideOneDownKw).toLocaleString()} kW ` +
+              `against ${Math.round(a.airHandling.loadKw / AIR_DESIGN.sidesOfRoom).toLocaleString()} kW of load.`
+            : 'All heat is captured to liquid, so no air handlers are needed.',
+        footnote: `${AIR_DESIGN.redundancyPerSide} each side · ${AIR_DESIGN.containment} · no raised floor`,
       },
       {
         discipline: 'COOLING LOOPS',

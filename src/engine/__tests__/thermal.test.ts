@@ -4,10 +4,11 @@ import {
   chillerCop,
   effectiveCop,
   freeCoolingFraction,
+  sizeAirHandling,
   solveLoop,
   solveThermal,
 } from '../thermal';
-import { COOLING } from '../reference';
+import { AIR_DESIGN, COOLING } from '../reference';
 import { runChecks } from '../checks';
 import { defaultInputs, loopDefaults } from '../defaults';
 import { runModel } from '../model';
@@ -291,5 +292,71 @@ describe('loop temperatures belong to the user', () => {
     expect(t.fwsAir.deltaTempC).toBe(10);
     // A very warm loop in a hot climate still earns free-cooling hours.
     expect(t.liquidFreeCoolingFraction).toBeGreaterThan(0);
+  });
+});
+
+describe('air-side design basis', () => {
+  it('splits the handlers across two sides and carries N+1 on each', () => {
+    // 1,000 kW of air load: 500 kW per side, three 200 kW units required, four
+    // installed. Eight units in the room.
+    const ah = sizeAirHandling(1000, 2, 200);
+    expect(ah.unitsPerSideRequired).toBe(3);
+    expect(ah.unitsPerSideInstalled).toBe(4);
+    expect(ah.totalUnits).toBe(8);
+    expect(ah.installedCapacityKw).toBe(1600);
+  });
+
+  it('still carries a side with one unit down', () => {
+    const ah = sizeAirHandling(1000, 2, 200);
+    const loadPerSide = 1000 / 2;
+    expect(ah.capacityPerSideOneDownKw).toBeGreaterThanOrEqual(loadPerSide);
+  });
+
+  it('installs nothing when every watt is captured to liquid', () => {
+    const ah = sizeAirHandling(0, 2, 200);
+    expect(ah.totalUnits).toBe(0);
+    expect(ah.installedCapacityKw).toBe(0);
+    expect(ah.redundancyFactor).toBe(0);
+  });
+
+  it('always installs more than it needs', () => {
+    for (const load of [1, 199, 200, 201, 5000, 40_000]) {
+      const ah = sizeAirHandling(load, 2, 200);
+      expect.soft(ah.installedCapacityKw, `${load} kW`).toBeGreaterThan(load);
+      expect.soft(ah.redundancyFactor, `${load} kW`).toBeGreaterThan(1);
+    }
+  });
+
+  it('never divides by a zero side count or unit size', () => {
+    const ah = sizeAirHandling(1000, 0, 0);
+    expect(Number.isFinite(ah.unitsPerSideRequired)).toBe(true);
+    expect(ah.totalUnits).toBeGreaterThan(0);
+  });
+
+  it('states the basis rather than leaving it implied', () => {
+    expect(AIR_DESIGN.raisedFloor).toBe(false);
+    expect(AIR_DESIGN.sidesOfRoom).toBe(2);
+    expect(AIR_DESIGN.redundancyPerSide).toBe('N+1');
+    expect(AIR_DESIGN.distribution).toMatch(/flooded room/i);
+    expect(AIR_DESIGN.containment).toMatch(/hot aisle/i);
+  });
+
+  it('sizes the handlers from the air load in a real case', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical = {
+      ...inputs.technical,
+      coolingType: 'liquid-dlc',
+      ...loopDefaults('liquid-dlc'),
+      dlcLoadKw: 8000,
+      dlcRackKw: 200,
+      airLoadKw: 1200,
+      airRackKw: 12,
+    };
+    const r = runModel(inputs);
+    expect(r.architecture.airHandling.loadKw).toBe(1200);
+    expect(r.architecture.airHandling.totalUnits).toBeGreaterThan(0);
+    expect(runChecks(inputs, r).find((c) => c.id === 'air-handler-redundancy')?.status).toBe(
+      'pass',
+    );
   });
 });

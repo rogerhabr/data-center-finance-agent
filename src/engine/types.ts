@@ -1,5 +1,5 @@
 import type { DeploymentResult } from './deployment';
-import type { ThermalResult } from './thermal';
+import type { AirHandlingResult, ThermalResult } from './thermal';
 
 /** Input and output contracts for the data center project finance engine. */
 
@@ -222,6 +222,8 @@ export interface Architecture {
   thermal: ThermalResult;
   /** Rack split by cooling method. */
   deployment: DeploymentResult;
+  /** Peripheral air handlers sized against the standing design basis. */
+  airHandling: AirHandlingResult;
   rackCount: number;
   whiteSpaceSqm: number;
   grossBuildingSqm: number;

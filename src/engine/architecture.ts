@@ -1,4 +1,5 @@
 import {
+  AIR_SUPPORT_RACK_CEILING_KW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -6,6 +7,7 @@ import {
   TIER_LABELS,
   overallTierLevel,
 } from './reference';
+import { resolveDeployment } from './deployment';
 import { solveThermal } from './thermal';
 import type { Architecture, TechnicalInputs } from './types';
 
@@ -31,10 +33,16 @@ export function deriveArchitecture(
   const annualEnergyMwh = itEnergyMwh * t.pue;
   // Guard the two ratios that divide by a user-supplied number: an empty case,
   // or a typed zero, must not produce NaN and poison every panel downstream.
-  const whiteSpaceSqm = (t.itLoadMw * 1000) / cooling.kwPerSqm;
+  const deployment = resolveDeployment(t);
+  // White space follows the rack count, since a 230 kW liquid rack and a 12 kW
+  // network rack occupy very different floor area for the same load.
+  const whiteSpaceSqm =
+    deployment.whiteSpaceSqm > 0
+      ? deployment.whiteSpaceSqm
+      : (t.itLoadMw * 1000) / cooling.kwPerSqm;
   const thermal = solveThermal({
-    itLoadKw: t.itLoadMw * 1000,
-    liquidFraction: t.liquidHeatFractionPct / 100,
+    itLoadKw: deployment.totalItKw,
+    liquidFraction: deployment.liquidFractionPct / 100,
     tcsSupplyTempC: t.tcsSupplyTempC,
     tcsReturnTempC: t.tcsReturnTempC,
     fwsLiquidSupplyTempC: t.fwsLiquidSupplyTempC,
@@ -43,7 +51,7 @@ export function deriveArchitecture(
     fwsAirReturnTempC: t.fwsAirReturnTempC,
     designDryBulbC: REGIONS[t.region].designDryBulbC,
   });
-  const rackCount = t.rackDensityKw > 0 ? Math.ceil((t.itLoadMw * 1000) / t.rackDensityKw) : 0;
+  const rackCount = deployment.totalRacks;
   const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;
 
   return {
@@ -56,6 +64,7 @@ export function deriveArchitecture(
     coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
     installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
     thermal,
+    deployment,
     rackCount,
     whiteSpaceSqm,
     grossBuildingSqm: whiteSpaceSqm / WHITE_SPACE_RATIO,
@@ -98,7 +107,9 @@ export function reviewArchitecture(
   const weakest =
     electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
-  const densityBreach = t.rackDensityKw > cooling.maxRackDensityKw;
+  const densityBreach =
+    (a.deployment.dlcLoadKw > 0 && a.deployment.dlcRackKw > cooling.maxRackDensityKw) ||
+    (a.deployment.airLoadKw > 0 && a.deployment.airRackKw > AIR_SUPPORT_RACK_CEILING_KW);
   const pueBelowFloor = t.pue < cooling.pueFloor;
   const pueOutsideClimate = t.pue < region.puePlausible[0];
   const puePoor = t.pue > region.puePlausible[1];
@@ -106,7 +117,8 @@ export function reviewArchitecture(
   let alignment: ArchitectureAlignment = 'aligned';
   let headline = 'Architecture is internally consistent';
   let summary =
-    `${t.rackDensityKw} kW/rack on ${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
+    `${a.deployment.dlcRackKw} kW liquid and ${a.deployment.airRackKw} kW air racks on ` +
+    `${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
     `sits inside the deliverable envelope for ${region.label}. ` +
     `${electrical.label.split(' — ')[0]} electrical with ${mechanical.label.split(' — ')[0]} ` +
     `cooling maps to ${tier}, set by the ${weakest} side.`;
@@ -115,9 +127,9 @@ export function reviewArchitecture(
     alignment = 'not-aligned';
     headline = 'Architecture is not deliverable as configured';
     summary = densityBreach
-      ? `${t.rackDensityKw} kW/rack exceeds the ${cooling.maxRackDensityKw} kW/rack ceiling for ` +
-        `${cooling.label}. Either reduce density or move to a liquid topology — ` +
-        `the cost basis below is not valid for this combination.`
+      ? a.deployment.dlcRackKw > cooling.maxRackDensityKw
+        ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
+        : `Air racks at ${a.deployment.airRackKw} kW exceed the ${AIR_SUPPORT_RACK_CEILING_KW} kW ceiling for a contained air row.`
       : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +
         `${cooling.label}. The energy line understates cost at this setting.`;
   } else if (pueOutsideClimate || puePoor) {
@@ -151,8 +163,8 @@ export function reviewArchitecture(
         discipline: 'MECHANICAL',
         title: `${Math.round(a.installedCoolingTons).toLocaleString()} tons installed · ${Math.round(a.coolingLoadTons).toLocaleString()} tons rejected`,
         body:
-          `${cooling.label} carries ${t.rackDensityKw} kW/rack against a ` +
-          `${cooling.maxRackDensityKw} kW/rack ceiling. ${mechanical.label} installs ` +
+          `${cooling.label} carries ${a.deployment.dlcRackKw} kW liquid racks against a ` +
+          `${cooling.maxRackDensityKw} kW ceiling. ${mechanical.label} installs ` +
           `${a.mechanicalRedundancyFactor.toFixed(2)}× the plant the heat load needs. ` +
           `WUE ${a.wueLitresPerKwh.toFixed(2)} L/kWh implies ` +
           `${Math.round(a.waterM3PerYear).toLocaleString()} m³/year at full load.`,
@@ -187,7 +199,7 @@ export function reviewArchitecture(
           `${a.powerDensityKwPerSqm.toFixed(1)} kW/m² in white space, ` +
           `${Math.round(a.grossBuildingSqm).toLocaleString()} m² gross at a ` +
           `${(WHITE_SPACE_RATIO * 100).toFixed(0)}% white-space ratio.`,
-        footnote: `${t.phases} phases × ${(t.itLoadMw / t.phases).toFixed(1)} MW · first COD month ${t.constructionMonths} · final COD month ${a.finalCodMonth}`,
+        footnote: `${a.deployment.dlcRacks.toLocaleString()} liquid + ${a.deployment.airRacks.toLocaleString()} air racks · ${t.phases} phases × ${(t.itLoadMw / t.phases).toFixed(1)} MW · final COD month ${a.finalCodMonth}`,
       },
     ],
   };

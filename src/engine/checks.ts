@@ -1,5 +1,6 @@
 import { CDU_APPROACH_C } from './thermal';
 import {
+  AIR_SUPPORT_RACK_CEILING_KW,
   CAPEX_BENCHMARK_USD_PER_MW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
@@ -25,15 +26,35 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const region = REGIONS[t.region];
   const checks: CheckResult[] = [];
 
+  // Each side is held to its own ceiling. A 230 kW liquid compute rack and a
+  // 15 kW leaf-switch rack in the same row are different tests.
+  const d = results.architecture.deployment;
+  const liquidBreach = d.dlcLoadKw > 0 && d.dlcRackKw > cooling.maxRackDensityKw;
   checks.push({
     id: 'density-vs-cooling',
-    label: 'Rack density within cooling envelope',
-    status: t.rackDensityKw > cooling.maxRackDensityKw ? 'fail' : 'pass',
-    value: `${t.rackDensityKw} / ${cooling.maxRackDensityKw} kW`,
+    label: 'Liquid rack density within cooling envelope',
+    status: d.dlcLoadKw <= 0 ? 'pass' : liquidBreach ? 'fail' : 'pass',
+    value: `${d.dlcRackKw} / ${cooling.maxRackDensityKw} kW`,
     detail:
-      t.rackDensityKw > cooling.maxRackDensityKw
-        ? `${cooling.label} cannot reject ${t.rackDensityKw} kW/rack. Mechanical cost basis invalid.`
-        : `${cooling.label} supports the design density with margin.`,
+      d.dlcLoadKw <= 0
+        ? 'No liquid-cooled load.'
+        : liquidBreach
+          ? `${cooling.label} tops out at ${cooling.maxRackDensityKw} kW/rack.`
+          : `${d.dlcRacks.toLocaleString()} liquid racks at ${d.dlcRackKw} kW.`,
+  });
+
+  const airBreach = d.airLoadKw > 0 && d.airRackKw > AIR_SUPPORT_RACK_CEILING_KW;
+  checks.push({
+    id: 'air-density',
+    label: 'Air rack density within a contained row',
+    status: d.airLoadKw <= 0 ? 'pass' : airBreach ? 'fail' : 'pass',
+    value: `${d.airRackKw} / ${AIR_SUPPORT_RACK_CEILING_KW} kW`,
+    detail:
+      d.airLoadKw <= 0
+        ? 'No air-cooled load.'
+        : airBreach
+          ? `${d.airRackKw} kW cannot be rejected to air in a contained row.`
+          : `${d.airRacks.toLocaleString()} air racks at ${d.airRackKw} kW.`,
   });
 
   checks.push({
@@ -93,19 +114,17 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
 
   // ---------------------------------------------------------- cooling loops
   const thermal = results.architecture.thermal;
-  const hasLiquid = t.liquidHeatFractionPct > 0;
+  const hasLiquid = d.dlcLoadKw > 0;
 
   checks.push({
     id: 'liquid-fraction-vs-topology',
     label: 'Liquid heat capture matches the topology',
     status:
       (hasLiquid && cooling.defaultLiquidFractionPct === 0) ||
-      (!hasLiquid && cooling.defaultLiquidFractionPct > 0)
+      (!hasLiquid && cooling.defaultLiquidFractionPct > 0 && d.totalItKw > 0)
         ? 'fail'
-        : Math.abs(t.liquidHeatFractionPct - cooling.defaultLiquidFractionPct) > 20
-          ? 'warn'
-          : 'pass',
-    value: `${t.liquidHeatFractionPct.toFixed(0)}% liquid vs ${cooling.defaultLiquidFractionPct}% typical`,
+        : 'pass',
+    value: `${d.liquidFractionPct.toFixed(0)}% liquid · ${(d.dlcLoadKw / 1000).toFixed(1)} MW liquid, ${(d.airLoadKw / 1000).toFixed(1)} MW air`,
     detail:
       hasLiquid && cooling.defaultLiquidFractionPct === 0
         ? `${cooling.label} has no liquid loop, so heat cannot be captured to water. Pick a hybrid or liquid topology.`
@@ -164,9 +183,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   });
 
   // The commercial point of a warm loop: free cooling hours and chiller COP.
+  const liquidShare = d.liquidFractionPct / 100;
   const blendedFree =
-    (t.liquidHeatFractionPct / 100) * thermal.liquidFreeCoolingFraction +
-    (1 - t.liquidHeatFractionPct / 100) * thermal.airFreeCoolingFraction;
+    liquidShare * thermal.liquidFreeCoolingFraction +
+    (1 - liquidShare) * thermal.airFreeCoolingFraction;
   checks.push({
     id: 'free-cooling',
     label: 'Loop temperatures buy free cooling',

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Landing } from './components/Landing';
 import { runChecks } from './engine/checks';
 import { blankInputs, isBlank, loopDefaults } from './engine/defaults';
+import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { runModel } from './engine/model';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs } from './engine/types';
@@ -68,6 +69,32 @@ export default function App() {
       ...current,
       technical: { ...current.technical, ...loopDefaults(current.technical.coolingType) },
     }));
+    setSaveNote(null);
+  }, []);
+
+  // Choosing a platform sizes the two totals from its rack power and support
+  // allowance. Everything it writes stays editable afterwards.
+  const changePlatform = useCallback((platformId: string) => {
+    setInputs((current) => {
+      const platform = platformId ? findPlatform(platformId) : undefined;
+      if (!platform) {
+        return { ...current, technical: { ...current.technical, platformId: '' } };
+      }
+      const target =
+        current.technical.dlcLoadKw + current.technical.airLoadKw || platform.rackKw * 8;
+      const sized = sizeFromPlatform(platform, target);
+      return {
+        ...current,
+        technical: {
+          ...current.technical,
+          platformId,
+          dlcLoadKw: Math.round(sized.dlcLoadKw),
+          dlcRackKw: sized.dlcRackKw,
+          airLoadKw: Math.round(sized.airLoadKw),
+          airRackKw: current.technical.airRackKw || 12,
+        },
+      };
+    });
     setSaveNote(null);
   }, []);
 
@@ -188,6 +215,7 @@ export default function App() {
             patch={patch}
             onReseed={() => setInputs((current) => reseedFromReference(current))}
             onSeedLoops={seedLoops}
+            onPlatformChange={changePlatform}
           />
         ) : null}
         {stage === 'cost' && !blank ? (

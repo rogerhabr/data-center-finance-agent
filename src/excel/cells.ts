@@ -12,7 +12,7 @@ export const IN = {
   pue: 'Inputs!$B$7',
   electricalRedundancy: 'Inputs!$B$8',
   mechanicalRedundancy: 'Inputs!$B$9',
-  rackDensityKw: 'Inputs!$B$10',
+  dlcLoadKw: 'Inputs!$B$10',
   coolingType: 'Inputs!$B$11',
   itUtilisationPct: 'Inputs!$B$12',
   phases: 'Inputs!$B$13',
@@ -65,13 +65,15 @@ export const IN = {
 
   // Cooling loops sit in their own block at the end so adding them renumbered
   // nothing above.
-  liquidHeatFractionPct: 'Inputs!$B$67',
+  dlcRackKw: 'Inputs!$B$67',
   tcsSupplyTempC: 'Inputs!$B$68',
   tcsReturnTempC: 'Inputs!$B$69',
   fwsLiquidSupplyTempC: 'Inputs!$B$70',
   fwsLiquidReturnTempC: 'Inputs!$B$71',
   fwsAirSupplyTempC: 'Inputs!$B$72',
   fwsAirReturnTempC: 'Inputs!$B$73',
+  airLoadKw: 'Inputs!$B$74',
+  airRackKw: 'Inputs!$B$75',
 } as const;
 
 export const FMT = {

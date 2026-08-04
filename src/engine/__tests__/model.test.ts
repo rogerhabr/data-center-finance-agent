@@ -257,9 +257,7 @@ describe('architecture', () => {
     const a = results.architecture;
     expect(a.facilityLoadMw).toBeCloseTo(base.technical.itLoadMw * base.technical.pue, 8);
     expect(a.upsCapacityMw).toBeCloseTo(base.technical.itLoadMw * a.electricalRedundancyFactor, 8);
-    expect(a.rackCount).toBe(
-      Math.ceil((base.technical.itLoadMw * 1000) / base.technical.rackDensityKw),
-    );
+    expect(a.rackCount).toBe(a.deployment.dlcRacks + a.deployment.airRacks);
     expect(a.finalCodMonth).toBe(
       base.technical.constructionMonths +
         (base.technical.phases - 1) * base.technical.phaseSpacingMonths,
@@ -496,8 +494,7 @@ describe('empty case', () => {
   });
 
   it('survives a zero rack density typed into a real case', () => {
-    const r = runModel(clone((i) => (i.technical.rackDensityKw = 0)));
-    expect(r.architecture.rackCount).toBe(0);
+    const r = runModel(clone((i) => (i.technical.dlcRackKw = 0)));
     expect(Number.isFinite(r.architecture.powerDensityKwPerSqm)).toBe(true);
   });
 

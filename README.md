@@ -109,7 +109,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 166 tests:
+`npm test` runs 183 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -140,6 +140,26 @@ file system.
 
 React 19 · TypeScript (strict) · Vite 7 · ExcelJS · Vitest. ExcelJS is a lazy chunk, fetched only
 when a workbook is actually requested.
+
+## IT load and rack split
+
+Load is entered as two totals — **DLC racks (kW)** and **air-cooled racks (kW)** — each with its own
+rack density. Critical IT load is their sum, and the liquid share of heat is derived from the split
+rather than typed.
+
+That is the shape an accelerator deployment actually takes: a row of 230 kW NVL-class compute racks
+beside the 12–15 kW network, storage and management racks that serve it. Each side is checked against
+its own ceiling, because a single blended density tests neither.
+
+A **platform picker** sizes both totals from current rack-scale systems — NVIDIA GB200/GB300 NVL72,
+Vera Rubin VR200 (Max Q and Max P), Rubin Ultra, AMD Helios MI455X and MI355X, Google TPU v7 — using
+each platform's rack power, liquid capture share and an air-cooled support allowance. Everything it
+writes stays editable.
+
+`src/engine/platforms.ts` carries a `PLATFORMS_CHECKED_ON` date and a source per row, and the
+[`platform-researcher`](.claude/agents/platform-researcher.md) agent re-sources the table with a
+citation per value. It is told to distinguish operating draw from bus-bar rating, to record vendor
+renames rather than treat them as new products, and to label estimates as estimates.
 
 ## Cooling
 

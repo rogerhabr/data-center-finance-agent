@@ -1,3 +1,4 @@
+import type { DeploymentResult } from './deployment';
 import type { ThermalResult } from './thermal';
 
 /** Input and output contracts for the data center project finance engine. */
@@ -60,23 +61,30 @@ export type CoolingKey =
 export interface TechnicalInputs {
   projectName: string;
   region: RegionKey;
-  /** Critical IT load at full build-out, MW. */
+  /**
+   * Critical IT load at full build-out, MW. Derived from the DLC and air totals
+   * below rather than entered: you specify the kit, the load follows.
+   */
   itLoadMw: number;
+  /** IT load on direct-to-chip liquid racks, kW. */
+  dlcLoadKw: number;
+  /** Density of those liquid racks, kW per rack. */
+  dlcRackKw: number;
+  /** IT load on air-cooled racks: network, storage, management, kW. */
+  airLoadKw: number;
+  /** Density of those air racks, kW per rack. */
+  airRackKw: number;
+  /** Platform the split was sized from, if any. */
+  platformId: string;
   /** Annualised design PUE (facility power / IT power). */
   pue: number;
   /** Redundancy on UPS, generation and electrical distribution. */
   electricalRedundancy: ElectricalRedundancyKey;
   /** Redundancy on chillers, pumps and heat rejection. */
   mechanicalRedundancy: MechanicalRedundancyKey;
-  /** Design rack density, kW per rack. */
-  rackDensityKw: number;
+
   coolingType: CoolingKey;
-  /**
-   * Share of IT heat captured by the liquid loop, %. Cold plates never take all
-   * of it: fans, PSUs, memory and network gear reject to air, so even a fully
-   * liquid-cooled hall runs a parallel air system.
-   */
-  liquidHeatFractionPct: number;
+
   /** TCS supply to the cold plates, degC. */
   tcsSupplyTempC: number;
   /** TCS return from the cold plates, degC. */
@@ -212,6 +220,8 @@ export interface Architecture {
   installedCoolingTons: number;
   /** Loop thermodynamics: flows, chiller COPs, free cooling and implied PUE. */
   thermal: ThermalResult;
+  /** Rack split by cooling method. */
+  deployment: DeploymentResult;
   rackCount: number;
   whiteSpaceSqm: number;
   grossBuildingSqm: number;

@@ -1,6 +1,7 @@
 import { NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { reviewArchitecture } from '../engine/architecture';
 import {
+  AIR_SUPPORT_RACK_CEILING_KW,
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -16,8 +17,8 @@ import type {
   ModelInputs,
   RegionKey,
 } from '../engine/types';
+import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms';
 import { CDU_APPROACH_C } from '../engine/thermal';
-import { num } from '../format';
 import type { Patch } from './types';
 
 interface Props {
@@ -25,6 +26,8 @@ interface Props {
   architecture: Architecture;
   patch: Patch;
   onReseed: () => void;
+  /** Sizes the DLC and air totals from a chosen platform. */
+  onPlatformChange: (platformId: string) => void;
   /** Fills the loop fields with typical values for the chosen topology, on request. */
   onSeedLoops: () => void;
 }
@@ -35,6 +38,7 @@ export function ArchitectureStage({
   patch,
   onReseed,
   onSeedLoops,
+  onPlatformChange,
 }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
@@ -42,6 +46,8 @@ export function ArchitectureStage({
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const thermal = architecture.thermal;
+  const deployment = architecture.deployment;
+  const platform = t.platformId ? findPlatform(t.platformId) : undefined;
   const loopsAreBlank =
     t.tcsSupplyTempC === 0 &&
     t.fwsLiquidSupplyTempC === 0 &&
@@ -74,14 +80,14 @@ export function ArchitectureStage({
           note={`$${region.tariffUsdPerKwh.toFixed(3)}/kWh · index ${region.costIndex.toFixed(2)} · tax ${region.taxRatePct}% · grid ${region.gridIntensityKgPerKwh.toFixed(2)} kg/kWh`}
           onChange={(value) => patch('technical', 'region', value)}
         />
-        <NumberField
-          label="Critical IT load at full build-out"
-          value={t.itLoadMw}
-          unit="MW"
-          step={1}
-          min={1}
-          onChange={(value) => patch('technical', 'itLoadMw', value)}
-        />
+        <div className="engField">
+          <span>Critical IT load</span>
+          <div>
+            <b>{(deployment.totalItKw / 1000).toFixed(2)}</b>
+            <b>MW</b>
+          </div>
+          <span className="fieldNote">DLC + air, below</span>
+        </div>
         <NumberField
           label="Model horizon"
           value={t.horizonYears}
@@ -91,6 +97,73 @@ export function ArchitectureStage({
           max={40}
           onChange={(value) => patch('technical', 'horizonYears', value)}
         />
+      </FormSection>
+
+
+      <FormSection title="IT load by cooling method" className="loopSection">
+        <SelectField<string>
+          label="Size from platform"
+          value={t.platformId}
+          options={[
+            { value: '', label: 'Enter manually' },
+            ...AI_PLATFORMS.map((p) => ({
+              value: p.id,
+              label: `${p.vendor} ${p.label} — ${p.rackKw} kW/rack`,
+            })),
+          ]}
+          note={
+            platform
+              ? `${platform.acceleratorsPerRack} accelerators · ${platform.liquidFractionPct}% to liquid · ${platform.supportKwPerRack} kW support per rack · ${platform.status}`
+              : `Reference checked ${PLATFORMS_CHECKED_ON}`
+          }
+          onChange={(value) => onPlatformChange(value)}
+        />
+        <NumberField
+          label="DLC racks — total load"
+          value={t.dlcLoadKw}
+          unit="kW"
+          step={100}
+          min={0}
+          note={`${(t.dlcLoadKw / 1000).toFixed(2)} MW · ${deployment.dlcRacks.toLocaleString()} racks`}
+          onChange={(value) => patch('technical', 'dlcLoadKw', value)}
+        />
+        <NumberField
+          label="DLC rack density"
+          value={t.dlcRackKw}
+          unit="kW/rack"
+          step={10}
+          min={0}
+          note={`Max ${cooling.maxRackDensityKw} kW for ${cooling.label}`}
+          onChange={(value) => patch('technical', 'dlcRackKw', value)}
+        />
+        <NumberField
+          label="Air-cooled racks — total load"
+          value={t.airLoadKw}
+          unit="kW"
+          step={50}
+          min={0}
+          note={`${(t.airLoadKw / 1000).toFixed(2)} MW · ${deployment.airRacks.toLocaleString()} racks`}
+          onChange={(value) => patch('technical', 'airLoadKw', value)}
+        />
+        <NumberField
+          label="Air rack density"
+          value={t.airRackKw}
+          unit="kW/rack"
+          step={1}
+          min={0}
+          note={`Max ${AIR_SUPPORT_RACK_CEILING_KW} kW in a contained row`}
+          onChange={(value) => patch('technical', 'airRackKw', value)}
+        />
+        <div className="engField loopImplied">
+          <span>Liquid share of heat</span>
+          <div>
+            <b>{deployment.liquidFractionPct.toFixed(0)}%</b>
+          </div>
+          <span className="fieldNote">
+            {deployment.totalRacks.toLocaleString()} racks · avg{' '}
+            {deployment.averageRackKw.toFixed(0)} kW
+          </span>
+        </div>
       </FormSection>
 
       <FormSection title="Electrical and mechanical architecture">
@@ -122,15 +195,6 @@ export function ArchitectureStage({
           onChange={(value) => patch('technical', 'coolingType', value)}
         />
         <NumberField
-          label="Design rack density"
-          value={t.rackDensityKw}
-          unit="kW/rack"
-          step={1}
-          min={1}
-          note={`${num(architecture.rackCount)} racks at this density`}
-          onChange={(value) => patch('technical', 'rackDensityKw', value)}
-        />
-        <NumberField
           label="Design PUE"
           value={t.pue}
           unit="×"
@@ -153,16 +217,6 @@ export function ArchitectureStage({
 
 
       <FormSection title="Cooling loops" className="loopSection">
-        <NumberField
-          label="Heat captured to liquid"
-          value={t.liquidHeatFractionPct}
-          unit="% of IT"
-          step={5}
-          min={0}
-          max={100}
-          note={`${(thermal.liquidHeatKw / 1000).toFixed(1)} MW liquid · ${(thermal.airHeatKw / 1000).toFixed(1)} MW air · typical ${cooling.defaultLiquidFractionPct}%`}
-          onChange={(value) => patch('technical', 'liquidHeatFractionPct', value)}
-        />
         <NumberField
           label="TCS supply to cold plates"
           value={t.tcsSupplyTempC}

@@ -1208,7 +1208,7 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
       fmt: FMT.text,
       note: `${TIER_LABELS[MECHANICAL_REDUNDANCY[t.mechanicalRedundancy].tierLevel]}; installs ${MECHANICAL_REDUNDANCY[t.mechanicalRedundancy].factor.toFixed(2)}x cooling plant`,
     },
-    { row: 10, label: 'Design rack density', value: t.rackDensityKw, unit: 'kW/rack', fmt: FMT.num2 },
+    { row: 10, label: 'DLC racks — total load', value: t.dlcLoadKw, unit: 'kW', fmt: FMT.num },
     {
       row: 11,
       label: 'Cooling topology',
@@ -1280,12 +1280,13 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     { row: 63, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
     {
       row: 67,
-      label: 'Heat captured to liquid',
-      value: t.liquidHeatFractionPct,
-      unit: '% of IT',
-      fmt: FMT.pct1,
-      note: 'Cold plates never take the whole load; fans, PSUs, memory and network reject to air.',
+      label: 'DLC rack density',
+      value: t.dlcRackKw,
+      unit: 'kW/rack',
+      fmt: FMT.num2,
     },
+    { row: 74, label: 'Air racks — total load', value: t.airLoadKw, unit: 'kW', fmt: FMT.num },
+    { row: 75, label: 'Air rack density', value: t.airRackKw, unit: 'kW/rack', fmt: FMT.num2 },
     { row: 68, label: 'TCS supply to cold plates', value: t.tcsSupplyTempC, unit: 'degC', fmt: FMT.num2 },
     { row: 69, label: 'TCS return from cold plates', value: t.tcsReturnTempC, unit: 'degC', fmt: FMT.num2 },
     {

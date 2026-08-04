@@ -64,7 +64,6 @@ function round(value: number): number {
  */
 export function loopDefaults(cooling: CoolingKey): Pick<
   ModelInputs['technical'],
-  | 'liquidHeatFractionPct'
   | 'tcsSupplyTempC'
   | 'tcsReturnTempC'
   | 'fwsLiquidSupplyTempC'
@@ -74,7 +73,6 @@ export function loopDefaults(cooling: CoolingKey): Pick<
 > {
   const c = COOLING[cooling];
   return {
-    liquidHeatFractionPct: c.defaultLiquidFractionPct,
     tcsSupplyTempC: c.typicalTcs[0],
     tcsReturnTempC: c.typicalTcs[1],
     fwsLiquidSupplyTempC: c.typicalFwsLiquid[0],
@@ -94,10 +92,14 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       projectName: 'Unnamed campus',
       region,
       itLoadMw,
+      dlcLoadKw: 0,
+      dlcRackKw: 0,
+      airLoadKw: 0,
+      airRackKw: 0,
+      platformId: '',
       pue: 1.32,
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
-      rackDensityKw: 60,
       coolingType: 'liquid-dlc',
       ...loopDefaults('liquid-dlc'),
       itUtilisationPct: 80,
@@ -171,14 +173,17 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       projectName: '',
       region,
       itLoadMw: 0,
+      dlcLoadKw: 0,
+      dlcRackKw: 0,
+      airLoadKw: 0,
+      airRackKw: 0,
+      platformId: '',
       pue: 0,
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
-      rackDensityKw: 0,
       coolingType: 'air-containment',
       // Loop temperatures start at zero like every other number. Picking a
       // cooling topology seeds them; nothing is assumed before that.
-      liquidHeatFractionPct: 0,
       tcsSupplyTempC: 0,
       tcsReturnTempC: 0,
       fwsLiquidSupplyTempC: 0,

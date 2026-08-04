@@ -462,7 +462,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
   'hybrid-dlc-air': {
     key: 'hybrid-dlc-air',
     label: 'Hybrid — direct-to-chip liquid plus air',
-    maxRackDensityKw: 120,
+    maxRackDensityKw: 150,
     kwPerSqm: 6.5,
     wueLitresPerKwh: 0.25,
     mechanicalCostFactor: 1.28,
@@ -477,7 +477,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
   'liquid-dlc': {
     key: 'liquid-dlc',
     label: 'Direct-to-chip liquid (DLC)',
-    maxRackDensityKw: 130,
+    maxRackDensityKw: 250,
     kwPerSqm: 7.5,
     wueLitresPerKwh: 0.3,
     mechanicalCostFactor: 1.35,
@@ -490,7 +490,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
   immersion: {
     key: 'immersion',
     label: 'Single-phase immersion',
-    maxRackDensityKw: 200,
+    maxRackDensityKw: 300,
     kwPerSqm: 12,
     wueLitresPerKwh: 0.05,
     mechanicalCostFactor: 1.6,
@@ -713,6 +713,12 @@ export function overallTierLevel(
   ) as 1 | 2 | 3 | 4;
 }
 
+
+/**
+ * Ceiling for an air-cooled rack in a contained row. Support racks beside a
+ * liquid POD are ordinary kit and are held to this, not to the liquid ceiling.
+ */
+export const AIR_SUPPORT_RACK_CEILING_KW = 30;
 
 /** Capex benchmark band for a turnkey hyperscale build, USD per MW of IT load. */
 export const CAPEX_BENCHMARK_USD_PER_MW: [number, number] = [7_000_000, 15_000_000];

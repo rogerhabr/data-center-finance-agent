@@ -188,7 +188,16 @@ describe('topology loop defaults', () => {
 describe('loop checks', () => {
   const withLoops = (patch: Partial<ReturnType<typeof defaultInputs>['technical']>) => {
     const i = defaultInputs('dubai');
-    i.technical = { ...i.technical, coolingType: 'hybrid-dlc-air', ...loopDefaults('hybrid-dlc-air'), ...patch };
+    i.technical = {
+      ...i.technical,
+      coolingType: 'hybrid-dlc-air',
+      ...loopDefaults('hybrid-dlc-air'),
+      dlcLoadKw: 7000,
+      dlcRackKw: 140,
+      airLoadKw: 3000,
+      airRackKw: 12,
+      ...patch,
+    };
     return i;
   };
   const check = (id: string, inputs: ReturnType<typeof defaultInputs>) =>
@@ -210,7 +219,8 @@ describe('loop checks', () => {
       ...inputs.technical,
       coolingType: 'air-containment',
       ...loopDefaults('air-containment'),
-      liquidHeatFractionPct: 60,
+      dlcLoadKw: 6000,
+      airLoadKw: 4000,
     };
     expect(check('liquid-fraction-vs-topology', inputs)?.status).toBe('fail');
   });
@@ -243,7 +253,8 @@ describe('loop temperatures belong to the user', () => {
       fwsLiquidReturnTempC: 43,
       fwsAirSupplyTempC: 15,
       fwsAirReturnTempC: 21,
-      liquidHeatFractionPct: 65,
+      dlcLoadKw: 6500,
+      airLoadKw: 3500,
     };
     const before = JSON.stringify(mine.technical);
     runModel(mine);
@@ -255,10 +266,8 @@ describe('loop temperatures belong to the user', () => {
     const hybrid = loopDefaults('hybrid-dlc-air');
     const air = loopDefaults('air-containment');
     expect(hybrid.tcsSupplyTempC).toBeGreaterThan(0);
-    expect(hybrid.liquidHeatFractionPct).toBe(COOLING['hybrid-dlc-air'].defaultLiquidFractionPct);
     // An air hall has no technology loop to seed.
     expect(air.tcsSupplyTempC).toBe(0);
-    expect(air.liquidHeatFractionPct).toBe(0);
     expect(air.fwsAirSupplyTempC).toBeGreaterThan(0);
   });
 
@@ -267,7 +276,8 @@ describe('loop temperatures belong to the user', () => {
     inputs.technical = {
       ...inputs.technical,
       coolingType: 'hybrid-dlc-air',
-      liquidHeatFractionPct: 70,
+      dlcLoadKw: 7000,
+      airLoadKw: 3000,
       tcsSupplyTempC: 45,
       tcsReturnTempC: 60,
       fwsLiquidSupplyTempC: 40,

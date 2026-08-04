@@ -25,8 +25,8 @@ interface Props {
   architecture: Architecture;
   patch: Patch;
   onReseed: () => void;
-  /** Changing topology re-seeds the loop temperatures, which patch cannot do alone. */
-  onCoolingChange: (cooling: CoolingKey) => void;
+  /** Fills the loop fields with typical values for the chosen topology, on request. */
+  onSeedLoops: () => void;
 }
 
 export function ArchitectureStage({
@@ -34,7 +34,7 @@ export function ArchitectureStage({
   architecture,
   patch,
   onReseed,
-  onCoolingChange,
+  onSeedLoops,
 }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
@@ -42,6 +42,10 @@ export function ArchitectureStage({
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const thermal = architecture.thermal;
+  const loopsAreBlank =
+    t.tcsSupplyTempC === 0 &&
+    t.fwsLiquidSupplyTempC === 0 &&
+    t.fwsAirSupplyTempC === 0;
   const review = reviewArchitecture(t, architecture);
 
   return (
@@ -143,7 +147,7 @@ export function ArchitectureStage({
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
           note={`Ceiling ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
-          onChange={(value) => onCoolingChange(value)}
+          onChange={(value) => patch('technical', 'coolingType', value)}
         />
         <NumberField
           label="Design rack density"
@@ -278,6 +282,20 @@ export function ArchitectureStage({
           </span>
         </div>
       </FormSection>
+
+      <div className="actionBar">
+        <div>
+          <span>Loop temperatures are yours — nothing here changes them on its own</span>
+          <b>
+            {loopsAreBlank
+              ? 'Not set'
+              : `${t.tcsSupplyTempC}/${t.tcsReturnTempC} TCS · ${t.fwsLiquidSupplyTempC}/${t.fwsLiquidReturnTempC} FWS liquid · ${t.fwsAirSupplyTempC}/${t.fwsAirReturnTempC} FWS air`}
+          </b>
+        </div>
+        <button type="button" className="outlineButton" onClick={onSeedLoops}>
+          {loopsAreBlank ? 'Fill with' : 'Reset to'} typical values for {cooling.label}
+        </button>
+      </div>
 
       <FormSection title="Delivery programme">
         <NumberField

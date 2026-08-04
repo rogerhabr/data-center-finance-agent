@@ -229,3 +229,57 @@ describe('loop checks', () => {
     expect(parseFloat(warmValue)).toBeGreaterThan(parseFloat(coldValue));
   });
 });
+
+describe('loop temperatures belong to the user', () => {
+  it('changing the cooling topology does not touch the loop fields', () => {
+    // The engine never rewrites inputs; this pins the contract the UI relies on.
+    const mine = defaultInputs('dubai');
+    mine.technical = {
+      ...mine.technical,
+      coolingType: 'hybrid-dlc-air',
+      tcsSupplyTempC: 37,
+      tcsReturnTempC: 47,
+      fwsLiquidSupplyTempC: 33,
+      fwsLiquidReturnTempC: 43,
+      fwsAirSupplyTempC: 15,
+      fwsAirReturnTempC: 21,
+      liquidHeatFractionPct: 65,
+    };
+    const before = JSON.stringify(mine.technical);
+    runModel(mine);
+    runChecks(mine, runModel(mine));
+    expect(JSON.stringify(mine.technical)).toBe(before);
+  });
+
+  it('seeds typical values only when asked, and only for the chosen topology', () => {
+    const hybrid = loopDefaults('hybrid-dlc-air');
+    const air = loopDefaults('air-containment');
+    expect(hybrid.tcsSupplyTempC).toBeGreaterThan(0);
+    expect(hybrid.liquidHeatFractionPct).toBe(COOLING['hybrid-dlc-air'].defaultLiquidFractionPct);
+    // An air hall has no technology loop to seed.
+    expect(air.tcsSupplyTempC).toBe(0);
+    expect(air.liquidHeatFractionPct).toBe(0);
+    expect(air.fwsAirSupplyTempC).toBeGreaterThan(0);
+  });
+
+  it('honours a user loop that differs from every topology default', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical = {
+      ...inputs.technical,
+      coolingType: 'hybrid-dlc-air',
+      liquidHeatFractionPct: 70,
+      tcsSupplyTempC: 45,
+      tcsReturnTempC: 60,
+      fwsLiquidSupplyTempC: 40,
+      fwsLiquidReturnTempC: 55,
+      fwsAirSupplyTempC: 20,
+      fwsAirReturnTempC: 30,
+    };
+    const t = runModel(inputs).architecture.thermal;
+    expect(t.tcs.deltaTempC).toBe(15);
+    expect(t.fwsLiquid.deltaTempC).toBe(15);
+    expect(t.fwsAir.deltaTempC).toBe(10);
+    // A very warm loop in a hot climate still earns free-cooling hours.
+    expect(t.liquidFreeCoolingFraction).toBeGreaterThan(0);
+  });
+});

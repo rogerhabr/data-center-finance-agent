@@ -90,13 +90,13 @@ export default function App() {
     setSaveNote(null);
   }, []);
 
-  // Changing the cooling topology re-seeds the loop temperatures and the liquid
-  // split, because the old ones are usually meaningless for the new topology —
-  // an air hall has no TCS loop at all.
-  const changeCooling = useCallback((cooling: ModelInputs['technical']['coolingType']) => {
+  // Loop temperatures belong to the user. Changing the cooling topology used to
+  // overwrite them, which made them behave like derived values; it no longer
+  // touches them. Seeding typical temperatures is an explicit action instead.
+  const seedLoops = useCallback(() => {
     setInputs((current) => ({
       ...current,
-      technical: { ...current.technical, coolingType: cooling, ...loopDefaults(cooling) },
+      technical: { ...current.technical, ...loopDefaults(current.technical.coolingType) },
     }));
     setSaveNote(null);
   }, []);
@@ -218,7 +218,7 @@ export default function App() {
             architecture={results.architecture}
             patch={patch}
             onReseed={() => setInputs((current) => reseedFromReference(current))}
-            onCoolingChange={changeCooling}
+            onSeedLoops={seedLoops}
           />
         ) : null}
         {stage === 'cost' && !blank ? (

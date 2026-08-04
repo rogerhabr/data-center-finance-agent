@@ -20,20 +20,49 @@ interface Props {
 export interface SensitivityState {
   metric: SensitivityMetric;
   columnAxis: SensitivityAxis;
-  columns: number[];
+  /** `null` means follow the inputs; an array is the user's own ladder. */
+  columns: number[] | null;
   rowAxis: SensitivityAxis;
-  rows: number[];
+  rows: number[] | null;
   target: number;
 }
 
-export function defaultSensitivityState(inputs: ModelInputs): SensitivityState {
+/**
+ * Axes start on `null` rather than a snapshot. The lease-price ladder is a
+ * spread around the entered price, and this state used to be seeded once when
+ * the model was opened — so a case built from an empty model froze eight zeros
+ * into the axis and every cell in the grid read n/a for the rest of the session,
+ * however much was entered afterwards. Holding `null` until the user types their
+ * own ladder means the grid follows the model.
+ */
+export function defaultSensitivityState(_inputs?: ModelInputs): SensitivityState {
   return {
     metric: 'levered-with-tv',
     columnAxis: 'lease-price',
-    columns: defaultColumns(inputs, 'lease-price'),
+    columns: null,
     rowAxis: 'lease-term',
-    rows: defaultColumns(inputs, 'lease-term'),
+    rows: null,
     target: 15,
+  };
+}
+
+/** Resolves the axes against the current inputs, for the grid and the export. */
+export function resolveSensitivity(
+  inputs: ModelInputs,
+  state: SensitivityState,
+): {
+  metric: SensitivityMetric;
+  columnAxis: SensitivityAxis;
+  columns: number[];
+  rowAxis: SensitivityAxis;
+  rows: number[];
+} {
+  return {
+    metric: state.metric,
+    columnAxis: state.columnAxis,
+    columns: state.columns ?? defaultColumns(inputs, state.columnAxis),
+    rowAxis: state.rowAxis,
+    rows: state.rows ?? defaultColumns(inputs, state.rowAxis),
   };
 }
 
@@ -62,20 +91,16 @@ const parseAxis = (text: string): number[] =>
     .filter((value) => Number.isFinite(value));
 
 export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
-  const [columnText, setColumnText] = useState(state.columns.join(', '));
-  const [rowText, setRowText] = useState(state.rows.join(', '));
+  const resolved = resolveSensitivity(inputs, state);
+  // A draft holds only what is being typed. Otherwise the box shows the ladder
+  // the grid actually ran, so an axis on auto visibly follows the inputs and
+  // clearing the box hands it back to auto rather than leaving it stuck.
+  const [columnDraft, setColumnDraft] = useState<string | null>(null);
+  const [rowDraft, setRowDraft] = useState<string | null>(null);
+  const columnText = columnDraft ?? resolved.columns.join(', ');
+  const rowText = rowDraft ?? resolved.rows.join(', ');
 
-  const grid = useMemo(
-    () =>
-      runSensitivity(inputs, {
-        metric: state.metric,
-        columnAxis: state.columnAxis,
-        columns: state.columns,
-        rowAxis: state.rowAxis,
-        rows: state.rows,
-      }),
-    [inputs, state],
-  );
+  const grid = useMemo(() => runSensitivity(inputs, resolved), [inputs, state]);
 
   const isRatio = state.metric === 'min-dscr';
   const format = (value: number | null) =>
@@ -124,15 +149,15 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
           </label>
 
           <label className="engField">
-            <span>Columns vary</span>
+            <span>Across the top →</span>
             <div>
               <select
                 value={state.columnAxis}
                 onChange={(event) => {
-                  const axis = event.target.value as SensitivityAxis;
-                  const next = defaultColumns(inputs, axis);
-                  setColumnText(next.join(', '));
-                  update({ columnAxis: axis, columns: next });
+                  // Changing the axis hands it back to auto; the old ladder
+                  // belonged to a different quantity.
+                  setColumnDraft(null);
+                  update({ columnAxis: event.target.value as SensitivityAxis, columns: null });
                 }}
               >
                 {AXES.map((axis) => (
@@ -145,15 +170,13 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
           </label>
 
           <label className="engField">
-            <span>Rows vary</span>
+            <span>Down the side ↓</span>
             <div>
               <select
                 value={state.rowAxis}
                 onChange={(event) => {
-                  const axis = event.target.value as SensitivityAxis;
-                  const next = defaultColumns(inputs, axis);
-                  setRowText(next.join(', '));
-                  update({ rowAxis: axis, rows: next });
+                  setRowDraft(null);
+                  update({ rowAxis: event.target.value as SensitivityAxis, rows: null });
                 }}
               >
                 {AXES.map((axis) => (
@@ -179,37 +202,49 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
           </label>
 
           <label className="engField axisField">
-            <span>Column values — {AXIS_LABELS[state.columnAxis]}</span>
+            <span>
+              Column headings — one per {AXIS_LABELS[state.columnAxis].toLowerCase()}
+            </span>
             <div>
               <input
                 type="text"
                 value={columnText}
-                onChange={(event) => setColumnText(event.target.value)}
+                onChange={(event) => setColumnDraft(event.target.value)}
                 onBlur={() => {
                   const parsed = parseAxis(columnText);
-                  if (parsed.length) update({ columns: parsed });
-                  else setColumnText(state.columns.join(', '));
+                  update({ columns: parsed.length ? parsed : null });
+                  setColumnDraft(null);
                 }}
               />
             </div>
-            <span className="fieldNote">Comma separated</span>
+            <span className="fieldNote">
+              {resolved.columns.length} columns, comma separated.{' '}
+              {state.columns === null
+                ? 'Following the model — type your own to override.'
+                : 'Your own values. Clear the box to follow the model again.'}
+            </span>
           </label>
 
           <label className="engField axisField">
-            <span>Row values — {AXIS_LABELS[state.rowAxis]}</span>
+            <span>Row headings — one per {AXIS_LABELS[state.rowAxis].toLowerCase()}</span>
             <div>
               <input
                 type="text"
                 value={rowText}
-                onChange={(event) => setRowText(event.target.value)}
+                onChange={(event) => setRowDraft(event.target.value)}
                 onBlur={() => {
                   const parsed = parseAxis(rowText);
-                  if (parsed.length) update({ rows: parsed });
-                  else setRowText(state.rows.join(', '));
+                  update({ rows: parsed.length ? parsed : null });
+                  setRowDraft(null);
                 }}
               />
             </div>
-            <span className="fieldNote">Comma separated</span>
+            <span className="fieldNote">
+              {resolved.rows.length} rows, comma separated.{' '}
+              {state.rows === null
+                ? 'Following the model — type your own to override.'
+                : 'Your own values. Clear the box to follow the model again.'}
+            </span>
           </label>
         </div>
       </section>
@@ -223,7 +258,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
             <thead>
               <tr>
                 <th>
-                  {grid.rowLabel.split(' (')[0]} \ {grid.columnLabel.split(' (')[0]}
+                  {grid.rowLabel.split(' (')[0]} ↓ / {grid.columnLabel.split(' (')[0]} →
                 </th>
                 {grid.columns.map((column) => (
                   <th key={column}>{column}</th>

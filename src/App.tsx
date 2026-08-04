@@ -15,6 +15,7 @@ import { ReviewStage } from './stages/ReviewStage';
 import {
   SensitivityStage,
   defaultSensitivityState,
+  resolveSensitivity,
   type SensitivityState,
 } from './stages/SensitivityStage';
 import type { Patch } from './stages/types';
@@ -269,7 +270,7 @@ export default function App() {
             results={results}
             checks={checks}
             appVersion={APP_VERSION}
-            sensitivity={sensitivity}
+            sensitivity={resolveSensitivity(inputs, sensitivity)}
           />
         ) : null}
 

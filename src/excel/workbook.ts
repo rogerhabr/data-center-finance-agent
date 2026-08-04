@@ -851,6 +851,12 @@ export function buildWorkbook(
     'Cash flows are truncated at the exit year; change the exit year on Inputs and every metric follows.',
   );
   returns.section('EXIT');
+  // The engine clamps the exit year into the modelled horizon, so an exit set
+  // beyond the last period is a hold to the horizon rather than an error. The
+  // cached values written here have to use the same clamped year: reading
+  // periods[exitYear - 1] raw walked off the end of the array and took the whole
+  // export down with "Cannot read properties of undefined".
+  const exitYear = Math.max(0, Math.min(horizon, Math.round(inputs.finance.exitYear)));
   const rowExitYear = returns.scalar('Exit year', 'year', `${IN.exitYear}`, inputs.finance.exitYear, { fmt: FMT.num });
   const rowExitMultiple = returns.scalar('Exit EBITDA multiple', 'x', `${IN.exitEbitdaMultiple}`, inputs.finance.exitEbitdaMultiple, { fmt: FMT.ratio });
   const ebitdaRange = `Cashflow!$C$${rowEbitda}:$${last}$${rowEbitda}`;
@@ -858,7 +864,7 @@ export function buildWorkbook(
     'EBITDA in exit year',
     'USD',
     `IF($C$${rowExitYear}<1,0,INDEX(${ebitdaRange},1,$C$${rowExitYear}))`,
-    inputs.finance.exitYear >= 1 ? P(inputs.finance.exitYear).ebitda : 0,
+    exitYear >= 1 ? P(exitYear).ebitda : 0,
   );
   const rowExitEv = returns.scalar(
     'Exit enterprise value',
@@ -871,7 +877,7 @@ export function buildWorkbook(
     'Debt outstanding at exit',
     'USD',
     `IF($C$${rowExitYear}<1,0,INDEX(Debt!$C$${rowClosing}:$${last}$${rowClosing},1,$C$${rowExitYear}))`,
-    inputs.finance.exitYear >= 1 ? P(inputs.finance.exitYear).debtBalance : 0,
+    exitYear >= 1 ? P(exitYear).debtBalance : 0,
   );
   const rowExitTax = returns.scalar(
     'Tax on exit proceeds',
@@ -895,7 +901,6 @@ export function buildWorkbook(
   );
   returns.blank();
   returns.section('CASH FLOWS TO THE EXIT');
-  const exitYear = Math.max(0, Math.min(horizon, Math.round(inputs.finance.exitYear)));
   const rowProjFlow = returns.series(
     'Project cash flow including exit',
     'USD',

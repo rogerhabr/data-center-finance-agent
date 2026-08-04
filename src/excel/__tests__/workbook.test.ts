@@ -290,3 +290,55 @@ describe('xlsx payload', () => {
     expect(archive.file(`xl/worksheets/sheet${SHEET_NAMES.length + 1}.xml`)).toBeNull();
   });
 });
+
+/**
+ * The engine clamps the exit year into the modelled horizon, so an exit set past
+ * the last period is a hold to the horizon. The workbook read periods[exitYear-1]
+ * unclamped, walked off the end of the array and failed the whole export with
+ * "Cannot read properties of undefined (reading 'ebitda')" — after the user had
+ * already been told the file was being generated.
+ */
+describe('exit year beyond the horizon', () => {
+  const build = (horizonYears: number, exitYear: number) => {
+    const i = {
+      ...inputs,
+      technical: { ...inputs.technical, horizonYears },
+      finance: { ...inputs.finance, exitYear },
+    };
+    const r = runModel(i);
+    return () => buildWorkbook(i, r, runChecks(i, r));
+  };
+
+  it('exports rather than throwing when the exit is past the last period', () => {
+    expect(build(10, 15)).not.toThrow();
+    expect(build(20, 25)).not.toThrow();
+  });
+
+  it('still exports on the boundaries', () => {
+    expect(build(20, 0)).not.toThrow();
+    expect(build(20, 20)).not.toThrow();
+    expect(build(20, 1)).not.toThrow();
+  });
+
+  it('caches the clamped exit EBITDA, matching what the engine used', async () => {
+    const i = {
+      ...inputs,
+      technical: { ...inputs.technical, horizonYears: 10 },
+      finance: { ...inputs.finance, exitYear: 15 },
+    };
+    const r = runModel(i);
+    const wb = buildWorkbook(i, r, runChecks(i, r));
+    const buffer = await wb.xlsx.writeBuffer();
+    const rl = new ExcelJS.Workbook();
+    await rl.xlsx.load(buffer as ArrayBuffer);
+    const sheet = rl.getWorksheet('Returns') as ExcelJS.Worksheet;
+    let found: number | undefined;
+    sheet.eachRow((row) => {
+      if (String(row.getCell(1).value ?? '').trim() === 'EBITDA in exit year') {
+        const cell = row.getCell(3).value as { result?: number } | number | null;
+        found = typeof cell === 'number' ? cell : (cell?.result ?? 0);
+      }
+    });
+    expect(found).toBeCloseTo(r.periods[9].ebitda, 6);
+  });
+});

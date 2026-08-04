@@ -1,4 +1,5 @@
 import { runModel } from './model';
+import { REGIONS } from './reference';
 import type { ModelInputs, ModelResults } from './types';
 
 /**
@@ -208,7 +209,13 @@ export function solveForTarget(
 export function defaultColumns(inputs: ModelInputs, axis: SensitivityAxis): number[] {
   switch (axis) {
     case 'lease-price': {
-      const base = inputs.commercial.priceUsdPerKwMonth;
+      // A spread around the entered price. With no price yet the spread would
+      // collapse to eight zeros and every cell in the grid would read n/a, so
+      // fall back to the market reference for the region — a ladder that says
+      // something is worth more than one that is arithmetically honest and
+      // entirely blank.
+      const entered = inputs.commercial.priceUsdPerKwMonth;
+      const base = entered > 0 ? entered : REGIONS[inputs.technical.region].priceUsdPerKwMonth;
       return [0.85, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3].map(
         (f) => Math.round(base * f * 2) / 2,
       );

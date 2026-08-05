@@ -68,6 +68,7 @@ export function resolveSensitivity(
 
 const AXES: SensitivityAxis[] = [
   'lease-price',
+  'yield-on-cost',
   'lease-term',
   'capex-index',
   'interest-rate',
@@ -163,7 +164,9 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
     const bracket: [number, number] =
       state.columnAxis === 'lease-price'
         ? [1, Math.max(1000, inputs.commercial.priceUsdPerKwMonth * 5)]
-        : state.columnAxis === 'lease-term'
+        : state.columnAxis === 'yield-on-cost'
+          ? [1, 40]
+          : state.columnAxis === 'lease-term'
           ? [1, 40]
           : state.columnAxis === 'interest-rate'
             ? [0.1, 25]

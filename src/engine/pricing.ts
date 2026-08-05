@@ -1,78 +1,61 @@
-import { runModel } from './model';
 import type { ModelInputs } from './types';
 
 /**
  * Yield on cost as an input.
  *
- * A development is normally underwritten the other way round from how a model
- * computes it: the required return is the requirement and the rent is the
- * answer. This solves the contracted rate that makes stabilised EBITDA over
- * total funded cost equal the target.
+ * A development is underwritten from the return, not the rent: the yield is the
+ * commercial term that gets agreed and the rate falls out of the final capex
+ * base. That is also why an open-book, not-to-exceed capex works — the rent
+ * follows whatever the cost lands at.
+ *
+ * YOC is a **revenue** yield: contracted annual rent over total funded cost. It
+ * is not the development yield, which is stabilised EBITDA over the same
+ * denominator and therefore lower by the operating margin. Both are reported;
+ * conflating them overstates the rate needed to hit a quoted yield.
+ *
+ *     annual rent = YOC x total funded cost
+ *     rate        = annual rent / (contracted kW x 12)
  *
  * Total funded cost does not depend on the rate — debt is sized on cost, and
- * interest during construction with it — so EBITDA is linear in price and the
- * solve is a two-point interpolation rather than a search. The result is checked
- * and falls back to bisection if the relationship turns out not to be linear,
- * which it would if a future change made any cost depend on revenue in a way
- * that is not a flat percentage.
+ * interest during construction with it — so this inverts exactly rather than
+ * needing a search.
  */
 
-const TOLERANCE_PCT = 1e-6;
-
-function yieldAt(inputs: ModelInputs, price: number): number {
-  return runModel({
-    ...inputs,
-    commercial: { ...inputs.commercial, pricingMode: 'price', priceUsdPerKwMonth: price },
-  }).developmentYieldPct;
+/** Contracted kW at full build-out, after stabilised occupancy. */
+export function contractedKw(inputs: ModelInputs): number {
+  const itKw = Math.max(0, inputs.technical.dlcLoadKw) + Math.max(0, inputs.technical.airLoadKw);
+  return itKw * (inputs.commercial.targetOccupancyPct / 100);
 }
 
 /**
- * The rate that delivers `targetPct`, or null when no positive rate can — a
- * target below what the cost base allows at any rent has no answer, and saying
- * so beats returning a number that looks like one.
+ * Annual contracted rent at a given rate, before escalation — the numerator of
+ * the yield, matching the first full contracted year.
  */
-export function solvePriceForYield(inputs: ModelInputs, targetPct: number): number | null {
-  if (!(targetPct > 0)) return null;
+export function annualRent(inputs: ModelInputs, rateUsdPerKwMonth: number): number {
+  return contractedKw(inputs) * rateUsdPerKwMonth * 12;
+}
 
-  const y0 = yieldAt(inputs, 0);
-  const y1 = yieldAt(inputs, 100);
-  if (!Number.isFinite(y0) || !Number.isFinite(y1)) return null;
-
-  const slope = (y1 - y0) / 100;
-  if (!(slope > 0)) return null;
-
-  const linear = (targetPct - y0) / slope;
-  if (linear > 0 && Math.abs(yieldAt(inputs, linear) - targetPct) < TOLERANCE_PCT) {
-    return linear;
-  }
-
-  // Fallback: bisect over a bracket wide enough for any plausible rate.
-  let lo = 0;
-  let hi = Math.max(1000, linear * 4 || 1000);
-  if (yieldAt(inputs, hi) < targetPct) return null;
-  for (let i = 0; i < 200; i += 1) {
-    const mid = (lo + hi) / 2;
-    const value = yieldAt(inputs, mid);
-    if (Math.abs(value - targetPct) < TOLERANCE_PCT) return mid;
-    if (value < targetPct) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) / 2;
+/** Revenue yield on cost implied by a rate and a funded cost. */
+export function yieldOnCostPct(
+  inputs: ModelInputs,
+  rateUsdPerKwMonth: number,
+  totalFundedCost: number,
+): number {
+  if (!(totalFundedCost > 0)) return 0;
+  return (annualRent(inputs, rateUsdPerKwMonth) / totalFundedCost) * 100;
 }
 
 /**
- * Normalises inputs so everything downstream sees a plain contracted rate.
- *
- * Resolving once here rather than inside `runModel` matters: the sensitivity
- * grid runs the model per cell, and re-solving a rate in each one would turn a
- * 48-cell grid into thousands of model runs.
+ * The rate that delivers `targetPct` against `totalFundedCost`. Null when there
+ * is no contracted capacity to charge it against — a yield on nothing has no
+ * rate, and saying so beats returning a number that looks like one.
  */
-export function resolvePricing(inputs: ModelInputs): ModelInputs {
-  if (inputs.commercial.pricingMode !== 'yield') return inputs;
-  const solved = solvePriceForYield(inputs, inputs.commercial.targetYieldOnCostPct);
-  if (solved === null) return inputs;
-  return {
-    ...inputs,
-    commercial: { ...inputs.commercial, priceUsdPerKwMonth: Number(solved.toFixed(4)) },
-  };
+export function priceForYieldOnCost(
+  inputs: ModelInputs,
+  targetPct: number,
+  totalFundedCost: number,
+): number | null {
+  const kw = contractedKw(inputs);
+  if (!(kw > 0) || !(totalFundedCost > 0) || !(targetPct > 0)) return null;
+  return ((targetPct / 100) * totalFundedCost) / (kw * 12);
 }

@@ -52,10 +52,11 @@ export function metricValue(results: ModelResults, metric: SensitivityMetric): n
 }
 
 /** Inputs the grid axes can vary. Both axes are chosen by the user. */
-export type SensitivityAxis = 'lease-price' | 'lease-term' | 'capex-index' | 'interest-rate' | 'exit-multiple' | 'gearing';
+export type SensitivityAxis = 'lease-price' | 'yield-on-cost' | 'lease-term' | 'capex-index' | 'interest-rate' | 'exit-multiple' | 'gearing';
 
 export const AXIS_LABELS: Record<SensitivityAxis, string> = {
   'lease-price': 'Lease price ($/kW/month)',
+  'yield-on-cost': 'Yield on cost (%)',
   // Same field as "Lease term" on the Assumptions stage. Two names for one
   // quantity sends people looking for a field that does not exist.
   'lease-term': 'Lease term (years)',
@@ -73,7 +74,17 @@ export function applyAxis(
 ): ModelInputs {
   switch (axis) {
     case 'lease-price':
-      return { ...inputs, commercial: { ...inputs.commercial, priceUsdPerKwMonth: value } };
+      return {
+        ...inputs,
+        commercial: { ...inputs.commercial, pricingMode: 'price', priceUsdPerKwMonth: value },
+      };
+    // Switches the case into yield mode, so the rate re-derives from the capex
+    // base in every cell — which is how the yield is actually negotiated.
+    case 'yield-on-cost':
+      return {
+        ...inputs,
+        commercial: { ...inputs.commercial, pricingMode: 'yield', targetYieldOnCostPct: value },
+      };
     case 'lease-term':
       // The exit cannot outlive the lease, so it moves with the term unless the
       // user has already set an earlier exit. Without this the grid would value
@@ -222,6 +233,8 @@ export function defaultColumns(inputs: ModelInputs, axis: SensitivityAxis): numb
         (f) => Math.round(base * f * 2) / 2,
       );
     }
+    case 'yield-on-cost':
+      return [8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12];
     case 'lease-term':
       return [5, 7, 10, 12, 15, 20];
     case 'capex-index':

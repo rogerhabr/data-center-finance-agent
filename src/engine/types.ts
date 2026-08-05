@@ -328,6 +328,8 @@ export interface ModelResults {
   stabilisedRevenue: number;
   stabilisedEbitda: number;
   stabilisedEbitdaMarginPct: number;
+  /** Contracted annual rent over total funded cost. The quoted yield on cost. */
+  yieldOnCostPct: number;
   /** Stabilised EBITDA over total funded cost. The development yield. */
   developmentYieldPct: number;
   /** Total funded cost over stabilised EBITDA. The build multiple. */

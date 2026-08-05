@@ -7,6 +7,7 @@ import {
   paybackYears,
   straightLineCharge,
 } from './finance';
+import { priceForYieldOnCost, yieldOnCostPct } from './pricing';
 import type {
   CapexBreakdown,
   ModelInputs,
@@ -112,6 +113,16 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const architecture = deriveArchitecture(t, e.gridIntensityKgPerKwh);
   const capex = buildCapex(inputs);
 
+  // Yield on cost is the commercial term that gets agreed; the rate falls out of
+  // the final capex base. Funded cost does not depend on the rate, so this
+  // inverts exactly here rather than needing a solve — and doing it inside the
+  // engine means every sensitivity cell prices itself correctly.
+  const effectivePrice =
+    k.pricingMode === 'yield'
+      ? (priceForYieldOnCost(inputs, k.targetYieldOnCostPct, capex.total) ??
+         k.priceUsdPerKwMonth)
+      : k.priceUsdPerKwMonth;
+
   const horizon = Math.max(1, Math.round(t.horizonYears));
   const mwPerPhase = t.itLoadMw / t.phases;
   const codMonths = Array.from(
@@ -191,7 +202,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       }
       onlineMwMonths += onlineMw;
       contractedMwMonths += contractedMw;
-      coloRevenue += contractedMw * 1000 * k.priceUsdPerKwMonth * escPrice;
+      coloRevenue += contractedMw * 1000 * effectivePrice * escPrice;
       energyMwh += contractedMw * utilisation * t.pue * HOURS_PER_MONTH;
     }
 
@@ -404,7 +415,11 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         .map((p) => p.debtBalance / p.ebitda);
       return levered.length ? Math.max(...levered) : null;
     })(),
-    effectivePriceUsdPerKwMonth: k.priceUsdPerKwMonth,
+    effectivePriceUsdPerKwMonth: effectivePrice,
+    // Revenue yield: contracted annual rent over total funded cost. Distinct
+    // from the development yield below, which is the same denominator against
+    // EBITDA and therefore lower by the operating margin.
+    yieldOnCostPct: yieldOnCostPct(inputs, effectivePrice, capex.total),
     equityPaybackYears: paybackYears(equityFlows),
     equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
     terminalValueEbitda,

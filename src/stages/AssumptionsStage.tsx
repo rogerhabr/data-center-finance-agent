@@ -80,6 +80,22 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             onChange={(value) => patch('commercial', 'nonRecurringRevenueUsd', value)}
           />
           <AssumptionRow
+            label="Reservation revenue"
+            hint="Per year, until final COD"
+            value={k.reservationRevenueUsdPerYear}
+            unit="USD"
+            step={100_000}
+            onChange={(value) => patch('commercial', 'reservationRevenueUsdPerYear', value)}
+          />
+          <AssumptionRow
+            label="Working capital"
+            hint="Only the increase costs cash"
+            value={k.workingCapitalPctOfRevenue}
+            unit="% revenue"
+            step={0.5}
+            onChange={(value) => patch('commercial', 'workingCapitalPctOfRevenue', value)}
+          />
+          <AssumptionRow
             label="Price escalation"
             hint="Annual uplift"
             value={k.priceEscalationPct}
@@ -250,6 +266,30 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             unit="%"
             step={0.05}
             onChange={(value) => patch('finance', 'arrangementFeePct', value)}
+          />
+          <AssumptionRow
+            label="Commitment fee"
+            hint="On the undrawn facility"
+            value={f.commitmentFeePct}
+            unit="%/yr"
+            step={0.1}
+            onChange={(value) => patch('finance', 'commitmentFeePct', value)}
+          />
+          <AssumptionRow
+            label="Refinancing tenor"
+            hint="0 = never refinanced"
+            value={f.refinancingTenorYears}
+            unit="years"
+            step={1}
+            onChange={(value) => patch('finance', 'refinancingTenorYears', value)}
+          />
+          <AssumptionRow
+            label="Refinancing fee"
+            hint="On the balance outstanding"
+            value={f.refinancingFeePct}
+            unit="%"
+            step={0.25}
+            onChange={(value) => patch('finance', 'refinancingFeePct', value)}
           />
           <AssumptionRow
             label="DSCR covenant"

@@ -368,3 +368,41 @@ describe('exit year beyond the horizon', () => {
     expect(found).toBeCloseTo(r.periods[9].ebitda, 6);
   });
 });
+
+/**
+ * Every line added to the engine has to reach the workbook, or a downloaded
+ * model quietly reports a different case than the app displayed. These are the
+ * five lines added after checking the model against a full proposal.
+ */
+describe('new cash lines reach the workbook', () => {
+  it('carries reservation revenue into total revenue', () => {
+    const nrc = rowOf('Revenue', 'Non-recurring revenue');
+    const res = rowOf('Revenue', 'Reservation revenue');
+    const total = rowOf('Revenue', 'Total revenue');
+    const formula = formulaOf('Revenue', `C${total}`);
+    expect(formula).toContain(`C${nrc}`);
+    expect(formula).toContain(`C${res}`);
+  });
+
+  it('deducts the increase in working capital inside CFADS', () => {
+    const nwc = rowOf('Cashflow', 'Increase in working capital');
+    const cfads = rowOf('Cashflow', 'CFADS');
+    expect(formulaOf('Cashflow', `D${cfads}`)).toContain(`D${nwc}`);
+    // Year one has no prior balance to difference against.
+    expect(formulaOf('Cashflow', `C${nwc}`)).not.toContain('-B');
+  });
+
+  it('charges financing fees against equity, not the project', () => {
+    const fees = rowOf('Cashflow', 'Financing fees');
+    const equity = rowOf('Cashflow', 'Equity cash flow');
+    expect(formulaOf('Cashflow', `C${equity}`)).toContain(`C${fees}`);
+    const project = rowOf('Cashflow', 'Project cash flow');
+    expect(formulaOf('Cashflow', `C${project}`)).not.toContain(`C${fees}`);
+  });
+
+  it('exposes the refinancing and commitment terms as inputs', () => {
+    for (const label of ['Commitment fee', 'Refinancing tenor', 'Refinancing fee']) {
+      expect(rowOf('Inputs', label)).toBeGreaterThan(0);
+    }
+  });
+});

@@ -77,6 +77,11 @@ export const IN = {
   targetTierLevel: 'Inputs!$B$76',
   designDryBulbC: 'Inputs!$B$77',
   nonRecurringRevenueUsd: 'Inputs!$B$78',
+  reservationRevenueUsdPerYear: 'Inputs!$B$79',
+  workingCapitalPctOfRevenue: 'Inputs!$B$80',
+  commitmentFeePct: 'Inputs!$B$81',
+  refinancingTenorYears: 'Inputs!$B$82',
+  refinancingFeePct: 'Inputs!$B$83',
 } as const;
 
 export const FMT = {

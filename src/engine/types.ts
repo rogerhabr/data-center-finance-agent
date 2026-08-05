@@ -135,6 +135,12 @@ export interface CostInputs {
   contingencyPct: number;
   /** Regional cost multiplier applied to all direct cost. */
   regionalCostIndex: number;
+  /**
+   * True when the entered cost rates already carry financing costs, as an
+   * open-book capex build-up usually does. The model then stops adding interest
+   * during construction on top, which would otherwise count it twice.
+   */
+  capexIncludesFinancingCosts: boolean;
 }
 
 /**
@@ -156,6 +162,17 @@ export interface CommercialInputs {
    * or mobilisation charges. Entered, never derived.
    */
   nonRecurringRevenueUsd: number;
+  /**
+   * Capacity reservation fee earned each year between financial close and the
+   * final COD, while the tenant holds the capacity but cannot occupy it.
+   */
+  reservationRevenueUsdPerYear: number;
+  /**
+   * Working capital carried as a share of revenue. The model charges the
+   * year-on-year *increase* as a cash outflow below EBITDA — a growing book ties
+   * up cash even when earnings look flat.
+   */
+  workingCapitalPctOfRevenue: number;
   /** Annual contractual escalation, %. */
   priceEscalationPct: number;
   /** Stabilised occupancy of delivered capacity, %. */
@@ -205,8 +222,18 @@ export interface FinanceInputs {
   gearingPct: number;
   interestRatePct: number;
   debtTenorYears: number;
-  /** Arrangement fee on committed debt, %. */
+  /** Arrangement fee on committed debt, %. Capitalised into funded cost. */
   arrangementFeePct: number;
+  /** Commitment fee on the undrawn facility during construction, %/yr. */
+  commitmentFeePct: number;
+  /**
+   * Years between refinancings. A mini-perm is drawn on a short tenor and
+   * refinanced until the amortisation profile runs out; 0 means the facility is
+   * never refinanced and runs to its tenor.
+   */
+  refinancingTenorYears: number;
+  /** Fee on the balance outstanding at each refinancing, %. */
+  refinancingFeePct: number;
   /** Minimum DSCR the lender requires. */
   dscrCovenant: number;
   taxRatePct: number;
@@ -290,6 +317,7 @@ export interface PeriodResult {
   energyMwh: number;
   coloRevenue: number;
   nonRecurringRevenue: number;
+  reservationRevenue: number;
   passThroughRevenue: number;
   revenue: number;
   energyCost: number;
@@ -302,6 +330,10 @@ export interface PeriodResult {
   opexTotal: number;
   ebitda: number;
   ebitdaMarginPct: number;
+  /** Cash absorbed by the year-on-year rise in working capital. */
+  workingCapitalOutflow: number;
+  /** Commitment and refinancing fees paid in cash this year. */
+  financingFees: number;
   depreciation: number;
   debtDrawn: number;
   debtBalance: number;
@@ -330,6 +362,8 @@ export interface ModelResults {
   stabilisedEbitdaMarginPct: number;
   /** Contracted annual rent over total funded cost. The quoted yield on cost. */
   yieldOnCostPct: number;
+  /** First-year contracted EBITDA over total funded cost, on the same basis as the yield on cost. */
+  developmentYieldFirstYearPct: number;
   /** Stabilised EBITDA over total funded cost. The development yield. */
   developmentYieldPct: number;
   /** Total funded cost over stabilised EBITDA. The build multiple. */

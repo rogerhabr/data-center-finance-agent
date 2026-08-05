@@ -132,6 +132,24 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           note={`Reference ${basis.regionalCostIndex.toFixed(2)}`}
           onChange={(value) => patch('cost', 'regionalCostIndex', value)}
         />
+        <label className="engField">
+          <span>Rates already include financing costs</span>
+          <div>
+            <select
+              value={c.capexIncludesFinancingCosts ? 'yes' : 'no'}
+              onChange={(event) =>
+                patch('cost', 'capexIncludesFinancingCosts', event.target.value === 'yes')
+              }
+            >
+              <option value="no">No — add interest during construction</option>
+              <option value="yes">Yes — already in the rates above</option>
+            </select>
+          </div>
+          <span className="fieldNote">
+            An open-book build-up usually carries financing costs in its soft costs. Adding
+            interest during construction on top of that counts it twice.
+          </span>
+        </label>
       </FormSection>
 
       <section className="formSection">

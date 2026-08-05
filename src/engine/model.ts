@@ -52,12 +52,16 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
   const feeRate = f.arrangementFeePct / 100;
 
   let total = baseCost;
+  // An open-book capex build-up usually already carries financing costs inside
+  // its soft costs. Adding interest during construction on top of that counts it
+  // twice, so the flag suppresses it rather than leaving the user to net it off.
+  const idcRate = c.capexIncludesFinancingCosts ? 0 : rate;
   let idc = 0;
   let fee = 0;
   for (let i = 0; i < 25; i += 1) {
     const debt = gearing * total;
     fee = debt * feeRate;
-    idc = debt * rate * avgOutstandingYears;
+    idc = debt * idcRate * avgOutstandingYears;
     const next = baseCost + idc + fee;
     if (Math.abs(next - total) < 1) {
       total = next;
@@ -175,6 +179,10 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   let debtBalance = 0;
   let lossCarryForward = 0;
   let repaymentYearsLeft = f.debtTenorYears;
+  // Working capital is carried, not charged: only the year-on-year change moves
+  // cash, so the prior balance has to be remembered across periods.
+  let previousWorkingCapital = 0;
+  const refiTenor = Math.max(0, Math.round(f.refinancingTenorYears));
   let debtFunded = 0;
   let equityFunded = 0;
 
@@ -215,7 +223,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const passThroughRevenue = energyCost * (k.powerPassThroughPct / 100);
     // Recognised once, in the year the last phase reaches commercial operation.
     const nonRecurringRevenue = year === codYear ? Math.max(0, k.nonRecurringRevenueUsd) : 0;
-    const revenue = coloRevenue + nonRecurringRevenue + passThroughRevenue;
+    // Capacity held but not yet occupied still earns. Runs from year one until
+    // the last phase reaches commercial operation.
+    const reservationRevenue =
+      year < codYear ? Math.max(0, k.reservationRevenueUsdPerYear) : 0;
+    const revenue =
+      coloRevenue + nonRecurringRevenue + reservationRevenue + passThroughRevenue;
 
     const fixedOpex = o.fixedOpexUsdPerMwYear * onlineMw * escOpex;
     const maintenance = cumulativeCapex * (o.maintenancePctOfCapex / 100);
@@ -241,13 +254,30 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     let interest = 0;
     let principal = 0;
     let debtService = 0;
+    let refinancingFee = 0;
     if (year > codYear && debtBalance > 0.01 && repaymentYearsLeft > 0) {
       interest = debtBalance * rate;
       principal = Math.min(debtBalance, scheduledPrincipal);
       debtService = interest + principal;
       debtBalance -= principal;
       repaymentYearsLeft -= 1;
+
+      // A mini-perm is drawn short and refinanced until the amortisation profile
+      // runs out. The balance carries over untouched; what the refinancing costs
+      // is the fee on what is still outstanding.
+      if (refiTenor > 0 && debtBalance > 0.01) {
+        const yearsRepaid = f.debtTenorYears - repaymentYearsLeft;
+        if (yearsRepaid > 0 && yearsRepaid % refiTenor === 0) {
+          refinancingFee = debtBalance * (f.refinancingFeePct / 100);
+        }
+      }
     }
+
+    // Commitment fee accrues on the undrawn balance of the facility while the
+    // build is still drawing it down.
+    const undrawn = Math.max(0, debtFacility - debtFunded);
+    const commitmentFee = year <= codYear ? undrawn * (f.commitmentFeePct / 100) : 0;
+    const financingFees = commitmentFee + refinancingFee;
 
     const ebt = ebitda - depreciation - interest;
     let taxable = ebt;
@@ -261,8 +291,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     }
     const tax = taxable * (f.taxRatePct / 100);
 
+    const workingCapital = revenue * (k.workingCapitalPctOfRevenue / 100);
+    const workingCapitalOutflow = workingCapital - previousWorkingCapital;
+    previousWorkingCapital = workingCapital;
+
     const sustainingCapex = revenue * (o.sustainingCapexPctOfRevenue / 100);
-    const cfads = ebitda - tax - sustainingCapex;
+    const cfads = ebitda - tax - sustainingCapex - workingCapitalOutflow;
     const dscr = debtService > 0 ? cfads / debtService : null;
 
     const equityInjection = capexThisYear - debtDrawn;
@@ -280,6 +314,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       energyMwh,
       coloRevenue,
       nonRecurringRevenue,
+      reservationRevenue,
       passThroughRevenue,
       revenue,
       energyCost,
@@ -291,6 +326,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       sga,
       opexTotal,
       ebitda,
+      workingCapitalOutflow,
+      financingFees,
       ebitdaMarginPct: revenue > 0 ? (ebitda / revenue) * 100 : 0,
       depreciation,
       debtDrawn,
@@ -306,8 +343,10 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       equityInjection,
       // Phases delivered before the final COD generate cash while later phases
       // are still under construction, so operating cash counts in every year.
-      equityCashFlow: -equityInjection + cfads - debtService,
-      projectCashFlow: -capexThisYear + ebitda - unleveredTax - sustainingCapex,
+      // Financing fees are a levered cost: they hit equity, not the project.
+      equityCashFlow: -equityInjection + cfads - debtService - financingFees,
+      projectCashFlow:
+        -capexThisYear + ebitda - unleveredTax - sustainingCapex - workingCapitalOutflow,
     });
   }
 
@@ -420,6 +459,16 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     // from the development yield below, which is the same denominator against
     // EBITDA and therefore lower by the operating margin.
     yieldOnCostPct: yieldOnCostPct(inputs, effectivePrice, capex.total),
+    // The same year and the same denominator as the yield on cost, so the two
+    // are directly comparable. The stabilised figure below is a later year and
+    // carries escalation, which is why it reads higher.
+    developmentYieldFirstYearPct: (() => {
+      const first = periods.find((p) => p.year > codYear && p.coloRevenue > 0);
+      if (!first || capex.total <= 0) return 0;
+      const deEscalated =
+        first.ebitda / Math.pow(1 + k.priceEscalationPct / 100, Math.max(0, first.year - 1));
+      return (deEscalated / capex.total) * 100;
+    })(),
     equityPaybackYears: paybackYears(equityFlows),
     equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
     terminalValueEbitda,

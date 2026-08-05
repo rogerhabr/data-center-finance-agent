@@ -407,6 +407,12 @@ export function buildWorkbook(
     (y) => `IF(${y}=${codYearForNrc},${IN.nonRecurringRevenueUsd},0)`,
     (y) => P(y).nonRecurringRevenue,
   );
+  const rowReservation = revenue.series(
+    'Reservation revenue',
+    'USD',
+    (y) => `IF(${y}<${codYearForNrc},${IN.reservationRevenueUsdPerYear},0)`,
+    (y) => P(y).reservationRevenue,
+  );
   const rowRechargeRev = revenue.series(
     'Power recharge revenue',
     'USD',
@@ -416,7 +422,8 @@ export function buildWorkbook(
   const rowRevenue = revenue.series(
     'Total revenue',
     'USD',
-    (y) => `${yearCol(y)}${rowColo}+${yearCol(y)}${rowNrc}+${yearCol(y)}${rowRechargeRev}`,
+    (y) =>
+      `${yearCol(y)}${rowColo}+${yearCol(y)}${rowNrc}+${yearCol(y)}${rowReservation}+${yearCol(y)}${rowRechargeRev}`,
     (y) => P(y).revenue,
     { total: true },
   );
@@ -809,12 +816,28 @@ export function buildWorkbook(
     (y) => `${yearCol(y)}${rowCfRevenue}*${pct(IN.sustainingCapexPctOfRevenue)}`,
     (y) => P(y).sustainingCapex,
   );
+  const rowNwc = cash.series(
+    'Increase in working capital',
+    'USD',
+    (y) =>
+      y === 1
+        ? `${yearCol(y)}${rowCfRevenue}*${pct(IN.workingCapitalPctOfRevenue)}`
+        : `(${yearCol(y)}${rowCfRevenue}-${yearCol(y - 1)}${rowCfRevenue})*${pct(IN.workingCapitalPctOfRevenue)}`,
+    (y) => P(y).workingCapitalOutflow,
+  );
   const rowCfads = cash.series(
     'CFADS',
     'USD',
-    (y) => `${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowTax}-${yearCol(y)}${rowSustaining}`,
+    (y) =>
+      `${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowTax}-${yearCol(y)}${rowSustaining}-${yearCol(y)}${rowNwc}`,
     (y) => P(y).cfads,
     { total: true },
+  );
+  const rowFees = cash.series(
+    'Financing fees',
+    'USD',
+    null,
+    (y) => P(y).financingFees,
   );
   const rowCfService = cash.series('Debt service', 'USD', (y) => `Debt!${yearCol(y)}${rowDebtService}`, (y) => P(y).debtService);
   const rowDscr = cash.series(
@@ -836,7 +859,7 @@ export function buildWorkbook(
     'Equity cash flow',
     'USD',
     (y) =>
-      `-${yearCol(y)}${rowEquityIn}+${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}`,
+      `-${yearCol(y)}${rowEquityIn}+${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}-${yearCol(y)}${rowFees}`,
     (y) => P(y).equityCashFlow,
     { total: true },
   );
@@ -1332,6 +1355,25 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
       fmt: FMT.usd,
       note: 'One-off charge recognised in the final COD year. Entered, never derived.',
     },
+    {
+      row: 79,
+      label: 'Reservation revenue',
+      value: inputs.commercial.reservationRevenueUsdPerYear,
+      unit: 'USD/yr',
+      fmt: FMT.usd,
+      note: 'Earned each year until the final COD, while capacity is held but not occupied.',
+    },
+    {
+      row: 80,
+      label: 'Working capital',
+      value: inputs.commercial.workingCapitalPctOfRevenue,
+      unit: '% revenue',
+      fmt: FMT.pct1,
+      note: 'Carried as a share of revenue. Only the year-on-year increase costs cash.',
+    },
+    { row: 81, label: 'Commitment fee', value: inputs.finance.commitmentFeePct, unit: '%/yr undrawn', fmt: FMT.pct2 },
+    { row: 82, label: 'Refinancing tenor', value: inputs.finance.refinancingTenorYears, unit: 'years', fmt: FMT.num, note: '0 means the facility is never refinanced.' },
+    { row: 83, label: 'Refinancing fee', value: inputs.finance.refinancingFeePct, unit: '% of balance', fmt: FMT.pct2 },
     { row: 68, label: 'TCS supply to cold plates', value: t.tcsSupplyTempC, unit: 'degC', fmt: FMT.num2 },
     { row: 69, label: 'TCS return from cold plates', value: t.tcsReturnTempC, unit: 'degC', fmt: FMT.num2 },
     {

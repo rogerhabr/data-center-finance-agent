@@ -3,17 +3,19 @@ import { derivedCostBasis } from '../engine/defaults';
 import { CAPEX_BENCHMARK_USD_PER_MW } from '../engine/reference';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { num, usd, usdExact } from '../format';
+import { adviceFor, type Advice } from '../engine/advice';
 import type { Patch } from './types';
 
 interface Props {
   inputs: ModelInputs;
   results: ModelResults;
   patch: Patch;
+  advice: Advice[];
 }
 
 const line = (label: string, value: number, perMw: number) => ({ label, value, perMw });
 
-export function CostBasisStage({ inputs, results, patch }: Props) {
+export function CostBasisStage({ inputs, results, patch , advice }: Props) {
   const c = inputs.cost;
   const mw = inputs.technical.itLoadMw;
   const capex = results.capex;
@@ -69,7 +71,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="USD/MW"
           step={50_000}
           note={delta(c.shellUsdPerMw, basis.shellUsdPerMw)}
-          onChange={(value) => patch('cost', 'shellUsdPerMw', value)}
+          advice={adviceFor(advice, 'cost', 'shellUsdPerMw')}
+            onChange={(value) => patch('cost', 'shellUsdPerMw', value)}
         />
         <NumberField
           label="Electrical plant"
@@ -77,7 +80,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="USD/MW"
           step={50_000}
           note={delta(c.electricalUsdPerMw, basis.electricalUsdPerMw)}
-          onChange={(value) => patch('cost', 'electricalUsdPerMw', value)}
+          advice={adviceFor(advice, 'cost', 'electricalUsdPerMw')}
+            onChange={(value) => patch('cost', 'electricalUsdPerMw', value)}
         />
         <NumberField
           label="Mechanical plant"
@@ -85,7 +89,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="USD/MW"
           step={50_000}
           note={delta(c.mechanicalUsdPerMw, basis.mechanicalUsdPerMw)}
-          onChange={(value) => patch('cost', 'mechanicalUsdPerMw', value)}
+          advice={adviceFor(advice, 'cost', 'mechanicalUsdPerMw')}
+            onChange={(value) => patch('cost', 'mechanicalUsdPerMw', value)}
         />
         <NumberField
           label="Fit-out and commissioning"
@@ -93,7 +98,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="USD/MW"
           step={25_000}
           note={delta(c.fitOutUsdPerMw, basis.fitOutUsdPerMw)}
-          onChange={(value) => patch('cost', 'fitOutUsdPerMw', value)}
+          advice={adviceFor(advice, 'cost', 'fitOutUsdPerMw')}
+            onChange={(value) => patch('cost', 'fitOutUsdPerMw', value)}
         />
       </FormSection>
 
@@ -104,7 +110,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="% of direct"
           step={0.5}
           min={0}
-          onChange={(value) => patch('cost', 'softCostPct', value)}
+          advice={adviceFor(advice, 'cost', 'softCostPct')}
+            onChange={(value) => patch('cost', 'softCostPct', value)}
         />
         <NumberField
           label="Contingency"
@@ -112,7 +119,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           unit="% of direct + soft"
           step={0.5}
           min={0}
-          onChange={(value) => patch('cost', 'contingencyPct', value)}
+          advice={adviceFor(advice, 'cost', 'contingencyPct')}
+            onChange={(value) => patch('cost', 'contingencyPct', value)}
         />
         <NumberField
           label="Land"
@@ -130,7 +138,8 @@ export function CostBasisStage({ inputs, results, patch }: Props) {
           step={0.01}
           min={0.1}
           note={`Reference ${basis.regionalCostIndex.toFixed(2)}`}
-          onChange={(value) => patch('cost', 'regionalCostIndex', value)}
+          advice={adviceFor(advice, 'cost', 'regionalCostIndex')}
+            onChange={(value) => patch('cost', 'regionalCostIndex', value)}
         />
         <label className="engField">
           <span>Rates already include financing costs</span>

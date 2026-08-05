@@ -1,4 +1,5 @@
 import { checkSummary } from '../engine/checks';
+import { EquityWaterfall } from '../components/EquityWaterfall';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
 import { num, pct, ratio, usd, years } from '../format';
 
@@ -169,6 +170,12 @@ export function ReviewStage({ inputs, results, checks }: Props) {
           <b>{results.periods.length}</b>
         </div>
       </div>
+
+      <EquityWaterfall
+        periods={results.periods}
+        exitEquityValue={results.exitEquityValue}
+        exitYear={inputs.finance.exitYear}
+      />
     </>
   );
 }

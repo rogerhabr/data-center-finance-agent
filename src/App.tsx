@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } fr
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
+import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { blankInputs, isBlank, loopDefaults, withDerivedLoad } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
@@ -136,6 +137,13 @@ export default function App() {
 
   const results = useMemo(() => runModel(inputs), [inputs]);
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
+  // Input-level advice, recomputed with the inputs. Never blocks: it flags the
+  // value and offers one, and overriding it is a design decision.
+  const advice = useMemo(() => adviseInputs(inputs), [inputs]);
+  // Only what belongs to the stage in front of the user. A flag on Assumptions
+  // is not a reason to stop someone leaving Architecture.
+  const stageAdvice = advice.filter((a) => SECTION_STAGE[a.section] === stage);
+  const blocking = stageAdvice.filter((a) => a.level === 'stop');
 
   const startNew = () => {
     const fresh = blankInputs();
@@ -278,13 +286,14 @@ export default function App() {
             onSeedLoops={seedLoops}
             onPlatformChange={changePlatform}
             onTargetTierChange={changeTargetTier}
+            advice={advice}
           />
         ) : null}
         {stage === 'cost' && !blank ? (
-          <CostBasisStage inputs={inputs} results={results} patch={patch} />
+          <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} />
         ) : null}
         {stage === 'assumptions' && !blank ? (
-          <AssumptionsStage inputs={inputs} results={results} patch={patch} />
+          <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} />
         ) : null}
         {stage === 'sensitivity' && !blank ? (
           <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
@@ -319,6 +328,44 @@ export default function App() {
         </section>
         {saveNote ? <p className="saveNote">{saveNote}</p> : null}
 
+        {stageAdvice.length ? (
+          <div className={blocking.length ? 'adviceGate is-stop' : 'adviceGate is-check'}>
+            <b>
+              {blocking.length
+                ? `${blocking.length} input${blocking.length > 1 ? 's' : ''} on this stage will produce no usable output`
+                : `${stageAdvice.length} input${stageAdvice.length > 1 ? 's' : ''} worth checking before you move on`}
+            </b>
+            <ul>
+              {stageAdvice.map((a) => (
+                <li key={`${a.section}.${a.key}`}>
+                  <span>
+                    <i>{a.label}</i> {a.message}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => patch(a.section, a.key as never, a.recommended as never)}
+                  >
+                    Use {a.recommended.toLocaleString('en-US')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {/* Applying every recommendation at once is a convenience, not a
+                default — nothing here changes unless it is asked for. */}
+            <button
+              type="button"
+              className="adviceApplyAll"
+              onClick={() =>
+                stageAdvice.forEach((a) =>
+                  patch(a.section, a.key as never, a.recommended as never),
+                )
+              }
+            >
+              Apply all {stageAdvice.length}
+            </button>
+          </div>
+        ) : null}
+
         <div className="bottomBack">
           <button
             type="button"
@@ -330,7 +377,9 @@ export default function App() {
           </button>{' '}
           <button
             type="button"
-            className="actionPrimary"
+            className={
+              blocking.length ? 'actionPrimary has-blocking' : 'actionPrimary'
+            }
             disabled={stageIndex === STAGES.length - 1}
             onClick={() => setStage(STAGES[Math.min(STAGES.length - 1, stageIndex + 1)].key)}
           >

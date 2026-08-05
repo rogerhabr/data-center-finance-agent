@@ -1,5 +1,30 @@
 import type { ReactNode } from 'react';
 import { readNumberInput } from './numberInput';
+import type { Advice } from '../engine/advice';
+
+/**
+ * A flag attached to a field, with the value it suggests. Advice never blocks
+ * and never rewrites anything on its own — the recommendation is one click away
+ * and ignoring it is a design decision, not an error.
+ */
+export function AdviceBubble({ advice, onApply }: { advice: Advice; onApply: () => void }) {
+  return (
+    <span className={`adviceBubble is-${advice.level}`} role="note">
+      <b>{advice.level === 'stop' ? 'Needs a value' : 'Worth checking'}</b>
+      {advice.message}
+      <button type="button" onClick={onApply}>
+        Use {formatRecommended(advice.recommended)}
+      </button>
+      <small>{advice.basis}</small>
+    </span>
+  );
+}
+
+function formatRecommended(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 2)}M`;
+  if (value >= 1000) return value.toLocaleString('en-US');
+  return String(value);
+}
 
 interface NumberFieldProps {
   label: string;
@@ -9,6 +34,8 @@ interface NumberFieldProps {
   min?: number;
   max?: number;
   note?: ReactNode;
+  advice?: Advice;
+  onApplyAdvice?: (value: number) => void;
   onChange: (value: number) => void;
 }
 
@@ -20,10 +47,12 @@ export function NumberField({
   min,
   max,
   note,
+  advice,
+  onApplyAdvice,
   onChange,
 }: NumberFieldProps) {
   return (
-    <label className="engField">
+    <label className={advice ? `engField has-advice is-${advice.level}` : 'engField'}>
       <span>{label}</span>
       <div>
         <input
@@ -42,6 +71,12 @@ export function NumberField({
         />
         {unit ? <b>{unit}</b> : null}
       </div>
+      {advice ? (
+        <AdviceBubble
+          advice={advice}
+          onApply={() => (onApplyAdvice ?? onChange)(advice.recommended)}
+        />
+      ) : null}
       {note ? <span className="fieldNote">{note}</span> : null}
     </label>
   );
@@ -117,6 +152,7 @@ interface AssumptionRowProps {
   value: number;
   unit: string;
   step?: number;
+  advice?: Advice;
   onChange: (value: number) => void;
 }
 
@@ -126,10 +162,11 @@ export function AssumptionRow({
   value,
   unit,
   step = 0.1,
+  advice,
   onChange,
 }: AssumptionRowProps) {
   return (
-    <div className="assumptionRow">
+    <div className={advice ? `assumptionRow has-advice is-${advice.level}` : 'assumptionRow'}>
       <span>
         <b>{label}</b>
         <small>{hint}</small>
@@ -142,6 +179,9 @@ export function AssumptionRow({
         onChange={(event) => onChange(readNumberInput(event.target))}
       />
       <em>{unit}</em>
+      {advice ? (
+        <AdviceBubble advice={advice} onApply={() => onChange(advice.recommended)} />
+      ) : null}
     </div>
   );
 }

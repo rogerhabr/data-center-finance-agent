@@ -1,0 +1,302 @@
+import { COOLING, REGIONS } from './reference';
+import type { ModelInputs } from './types';
+
+/**
+ * Input-level advice. Every rule here exists because a value in that state
+ * produces an output that is either impossible or silently misleading — a
+ * stabilised occupancy of zero makes every return n/a however good the price,
+ * and a soft cost of 1,500,000 produces an arithmetically perfect answer that is
+ * wrong by five orders of magnitude.
+ *
+ * Nothing here blocks. `stop` means the model cannot produce a meaningful answer
+ * until it is dealt with; `check` means the value is legal but sits outside what
+ * the market normally shows. Both carry a recommended value the user can take in
+ * one click or ignore entirely — an override is a design decision, not an error.
+ */
+
+export type AdviceLevel = 'stop' | 'check';
+export type AdviceSection = keyof ModelInputs;
+
+export interface Advice {
+  section: AdviceSection;
+  key: string;
+  /** Field label as it appears on screen. */
+  label: string;
+  level: AdviceLevel;
+  /** One line: what is wrong and what it does to the output. */
+  message: string;
+  recommended: number;
+  /** Where the recommendation comes from. */
+  basis: string;
+}
+
+/** Advice attached to one field, or nothing. */
+export function adviceFor(
+  list: Advice[],
+  section: AdviceSection,
+  key: string,
+): Advice | undefined {
+  return list.find((a) => a.section === section && a.key === key);
+}
+
+export function adviseInputs(inputs: ModelInputs): Advice[] {
+  const { technical: t, cost: c, commercial: k, energy: e, opex: o, finance: f } = inputs;
+  const region = REGIONS[t.region];
+  const cooling = COOLING[t.coolingType];
+  const out: Advice[] = [];
+  const add = (a: Advice) => out.push(a);
+
+  // ------------------------------------------------------------- architecture
+  const totalKw = t.dlcLoadKw + t.airLoadKw;
+  if (totalKw <= 0) {
+    add({
+      section: 'technical', key: 'dlcLoadKw', label: 'DLC racks — total load', level: 'stop',
+      message: 'With no IT load the model has nothing to size, cost or earn from. Loads are in kW: a 10 MW hall is 9,000 here and 1,000 on the air side.',
+      recommended: 9_000, basis: 'a 10 MW pilot split 90/10 liquid to air',
+    });
+  }
+  if (t.dlcLoadKw > 0 && t.dlcRackKw <= 0) {
+    add({
+      section: 'technical', key: 'dlcRackKw', label: 'DLC rack density', level: 'stop',
+      message: 'Without a rack density the liquid load cannot be turned into a rack count or a white-space area.',
+      recommended: 140, basis: 'AMD Helios MI455X / NVIDIA GB300 class',
+    });
+  }
+  if (t.dlcRackKw > cooling.maxRackDensityKw) {
+    add({
+      section: 'technical', key: 'dlcRackKw', label: 'DLC rack density', level: 'check',
+      message: `${cooling.label} tops out around ${cooling.maxRackDensityKw} kW per rack; above that the heat cannot be captured to water.`,
+      recommended: cooling.maxRackDensityKw, basis: `${cooling.label} envelope`,
+    });
+  }
+  if (t.airLoadKw > 0 && t.airRackKw <= 0) {
+    add({
+      section: 'technical', key: 'airRackKw', label: 'Air rack density', level: 'stop',
+      message: 'Air racks need a density before they can be counted.',
+      recommended: 12, basis: 'typical network, storage and management racks',
+    });
+  }
+  if (t.horizonYears <= 0) {
+    add({
+      section: 'technical', key: 'horizonYears', label: 'Model horizon', level: 'stop',
+      message: 'A horizon of zero means there are no periods to model, so every schedule and every return is empty.',
+      recommended: 20, basis: 'standard hold period for a stabilised colocation asset',
+    });
+  } else if (t.horizonYears < 5 || t.horizonYears > 40) {
+    add({
+      section: 'technical', key: 'horizonYears', label: 'Model horizon', level: 'check',
+      message: 'Horizons under 5 or over 40 years rarely reflect how these assets are held, and short ones cut off the stabilised period entirely.',
+      recommended: 20, basis: 'standard hold period',
+    });
+  }
+  if (t.constructionMonths <= 0) {
+    add({
+      section: 'technical', key: 'constructionMonths', label: 'Construction duration per phase', level: 'stop',
+      message: 'With zero construction duration no capex is drawn, so there is no debt, no equity and no return.',
+      recommended: 24, basis: 'typical notice-to-proceed to COD for one phase',
+    });
+  } else if (t.constructionMonths < 9 || t.constructionMonths > 48) {
+    add({
+      section: 'technical', key: 'constructionMonths', label: 'Construction duration per phase', level: 'check',
+      message: 'Under 9 months is faster than a hyperscale shell normally builds; over 48 pushes interest during construction well above market.',
+      recommended: 24, basis: 'typical single-phase programme',
+    });
+  }
+  if (t.phases <= 0) {
+    add({
+      section: 'technical', key: 'phases', label: 'Delivery phases', level: 'stop',
+      message: 'The build must have at least one phase.',
+      recommended: 1, basis: 'single-phase delivery',
+    });
+  }
+  if (t.pue <= 0) {
+    add({
+      section: 'technical', key: 'pue', label: 'Design PUE', level: 'stop',
+      message: 'PUE of zero means the facility draws no power at all, so energy cost and carbon are both zero.',
+      recommended: Number(((region.puePlausible[0] + region.puePlausible[1]) / 2).toFixed(2)),
+      basis: `${region.label} observed band`,
+    });
+  } else if (t.pue < cooling.pueFloor) {
+    add({
+      section: 'technical', key: 'pue', label: 'Design PUE', level: 'check',
+      message: `Below the physical floor of ${cooling.pueFloor.toFixed(2)} for ${cooling.label}; energy cost is understated.`,
+      recommended: cooling.pueFloor, basis: `${cooling.label} floor`,
+    });
+  } else if (t.pue > region.puePlausible[1]) {
+    add({
+      section: 'technical', key: 'pue', label: 'Design PUE', level: 'check',
+      message: `Above the band observed in ${region.label}; the energy line will read as a downside case rather than a base case.`,
+      recommended: region.puePlausible[1], basis: `${region.label} upper bound`,
+    });
+  }
+  if (t.itUtilisationPct <= 0) {
+    add({
+      section: 'technical', key: 'itUtilisationPct', label: 'Average IT utilisation', level: 'stop',
+      message: 'At zero utilisation the halls draw no energy, so the entire operating cost base is understated.',
+      recommended: 80, basis: 'typical average draw against contracted capacity',
+    });
+  } else if (t.itUtilisationPct > 100) {
+    add({
+      section: 'technical', key: 'itUtilisationPct', label: 'Average IT utilisation', level: 'check',
+      message: 'Average draw cannot exceed contracted capacity for long without breaching the contract.',
+      recommended: 85, basis: 'upper end of sustained utilisation',
+    });
+  }
+  if (t.designDryBulbC <= 0 || t.designDryBulbC > 60) {
+    add({
+      section: 'technical', key: 'designDryBulbC', label: 'Design ambient dry-bulb', level: 'check',
+      message: 'Design ambient drives free-cooling hours and chiller sizing; outside 0–60 °C it is almost certainly a typing slip.',
+      recommended: region.designDryBulbC, basis: `${region.label} design condition`,
+    });
+  }
+
+  // ---------------------------------------------------------------- cost basis
+  const directRates: Array<[string, number, number, string]> = [
+    ['shellUsdPerMw', c.shellUsdPerMw, 2_100_000, 'Shell and civil'],
+    ['electricalUsdPerMw', c.electricalUsdPerMw, 3_940_000, 'Electrical plant'],
+    ['mechanicalUsdPerMw', c.mechanicalUsdPerMw, 3_100_000, 'Mechanical plant'],
+    ['fitOutUsdPerMw', c.fitOutUsdPerMw, 850_000, 'Fit-out and commissioning'],
+  ];
+  for (const [key, value, reference, label] of directRates) {
+    if (value <= 0) {
+      add({
+        section: 'cost', key, label, level: 'stop',
+        message: 'A direct cost of zero removes this discipline from the build entirely and understates the funded cost.',
+        recommended: reference, basis: 'regional reference rate',
+      });
+    }
+  }
+  if (c.regionalCostIndex <= 0) {
+    add({
+      section: 'cost', key: 'regionalCostIndex', label: 'Regional cost index', level: 'stop',
+      message: 'An index of zero multiplies every direct cost to nothing.',
+      recommended: 1, basis: 'as-entered basis with no regional adjustment',
+    });
+  }
+  // The single most damaging entry in the model: a percentage field holding an
+  // amount produces a total that is arithmetically correct and wildly wrong.
+  const pctRules: Array<[string, number, string, number]> = [
+    ['softCostPct', c.softCostPct, "Design, PM and owner's cost", 15],
+    ['contingencyPct', c.contingencyPct, 'Contingency', 6],
+  ];
+  for (const [key, value, label, reference] of pctRules) {
+    if (value > 100) {
+      add({
+        section: 'cost', key, label, level: 'stop',
+        message: `This field is a percentage of cost, not an amount. ${value.toLocaleString()}% turns a normal build into a figure in the billions per MW.`,
+        recommended: reference, basis: 'typical turnkey allowance',
+      });
+    } else if (value > 40) {
+      add({
+        section: 'cost', key, label, level: 'check',
+        message: 'Above 40% of direct cost is high for a turnkey build — confirm the basis before this leaves the room.',
+        recommended: reference, basis: 'typical turnkey allowance',
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- commercial
+  if (k.priceUsdPerKwMonth <= 0) {
+    add({
+      section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'stop',
+      message: 'With no contract price there is no revenue, so every return and the whole sensitivity grid read n/a.',
+      recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
+    });
+  }
+  if (k.targetOccupancyPct <= 0) {
+    add({
+      section: 'commercial', key: 'targetOccupancyPct', label: 'Stabilised occupancy', level: 'stop',
+      message: 'At zero occupancy the case earns nothing however high the price — this is the usual reason a whole sensitivity grid reads n/a.',
+      recommended: 90, basis: 'stabilised occupancy on a contracted book',
+    });
+  } else if (k.targetOccupancyPct > 100) {
+    add({
+      section: 'commercial', key: 'targetOccupancyPct', label: 'Stabilised occupancy', level: 'check',
+      message: 'You cannot let more capacity than you built.',
+      recommended: 95, basis: 'practical ceiling',
+    });
+  }
+  if (k.leaseTermYears > 0 && k.leaseTermYears < t.horizonYears && f.exitYear < 1) {
+    add({
+      section: 'commercial', key: 'leaseTermYears', label: 'Lease term', level: 'check',
+      message: `The lease expires in year ${k.leaseTermYears} but the model runs to ${t.horizonYears} with no exit, so the building sits empty paying opex and the returns collapse to n/a. Set an exit, or match the term to the horizon.`,
+      recommended: t.horizonYears, basis: 'lease matched to the model horizon',
+    });
+  }
+
+  // -------------------------------------------------------------------- energy
+  if (e.tariffUsdPerKwh <= 0) {
+    add({
+      section: 'energy', key: 'tariffUsdPerKwh', label: 'Delivered tariff', level: 'stop',
+      message: 'Free power overstates EBITDA by the entire energy line, which is the largest operating cost in the model.',
+      recommended: region.tariffUsdPerKwh, basis: `${region.label} delivered tariff`,
+    });
+  }
+
+  // --------------------------------------------------------------------- opex
+  if (o.fixedOpexUsdPerMwYear <= 0) {
+    add({
+      section: 'opex', key: 'fixedOpexUsdPerMwYear', label: 'Staff and soft services', level: 'check',
+      message: 'No fixed operating cost means the facility runs unstaffed; EBITDA is overstated.',
+      recommended: 180_000, basis: 'staff, security and soft services per MW per year',
+    });
+  }
+
+  // ------------------------------------------------------------------ finance
+  if (f.gearingPct > 0) {
+    if (f.interestRatePct <= 0) {
+      add({
+        section: 'finance', key: 'interestRatePct', label: 'Interest rate', level: 'stop',
+        message: 'Debt is drawn but costs nothing, which flatters both the equity return and every DSCR.',
+        recommended: 6.5, basis: 'all-in cost of senior debt',
+      });
+    }
+    if (f.debtTenorYears <= 0) {
+      add({
+        section: 'finance', key: 'debtTenorYears', label: 'Debt tenor', level: 'stop',
+        message: 'Debt with no repayment period cannot be amortised, so DSCR cannot be computed.',
+        recommended: 10, basis: 'typical senior tenor from COD',
+      });
+    }
+  }
+  if (f.gearingPct > 90) {
+    add({
+      section: 'finance', key: 'gearingPct', label: 'Debt / equity', level: 'check',
+      message: 'Above 90% gearing is beyond what a lender will fund against a contracted colocation asset.',
+      recommended: 65, basis: 'typical project finance gearing',
+    });
+  }
+  if (f.discountRatePct <= 0) {
+    add({
+      section: 'finance', key: 'discountRatePct', label: 'Discount rate', level: 'check',
+      message: 'A zero discount rate makes NPV a plain sum of undiscounted cash, which is not a valuation.',
+      recommended: 10, basis: 'typical hurdle for a contracted asset',
+    });
+  }
+  if (f.exitYear >= 1 && f.exitYear > t.horizonYears) {
+    add({
+      section: 'finance', key: 'exitYear', label: 'Exit year', level: 'check',
+      message: `The exit is set beyond the ${t.horizonYears}-year horizon, so the model holds to the horizon instead and the exit year you entered is never reached.`,
+      recommended: t.horizonYears, basis: 'exit at the end of the modelled period',
+    });
+  }
+  if (f.exitYear >= 1 && f.exitEbitdaMultiple <= 0) {
+    add({
+      section: 'finance', key: 'exitEbitdaMultiple', label: 'Exit EBITDA multiple', level: 'stop',
+      message: 'An exit is set but the multiple is zero, so the asset is sold for nothing and every "with TV" return is understated.',
+      recommended: 18, basis: 'stabilised colocation trading multiple',
+    });
+  }
+
+  return out;
+}
+
+/** Which stage a piece of advice belongs to, for the gate on Continue. */
+export const SECTION_STAGE: Record<AdviceSection, 'architecture' | 'cost' | 'assumptions'> = {
+  technical: 'architecture',
+  cost: 'cost',
+  commercial: 'assumptions',
+  energy: 'assumptions',
+  opex: 'assumptions',
+  finance: 'assumptions',
+};

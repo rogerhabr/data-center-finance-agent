@@ -19,6 +19,7 @@ import type {
 } from '../engine/types';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms';
 import { CDU_APPROACH_C } from '../engine/thermal';
+import { adviceFor, type Advice } from '../engine/advice';
 import type { Patch } from './types';
 
 interface Props {
@@ -32,6 +33,7 @@ interface Props {
   onTargetTierChange: (tier: ModelInputs['technical']['targetTierLevel']) => void;
   /** Fills the loop fields with typical values for the chosen topology, on request. */
   onSeedLoops: () => void;
+  advice: Advice[];
 }
 
 export function ArchitectureStage({
@@ -42,6 +44,7 @@ export function ArchitectureStage({
   onSeedLoops,
   onPlatformChange,
   onTargetTierChange,
+  advice,
 }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
@@ -99,7 +102,8 @@ export function ArchitectureStage({
           step={1}
           min={5}
           max={40}
-          onChange={(value) => patch('technical', 'horizonYears', value)}
+          advice={adviceFor(advice, 'technical', 'horizonYears')}
+            onChange={(value) => patch('technical', 'horizonYears', value)}
         />
       </FormSection>
 
@@ -129,7 +133,8 @@ export function ArchitectureStage({
           step={100}
           min={0}
           note={`${(t.dlcLoadKw / 1000).toFixed(2)} MW · ${deployment.dlcRacks.toLocaleString()} racks`}
-          onChange={(value) => patch('technical', 'dlcLoadKw', value)}
+          advice={adviceFor(advice, 'technical', 'dlcLoadKw')}
+            onChange={(value) => patch('technical', 'dlcLoadKw', value)}
         />
         <NumberField
           label="DLC rack density"
@@ -142,7 +147,8 @@ export function ArchitectureStage({
               ? `Max ${cooling.maxRackDensityKw} kW for ${cooling.label}`
               : 'Select a liquid technology'
           }
-          onChange={(value) => patch('technical', 'dlcRackKw', value)}
+          advice={adviceFor(advice, 'technical', 'dlcRackKw')}
+            onChange={(value) => patch('technical', 'dlcRackKw', value)}
         />
         <NumberField
           label="Air-cooled racks — total load"
@@ -160,7 +166,8 @@ export function ArchitectureStage({
           step={1}
           min={0}
           note={`${deployment.airRacks.toLocaleString()} racks`}
-          onChange={(value) => patch('technical', 'airRackKw', value)}
+          advice={adviceFor(advice, 'technical', 'airRackKw')}
+            onChange={(value) => patch('technical', 'airRackKw', value)}
         />
         <div className="engField loopImplied">
           <span>Liquid share of heat</span>
@@ -224,7 +231,8 @@ export function ArchitectureStage({
           step={0.01}
           min={1}
           note={`${region.label} band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`}
-          onChange={(value) => patch('technical', 'pue', value)}
+          advice={adviceFor(advice, 'technical', 'pue')}
+            onChange={(value) => patch('technical', 'pue', value)}
         />
         <NumberField
           label="Average IT utilisation"
@@ -234,7 +242,8 @@ export function ArchitectureStage({
           min={1}
           max={100}
           note="% of contracted capacity"
-          onChange={(value) => patch('technical', 'itUtilisationPct', value)}
+          advice={adviceFor(advice, 'technical', 'itUtilisationPct')}
+            onChange={(value) => patch('technical', 'itUtilisationPct', value)}
         />
       </FormSection>
 
@@ -246,7 +255,8 @@ export function ArchitectureStage({
           unit="°C"
           step={1}
           note={`${region.label} reference ${region.designDryBulbC}°C`}
-          onChange={(value) => patch('technical', 'designDryBulbC', value)}
+          advice={adviceFor(advice, 'technical', 'designDryBulbC')}
+            onChange={(value) => patch('technical', 'designDryBulbC', value)}
         />
         <NumberField
           label="TCS supply to cold plates"
@@ -357,7 +367,8 @@ export function ArchitectureStage({
           step={1}
           min={1}
           note={`Final COD month ${architecture.finalCodMonth}`}
-          onChange={(value) => patch('technical', 'constructionMonths', value)}
+          advice={adviceFor(advice, 'technical', 'constructionMonths')}
+            onChange={(value) => patch('technical', 'constructionMonths', value)}
         />
       </FormSection>
 

@@ -1,15 +1,17 @@
 import { AssumptionRow } from '../components/fields';
 import type { ModelInputs, ModelResults, PricingMode } from '../engine/types';
 import { usd } from '../format';
+import { adviceFor, type Advice } from '../engine/advice';
 import type { Patch } from './types';
 
 interface Props {
   inputs: ModelInputs;
   results: ModelResults;
   patch: Patch;
+  advice: Advice[];
 }
 
-export function AssumptionsStage({ inputs, results, patch }: Props) {
+export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
   const { commercial: k, energy: e, opex: o, finance: f } = inputs;
   const stabilised = results.periods[results.stabilisedYear - 1];
   // `results` is built from the resolved inputs, so in yield mode this is the
@@ -68,7 +70,8 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
               value={k.priceUsdPerKwMonth}
               unit="USD"
               step={1}
-              onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
+              advice={adviceFor(advice, 'commercial', 'priceUsdPerKwMonth')}
+            onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
             />
           )}
           <AssumptionRow
@@ -107,6 +110,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             hint="Of delivered capacity"
             value={k.targetOccupancyPct}
             unit="%"
+            advice={adviceFor(advice, 'commercial', 'targetOccupancyPct')}
             onChange={(value) => patch('commercial', 'targetOccupancyPct', value)}
           />
           <AssumptionRow
@@ -151,6 +155,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={e.tariffUsdPerKwh}
             unit="USD/kWh"
             step={0.005}
+            advice={adviceFor(advice, 'energy', 'tariffUsdPerKwh')}
             onChange={(value) => patch('energy', 'tariffUsdPerKwh', value)}
           />
           <AssumptionRow
@@ -190,6 +195,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={o.fixedOpexUsdPerMwYear}
             unit="USD"
             step={10_000}
+            advice={adviceFor(advice, 'opex', 'fixedOpexUsdPerMwYear')}
             onChange={(value) => patch('opex', 'fixedOpexUsdPerMwYear', value)}
           />
           <AssumptionRow
@@ -241,6 +247,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={f.gearingPct}
             unit="% debt"
             step={1}
+            advice={adviceFor(advice, 'finance', 'gearingPct')}
             onChange={(value) => patch('finance', 'gearingPct', value)}
           />
           <AssumptionRow
@@ -249,6 +256,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={f.interestRatePct}
             unit="%/yr"
             step={0.05}
+            advice={adviceFor(advice, 'finance', 'interestRatePct')}
             onChange={(value) => patch('finance', 'interestRatePct', value)}
           />
           <AssumptionRow
@@ -257,6 +265,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={f.debtTenorYears}
             unit="years"
             step={1}
+            advice={adviceFor(advice, 'finance', 'debtTenorYears')}
             onChange={(value) => patch('finance', 'debtTenorYears', value)}
           />
           <AssumptionRow
@@ -329,6 +338,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={f.discountRatePct}
             unit="%"
             step={0.25}
+            advice={adviceFor(advice, 'finance', 'discountRatePct')}
             onChange={(value) => patch('finance', 'discountRatePct', value)}
           />
           <AssumptionRow
@@ -345,6 +355,7 @@ export function AssumptionsStage({ inputs, results, patch }: Props) {
             value={f.exitEbitdaMultiple}
             unit="×"
             step={0.5}
+            advice={adviceFor(advice, 'finance', 'exitEbitdaMultiple')}
             onChange={(value) => patch('finance', 'exitEbitdaMultiple', value)}
           />
           <AssumptionRow

@@ -1799,3 +1799,208 @@ i {
   font-variant-numeric: tabular-nums;
   color: var(--mint);
 }
+
+/* --------------------------------------------------------------- advice */
+
+.engField.has-advice > div input,
+.assumptionRow.has-advice input {
+  border-color: var(--amber);
+}
+
+.engField.is-stop > div input,
+.assumptionRow.is-stop input {
+  border-color: var(--coral);
+}
+
+.adviceBubble {
+  position: relative;
+  display: block;
+  margin-top: 10px;
+  padding: 10px 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #f0e0c4;
+  background: rgba(232, 168, 76, 0.11);
+  border: 1px solid rgba(232, 168, 76, 0.4);
+  border-radius: 3px;
+}
+
+.adviceBubble.is-stop {
+  color: #ffd9d4;
+  background: rgba(239, 106, 104, 0.12);
+  border-color: rgba(239, 106, 104, 0.45);
+}
+
+/* The pointer that makes it read as a comment on the field above it. */
+.adviceBubble::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 16px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-left: 1px solid inherit;
+  border-top: 1px solid inherit;
+  transform: rotate(45deg);
+}
+
+.adviceBubble b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.adviceBubble button {
+  display: inline-block;
+  margin: 8px 8px 0 0;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #06231c;
+  background: var(--mint);
+  border: 0;
+  border-radius: 3px;
+}
+
+.adviceBubble small {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+
+.adviceGate {
+  margin: 20px 0 8px;
+  padding: 16px 20px;
+  border: 1px solid rgba(232, 168, 76, 0.45);
+  border-radius: 4px;
+  background: rgba(232, 168, 76, 0.07);
+}
+
+.adviceGate.is-stop {
+  border-color: rgba(239, 106, 104, 0.5);
+  background: rgba(239, 106, 104, 0.07);
+}
+
+.adviceGate > b {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #f6ece0;
+}
+
+.adviceGate ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adviceGate li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #c3d2dd;
+  border-top: 1px solid var(--line-soft);
+}
+
+.adviceGate i {
+  font-style: normal;
+  font-weight: 700;
+  color: #eef5f8;
+}
+
+.adviceGate li button,
+.adviceApplyAll {
+  flex: none;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #06231c;
+  background: var(--mint);
+  border: 0;
+  border-radius: 3px;
+}
+
+.adviceApplyAll {
+  margin-top: 12px;
+}
+
+.actionPrimary.has-blocking {
+  opacity: 0.55;
+}
+
+/* ------------------------------------------------------------- waterfall */
+
+.waterfallScroll {
+  overflow-x: auto;
+  padding: 18px 20px 6px;
+}
+
+.waterfall {
+  display: block;
+  width: 100%;
+  min-width: 620px;
+  height: auto;
+}
+
+.wfAxis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.wfLine {
+  fill: none;
+  stroke: #f3f8fa;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.wfDot {
+  fill: #f3f8fa;
+}
+
+.wfTick {
+  fill: var(--muted-2);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.wfLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 4px 20px 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.wfLegend span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wfLegend span::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+.wfLegend span[data-swatch='mint']::before { background: var(--mint); }
+.wfLegend span[data-swatch='exit']::before { background: #3f9d7f; }
+.wfLegend span[data-swatch='cyan']::before { background: var(--cyan); }
+.wfLegend span[data-swatch='violet']::before { background: #8f7bd6; }
+.wfLegend span[data-swatch='coral']::before { background: var(--coral); }
+.wfLegend span[data-swatch='line']::before {
+  height: 2px;
+  border-radius: 0;
+  background: #f3f8fa;
+}

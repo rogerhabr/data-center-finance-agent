@@ -102,6 +102,31 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
 
   const grid = useMemo(() => runSensitivity(inputs, resolved), [inputs, state]);
 
+  // Every cell varies one input against another; if the unmodified case has no
+  // answer, neither will any cell, and the axis values are not the reason. The
+  // usual cause is a revenue line that is structurally zero — a price on a
+  // building nobody occupies earns nothing however high the price goes.
+  const emptyReason = useMemo(() => {
+    const allNull = grid.rows.every((row) => row.cells.every((cell) => cell === null));
+    if (!allNull) return null;
+    const { priceUsdPerKwMonth, targetOccupancyPct, leaseTermYears } = inputs.commercial;
+    // These are the labels as they appear on the Assumptions stage. Naming a
+    // field something the user cannot find is worse than saying nothing.
+    const missing: string[] = [];
+    if (targetOccupancyPct <= 0) missing.push('Stabilised occupancy');
+    if (leaseTermYears <= 0) missing.push('Lease term');
+    if (priceUsdPerKwMonth <= 0 && grid.columnAxis !== 'lease-price' && grid.rowAxis !== 'lease-price')
+      missing.push('Contract price');
+    if (missing.length) {
+      return `Every cell is n/a because the case earns nothing: ${missing.join(' and ')} ${
+        missing.length > 1 ? 'are' : 'is'
+      } zero on 03 Assumptions. Varying ${grid.columnLabel.split(' (')[0].toLowerCase()} cannot produce a return on revenue that does not exist.`;
+    }
+    if (inputs.cost.shellUsdPerMw + inputs.cost.electricalUsdPerMw + inputs.cost.mechanicalUsdPerMw <= 0)
+      return 'Every cell is n/a because the case has no capex on 02 Cost basis, so there is no investment to earn a return on.';
+    return 'Every cell is n/a: the base case has no solvable return. Check 03 Assumptions — a metric with terminal value also needs an exit multiple.';
+  }, [grid, inputs]);
+
   const isRatio = state.metric === 'min-dscr';
   const format = (value: number | null) =>
     value === null ? 'n/a' : isRatio ? `${value.toFixed(2)}×` : `${value.toFixed(1)}%`;
@@ -253,6 +278,10 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
         <h2>
           {grid.metricLabel} — {grid.columnLabel} against {grid.rowLabel}
         </h2>
+        {/* A grid of n/a is a true answer to a question the model cannot answer,
+            but on its own it reads as a broken page. Naming the input that has
+            to change is the difference between the two. */}
+        {emptyReason ? <p className="gridNote">{emptyReason}</p> : null}
         <div className="gridScroll">
           <table className="sensitivityGrid">
             <thead>

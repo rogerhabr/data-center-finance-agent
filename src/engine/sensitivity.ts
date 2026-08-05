@@ -56,7 +56,9 @@ export type SensitivityAxis = 'lease-price' | 'lease-term' | 'capex-index' | 'in
 
 export const AXIS_LABELS: Record<SensitivityAxis, string> = {
   'lease-price': 'Lease price ($/kW/month)',
-  'lease-term': 'Lease tenor (years)',
+  // Same field as "Lease term" on the Assumptions stage. Two names for one
+  // quantity sends people looking for a field that does not exist.
+  'lease-term': 'Lease term (years)',
   'capex-index': 'Capex index (x)',
   'interest-rate': 'Interest rate (%)',
   'exit-multiple': 'Exit EBITDA multiple (x)',

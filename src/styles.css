@@ -1539,3 +1539,13 @@ i {
   cursor: pointer;
   text-decoration: underline;
 }
+
+.gridNote {
+  margin: 0;
+  padding: 12px 20px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e8c98a;
+  background: rgba(232, 168, 76, 0.08);
+  border-bottom: 1px solid var(--line-soft);
+}

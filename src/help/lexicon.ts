@@ -1,0 +1,170 @@
+/**
+ * Every input and output the model exposes, in one line each.
+ *
+ * `where` names the stage a term is entered or read on, so a definition is also
+ * directions. Terms are worded as they appear on screen — a lexicon that renames
+ * things is a second vocabulary to learn, not a help page.
+ */
+
+export interface LexiconEntry {
+  term: string;
+  where: string;
+  unit?: string;
+  meaning: string;
+}
+
+export interface LexiconGroup {
+  group: string;
+  entries: LexiconEntry[];
+}
+
+export const LEXICON: LexiconGroup[] = [
+  {
+    group: 'Architecture — what you are building',
+    entries: [
+      { term: 'Project name', where: '01 Architecture', meaning: 'Label for the case; used on the Cover sheet and in the exported file name.' },
+      { term: 'Region', where: '01 Architecture', meaning: 'Market the case sits in — sets the reference tariff, land, pricing, tax, grid carbon and climate data.' },
+      { term: 'Model horizon', where: '01 Architecture', unit: 'years', meaning: 'How many years the cash flows run from financial close; everything after is ignored.' },
+      { term: 'Size from platform', where: '01 Architecture', meaning: 'Optional shortcut that fills the load split from a known accelerator platform (GB300, Vera Rubin, Helios, TPU v7).' },
+      { term: 'DLC racks — total load', where: '01 Architecture', unit: 'kW', meaning: 'Total IT power on direct-to-chip liquid-cooled racks — the compute itself.' },
+      { term: 'DLC rack density', where: '01 Architecture', unit: 'kW/rack', meaning: 'Power per liquid rack; divides the DLC load into a rack count.' },
+      { term: 'Air-cooled racks — total load', where: '01 Architecture', unit: 'kW', meaning: 'Total IT power on air-cooled racks — network, storage, management, anything not on cold plates.' },
+      { term: 'Air rack density', where: '01 Architecture', unit: 'kW/rack', meaning: 'Power per air rack; typically 10–15 kW for support kit.' },
+      { term: 'Critical IT load', where: 'header', unit: 'MW', meaning: 'DLC load plus air load. Derived, never typed — it is the multiplier behind every USD/MW cost you enter.' },
+      { term: 'Target Uptime tier', where: '01 Architecture', meaning: 'Resilience level the client is asking for (I–IV); a check tests whether your redundancy choices actually deliver it.' },
+      { term: 'Electrical redundancy', where: '01 Architecture', meaning: 'Spare capacity on UPS, generation and distribution (N, N+1, 4N/3, 2N…); raises installed plant and cost.' },
+      { term: 'Mechanical redundancy', where: '01 Architecture', meaning: 'Spare capacity on chillers, pumps and heat rejection; independent of the electrical choice.' },
+      { term: 'Liquid cooling', where: '01 Architecture', meaning: 'Heat capture method for the DLC load — direct-to-chip or immersion; sets the rack density ceiling and PUE floor.' },
+      { term: 'Design PUE', where: '01 Architecture', unit: '×', meaning: 'Facility power divided by IT power; 1.20 means 20% overhead on top of every IT watt.' },
+      { term: 'Average IT utilisation', where: '01 Architecture', unit: '%', meaning: 'Average draw against contracted capacity — energy cost scales with this, revenue does not.' },
+      { term: 'Design ambient dry-bulb', where: '01 Architecture', unit: '°C', meaning: 'Peak site air temperature the plant is sized for; drives how many hours a year free cooling is available.' },
+      { term: 'TCS supply to cold plates', where: '01 Architecture', unit: '°C', meaning: 'Technology Cooling System — water temperature leaving the CDU into the chips.' },
+      { term: 'TCS return from cold plates', where: '01 Architecture', unit: '°C', meaning: 'Water temperature coming back from the chips; the gap to supply sets the required flow.' },
+      { term: 'FWS supply to CDU', where: '01 Architecture', unit: '°C', meaning: 'Facility Water System — chilled water into the CDU heat exchanger; must be colder than TCS supply or no heat moves.' },
+      { term: 'FWS return from CDU', where: '01 Architecture', unit: '°C', meaning: 'Facility water returning to the chillers; warmer returns buy more free-cooling hours.' },
+      { term: 'FWS supply to CRAHs', where: '01 Architecture', unit: '°C', meaning: 'Chilled water into the air handlers serving the air-cooled racks.' },
+      { term: 'FWS return from CRAHs', where: '01 Architecture', unit: '°C', meaning: 'Chilled water returning from the air handlers.' },
+      { term: 'Delivery phases', where: '01 Architecture', meaning: 'How many tranches the IT load is built in; capex and revenue step in with each one.' },
+      { term: 'Months between phase starts', where: '01 Architecture', unit: 'months', meaning: 'Gap between consecutive phases beginning construction.' },
+      { term: 'Construction duration per phase', where: '01 Architecture', unit: 'months', meaning: 'Notice-to-proceed to COD for one phase; sets the capex spend curve and interest during construction.' },
+    ],
+  },
+  {
+    group: 'Cost basis — what it costs to build',
+    entries: [
+      { term: 'Shell and civil', where: '02 Cost basis', unit: 'USD/MW', meaning: 'Building, groundworks and structure, per MW of critical IT load.' },
+      { term: 'Electrical plant', where: '02 Cost basis', unit: 'USD/MW', meaning: 'Transformers, switchgear, UPS, generators and distribution, per MW.' },
+      { term: 'Mechanical plant', where: '02 Cost basis', unit: 'USD/MW', meaning: 'Chillers, pumps, CDUs, pipework and heat rejection, per MW.' },
+      { term: 'Fit-out and commissioning', where: '02 Cost basis', unit: 'USD/MW', meaning: 'White space build, containment, testing and integrated systems commissioning, per MW.' },
+      { term: "Design, PM and owner's cost", where: '02 Cost basis', unit: '% of direct', meaning: 'Consultants, project management, legal and internal cost, as a percentage — not an amount.' },
+      { term: 'Contingency', where: '02 Cost basis', unit: '% of direct + soft', meaning: 'Allowance for what is not yet known, as a percentage of direct plus soft cost.' },
+      { term: 'Land', where: '02 Cost basis', unit: 'USD total', meaning: 'Site acquisition, spent at financial close — a total, not a rate per MW.' },
+      { term: 'Regional cost index', where: '02 Cost basis', unit: '×', meaning: 'Multiplier on all direct cost for local labour and materials; 1.00 is the entered basis.' },
+      { term: 'Direct cost', where: '02 Cost basis', meaning: 'Shell + electrical + mechanical + fit-out, after the regional index.' },
+      { term: 'Interest during construction', where: '02 Cost basis', meaning: 'Interest accrued on drawn debt before revenue starts, capitalised into the funded cost.' },
+      { term: 'Arrangement fee', where: '02 Cost basis', meaning: 'One-off lender fee on committed debt, capitalised alongside IDC.' },
+      { term: 'Total funded cost', where: '02 Cost basis', meaning: 'Everything the project must raise: direct + indirects + land + IDC + fees. The denominator of the development yield.' },
+    ],
+  },
+  {
+    group: 'Commercial — what it earns',
+    entries: [
+      { term: 'Contract price', where: '03 Assumptions', unit: '$/kW/month', meaning: 'Colocation rate per kW of contracted IT capacity per month — the headline commercial term.' },
+      { term: 'Price escalation', where: '03 Assumptions', unit: '%/yr', meaning: 'Annual contractual uplift on the rate.' },
+      { term: 'Stabilised occupancy', where: '03 Assumptions', unit: '%', meaning: 'Share of delivered capacity actually contracted once let up; at zero the case earns nothing whatever the price.' },
+      { term: 'Lease-up period', where: '03 Assumptions', unit: 'months', meaning: 'Time from a phase reaching COD to hitting stabilised occupancy.' },
+      { term: 'Lease term', where: '03 Assumptions', unit: 'years', meaning: 'Contract length from each phase COD; capacity rolls off at expiry. Zero means a rolling book with no fixed expiry.' },
+      { term: 'Churn', where: '03 Assumptions', unit: '%/yr', meaning: 'Capacity assumed permanently unlet each year.' },
+      { term: 'Energy recharge', where: '03 Assumptions', unit: '%', meaning: 'Share of the power bill passed through to tenants; 100% makes energy cost margin-neutral.' },
+      { term: 'Contracted capacity', where: '05 Review', unit: 'MW', meaning: 'Delivered capacity actually under contract in a given year — online MW × occupancy, net of churn and expiry.' },
+    ],
+  },
+  {
+    group: 'Energy and operating cost',
+    entries: [
+      { term: 'Delivered tariff', where: '03 Assumptions', unit: '$/kWh', meaning: 'All-in power price including transmission and levies.' },
+      { term: 'Tariff escalation', where: '03 Assumptions', unit: '%/yr', meaning: 'Annual increase in the power price.' },
+      { term: 'Grid carbon intensity', where: '03 Assumptions', unit: 'kg CO₂e/kWh', meaning: 'Emissions per unit of grid electricity; drives the scope 2 figure.' },
+      { term: 'Carbon price', where: '03 Assumptions', unit: '$/tonne', meaning: 'Cost applied to those emissions; zero if the market has no carbon charge.' },
+      { term: 'Water cost', where: '03 Assumptions', unit: '$/MW/yr', meaning: 'Make-up water for evaporative heat rejection, per MW of IT load.' },
+      { term: 'Staff and soft services', where: '03 Assumptions', unit: '$/MW/yr', meaning: 'Fixed operating cost — people, security, cleaning — per MW.' },
+      { term: 'Planned maintenance', where: '03 Assumptions', unit: '% of capex/yr', meaning: 'Annual maintenance as a percentage of capex actually deployed.' },
+      { term: 'Insurance', where: '03 Assumptions', unit: '% of capex/yr', meaning: 'Property and liability cover as a percentage of deployed capex.' },
+      { term: 'Corporate overhead', where: '03 Assumptions', unit: '% of revenue', meaning: 'Head-office recharge to the project.' },
+      { term: 'Sustaining capex', where: '03 Assumptions', unit: '% of revenue', meaning: 'Ongoing replacement spend; sits below EBITDA and reduces cash, not earnings.' },
+      { term: 'Operating cost escalation', where: '03 Assumptions', unit: '%/yr', meaning: 'Annual uplift applied to operating costs.' },
+      { term: 'PUE', where: 'output', unit: '×', meaning: 'Power Usage Effectiveness — total facility power over IT power; the single number for cooling and electrical overhead.' },
+      { term: 'WUE', where: 'output', unit: 'L/kWh', meaning: 'Water Usage Effectiveness — litres consumed per kWh of IT energy.' },
+      { term: 'Free-cooling hours', where: 'output', unit: 'h/yr', meaning: 'Hours a year the chillers can be off or part-loaded because ambient is cold enough; computed from ASHRAE bin data and your loop temperatures.' },
+    ],
+  },
+  {
+    group: 'Financing and returns — inputs',
+    entries: [
+      { term: 'Debt / equity', where: '03 Assumptions', unit: '% debt', meaning: 'Gearing — debt share of total funded cost. You enter debt; equity is the remainder.' },
+      { term: 'Interest rate', where: '03 Assumptions', unit: '%/yr', meaning: 'All-in cost of debt including margin.' },
+      { term: 'Debt tenor', where: '03 Assumptions', unit: 'years', meaning: 'Repayment period from COD; shorter tenor means heavier annual debt service and lower DSCR.' },
+      { term: 'Arrangement fee', where: '03 Assumptions', unit: '%', meaning: 'Up-front lender fee on committed debt, capitalised into funded cost.' },
+      { term: 'DSCR covenant', where: '03 Assumptions', unit: '×', meaning: 'Minimum debt service cover the lender requires; the model flags any year that breaches it.' },
+      { term: 'Corporate tax rate', where: '03 Assumptions', unit: '%', meaning: 'Tax on profit after depreciation, with losses carried forward.' },
+      { term: 'Shell depreciation life', where: '03 Assumptions', unit: 'years', meaning: 'Straight-line life for building and civil works.' },
+      { term: 'M&E depreciation life', where: '03 Assumptions', unit: 'years', meaning: 'Straight-line life for mechanical, electrical and fit-out — shorter than shell.' },
+      { term: 'Discount rate', where: '03 Assumptions', unit: '%', meaning: 'Rate used to discount project cash flows to NPV.' },
+      { term: 'Exit year', where: '03 Assumptions', unit: 'year', meaning: 'Year the asset is assumed sold; cash flows stop there. Zero means hold to the horizon.' },
+      { term: 'Exit EBITDA multiple', where: '03 Assumptions', unit: '×', meaning: 'Sale price as a multiple of that year’s EBITDA — the terminal value driver.' },
+      { term: 'Tax on exit proceeds', where: '03 Assumptions', unit: '%', meaning: 'Tax charged on the sale, deducted before debt is repaid.' },
+    ],
+  },
+  {
+    group: 'Returns — outputs',
+    entries: [
+      { term: 'Levered IRR (with TV)', where: '05 Review', unit: '%', meaning: 'Return to equity including sale proceeds — the number an equity sponsor quotes.' },
+      { term: 'Levered IRR (without TV)', where: '05 Review', unit: '%', meaning: 'Return to equity on operating cash alone; strips out any reliance on selling well.' },
+      { term: 'Unlevered IRR (with TV)', where: '05 Review', unit: '%', meaning: 'Return on total project cost before financing — compares assets, not capital structures.' },
+      { term: 'Unlevered IRR (without TV)', where: '05 Review', unit: '%', meaning: 'Project return from operations alone; the most conservative of the four.' },
+      { term: 'Development yield', where: '05 Review', unit: '%', meaning: 'Stabilised EBITDA over total funded cost — the yield on cost, before any exit assumption.' },
+      { term: 'Build multiple', where: '05 Review', unit: '×', meaning: 'Total funded cost over stabilised EBITDA; the inverse of development yield.' },
+      { term: 'Project NPV', where: '05 Review', unit: 'USD', meaning: 'Present value of project cash flows at the discount rate; positive means it clears the hurdle.' },
+      { term: 'Equity MOIC', where: '05 Review', unit: '×', meaning: 'Multiple on invested capital — total cash back over cash in, ignoring timing.' },
+      { term: 'Equity payback', where: '05 Review', unit: 'years', meaning: 'Years until cumulative equity cash flow turns positive.' },
+      { term: 'Minimum DSCR', where: '05 Review', unit: '×', meaning: 'Worst annual debt service cover across the term; the number lenders size against.' },
+      { term: 'Average DSCR', where: '05 Review', unit: '×', meaning: 'Mean cover over the debt term; a healthy average can still hide a breach year.' },
+      { term: 'CFADS', where: 'Cashflow sheet', unit: 'USD', meaning: 'Cash Flow Available for Debt Service — EBITDA less tax and sustaining capex.' },
+      { term: 'DSCR', where: 'Cashflow sheet', unit: '×', meaning: 'CFADS divided by that year’s debt service; below 1.00 means the year cannot pay its own debt.' },
+      { term: 'EBITDA', where: '05 Review', unit: 'USD', meaning: 'Revenue less operating cost, before interest, tax, depreciation and amortisation.' },
+      { term: 'Terminal value', where: '05 Review', unit: 'USD', meaning: 'Exit-year EBITDA × exit multiple, taxed, less debt outstanding — the equity proceeds on sale.' },
+      { term: 'Levelised cost', where: '05 Review', unit: '$/kW/month', meaning: 'NPV of capex and retained opex over NPV of contracted kW-months — what a kW must earn to break even.' },
+      { term: 'Levelised revenue', where: '05 Review', unit: '$/kW/month', meaning: 'NPV of colocation revenue on the same basis; compare it against levelised cost, not against the year-1 price.' },
+      { term: 'Funded cost per MW', where: '02 Cost basis', unit: 'USD/MW', meaning: 'Total funded cost divided by critical IT load — the number benchmarked against the market band.' },
+    ],
+  },
+  {
+    group: 'Engineering outputs',
+    entries: [
+      { term: 'Facility load', where: '01 Architecture', unit: 'MW', meaning: 'IT load × PUE — what the grid connection must actually carry.' },
+      { term: 'UPS capacity', where: '01 Architecture', unit: 'MW', meaning: 'Installed UPS after applying the electrical redundancy factor.' },
+      { term: 'Installed cooling', where: '01 Architecture', unit: 'tons', meaning: 'Heat rejection plant actually installed, after mechanical redundancy.' },
+      { term: 'CDU approach', where: '01 Architecture', unit: '°C', meaning: 'Temperature gap across the CDU heat exchanger; too small and the loop cannot move the heat.' },
+      { term: 'White space', where: '01 Architecture', unit: 'm²', meaning: 'Technical floor area occupied by racks.' },
+      { term: 'Power density', where: '01 Architecture', unit: 'kW/m²', meaning: 'IT load per square metre of white space.' },
+      { term: 'Tier equivalent', where: '01 Architecture', meaning: 'Uptime tier your redundancy choices actually support — the lower of the electrical and mechanical sides.' },
+      { term: 'Concurrently maintainable', where: 'checks', meaning: 'Any component can be taken out for service without dropping critical load; the Tier III threshold.' },
+      { term: 'Final COD month', where: '01 Architecture', meaning: 'Month the last phase reaches commercial operation.' },
+    ],
+  },
+  {
+    group: 'Sensitivity',
+    entries: [
+      { term: 'Across the top →', where: '04 Sensitivity', meaning: 'The input varied along the grid columns.' },
+      { term: 'Down the side ↓', where: '04 Sensitivity', meaning: 'The input varied down the grid rows.' },
+      { term: 'Break-even target', where: '04 Sensitivity', meaning: 'The metric value to solve for; the model finds the column-axis value that reaches it.' },
+      { term: 'Capex index', where: '04 Sensitivity', unit: '×', meaning: 'Multiplier stress on all direct cost — 1.2 tests a 20% overrun.' },
+      { term: 'n/a', where: '04 Sensitivity', meaning: 'That combination has no solvable answer — usually no revenue, or a lease expiring long before the horizon with no exit.' },
+    ],
+  },
+];
+
+/** Flat list for searching. */
+export const LEXICON_ENTRIES: Array<LexiconEntry & { group: string }> = LEXICON.flatMap((g) =>
+  g.entries.map((e) => ({ ...e, group: g.group })),
+);

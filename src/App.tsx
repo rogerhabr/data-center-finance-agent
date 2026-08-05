@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing';
+import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
 import { blankInputs, isBlank, loopDefaults, withDerivedLoad } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
@@ -65,6 +66,7 @@ export default function App() {
   const [openModel, setOpenModel] = useState<SavedModel | null>(null);
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [sensitivity, setSensitivity] = useState<SensitivityState>(() =>
     defaultSensitivityState(blankInputs()),
   );
@@ -233,6 +235,12 @@ export default function App() {
               {item.label}
             </button>
           ))}
+          {/* Deliberately outside the numbered sequence: help is needed while
+              filling a field, not as a step you pass through once. */}
+          <button type="button" className="helpButton" onClick={() => setHelpOpen(true)}>
+            <b>?</b>
+            Help
+          </button>
         </nav>
       </header>
 
@@ -343,6 +351,7 @@ export default function App() {
           </button>
         </div>
       </div>
+      {helpOpen ? <HelpPanel onClose={() => setHelpOpen(false)} /> : null}
     </main>
   );
 }

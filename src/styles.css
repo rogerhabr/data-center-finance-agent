@@ -1549,3 +1549,238 @@ i {
   background: rgba(232, 168, 76, 0.08);
   border-bottom: 1px solid var(--line-soft);
 }
+
+/* ------------------------------------------------------------------- help */
+
+.helpButton {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  color: var(--cyan);
+  background: transparent;
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.helpButton:hover {
+  border-color: var(--cyan);
+  background: rgba(98, 201, 255, 0.08);
+}
+
+.helpButton b {
+  font-size: 12px;
+}
+
+.helpOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3vh 3vw;
+  background: rgba(4, 10, 17, 0.82);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.helpShell {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+  max-height: 94vh;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+}
+
+.helpHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 24px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.helpHeader .eyebrow {
+  color: var(--mint);
+}
+
+.helpHeader h2 {
+  margin: 6px 0 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.helpTabs {
+  display: flex;
+  gap: 8px;
+}
+
+.helpTabs button {
+  padding: 8px 15px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.helpTabs button.is-active {
+  color: #06231c;
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 700;
+}
+
+.helpClose {
+  color: var(--muted) !important;
+}
+
+.helpBody {
+  overflow-y: auto;
+  padding: 22px 24px 30px;
+}
+
+.helpGuide section,
+.helpLexicon section {
+  margin-bottom: 26px;
+}
+
+.helpGuide h3,
+.helpLexicon h3 {
+  margin: 0 0 12px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aead3;
+}
+
+.helpGuide p {
+  margin: 0 0 11px;
+  max-width: 78ch;
+  font-size: 14px;
+  line-height: 1.62;
+  color: #c3d2dd;
+}
+
+.helpSteps {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.helpSteps li {
+  margin-bottom: 13px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #c3d2dd;
+}
+
+.helpSteps b {
+  display: block;
+  color: #eef5f8;
+}
+
+.helpSteps span {
+  display: block;
+  max-width: 76ch;
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.helpPoints {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.helpPoints li {
+  margin-bottom: 8px;
+  max-width: 82ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #c3d2dd;
+}
+
+.helpSearch {
+  width: 100%;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.helpSearch:focus {
+  outline: 0;
+  border-color: var(--mint);
+}
+
+.helpCount {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.helpTerms {
+  display: grid;
+  grid-template-columns: minmax(210px, 270px) 1fr;
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.helpTerms dt {
+  padding: 11px 16px 11px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #eef5f8;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.helpTerms dt em {
+  margin-left: 7px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.helpTerms dt small {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.helpTerms dd {
+  margin: 0;
+  padding: 11px 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #b3c3d0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+@media (max-width: 720px) {
+  .helpTerms {
+    grid-template-columns: 1fr;
+  }
+
+  .helpTerms dt {
+    padding-bottom: 3px;
+    border-bottom: 0;
+  }
+
+  .helpHeader {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

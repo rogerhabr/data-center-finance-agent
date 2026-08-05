@@ -9,6 +9,20 @@ these steps for you — they require signing in as you, which I will not do.
 
 ---
 
+## 0. Tenant
+
+Gulf Data Hub's directory, confirmed from the public discovery document at
+`https://login.microsoftonline.com/gulfdatahubfzco.ae/v2.0/.well-known/openid-configuration`:
+
+```
+TENANT_ID = c5d73668-483d-49f6-99dd-3693d4d50f71
+```
+
+The other two ids do not exist until the registrations below are created — they
+are minted by the act of registering, not looked up.
+
+---
+
 ## 1. Entra ID app registrations
 
 Two registrations: one for the API (so tokens have an audience the server can

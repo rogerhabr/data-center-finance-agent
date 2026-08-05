@@ -19,6 +19,7 @@ import {
   type SensitivityState,
 } from './stages/SensitivityStage';
 import type { Patch } from './stages/types';
+import { remoteEnabled, saveRemoteModel } from './remote';
 import {
   STAGES,
   deleteModel,
@@ -160,6 +161,9 @@ export default function App() {
     setSavedModels(listSavedModels());
   };
 
+  // Local first, so a save never depends on the network, then to the user's
+  // account when the deployment has sign-in. A failed sync is reported without
+  // pretending the local save also failed.
   const save = () => {
     const name = saveName.trim() || inputs.technical.projectName.trim();
     const outcome = saveModel(name, inputs);
@@ -171,6 +175,22 @@ export default function App() {
     setOpenModel(outcome.model ?? null);
     setSaveName(outcome.model?.name ?? name);
     setSaveNote(`Saved as "${outcome.model?.name}".`);
+
+    if (!remoteEnabled) return;
+    void saveRemoteModel({
+      id: outcome.model?.id,
+      name: outcome.model?.name ?? name,
+      inputs,
+      results,
+      checks,
+      appVersion: APP_VERSION,
+    }).then((sync) => {
+      setSaveNote(
+        sync.ok
+          ? `Saved as "${outcome.model?.name}" — on this device and to your account.`
+          : `Saved as "${outcome.model?.name}" on this device. Not synced: ${sync.error}`,
+      );
+    });
   };
 
   if (!entered) {

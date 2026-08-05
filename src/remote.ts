@@ -1,0 +1,66 @@
+import { apiToken, authConfigured } from './auth/msal';
+import type { ModelInputs } from './engine/types';
+import type { SavedModel } from './state';
+
+/**
+ * Server-side models. The same shape the local store uses, so a model can move
+ * between the two without translation and the UI can list them side by side.
+ */
+
+export interface RemoteOutcome<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}
+
+export const remoteEnabled = authConfigured;
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<RemoteOutcome<T>> {
+  if (!remoteEnabled) return { ok: false, error: 'Sign-in is not configured for this build.' };
+  try {
+    const token = await apiToken();
+    const response = await fetch(path, {
+      ...init,
+      headers: {
+        ...(init.headers ?? {}),
+        Authorization: `Bearer ${token}`,
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    });
+    if (!response.ok) {
+      const detail = (await response.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: detail.error ?? `Request failed (${response.status}).` };
+    }
+    return { ok: true, data: (await response.json()) as T };
+  } catch (error) {
+    // Offline, blocked by a corporate proxy, or a redirect in flight. The local
+    // store still works, so this is reported rather than thrown.
+    return { ok: false, error: error instanceof Error ? error.message : 'Network error.' };
+  }
+}
+
+export async function listRemoteModels(): Promise<RemoteOutcome<SavedModel[]>> {
+  const result = await call<{ models: SavedModel[] }>('/api/models');
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, data: result.data?.models ?? [] };
+}
+
+export async function saveRemoteModel(payload: {
+  id?: string;
+  name: string;
+  inputs: ModelInputs;
+  results?: unknown;
+  checks?: unknown;
+  appVersion?: string;
+}): Promise<RemoteOutcome<{ id: string; name: string; savedAt: string }>> {
+  const result = await call<{ model: { id: string; name: string; savedAt: string } }>(
+    '/api/models',
+    { method: 'POST', body: JSON.stringify(payload) },
+  );
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, data: result.data?.model };
+}
+
+export async function deleteRemoteModel(id: string): Promise<RemoteOutcome<unknown>> {
+  return call(`/api/models/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}

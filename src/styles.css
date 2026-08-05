@@ -1474,3 +1474,68 @@ i {
   font-size: 30px;
   color: var(--cyan);
 }
+
+/* ------------------------------------------------------------ sign-in shell */
+.authScreen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  text-align: center;
+}
+
+.authScreen h1 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+  color: #9aead3;
+}
+
+.authScreen p {
+  margin: 0;
+  max-width: 42ch;
+  color: var(--muted-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.authError {
+  color: #ff9a8b;
+}
+
+.authButton {
+  margin-top: 8px;
+  padding: 12px 22px;
+  font: inherit;
+  font-weight: 600;
+  color: #06231c;
+  background: var(--mint);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.authBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 7px 20px;
+  font-size: 11px;
+  color: var(--muted-2);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.authBar button {
+  font: inherit;
+  color: #9aead3;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}

@@ -1,0 +1,128 @@
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+
+/**
+ * Every request is authenticated against Microsoft Entra ID before it is allowed
+ * anywhere near the store. Nothing here trusts a claim the client asserts about
+ * itself: the token is verified against Entra's published signing keys, and the
+ * tenant, audience and issuer are all checked, so a valid token minted for some
+ * other application or some other tenant is rejected rather than accepted as a
+ * stranger with a plausible email address.
+ */
+
+const TENANT_ID = process.env.ENTRA_TENANT_ID ?? '';
+const API_AUDIENCE = process.env.ENTRA_API_AUDIENCE ?? '';
+
+/** Domains permitted to sign in, comma separated. */
+const ALLOWED_DOMAINS = (process.env.ALLOWED_EMAIL_DOMAINS ?? 'gulfdatahubfzco.ae')
+  .split(',')
+  .map((d) => d.trim().toLowerCase())
+  .filter(Boolean);
+
+/** Accounts allowed to read the corpus, comma separated. */
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
+export interface Principal {
+  /** Entra object id — stable even if the person's email changes. */
+  oid: string;
+  email: string;
+  name: string;
+  isAdmin: boolean;
+}
+
+export class AuthError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// One JWKS client for the process, so warm invocations reuse the cached keys
+// rather than fetching Entra's key set on every request.
+let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+function keySet() {
+  if (!TENANT_ID) throw new AuthError(500, 'ENTRA_TENANT_ID is not configured.');
+  if (!jwks) {
+    jwks = createRemoteJWKSet(
+      new URL(`https://login.microsoftonline.com/${TENANT_ID}/discovery/v2.0/keys`),
+    );
+  }
+  return jwks;
+}
+
+/** Entra puts the sign-in name in one of these, depending on account type. */
+function emailFrom(payload: JWTPayload): string {
+  const candidates = [payload.preferred_username, payload.email, payload.upn, payload.unique_name];
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.includes('@')) return value.toLowerCase();
+  }
+  throw new AuthError(403, 'The token carries no email claim.');
+}
+
+export function isAllowedDomain(email: string): boolean {
+  const domain = email.split('@')[1]?.toLowerCase() ?? '';
+  return ALLOWED_DOMAINS.includes(domain);
+}
+
+export function isAdmin(email: string): boolean {
+  return ADMIN_EMAILS.includes(email.toLowerCase());
+}
+
+/**
+ * Verifies the bearer token on a request and returns who is calling. Throws
+ * AuthError with the status the caller should return; never returns a partially
+ * trusted principal.
+ */
+export async function authenticate(authorizationHeader: string | undefined): Promise<Principal> {
+  if (!API_AUDIENCE) throw new AuthError(500, 'ENTRA_API_AUDIENCE is not configured.');
+
+  const raw = (authorizationHeader ?? '').trim();
+  const match = /^Bearer\s+(.+)$/i.exec(raw);
+  if (!match) throw new AuthError(401, 'Missing bearer token.');
+
+  let payload: JWTPayload;
+  try {
+    ({ payload } = await jwtVerify(match[1], keySet(), {
+      issuer: `https://login.microsoftonline.com/${TENANT_ID}/v2.0`,
+      audience: API_AUDIENCE,
+      clockTolerance: 60,
+    }));
+  } catch {
+    // Deliberately opaque: distinguishing "expired" from "wrong signature" for an
+    // unauthenticated caller only helps someone probing the endpoint.
+    throw new AuthError(401, 'Token rejected.');
+  }
+
+  // A token can be correctly signed by Entra and still belong to a different
+  // tenant's directory. The audience check alone does not cover that.
+  if (payload.tid !== TENANT_ID) throw new AuthError(403, 'Token is from another tenant.');
+
+  const email = emailFrom(payload);
+  if (!isAllowedDomain(email)) {
+    throw new AuthError(403, 'This account is outside the permitted email domains.');
+  }
+
+  const oid = typeof payload.oid === 'string' ? payload.oid : (payload.sub ?? '');
+  if (!oid) throw new AuthError(403, 'The token carries no subject.');
+
+  return {
+    oid,
+    email,
+    name: typeof payload.name === 'string' ? payload.name : email,
+    isAdmin: isAdmin(email),
+  };
+}
+
+/** Admin-only gate for the corpus endpoints. */
+export async function authenticateAdmin(
+  authorizationHeader: string | undefined,
+): Promise<Principal> {
+  const principal = await authenticate(authorizationHeader);
+  // 404, not 403: an endpoint that answers "forbidden" confirms it exists.
+  if (!principal.isAdmin) throw new AuthError(404, 'Not found.');
+  return principal;
+}

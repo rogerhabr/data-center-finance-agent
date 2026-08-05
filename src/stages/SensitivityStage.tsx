@@ -102,6 +102,22 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
 
   const grid = useMemo(() => runSensitivity(inputs, resolved), [inputs, state]);
 
+  const isRatio = state.metric === 'min-dscr';
+
+  // The exit cannot outlive the lease, so varying the lease term moves the exit
+  // with it — but only downwards. Past the exit year the extra lease years are
+  // never reached and every row returns the same number, which reads as a grid
+  // that has stopped responding rather than a case that has already been sold.
+  const cappedByExit = useMemo(() => {
+    const exitYear = inputs.finance.exitYear;
+    if (exitYear < 1) return null;
+    const onTerm =
+      (resolved.rowAxis === 'lease-term' && resolved.rows.some((v) => v > exitYear)) ||
+      (resolved.columnAxis === 'lease-term' && resolved.columns.some((v) => v > exitYear));
+    if (!onTerm) return null;
+    return `Exit year is ${exitYear}, so every lease term beyond ${exitYear} years returns the same number — the cash flows stop at the sale and the extra years are never reached. Raise Exit year on 03 Assumptions, or set it to 0 to hold to the horizon, if you want the longer terms to differ.`;
+  }, [inputs.finance.exitYear, resolved]);
+
   // Every cell varies one input against another; if the unmodified case has no
   // answer, neither will any cell, and the axis values are not the reason. The
   // usual cause is a revenue line that is structurally zero — a price on a
@@ -109,12 +125,24 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
   const emptyReason = useMemo(() => {
     const allNull = grid.rows.every((row) => row.cells.every((cell) => cell === null));
     if (!allNull) return null;
-    const { priceUsdPerKwMonth, targetOccupancyPct, leaseTermYears } = inputs.commercial;
-    // These are the labels as they appear on the Assumptions stage. Naming a
-    // field something the user cannot find is worse than saying nothing.
+
+    // A base case that solves while every cell fails means the inputs are fine
+    // and the axis is what breaks it. Blaming an input here sends the user to
+    // fix something that is not wrong.
+    if (grid.base !== null) {
+      const termOnAxis = grid.rowAxis === 'lease-term' || grid.columnAxis === 'lease-term';
+      if (termOnAxis && inputs.finance.exitYear < 1) {
+        return `The base case returns ${grid.base.toFixed(1)}${isRatio ? '×' : '%'}, but every lease term on this grid is shorter than the ${inputs.technical.horizonYears}-year model horizon and there is no exit. The building sits empty from lease expiry to the end of the horizon, paying opex against no revenue, so no term here has a solvable return. Set an Exit year on 03 Assumptions, or shorten the horizon to the lease.`;
+      }
+      return `The base case returns ${grid.base.toFixed(1)}${isRatio ? '×' : '%'}, but no combination on this grid does. The axis values, not the inputs, are what break it — widen or re-centre them.`;
+    }
+
+    // Labels exactly as they read on the Assumptions stage. Naming a field the
+    // user cannot find is worse than saying nothing. Lease term is deliberately
+    // absent: zero there means an evergreen contract, not a missing input.
+    const { priceUsdPerKwMonth, targetOccupancyPct } = inputs.commercial;
     const missing: string[] = [];
     if (targetOccupancyPct <= 0) missing.push('Stabilised occupancy');
-    if (leaseTermYears <= 0) missing.push('Lease term');
     if (priceUsdPerKwMonth <= 0 && grid.columnAxis !== 'lease-price' && grid.rowAxis !== 'lease-price')
       missing.push('Contract price');
     if (missing.length) {
@@ -124,10 +152,9 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
     }
     if (inputs.cost.shellUsdPerMw + inputs.cost.electricalUsdPerMw + inputs.cost.mechanicalUsdPerMw <= 0)
       return 'Every cell is n/a because the case has no capex on 02 Cost basis, so there is no investment to earn a return on.';
-    return 'Every cell is n/a: the base case has no solvable return. Check 03 Assumptions — a metric with terminal value also needs an exit multiple.';
-  }, [grid, inputs]);
+    return 'Every cell is n/a: the base case has no solvable return either. Check 03 Assumptions — a metric carrying terminal value also needs an exit year and an exit multiple.';
+  }, [grid, inputs, isRatio]);
 
-  const isRatio = state.metric === 'min-dscr';
   const format = (value: number | null) =>
     value === null ? 'n/a' : isRatio ? `${value.toFixed(2)}×` : `${value.toFixed(1)}%`;
 
@@ -282,6 +309,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
             but on its own it reads as a broken page. Naming the input that has
             to change is the difference between the two. */}
         {emptyReason ? <p className="gridNote">{emptyReason}</p> : null}
+        {cappedByExit ? <p className="gridNote">{cappedByExit}</p> : null}
         <div className="gridScroll">
           <table className="sensitivityGrid">
             <thead>

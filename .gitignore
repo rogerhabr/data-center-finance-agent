@@ -12,3 +12,6 @@ dist-artifact/
 
 # Vercel CLI link state.
 .vercel
+
+.vercel
+.env*

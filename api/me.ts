@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { authenticate } from './_lib/auth';
-import { handler, json } from './_lib/http';
+import { authenticate } from './_lib/auth.js';
+import { handler, json } from './_lib/http.js';
 
 /** Who the caller is, as the server sees them. The client never asserts this. */
 export default handler(async (req: VercelRequest, res: VercelResponse) => {

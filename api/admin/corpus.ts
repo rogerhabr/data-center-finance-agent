@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import JSZip from 'jszip';
-import { authenticateAdmin } from '../_lib/auth';
-import { db, ensureSchema } from '../_lib/db';
-import { handler, json, methodNotAllowed } from '../_lib/http';
+import { authenticateAdmin } from '../_lib/auth.js';
+import { db, ensureSchema } from '../_lib/db.js';
+import { handler, json, methodNotAllowed } from '../_lib/http.js';
 
 /**
  * The capture store. Every save any user makes lands in model_versions; this is

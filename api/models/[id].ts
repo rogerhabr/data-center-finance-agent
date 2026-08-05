@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { AuthError, authenticate } from '../_lib/auth';
-import { db, ensureSchema } from '../_lib/db';
-import { handler, json, methodNotAllowed } from '../_lib/http';
+import { AuthError, authenticate } from '../_lib/auth.js';
+import { db, ensureSchema } from '../_lib/db.js';
+import { handler, json, methodNotAllowed } from '../_lib/http.js';
 
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const principal = await authenticate(req.headers.authorization);

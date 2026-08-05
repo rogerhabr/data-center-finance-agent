@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { AuthError } from './auth';
+import { AuthError } from './auth.js';
 
 /** Largest accepted model payload. A case is a few tens of KB; this is slack. */
 export const MAX_BODY_BYTES = 2_000_000;

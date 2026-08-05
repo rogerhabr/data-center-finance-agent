@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { AuthError, authenticate } from '../_lib/auth';
-import { db, ensureSchema } from '../_lib/db';
-import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http';
+import { AuthError, authenticate } from '../_lib/auth.js';
+import { db, ensureSchema } from '../_lib/db.js';
+import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 
 /**
  * A user's own saved models. Every query is scoped by the caller's Entra object

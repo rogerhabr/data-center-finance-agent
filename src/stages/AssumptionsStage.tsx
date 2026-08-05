@@ -1,5 +1,5 @@
 import { AssumptionRow } from '../components/fields';
-import type { ModelInputs, ModelResults } from '../engine/types';
+import type { ModelInputs, ModelResults, PricingMode } from '../engine/types';
 import { usd } from '../format';
 import type { Patch } from './types';
 
@@ -12,19 +12,72 @@ interface Props {
 export function AssumptionsStage({ inputs, results, patch }: Props) {
   const { commercial: k, energy: e, opex: o, finance: f } = inputs;
   const stabilised = results.periods[results.stabilisedYear - 1];
+  // `results` is built from the resolved inputs, so in yield mode this is the
+  // rate the model actually charged rather than whatever is sitting in state.
+  const impliedPrice = results.effectivePriceUsdPerKwMonth;
 
   return (
     <>
       <div className="assumptionColumns">
         <section className="assumptionGroup">
           <h2>Commercial</h2>
+          {/* A development is normally underwritten from the return, not the
+              rent: the yield is the requirement and the rate is the answer.
+              Both directions are offered, and only the one in use is editable
+              so the two can never disagree. */}
+          <div className="assumptionRow modeRow">
+            <span>
+              <b>Price basis</b>
+              <small>Which one you set; the other follows</small>
+            </span>
+            <select
+              value={k.pricingMode}
+              aria-label="Price basis"
+              onChange={(event) => patch('commercial', 'pricingMode', event.target.value as PricingMode)}
+            >
+              <option value="price">Set the rate</option>
+              <option value="yield">Set the yield on cost</option>
+            </select>
+            <em />
+          </div>
+          {k.pricingMode === 'yield' ? (
+            <>
+              <AssumptionRow
+                label="Target yield on cost"
+                hint="Stabilised EBITDA / funded cost"
+                value={k.targetYieldOnCostPct}
+                unit="%"
+                step={0.25}
+                onChange={(value) => patch('commercial', 'targetYieldOnCostPct', value)}
+              />
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>Implied contract price</b>
+                  <small>Solved to deliver the target yield</small>
+                </span>
+                <b>
+                  {impliedPrice > 0 ? impliedPrice.toFixed(2) : 'not reachable'}
+                </b>
+                <em>USD</em>
+              </div>
+            </>
+          ) : (
+            <AssumptionRow
+              label="Contract price"
+              hint="Per kW/month"
+              value={k.priceUsdPerKwMonth}
+              unit="USD"
+              step={1}
+              onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
+            />
+          )}
           <AssumptionRow
-            label="Contract price"
-            hint="Per kW/month"
-            value={k.priceUsdPerKwMonth}
+            label="Non-recurring revenue"
+            hint="One-off charge at final COD"
+            value={k.nonRecurringRevenueUsd}
             unit="USD"
-            step={1}
-            onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
+            step={100_000}
+            onChange={(value) => patch('commercial', 'nonRecurringRevenueUsd', value)}
           />
           <AssumptionRow
             label="Price escalation"

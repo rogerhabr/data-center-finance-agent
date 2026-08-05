@@ -118,6 +118,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       contingencyPct: 6,
     },
     commercial: {
+      pricingMode: 'price',
+      targetYieldOnCostPct: 12,
+      nonRecurringRevenueUsd: 0,
       priceUsdPerKwMonth: r.priceUsdPerKwMonth,
       priceEscalationPct: 2.5,
       targetOccupancyPct: 95,
@@ -212,6 +215,9 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       regionalCostIndex: 1,
     },
     commercial: {
+      pricingMode: 'price',
+      targetYieldOnCostPct: 0,
+      nonRecurringRevenueUsd: 0,
       priceUsdPerKwMonth: 0,
       priceEscalationPct: 0,
       targetOccupancyPct: 0,

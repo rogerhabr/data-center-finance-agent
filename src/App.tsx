@@ -6,6 +6,7 @@ import { blankInputs, isBlank, loopDefaults, withDerivedLoad } from './engine/de
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
+import { resolvePricing } from './engine/pricing';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
@@ -134,8 +135,13 @@ export default function App() {
     [],
   );
 
-  const results = useMemo(() => runModel(inputs), [inputs]);
-  const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
+  // With yield on cost as the input, the contracted rate is solved from it once
+  // here rather than inside the engine: the sensitivity grid runs the model per
+  // cell, and re-solving a rate in every cell would turn a 48-cell grid into
+  // thousands of model runs. Everything downstream sees a plain rate.
+  const priced = useMemo(() => resolvePricing(inputs), [inputs]);
+  const results = useMemo(() => runModel(priced), [priced]);
+  const checks = useMemo(() => runChecks(priced, results), [priced, results]);
 
   const startNew = () => {
     const fresh = blankInputs();
@@ -287,18 +293,18 @@ export default function App() {
           <AssumptionsStage inputs={inputs} results={results} patch={patch} />
         ) : null}
         {stage === 'sensitivity' && !blank ? (
-          <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
+          <SensitivityStage inputs={priced} state={sensitivity} onAxesChange={setSensitivity} />
         ) : null}
         {stage === 'review' && !blank ? (
-          <ReviewStage inputs={inputs} results={results} checks={checks} />
+          <ReviewStage inputs={priced} results={results} checks={checks} />
         ) : null}
         {stage === 'export' && !blank ? (
           <ExportStage
-            inputs={inputs}
+            inputs={priced}
             results={results}
             checks={checks}
             appVersion={APP_VERSION}
-            sensitivity={resolveSensitivity(inputs, sensitivity)}
+            sensitivity={resolveSensitivity(priced, sensitivity)}
           />
         ) : null}
 

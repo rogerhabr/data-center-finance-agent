@@ -400,6 +400,13 @@ export function buildWorkbook(
     (y) => `${yearCol(y)}${rowKwMonths}*${yearCol(y)}${rowPriceIndex}`,
     (y) => P(y).coloRevenue,
   );
+  const codYearForNrc = Math.max(1, Math.ceil(results.architecture.finalCodMonth / 12));
+  const rowNrc = revenue.series(
+    'Non-recurring revenue',
+    'USD',
+    (y) => `IF(${y}=${codYearForNrc},${IN.nonRecurringRevenueUsd},0)`,
+    (y) => P(y).nonRecurringRevenue,
+  );
   const rowRechargeRev = revenue.series(
     'Power recharge revenue',
     'USD',
@@ -409,7 +416,7 @@ export function buildWorkbook(
   const rowRevenue = revenue.series(
     'Total revenue',
     'USD',
-    (y) => `${yearCol(y)}${rowColo}+${yearCol(y)}${rowRechargeRev}`,
+    (y) => `${yearCol(y)}${rowColo}+${yearCol(y)}${rowNrc}+${yearCol(y)}${rowRechargeRev}`,
     (y) => P(y).revenue,
     { total: true },
   );
@@ -650,11 +657,14 @@ export function buildWorkbook(
   );
   const rowFacility = debtSheet.scalar('Facility amount', 'USD', `CAPEX!C${rowDebtFunded}`, results.debtFunded, { bold: true });
   const rowService = debtSheet.scalar(
-    'Level annual debt service',
+    'Scheduled principal per year',
     'USD',
-    `-PMT(${pct(IN.interestRatePct)},${IN.debtTenorYears},C${rowFacility})`,
-    annualService(results),
-    { bold: true, note: 'Annuity over the tenor, first payment the year after construction completion.' },
+    `IF(${IN.debtTenorYears}>0,C${rowFacility}/${IN.debtTenorYears},0)`,
+    scheduledPrincipal(inputs, results),
+    {
+      bold: true,
+      note: 'Straight-line amortisation: equal principal each year, interest on the reducing balance. First payment the year after construction completion.',
+    },
   );
   debtSheet.blank();
   debtSheet.section('AMORTISATION');
@@ -673,17 +683,17 @@ export function buildWorkbook(
     (y) => P(y).interest,
   );
   const rowSchedService = debtSheet.series(
-    'Scheduled service',
+    'Scheduled principal',
     'USD',
     (y) =>
       `IF(AND(${y}>$C$${rowCodYear},${y}<=$C$${rowCodYear}+${IN.debtTenorYears}),$C$${rowService},0)`,
-    (y) => (P(y).debtService > 0 ? annualService(results) : 0),
+    (y) => (P(y).principal > 0 ? scheduledPrincipal(inputs, results) : 0),
   );
   const rowPrincipal = debtSheet.series(
     'Principal repaid',
     'USD',
     (y) =>
-      `MIN(${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw},MAX(0,${yearCol(y)}${rowSchedService}-${yearCol(y)}${rowCashInt}))`,
+      `MIN(${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw},${yearCol(y)}${rowSchedService})`,
     (y) => P(y).principal,
   );
   const rowClosing = debtSheet.series(
@@ -1109,9 +1119,14 @@ function avgOutstandingYears(inputs: ModelInputs, baseCost: number): number {
   return weighted / baseCost / 12;
 }
 
-function annualService(results: ModelResults): number {
-  const withService = results.periods.find((p) => p.debtService > 0);
-  return withService ? withService.debtService : 0;
+/**
+ * Equal principal per year over the tenor. The engine amortises straight-line;
+ * the workbook has to say the same thing in a formula, or a downloaded model
+ * recalculates to a different DSCR than the app displayed.
+ */
+function scheduledPrincipal(inputs: ModelInputs, results: ModelResults): number {
+  const tenor = inputs.finance.debtTenorYears;
+  return tenor > 0 ? results.debtFunded / tenor : 0;
 }
 
 function openingBalance(results: ModelResults, year: number): number {
@@ -1308,6 +1323,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
       unit: 'degC',
       fmt: FMT.num2,
       note: 'Site figure. Drives free-cooling hours.',
+    },
+    {
+      row: 78,
+      label: 'Non-recurring revenue at COD',
+      value: inputs.commercial.nonRecurringRevenueUsd,
+      unit: 'USD',
+      fmt: FMT.usd,
+      note: 'One-off charge recognised in the final COD year. Entered, never derived.',
     },
     { row: 68, label: 'TCS supply to cold plates', value: t.tcsSupplyTempC, unit: 'degC', fmt: FMT.num2 },
     { row: 69, label: 'TCS return from cold plates', value: t.tcsReturnTempC, unit: 'degC', fmt: FMT.num2 },
@@ -1552,7 +1575,7 @@ function buildCoverSheet(
     ['Revenue', 'Phase delivery, lease-up ramp, contracted capacity and income'],
     ['Energy', 'PUE, consumption, tariff, recharge, emissions and water'],
     ['OPEX', 'Energy, staff, maintenance, insurance, water, carbon and overhead'],
-    ['Debt', 'Facility sizing and annuity amortisation'],
+    ['Debt', 'Facility sizing and straight-line amortisation'],
     ['Cashflow', 'EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow'],
     ['Returns', 'Exit, IRR, NPV, cover ratios and levelised cost'],
   ];

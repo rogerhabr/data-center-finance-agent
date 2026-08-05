@@ -1784,3 +1784,18 @@ i {
     align-items: flex-start;
   }
 }
+
+.assumptionRow.modeRow select {
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.assumptionRow.derivedRow > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--mint);
+}

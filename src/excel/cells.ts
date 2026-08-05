@@ -76,6 +76,7 @@ export const IN = {
   airRackKw: 'Inputs!$B$75',
   targetTierLevel: 'Inputs!$B$76',
   designDryBulbC: 'Inputs!$B$77',
+  nonRecurringRevenueUsd: 'Inputs!$B$78',
 } as const;
 
 export const FMT = {

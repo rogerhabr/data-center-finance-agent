@@ -138,11 +138,37 @@ describe('formula wiring', () => {
     expect(formulaOf('Debt', `D${opening}`)).toBe(`C${closing}`);
   });
 
-  it('sizes debt service with Excel PMT over the tenor', () => {
-    const row = rowOf('Debt', 'Level annual debt service');
-    expect(formulaOf('Debt', `C${row}`)).toContain('PMT(');
-    const period = results.periods.find((p) => p.debtService > 0);
-    expect(cachedNumber('Debt', `C${row}`)).toBeCloseTo(period?.debtService ?? 0, 2);
+  it('amortises straight-line, matching the engine', () => {
+    const row = rowOf('Debt', 'Scheduled principal per year');
+    const formula = formulaOf('Debt', `C${row}`);
+    // Equal principal each year, not a level annuity. A PMT here would
+    // recalculate to a different DSCR than the app displayed.
+    expect(formula).not.toContain('PMT(');
+    // Divides by the tenor cell, not a baked-in number, so changing the tenor on
+    // Inputs re-amortises the whole schedule.
+    expect(formula).toContain('/Inputs!$B$55');
+    expect(cachedNumber('Debt', `C${row}`)).toBeCloseTo(
+      results.debtFunded / inputs.finance.debtTenorYears,
+      2,
+    );
+  });
+
+  it('repays equal principal in every full year of the tenor', () => {
+    const repaying = results.periods.filter((p) => p.principal > 0);
+    const expected = results.debtFunded / inputs.finance.debtTenorYears;
+    // The last year may be a stub as the balance runs out; every other year is level.
+    for (const period of repaying.slice(0, -1)) {
+      expect(period.principal).toBeCloseTo(expected, 6);
+    }
+    // Interest falls as the balance reduces, so debt service is front-loaded.
+    const services = repaying.map((p) => p.debtService);
+    expect(services[0]).toBeGreaterThan(services[services.length - 1]);
+  });
+
+  it('carries the non-recurring charge into total revenue', () => {
+    const nrcRow = rowOf('Revenue', 'Non-recurring revenue');
+    const totalRow = rowOf('Revenue', 'Total revenue');
+    expect(formulaOf('Revenue', `C${totalRow}`)).toContain(`C${nrcRow}`);
   });
 
   it('computes returns with live IRR and NPV formulas', () => {

@@ -1,7 +1,6 @@
 import { deriveArchitecture } from './architecture';
 import { withDerivedLoad } from './defaults';
 import {
-  annuityPayment,
   clamp,
   irr,
   npv,
@@ -154,7 +153,11 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   // here. Sizing is capex-driven, not DSCR-driven, which keeps the generated
   // workbook free of circular references.
   const debtFacility = gearing * capex.total;
-  const scheduledService = annuityPayment(debtFacility, rate, f.debtTenorYears);
+  // Straight-line amortisation: equal principal each year, interest on the
+  // reducing balance. Debt service is front-loaded rather than level, which
+  // gives a materially worse early DSCR than an annuity at the same tenor and
+  // rate — that is the profile a lender actually sizes against.
+  const scheduledPrincipal = f.debtTenorYears > 0 ? debtFacility / f.debtTenorYears : 0;
 
   const periods: PeriodResult[] = [];
   let cumulativeCapex = 0;
@@ -199,7 +202,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
 
     const energyCost = energyMwh * 1000 * e.tariffUsdPerKwh * escTariff;
     const passThroughRevenue = energyCost * (k.powerPassThroughPct / 100);
-    const revenue = coloRevenue + passThroughRevenue;
+    // Recognised once, in the year the last phase reaches commercial operation.
+    const nonRecurringRevenue = year === codYear ? Math.max(0, k.nonRecurringRevenueUsd) : 0;
+    const revenue = coloRevenue + nonRecurringRevenue + passThroughRevenue;
 
     const fixedOpex = o.fixedOpexUsdPerMwYear * onlineMw * escOpex;
     const maintenance = cumulativeCapex * (o.maintenancePctOfCapex / 100);
@@ -227,7 +232,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     let debtService = 0;
     if (year > codYear && debtBalance > 0.01 && repaymentYearsLeft > 0) {
       interest = debtBalance * rate;
-      principal = Math.min(debtBalance, Math.max(0, scheduledService - interest));
+      principal = Math.min(debtBalance, scheduledPrincipal);
       debtService = interest + principal;
       debtBalance -= principal;
       repaymentYearsLeft -= 1;
@@ -263,6 +268,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       cumulativeCapex,
       energyMwh,
       coloRevenue,
+      nonRecurringRevenue,
       passThroughRevenue,
       revenue,
       energyCost,
@@ -383,6 +389,22 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     avgDscr: dscrValues.length
       ? dscrValues.reduce((a, b) => a + b, 0) / dscrValues.length
       : null,
+    // Interest cover and leverage are the two ratios a credit committee reads
+    // beside DSCR: one asks whether the coupon is affordable, the other how much
+    // debt sits on the contracted earnings.
+    minInterestCover: (() => {
+      const covers = periods
+        .filter((p) => p.interest > 0)
+        .map((p) => p.cfads / p.interest);
+      return covers.length ? Math.min(...covers) : null;
+    })(),
+    peakDebtToEbitda: (() => {
+      const levered = periods
+        .filter((p) => p.debtBalance > 0 && p.ebitda > 0 && p.year >= codYear)
+        .map((p) => p.debtBalance / p.ebitda);
+      return levered.length ? Math.max(...levered) : null;
+    })(),
+    effectivePriceUsdPerKwMonth: k.priceUsdPerKwMonth,
     equityPaybackYears: paybackYears(equityFlows),
     equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
     terminalValueEbitda,

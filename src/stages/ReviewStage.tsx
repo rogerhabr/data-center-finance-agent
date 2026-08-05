@@ -49,6 +49,24 @@ export function ReviewStage({ inputs, results, checks }: Props) {
       detail: `Covenant ${ratio(inputs.finance.dscrCovenant)} · avg ${ratio(results.avgDscr)}`,
     },
     {
+      label: 'INTEREST COVER',
+      value: ratio(results.minInterestCover),
+      detail: 'Worst year, CFADS / interest',
+    },
+    {
+      label: 'DEBT / EBITDA',
+      value: ratio(results.peakDebtToEbitda),
+      detail: 'Peak gross leverage on contracted earnings',
+    },
+    {
+      label: 'CONTRACT PRICE',
+      value: `$${results.effectivePriceUsdPerKwMonth.toFixed(2)}`,
+      detail:
+        inputs.commercial.pricingMode === 'yield'
+          ? `Implied by a ${inputs.commercial.targetYieldOnCostPct}% target yield on cost`
+          : 'Entered rate, per kW/month',
+    },
+    {
       label: 'EQUITY PAYBACK',
       value: years(results.equityPaybackYears),
       detail: `MOIC ${ratio(results.equityMoic)}`,

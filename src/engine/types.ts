@@ -137,9 +137,25 @@ export interface CostInputs {
   regionalCostIndex: number;
 }
 
+/**
+ * How the contracted rate is arrived at. `price` takes the rate directly;
+ * `yield` takes a target yield on cost and solves the rate that delivers it,
+ * which is how a development is usually underwritten — the return is the
+ * requirement and the rent is the answer.
+ */
+export type PricingMode = 'price' | 'yield';
+
 export interface CommercialInputs {
+  pricingMode: PricingMode;
+  /** Target stabilised EBITDA over total funded cost, %. Used when mode is `yield`. */
+  targetYieldOnCostPct: number;
   /** Contracted colocation price, USD per kW of IT capacity per month. */
   priceUsdPerKwMonth: number;
+  /**
+   * One-off revenue recognised at the final COD — fit-out delivery, connection
+   * or mobilisation charges. Entered, never derived.
+   */
+  nonRecurringRevenueUsd: number;
   /** Annual contractual escalation, %. */
   priceEscalationPct: number;
   /** Stabilised occupancy of delivered capacity, %. */
@@ -273,6 +289,7 @@ export interface PeriodResult {
   cumulativeCapex: number;
   energyMwh: number;
   coloRevenue: number;
+  nonRecurringRevenue: number;
   passThroughRevenue: number;
   revenue: number;
   energyCost: number;
@@ -326,6 +343,15 @@ export interface ModelResults {
   projectNpv: number;
   minDscr: number | null;
   avgDscr: number | null;
+  /** Worst CFADS over interest expense across the debt term. */
+  minInterestCover: number | null;
+  /** Peak gross debt over contracted EBITDA — the leverage a lender underwrites. */
+  peakDebtToEbitda: number | null;
+  /**
+   * Contracted rate the model actually used. Equal to the entered price in
+   * `price` mode; solved from the target yield on cost in `yield` mode.
+   */
+  effectivePriceUsdPerKwMonth: number;
   equityPaybackYears: number | null;
   equityMoic: number | null;
   /** EBITDA in the exit year, the base for the terminal value. */

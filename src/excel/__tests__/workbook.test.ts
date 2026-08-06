@@ -7,6 +7,7 @@ import { runModel } from '../../engine/model';
 import { buildWorkbook, workbookFileName } from '../workbook';
 import { SHEET_NAMES } from '../sheets';
 import { yearCol } from '../cells';
+import type { ModelInputs } from '../../engine/types';
 
 const inputs = defaultInputs('dubai');
 const results = runModel(inputs);
@@ -420,5 +421,64 @@ describe('maintainable plant base reaches the workbook', () => {
     for (const label of ['Planned maintenance', 'Insurance']) {
       expect(formulaOf('OPEX', `C${rowOf('OPEX', label)}`)).toContain(`CAPEX!$C$${row}`);
     }
+  });
+});
+
+/**
+ * The Inputs sheet must carry what the engine *used*, not what was typed.
+ * Anything the engine transforms before use — a PUE derived from the loops, a
+ * rate solved from a target yield, an exit clamped to the horizon — is a silent
+ * parity break if the schedules read the raw entry instead.
+ */
+describe('schedules read the values the engine used', () => {
+  const rebuild = async (mut: (i: ModelInputs) => void) => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(inputs));
+    mut(i);
+    const r = runModel(i);
+    const wb = buildWorkbook(i, r, runChecks(i, r));
+    const rl = new ExcelJS.Workbook();
+    await rl.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+    return { i, r, rl };
+  };
+  const valueOf = (rl: ExcelJS.Workbook, sheet: string, label: string, col = 2) => {
+    let out: number | null = null;
+    rl.getWorksheet(sheet)?.eachRow((row) => {
+      if (String(row.getCell(1).value ?? '').trim() === label) {
+        const v = row.getCell(col).value as number | { result?: number } | null;
+        out = typeof v === 'number' ? v : ((v as { result?: number })?.result ?? null);
+      }
+    });
+    return out;
+  };
+
+  it('writes the loop-derived PUE when that is the energy basis', async () => {
+    const { r, rl } = await rebuild((i) => {
+      i.technical.coolingType = 'liquid-dlc';
+      i.technical.energyBasis = 'loops';
+    });
+    expect(r.effectivePue).not.toBeCloseTo(inputs.technical.pue, 3);
+    expect(valueOf(rl, 'Inputs', 'PUE used for the energy line')).toBeCloseTo(r.effectivePue, 6);
+  });
+
+  it('writes the solved rate when the case is priced off a target yield', async () => {
+    const { r, rl } = await rebuild((i) => {
+      i.commercial.pricingMode = 'yield';
+      i.commercial.targetYieldOnCostPct = 11;
+    });
+    expect(r.effectivePriceUsdPerKwMonth).not.toBeCloseTo(inputs.commercial.priceUsdPerKwMonth, 2);
+    expect(valueOf(rl, 'Inputs', 'Contract price used')).toBeCloseTo(
+      r.effectivePriceUsdPerKwMonth,
+      2,
+    );
+  });
+
+  it('clamps an exit beyond the horizon in the sheet, not only in the engine', async () => {
+    const { i, rl } = await rebuild((x) => (x.finance.exitYear = 40));
+    expect(valueOf(rl, 'Returns', 'Exit year', 3)).toBe(i.technical.horizonYears);
+  });
+
+  it('leaves an exit inside the horizon alone', async () => {
+    const { rl } = await rebuild((x) => (x.finance.exitYear = 10));
+    expect(valueOf(rl, 'Returns', 'Exit year', 3)).toBe(10);
   });
 });

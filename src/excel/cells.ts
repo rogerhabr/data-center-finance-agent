@@ -10,6 +10,19 @@ export const IN = {
   region: 'Inputs!$B$5',
   itLoadMw: 'Inputs!$B$6',
   pue: 'Inputs!$B$7',
+  /**
+   * The PUE the energy line runs on. Equal to the design PUE when the energy
+   * basis is `entered`, and the loop-derived figure when it is `loops` — the
+   * schedules have to read this one or a downloaded workbook recalculates to a
+   * different consumption than the app displayed.
+   */
+  effectivePue: 'Inputs!$B$84',
+  /**
+   * The contracted rate the engine actually charged. Equal to the entered price
+   * unless the case is priced off a target yield on cost, in which case it is the
+   * rate that yield implies against the final capex base.
+   */
+  effectivePrice: 'Inputs!$B$85',
   electricalRedundancy: 'Inputs!$B$8',
   mechanicalRedundancy: 'Inputs!$B$9',
   dlcLoadKw: 'Inputs!$B$10',

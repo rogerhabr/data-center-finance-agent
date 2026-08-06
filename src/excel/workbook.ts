@@ -190,7 +190,7 @@ export function buildWorkbook(
   const P = (y: number): PeriodResult => results.periods[y - 1];
   const last = yearCol(horizon);
 
-  buildInputsSheet(sheets.Inputs, inputs);
+  buildInputsSheet(sheets.Inputs, inputs, results);
 
   const revenue = new Schedule(sheets.Revenue, horizon);
   const energy = new Schedule(sheets.Energy, horizon);
@@ -320,7 +320,7 @@ export function buildWorkbook(
   const rowFacilityMwh = energy.series(
     'Facility energy consumed',
     'MWh',
-    (y) => `${yearCol(y)}${rowItMwh}*${IN.pue}`,
+    (y) => `${yearCol(y)}${rowItMwh}*${IN.effectivePue}`,
     (y) => P(y).energyMwh,
     { fmt: FMT.num, total: true },
   );
@@ -388,7 +388,7 @@ export function buildWorkbook(
   const rowPriceIndex = revenue.series(
     'Contract price',
     'USD/kW/mo',
-    (y) => `${IN.priceUsdPerKwMonth}*(1+${pct(IN.priceEscalationPct)})^(${y}-1)`,
+    (y) => `${IN.effectivePrice}*(1+${pct(IN.priceEscalationPct)})^(${y}-1)`,
     (y) =>
       inputs.commercial.priceUsdPerKwMonth *
       Math.pow(1 + inputs.commercial.priceEscalationPct / 100, y - 1),
@@ -901,7 +901,16 @@ export function buildWorkbook(
   // periods[exitYear - 1] raw walked off the end of the array and took the whole
   // export down with "Cannot read properties of undefined".
   const exitYear = Math.max(0, Math.min(horizon, Math.round(inputs.finance.exitYear)));
-  const rowExitYear = returns.scalar('Exit year', 'year', `${IN.exitYear}`, inputs.finance.exitYear, { fmt: FMT.num });
+  // Clamped in the formula, not just in the engine: an exit set beyond the
+  // horizon is a hold to the horizon, and every truncation below keys off this
+  // cell. Reading the raw input here let the sheet run past its own last column.
+  const rowExitYear = returns.scalar(
+    'Exit year',
+    'year',
+    `MIN(${IN.horizonYears},MAX(0,${IN.exitYear}))`,
+    exitYear,
+    { fmt: FMT.num, note: 'Held to the model horizon if a later year is entered.' },
+  );
   const rowExitMultiple = returns.scalar('Exit EBITDA multiple', 'x', `${IN.exitEbitdaMultiple}`, inputs.finance.exitEbitdaMultiple, { fmt: FMT.ratio });
   const ebitdaRange = `Cashflow!$C$${rowEbitda}:$${last}$${rowEbitda}`;
   const rowExitEbitda = returns.scalar(
@@ -1208,7 +1217,7 @@ interface InputRowSpec {
   fmt?: string;
 }
 
-function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
+function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResults): void {
   const { technical: t, cost: c, commercial: k, energy: e, opex: o, finance: f } = inputs;
   const title = ws.getCell('A1');
   title.value = 'INPUTS — every schedule in this workbook reads from column B';
@@ -1246,7 +1255,29 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs): void {
     { row: 4, label: 'Project name', value: t.projectName, unit: 'text', fmt: FMT.text },
     { row: 5, label: 'Region', value: REGIONS[t.region].label, unit: 'text', fmt: FMT.text },
     { row: 6, label: 'Critical IT load at full build-out', value: t.itLoadMw, unit: 'MW', fmt: FMT.mw },
-    { row: 7, label: 'Design PUE', value: t.pue, unit: 'x', fmt: FMT.num2 },
+    { row: 7, label: 'Design PUE', value: t.pue, unit: 'x', fmt: FMT.num2, note: 'Sizes the plant and the redundancy checks.' },
+    {
+      row: 85,
+      label: 'Contract price used',
+      value: results.effectivePriceUsdPerKwMonth,
+      unit: 'USD/kW/mo',
+      fmt: FMT.usd2,
+      note:
+        inputs.commercial.pricingMode === 'yield'
+          ? `Implied by a ${inputs.commercial.targetYieldOnCostPct}% target yield on cost against the funded capex base.`
+          : 'As entered.',
+    },
+    {
+      row: 84,
+      label: 'PUE used for the energy line',
+      value: results.effectivePue,
+      unit: 'x',
+      fmt: FMT.num2,
+      note:
+        t.energyBasis === 'loops'
+          ? 'Derived from the cooling loops and the site ASHRAE design conditions, so free-cooling hours reduce consumption.'
+          : 'Design PUE, applied flat across the year.',
+    },
     {
       row: 8,
       label: 'Electrical redundancy',

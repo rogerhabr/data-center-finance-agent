@@ -141,6 +141,8 @@ export interface ThermalResult {
    * PUE the user entered, and surfaces this beside it so the two can be compared.
    */
   indicativePue: number;
+  /** The same configuration with no economiser duty at all, for comparison. */
+  pueNoEconomiser: number;
 }
 
 export function solveThermal(input: CoolingSplitInput): ThermalResult {
@@ -191,6 +193,18 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
   const indicativePue =
     1 + ELECTRICAL_LOSS_FRACTION + AUXILIARY_FRACTION + liquidTerm + airTerm;
 
+  // The same plant with the economiser coils valved out: chillers on compressors
+  // for all 8,760 hours. Pumps and fans are unchanged — they run either way — so
+  // the gap between the two is exactly the compressor energy free cooling avoids.
+  const liquidMechanicalCop = effectiveCop(input.fwsLiquidSupplyTempC, 0);
+  const airMechanicalCop = effectiveCop(input.fwsAirSupplyTempC, 0);
+  const pueNoEconomiser =
+    1 +
+    ELECTRICAL_LOSS_FRACTION +
+    AUXILIARY_FRACTION +
+    liquidFraction * (1 / liquidMechanicalCop + LIQUID_PUMP_FRACTION) +
+    (1 - liquidFraction) * (1 / airMechanicalCop + AIR_FAN_FRACTION);
+
   return {
     liquidHeatKw,
     airHeatKw,
@@ -207,6 +221,7 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     liquidEffectiveCop,
     airEffectiveCop,
     indicativePue,
+    pueNoEconomiser,
   };
 }
 

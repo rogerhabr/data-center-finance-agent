@@ -395,3 +395,58 @@ describe('design ambient is the site figure, not the regional one', () => {
     expect(inputs.technical.designDryBulbC).toBe(before);
   });
 });
+
+/**
+ * Free cooling has to reach the energy line, not just the advisory PUE. The
+ * whole point of counting ASHRAE hours per site is that a cold-climate case
+ * costs less to run than a Gulf one at the same design PUE.
+ */
+describe('free cooling drives energy when the loops are the basis', () => {
+  const build = (region: 'dublin' | 'dammam', energyBasis: 'entered' | 'loops') => {
+    const i = defaultInputs(region);
+    i.technical.coolingType = 'liquid-dlc';
+    i.technical.energyBasis = energyBasis;
+    return runModel(i);
+  };
+
+  it('draws identical power everywhere on a flat entered PUE', () => {
+    // Not a bug — a single annual number cannot know the weather. It is the
+    // reason the loop basis exists.
+    expect(build('dublin', 'entered').architecture.annualEnergyMwh).toBeCloseTo(
+      build('dammam', 'entered').architecture.annualEnergyMwh,
+      6,
+    );
+  });
+
+  it('draws less in the colder market once the loops drive it', () => {
+    const cold = build('dublin', 'loops');
+    const hot = build('dammam', 'loops');
+    expect(cold.architecture.thermal.liquidFreeCooling.effectiveHours).toBeGreaterThan(
+      hot.architecture.thermal.liquidFreeCooling.effectiveHours,
+    );
+    expect(cold.architecture.annualEnergyMwh).toBeLessThan(hot.architecture.annualEnergyMwh);
+    expect(cold.effectivePue).toBeLessThan(hot.effectivePue);
+  });
+
+  it('states the economiser benefit against a compressor-only counterfactual', () => {
+    const r = build('dublin', 'loops');
+    // Pumps and fans run in both, so the counterfactual is higher but not by the
+    // whole cooling load.
+    expect(r.annualEnergyNoFreeCoolingMwh).toBeGreaterThan(r.architecture.annualEnergyMwh);
+    expect(r.architecture.thermal.pueNoEconomiser).toBeGreaterThan(
+      r.architecture.thermal.indicativePue,
+    );
+    expect(r.architecture.thermal.pueNoEconomiser).toBeGreaterThan(1);
+  });
+
+  it('keeps the architecture panel and the cashflow on one PUE', () => {
+    for (const basis of ['entered', 'loops'] as const) {
+      const r = build('dammam', basis);
+      const implied =
+        r.architecture.annualEnergyMwh /
+        (r.architecture.facilityLoadMw / r.effectivePue) /
+        (8760 * (defaultInputs('dammam').technical.itUtilisationPct / 100));
+      expect(implied).toBeCloseTo(r.effectivePue, 6);
+    }
+  });
+});

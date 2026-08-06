@@ -79,6 +79,15 @@ export interface TechnicalInputs {
   /** Annualised design PUE (facility power / IT power). */
   pue: number;
   /**
+   * Which PUE drives the energy line.
+   *
+   * `entered` uses the figure above as a flat annual number. `loops` derives it
+   * from the cooling loops and the site's ASHRAE annual design conditions, so the
+   * hours the chillers run compressor-free actually reduce consumption — the
+   * difference between a Dublin case and a Dammam case at the same design PUE.
+   */
+  energyBasis: 'entered' | 'loops';
+  /**
    * Uptime tier the facility is being designed to, 1 to 4. Zero means no target
    * is set. This is a requirement the client states, not something the model
    * derives: the redundancy choices below are how it is met, and a check tests
@@ -373,6 +382,13 @@ export interface ModelResults {
   stabilisedRevenue: number;
   stabilisedEbitda: number;
   stabilisedEbitdaMarginPct: number;
+  /** The PUE the energy line was actually computed on. */
+  effectivePue: number;
+  /**
+   * Annual energy the same facility would draw with no economiser at all, so the
+   * free-cooling benefit can be stated as a number rather than implied.
+   */
+  annualEnergyNoFreeCoolingMwh: number;
   /** Contracted annual rent over total funded cost. The quoted yield on cost. */
   yieldOnCostPct: number;
   /** First-year contracted EBITDA over total funded cost, on the same basis as the yield on cost. */

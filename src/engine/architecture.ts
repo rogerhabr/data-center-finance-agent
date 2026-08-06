@@ -28,10 +28,8 @@ export function deriveArchitecture(
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
 
-  const facilityLoadMw = t.itLoadMw * t.pue;
   const utilisation = t.itUtilisationPct / 100;
   const itEnergyMwh = t.itLoadMw * utilisation * HOURS_PER_YEAR;
-  const annualEnergyMwh = itEnergyMwh * t.pue;
   // Guard the two ratios that divide by a user-supplied number: an empty case,
   // or a typed zero, must not produce NaN and poison every panel downstream.
   const deployment = resolveDeployment(t);
@@ -52,6 +50,12 @@ export function deriveArchitecture(
     fwsAirReturnTempC: t.fwsAirReturnTempC,
     climate: atSiteDesignCondition(REGIONS[t.region].climate, t.designDryBulbC),
   });
+  // One PUE drives everything: the facility load, the energy line and the
+  // cashflow. Deriving it here rather than in two places is what stopped the
+  // architecture panel and the cashflow quoting different consumption.
+  const effectivePue = t.energyBasis === 'loops' ? thermal.indicativePue : t.pue;
+  const facilityLoadMw = t.itLoadMw * effectivePue;
+  const annualEnergyMwh = itEnergyMwh * effectivePue;
   const rackCount = deployment.totalRacks;
   const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;
 

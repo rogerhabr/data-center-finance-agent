@@ -163,6 +163,11 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const gearing = f.gearingPct / 100;
   const rate = f.interestRatePct / 100;
   const utilisation = t.itUtilisationPct / 100;
+  // Which PUE the energy line runs on. The loop-derived figure already carries
+  // the ASHRAE free-cooling hours for the site, so choosing it is what makes a
+  // cold-climate case cost less to run than a Gulf one at the same design PUE.
+  const effectivePue =
+    t.energyBasis === 'loops' ? architecture.thermal.indicativePue : t.pue;
 
   // Interest during construction is capitalised into the capex above and funded
   // pro-rata from the facility, so the balance is never grossed up a second time
@@ -215,7 +220,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       onlineMwMonths += onlineMw;
       contractedMwMonths += contractedMw;
       coloRevenue += contractedMw * 1000 * effectivePrice * escPrice;
-      energyMwh += contractedMw * utilisation * t.pue * HOURS_PER_MONTH;
+      energyMwh += contractedMw * utilisation * effectivePue * HOURS_PER_MONTH;
     }
 
     const onlineMw = onlineMwMonths / MONTHS;
@@ -468,6 +473,13 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     // Revenue yield: contracted annual rent over total funded cost. Distinct
     // from the development yield below, which is the same denominator against
     // EBITDA and therefore lower by the operating margin.
+    effectivePue,
+    // The same facility with the economisers disabled: chillers on compressors
+    // for all 8,760 hours. The gap to the modelled figure is the free cooling.
+    annualEnergyNoFreeCoolingMwh:
+      effectivePue > 0
+        ? architecture.annualEnergyMwh * (architecture.thermal.pueNoEconomiser / effectivePue)
+        : architecture.annualEnergyMwh,
     yieldOnCostPct: yieldOnCostPct(inputs, effectivePrice, capex.total),
     // The same year and the same denominator as the yield on cost, so the two
     // are directly comparable. The stabilised figure below is a later year and

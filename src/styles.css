@@ -2004,3 +2004,101 @@ i {
   border-radius: 0;
   background: #f3f8fa;
 }
+
+/* ------------------------------------------------------- free cooling rubric */
+
+.freeCoolingRubric .capexBasis {
+  background: rgba(98, 201, 255, 0.06);
+}
+
+.fcBands {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.fcBand {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 14px 20px;
+  background: var(--panel);
+}
+
+.fcBand > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #eef5f8;
+}
+
+.fcBand > b {
+  font-size: 17px;
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+
+.fcBand > em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.fcBand > small {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted-2);
+}
+
+.fcSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+}
+
+.fcSummary > div {
+  padding: 13px 20px;
+  background: var(--panel-2);
+}
+
+.fcSummary span {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.fcSummary b {
+  display: block;
+  margin-top: 5px;
+  font-size: 20px;
+  color: #f2f8fa;
+  font-variant-numeric: tabular-nums;
+}
+
+.fcSummary em {
+  display: block;
+  margin-top: 3px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fcBasis {
+  padding: 16px 20px 18px;
+}
+
+.fcBasis select {
+  width: 100%;
+  padding: 9px 11px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}

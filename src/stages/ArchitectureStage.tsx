@@ -20,6 +20,7 @@ import type {
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms';
 import { CDU_APPROACH_C } from '../engine/thermal';
 import { adviceFor, type Advice } from '../engine/advice';
+import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
 import type { Patch } from './types';
 
 interface Props {
@@ -326,6 +327,8 @@ export function ArchitectureStage({
           <span className="fieldNote">Entered {t.pue.toFixed(2)}</span>
         </div>
       </FormSection>
+
+      <FreeCoolingRubric inputs={inputs} architecture={architecture} patch={patch} />
 
       <div className="actionBar">
         <div>

@@ -432,6 +432,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     equityFunded,
     debtFunded,
     stabilisedYear: stabilised,
+    stabilisedTargetMw: t.itLoadMw * targetOccupancy,
     stabilisedRevenue: stabilisedPeriod?.revenue ?? 0,
     stabilisedEbitda: stabilisedPeriod?.ebitda ?? 0,
     stabilisedEbitdaMarginPct: stabilisedPeriod?.ebitdaMarginPct ?? 0,

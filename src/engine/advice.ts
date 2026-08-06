@@ -280,6 +280,23 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: t.horizonYears, basis: 'exit at the end of the modelled period',
     });
   }
+  // A tenor that cannot amortise inside the horizon leaves a balance nothing
+  // ever settles, which flatters the equity return.
+  if (f.gearingPct > 0 && f.debtTenorYears > t.horizonYears) {
+    add({
+      section: 'finance', key: 'debtTenorYears', label: 'Debt tenor', level: 'check',
+      message: `A ${f.debtTenorYears}-year tenor does not repay inside the ${t.horizonYears}-year horizon; the leftover balance is never settled and the levered return reads high.`,
+      recommended: Math.max(1, t.horizonYears - 5), basis: 'amortised well inside the modelled horizon',
+    });
+  }
+  if (k.leaseTermYears > 0 && k.leaseUpMonths >= k.leaseTermYears * 12) {
+    add({
+      section: 'commercial', key: 'leaseUpMonths', label: 'Lease-up period', level: 'stop',
+      message: `Letting up over ${k.leaseUpMonths} months against a ${k.leaseTermYears}-year term means the building never fills before the contract expires, so every stabilised figure describes a half-let case.`,
+      recommended: Math.max(1, Math.round(k.leaseTermYears * 12 * 0.25)),
+      basis: 'let up inside the first quarter of the term',
+    });
+  }
   if (f.exitYear >= 1 && f.exitEbitdaMultiple <= 0) {
     add({
       section: 'finance', key: 'exitEbitdaMultiple', label: 'Exit EBITDA multiple', level: 'stop',

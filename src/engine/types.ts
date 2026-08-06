@@ -364,6 +364,12 @@ export interface ModelResults {
   equityFunded: number;
   debtFunded: number;
   stabilisedYear: number;
+  /**
+   * Contracted capacity the case is expected to settle at — occupancy net of
+   * churn. Published rather than left implicit because anything re-deriving it
+   * will eventually forget the churn term and disagree with the engine.
+   */
+  stabilisedTargetMw: number;
   stabilisedRevenue: number;
   stabilisedEbitda: number;
   stabilisedEbitdaMarginPct: number;

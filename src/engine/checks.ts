@@ -408,6 +408,41 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     });
   }
 
+  // --------------------------------------------------- horizon consistency
+  // Debt that outlives the modelled horizon is neither repaid nor deducted from
+  // equity anywhere, so the balance is silently forgiven and the levered return
+  // is overstated by whatever it was worth.
+  const closing = results.periods[results.periods.length - 1]?.debtBalance ?? 0;
+  const residual = closing > 1;
+  checks.push({
+    id: 'debt-repaid-in-horizon',
+    label: 'Debt repaid inside the modelled horizon',
+    status: residual ? 'fail' : 'pass',
+    value: residual ? `${money(closing)} outstanding at year ${t.horizonYears}` : 'fully repaid',
+    detail: residual
+      ? `A ${f.debtTenorYears}-year tenor does not amortise inside a ${t.horizonYears}-year horizon. The balance is not repaid and not deducted from equity, so the levered return is flattered. Shorten the tenor, extend the horizon, or set an exit year so the debt is settled out of the sale.`
+      : `The facility amortises to zero by year ${t.horizonYears}.`,
+  });
+
+  // Capacity that never reaches stabilised occupancy makes every "stabilised"
+  // figure — development yield, build multiple, recurring EBITDA — a snapshot of
+  // a half-let building rather than of the case being underwritten.
+  // Taken from the engine, not re-derived: the target is occupancy net of churn,
+  // and computing it here from the raw occupancy silently disagreed with the
+  // model for every case carrying churn.
+  const targetMw = results.stabilisedTargetMw;
+  const peakContracted = Math.max(0, ...results.periods.map((p) => p.contractedMw));
+  const reachesStabilised = targetMw <= 0 || peakContracted >= targetMw * 0.985;
+  checks.push({
+    id: 'reaches-stabilised',
+    label: 'Reaches stabilised occupancy before expiry',
+    status: reachesStabilised ? 'pass' : 'fail',
+    value: `${peakContracted.toFixed(1)} of ${targetMw.toFixed(1)} MW at peak`,
+    detail: reachesStabilised
+      ? `Contracted capacity reaches the stabilised target in year ${results.stabilisedYear}.`
+      : `A ${k.leaseUpMonths}-month lease-up against a ${k.leaseTermYears}-year term never fills the building before the contract expires, so every stabilised figure describes a half-let case. Shorten the lease-up or lengthen the term.`,
+  });
+
   return checks;
 }
 

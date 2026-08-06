@@ -606,3 +606,45 @@ describe('maintenance and insurance base', () => {
     }
   });
 });
+
+/**
+ * Regressions found by auditing the engine for derivation inconsistencies.
+ */
+describe('horizon and stabilisation consistency', () => {
+  it('publishes the stabilised target net of churn, so nothing re-derives it', () => {
+    for (const churn of [0, 2, 5, 8, 15]) {
+      const i = clone((x) => (x.commercial.churnPct = churn));
+      const r = runModel(i);
+      expect(r.stabilisedTargetMw).toBeCloseTo(
+        i.technical.itLoadMw * (i.commercial.targetOccupancyPct / 100) * (1 - churn / 100),
+        9,
+      );
+      // Contracted capacity must actually be able to reach it; a target computed
+      // without the churn term is unreachable and silently mislabels the
+      // stabilised year as the last period.
+      const peak = Math.max(...r.periods.map((p) => p.contractedMw));
+      expect(peak).toBeGreaterThanOrEqual(r.stabilisedTargetMw * 0.985);
+    }
+  });
+
+  it('flags debt that cannot amortise inside the horizon', () => {
+    const i = clone((x) => {
+      x.finance.debtTenorYears = 40;
+      x.finance.exitYear = 0;
+    });
+    const r = runModel(i);
+    const closing = r.periods[r.periods.length - 1].debtBalance;
+    expect(closing).toBeGreaterThan(0);
+    const check = runChecks(i, r).find((c) => c.id === 'debt-repaid-in-horizon');
+    expect(check?.status).toBe('fail');
+    // The balance is neither repaid nor deducted anywhere, which is exactly why
+    // it has to be flagged rather than quietly carried.
+    expect(r.exitEquityValue).toBe(0);
+  });
+
+  it('passes when the facility does amortise inside the horizon', () => {
+    const r = runModel(base);
+    expect(r.periods[r.periods.length - 1].debtBalance).toBeCloseTo(0, 6);
+    expect(runChecks(base, r).find((c) => c.id === 'debt-repaid-in-horizon')?.status).toBe('pass');
+  });
+});

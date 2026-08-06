@@ -2102,3 +2102,29 @@ i {
   border: 1px solid var(--field-line);
   border-radius: 3px;
 }
+
+.helpConnection p {
+  margin: 0 0 14px;
+  max-width: 78ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #c3d2dd;
+}
+
+.connectionRows {
+  margin-top: 18px;
+}
+
+.connectionRows dt.ok {
+  color: var(--mint);
+}
+
+.connectionRows dt.bad {
+  color: var(--coral);
+}
+
+.connectionRows dd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

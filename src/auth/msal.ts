@@ -76,9 +76,73 @@ export async function apiToken(): Promise<string> {
     return result.accessToken;
   } catch (error) {
     if (error instanceof InteractionRequiredAuthError) {
-      await client.acquireTokenRedirect({ scopes: [API_SCOPE], account });
-      throw new Error('Redirecting to sign in.');
+      // A popup, never a redirect. A redirect here navigates the whole page
+      // away mid-save: the local copy is already written, the note says it
+      // saved, the POST never happens and the app comes back looking fine.
+      // Consent is a one-off; losing the user's work to collect it is not.
+      const result = await client.acquireTokenPopup({ scopes: [API_SCOPE], account });
+      return result.accessToken;
     }
-    throw error;
+    throw describe(error);
   }
+}
+
+/** MSAL errors carry the useful part in a code; surface it rather than a stack. */
+function describe(error: unknown): Error {
+  const e = error as { errorCode?: string; errorMessage?: string; message?: string };
+  const code = e?.errorCode ? `${e.errorCode}: ` : '';
+  return new Error(`${code}${e?.errorMessage ?? e?.message ?? String(error)}`);
+}
+
+/**
+ * What the sign-in and token chain is actually doing, for when a save reports a
+ * failure nobody can act on. Every step is reported rather than thrown, so one
+ * broken link does not hide the state of the others.
+ */
+export async function diagnose(): Promise<Array<{ step: string; ok: boolean; detail: string }>> {
+  const out: Array<{ step: string; ok: boolean; detail: string }> = [];
+  const add = (step: string, ok: boolean, detail: string) => out.push({ step, ok, detail });
+
+  add('Sign-in configured', authConfigured,
+    authConfigured
+      ? `tenant ${TENANT_ID.slice(0, 8)}… · client ${CLIENT_ID.slice(0, 8)}…`
+      : 'No Entra configuration in this build — the app runs local-only.');
+  if (!authConfigured) return out;
+  add('API scope requested', true, API_SCOPE);
+
+  let client: Awaited<ReturnType<typeof msal>>;
+  try {
+    client = await msal();
+  } catch (error) {
+    add('MSAL initialised', false, describe(error).message);
+    return out;
+  }
+  add('MSAL initialised', true, 'ready');
+
+  const account = client.getAllAccounts()[0];
+  add('Signed in', Boolean(account), account ? account.username : 'No account in this session.');
+  if (!account) return out;
+
+  let token = '';
+  try {
+    const silent = await client.acquireTokenSilent({ scopes: [API_SCOPE], account });
+    token = silent.accessToken;
+    add('Access token for the API', true, `acquired silently, ${token.length} chars`);
+  } catch (error) {
+    const needsConsent = error instanceof InteractionRequiredAuthError;
+    add('Access token for the API', false,
+      needsConsent
+        ? `Consent has not been given for this scope yet. ${describe(error).message}`
+        : describe(error).message);
+    return out;
+  }
+
+  try {
+    const response = await fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } });
+    const body = await response.text();
+    add(`API accepted the token (${response.status})`, response.ok, body.slice(0, 200));
+  } catch (error) {
+    add('API reachable', false, describe(error).message);
+  }
+  return out;
 }

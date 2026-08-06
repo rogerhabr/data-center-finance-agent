@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { authConfigured, diagnose } from '../auth/msal';
 import { GUIDE } from './guide';
 import { LEXICON, LEXICON_ENTRIES } from './lexicon';
 
@@ -6,7 +7,7 @@ interface Props {
   onClose: () => void;
 }
 
-type Tab = 'guide' | 'lexicon';
+type Tab = 'guide' | 'lexicon' | 'connection';
 
 /**
  * Help is an overlay rather than a seventh stage: it is needed *while* filling a
@@ -46,7 +47,13 @@ export function HelpPanel({ onClose }: Props) {
         <header className="helpHeader">
           <div>
             <span className="eyebrow">HELP</span>
-            <h2>{tab === 'guide' ? 'How to use the model' : 'Lexicon'}</h2>
+            <h2>
+              {tab === 'guide'
+                ? 'How to use the model'
+                : tab === 'lexicon'
+                  ? 'Lexicon'
+                  : 'Connection'}
+            </h2>
           </div>
           <div className="helpTabs">
             <button
@@ -63,6 +70,15 @@ export function HelpPanel({ onClose }: Props) {
             >
               Lexicon
             </button>
+            {authConfigured ? (
+              <button
+                type="button"
+                className={tab === 'connection' ? 'is-active' : ''}
+                onClick={() => setTab('connection')}
+              >
+                Connection
+              </button>
+            ) : null}
             <button type="button" className="helpClose" onClick={onClose} aria-label="Close help">
               ✕
             </button>
@@ -70,7 +86,9 @@ export function HelpPanel({ onClose }: Props) {
         </header>
 
         <div className="helpBody">
-          {tab === 'guide' ? (
+          {tab === 'connection' ? (
+            <ConnectionTab />
+          ) : tab === 'guide' ? (
             <div className="helpGuide">
               {GUIDE.map((section) => (
                 <section key={section.heading}>
@@ -141,6 +159,49 @@ export function HelpPanel({ onClose }: Props) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Runs the sign-in chain step by step and shows where it stops. A save that
+ * cannot sync should never leave someone guessing which link broke.
+ */
+function ConnectionTab() {
+  const [rows, setRows] = useState<Array<{ step: string; ok: boolean; detail: string }> | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+
+  const run = () => {
+    setBusy(true);
+    void diagnose()
+      .then(setRows)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="helpConnection">
+      <p>
+        Checks each link between this browser and your account: the build's Entra configuration,
+        the signed-in session, the access token for the model API, and whether the API accepts it.
+        Nothing is written — it only reads.
+      </p>
+      <button type="button" className="authButton" onClick={run} disabled={busy}>
+        {busy ? 'Checking…' : 'Run the check'}
+      </button>
+      {rows ? (
+        <dl className="helpTerms connectionRows">
+          {rows.map((r) => (
+            <Fragment key={r.step}>
+              <dt className={r.ok ? 'ok' : 'bad'}>
+                {r.ok ? '✓' : '✗'} {r.step}
+              </dt>
+              <dd>{r.detail}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
     </div>
   );
 }

@@ -567,3 +567,42 @@ describe('drawdown identity holds at every construction duration', () => {
     expect(r.debtFunded + r.equityFunded).toBeCloseTo(r.capex.total, 0);
   });
 });
+
+/**
+ * Maintenance and insurance are charged on plant, not on the whole funded cost.
+ * Land is not serviced like equipment and capitalised interest is not maintained
+ * at all; including them inflated both lines by whatever share financing and land
+ * happened to be — 13% of the reference case.
+ */
+describe('maintenance and insurance base', () => {
+  it('excludes land, IDC and the arrangement fee from the maintainable base', () => {
+    const capex = results.capex;
+    expect(capex.maintainableBase).toBeCloseTo(
+      capex.directTotal + capex.softCost + capex.contingency,
+      6,
+    );
+    expect(capex.maintainableBase).toBeLessThan(capex.total);
+    expect(capex.total - capex.maintainableBase).toBeCloseTo(
+      capex.land + capex.interestDuringConstruction + capex.arrangementFee,
+      6,
+    );
+  });
+
+  it('charges both lines on that base rather than on cumulative funded cost', () => {
+    const share = results.capex.maintainableBase / results.capex.total;
+    for (const p of results.periods.filter((x) => x.maintenance > 0)) {
+      expect(p.maintenance).toBeCloseTo(
+        p.cumulativeCapex * share * (base.opex.maintenancePctOfCapex / 100),
+        6,
+      );
+      expect(p.insurance).toBeCloseTo(
+        p.cumulativeCapex * share * (base.opex.insurancePctOfCapex / 100),
+        6,
+      );
+      // The whole point: strictly less than the old full-base charge.
+      expect(p.maintenance).toBeLessThan(
+        p.cumulativeCapex * (base.opex.maintenancePctOfCapex / 100),
+      );
+    }
+  });
+});

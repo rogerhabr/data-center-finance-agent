@@ -81,6 +81,7 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
     contingency,
     interestDuringConstruction: idc,
     arrangementFee: fee,
+    maintainableBase: directTotal + softCost + contingency,
     total,
     usdPerMwIt: mw > 0 ? total / mw : 0,
     usdPerKwIt: mw > 0 ? total / (mw * 1000) : 0,
@@ -176,6 +177,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
 
   const periods: PeriodResult[] = [];
   let cumulativeCapex = 0;
+  // Capex is drawn as one uniformly scaled profile, so the plant share of the
+  // running total is the plant share of the whole.
+  const maintainableShare = capex.total > 0 ? capex.maintainableBase / capex.total : 0;
   let debtBalance = 0;
   let lossCarryForward = 0;
   let repaymentYearsLeft = f.debtTenorYears;
@@ -231,8 +235,13 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       coloRevenue + nonRecurringRevenue + reservationRevenue + passThroughRevenue;
 
     const fixedOpex = o.fixedOpexUsdPerMwYear * onlineMw * escOpex;
-    const maintenance = cumulativeCapex * (o.maintenancePctOfCapex / 100);
-    const insurance = cumulativeCapex * (o.insurancePctOfCapex / 100);
+    // Charged on plant, not on the whole funded cost. Land, interest during
+    // construction and the arrangement fee are inside cumulativeCapex, and
+    // maintaining capitalised interest is not a thing — including them inflated
+    // both lines by whatever share financing and land happened to be.
+    const maintainable = cumulativeCapex * maintainableShare;
+    const maintenance = maintainable * (o.maintenancePctOfCapex / 100);
+    const insurance = maintainable * (o.insurancePctOfCapex / 100);
     const water = e.waterUsdPerMwYear * onlineMw * escOpex;
     // tonnes CO2e = MWh x kg/kWh (1000 kWh/MWh cancels 1000 kg/tonne)
     const carbonCost = energyMwh * e.gridIntensityKgPerKwh * e.carbonPriceUsdPerTon;

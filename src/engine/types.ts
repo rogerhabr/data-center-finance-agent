@@ -302,6 +302,13 @@ export interface CapexBreakdown {
   contingency: number;
   interestDuringConstruction: number;
   arrangementFee: number;
+  /**
+   * The part of the funded cost that is actually plant: direct cost, soft cost
+   * and contingency. Land, interest during construction and the arrangement fee
+   * are excluded — you do not maintain capitalised interest, and land is not
+   * serviced like equipment. This is the base for maintenance and insurance.
+   */
+  maintainableBase: number;
   total: number;
   usdPerMwIt: number;
   usdPerKwIt: number;

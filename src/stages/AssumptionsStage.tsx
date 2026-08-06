@@ -75,30 +75,6 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             />
           )}
           <AssumptionRow
-            label="Non-recurring revenue"
-            hint="One-off charge at final COD"
-            value={k.nonRecurringRevenueUsd}
-            unit="USD"
-            step={100_000}
-            onChange={(value) => patch('commercial', 'nonRecurringRevenueUsd', value)}
-          />
-          <AssumptionRow
-            label="Reservation revenue"
-            hint="Per year, until final COD"
-            value={k.reservationRevenueUsdPerYear}
-            unit="USD"
-            step={100_000}
-            onChange={(value) => patch('commercial', 'reservationRevenueUsdPerYear', value)}
-          />
-          <AssumptionRow
-            label="Working capital"
-            hint="Only the increase costs cash"
-            value={k.workingCapitalPctOfRevenue}
-            unit="% revenue"
-            step={0.5}
-            onChange={(value) => patch('commercial', 'workingCapitalPctOfRevenue', value)}
-          />
-          <AssumptionRow
             label="Price escalation"
             hint="Annual uplift"
             value={k.priceEscalationPct}
@@ -137,6 +113,30 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={k.churnPct}
             unit="%"
             onChange={(value) => patch('commercial', 'churnPct', value)}
+          />
+          <AssumptionRow
+            label="Non-recurring revenue"
+            hint="One-off charge at final COD"
+            value={k.nonRecurringRevenueUsd}
+            unit="USD"
+            step={100_000}
+            onChange={(value) => patch('commercial', 'nonRecurringRevenueUsd', value)}
+          />
+          <AssumptionRow
+            label="Reservation revenue"
+            hint="Per year, until final COD"
+            value={k.reservationRevenueUsdPerYear}
+            unit="USD"
+            step={100_000}
+            onChange={(value) => patch('commercial', 'reservationRevenueUsdPerYear', value)}
+          />
+          <AssumptionRow
+            label="Working capital"
+            hint="Only the increase costs cash"
+            value={k.workingCapitalPctOfRevenue}
+            unit="% revenue"
+            step={0.5}
+            onChange={(value) => patch('commercial', 'workingCapitalPctOfRevenue', value)}
           />
           <AssumptionRow
             label="Energy recharge"

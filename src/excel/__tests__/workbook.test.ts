@@ -406,3 +406,19 @@ describe('new cash lines reach the workbook', () => {
     }
   });
 });
+
+describe('maintainable plant base reaches the workbook', () => {
+  it('sums direct, soft and contingency only', () => {
+    const row = rowOf('CAPEX', 'Maintainable plant');
+    expect(cachedNumber('CAPEX', `C${row}`)).toBeCloseTo(results.capex.maintainableBase, 2);
+    const land = rowOf('CAPEX', 'Land');
+    expect(formulaOf('CAPEX', `C${row}`)).not.toContain(`C${land}`);
+  });
+
+  it('scales maintenance and insurance by the plant share', () => {
+    const row = rowOf('CAPEX', 'Maintainable plant');
+    for (const label of ['Planned maintenance', 'Insurance']) {
+      expect(formulaOf('OPEX', `C${rowOf('OPEX', label)}`)).toContain(`CAPEX!$C$${row}`);
+    }
+  });
+});

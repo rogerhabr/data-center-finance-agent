@@ -442,6 +442,15 @@ export function buildWorkbook(
   const rowDirect = capexSheet.scalar('Direct construction cost', 'USD', `SUM(C${rowShell}:C${rowFit})`, c.directTotal, { bold: true });
   const rowSoft = capexSheet.scalar("Design, PM and owner's cost", 'USD', `C${rowDirect}*${pct(IN.softCostPct)}`, c.softCost);
   const rowCont = capexSheet.scalar('Contingency', 'USD', `(C${rowDirect}+C${rowSoft})*${pct(IN.contingencyPct)}`, c.contingency);
+  const rowMaintainable = capexSheet.scalar(
+    'Maintainable plant',
+    'USD',
+    `C${rowDirect}+C${rowSoft}+C${rowCont}`,
+    c.maintainableBase,
+    {
+      note: 'Base for maintenance and insurance. Excludes land, interest during construction and the arrangement fee.',
+    },
+  );
   const rowLand = capexSheet.scalar('Land', 'USD', `${IN.landUsd}`, c.land);
   const rowBase = capexSheet.scalar(
     'Base funded cost',
@@ -610,13 +619,15 @@ export function buildWorkbook(
   const rowOpMaint = opexSheet.series(
     'Planned maintenance',
     'USD',
-    (y) => `CAPEX!${yearCol(y)}${rowCumCapex}*${pct(IN.maintenancePctOfCapex)}`,
+    (y) =>
+      `CAPEX!${yearCol(y)}${rowCumCapex}*(CAPEX!$C$${rowMaintainable}/CAPEX!$C$${rowTotal})*${pct(IN.maintenancePctOfCapex)}`,
     (y) => P(y).maintenance,
   );
   const rowOpIns = opexSheet.series(
     'Insurance',
     'USD',
-    (y) => `CAPEX!${yearCol(y)}${rowCumCapex}*${pct(IN.insurancePctOfCapex)}`,
+    (y) =>
+      `CAPEX!${yearCol(y)}${rowCumCapex}*(CAPEX!$C$${rowMaintainable}/CAPEX!$C$${rowTotal})*${pct(IN.insurancePctOfCapex)}`,
     (y) => P(y).insurance,
   );
   const rowOpWater = opexSheet.series(

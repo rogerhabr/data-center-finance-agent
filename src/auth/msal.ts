@@ -35,6 +35,14 @@ export function msal(): Promise<PublicClientApplication> {
       // shared or hot-desked machine needs. Single tenant authority means an
       // account from any other directory is refused before the API sees a token.
       cache: { cacheLocation: 'sessionStorage' },
+      system: {
+        // Silent renewal runs in a hidden iframe against login.microsoftonline.com.
+        // Browsers that block third-party cookies stall it, and the default 6s
+        // gives up while the frame is still negotiating. Longer is cheap: the
+        // popup fallback below is what actually rescues a genuine block.
+        iframeBridgeTimeout: 12_000,
+        popupBridgeTimeout: 12_000,
+      },
     });
     ready = app.initialize().then(async () => {
       // A redirect back from Entra lands here; resolving it before anything else
@@ -75,15 +83,24 @@ export async function apiToken(): Promise<string> {
     const result = await client.acquireTokenSilent({ scopes: [API_SCOPE], account });
     return result.accessToken;
   } catch (error) {
-    if (error instanceof InteractionRequiredAuthError) {
-      // A popup, never a redirect. A redirect here navigates the whole page
-      // away mid-save: the local copy is already written, the note says it
-      // saved, the POST never happens and the app comes back looking fine.
-      // Consent is a one-off; losing the user's work to collect it is not.
+    // Any silent failure falls back to interaction, not only a consent one.
+    // Restricting this to InteractionRequiredAuthError left the commonest
+    // failure of all unhandled: silent renewal runs in a hidden iframe, browsers
+    // that block third-party cookies stall it, and MSAL reports that as a
+    // BrowserAuthError "timed_out" — a different class, which fell through to a
+    // throw. Whatever the reason silence failed, asking is the way out of it.
+    //
+    // A popup, never a redirect: a redirect navigates the whole page away
+    // mid-save, so the local copy is written, the note says it saved, and the
+    // POST never happens. Consent is a one-off; losing the user's work to
+    // collect it is not.
+    try {
       const result = await client.acquireTokenPopup({ scopes: [API_SCOPE], account });
       return result.accessToken;
+    } catch (interactive) {
+      const silent = describe(error).message;
+      throw new Error(`${describe(interactive).message} (after silent failed: ${silent})`);
     }
-    throw describe(error);
   }
 }
 
@@ -129,12 +146,30 @@ export async function diagnose(): Promise<Array<{ step: string; ok: boolean; det
     token = silent.accessToken;
     add('Access token for the API', true, `acquired silently, ${token.length} chars`);
   } catch (error) {
+    const code = (error as { errorCode?: string }).errorCode ?? '';
     const needsConsent = error instanceof InteractionRequiredAuthError;
-    add('Access token for the API', false,
+    const timedOut = code.includes('timed_out') || code.includes('monitor_window');
+    add(
+      'Access token silently',
+      false,
       needsConsent
         ? `Consent has not been given for this scope yet. ${describe(error).message}`
-        : describe(error).message);
-    return out;
+        : timedOut
+          ? `${describe(error).message} — silent renewal runs in a hidden iframe and this browser is blocking the third-party cookies it needs. Falling back to a popup.`
+          : describe(error).message,
+    );
+    // Silence failing is not the end of it; the app asks instead, so the
+    // diagnostic has to try the same thing or it reports a failure the app
+    // recovers from.
+    try {
+      const popup = await client.acquireTokenPopup({ scopes: [API_SCOPE], account });
+      token = popup.accessToken;
+      add('Access token via popup', true, `acquired, ${token.length} chars`);
+    } catch (interactive) {
+      add('Access token via popup', false,
+        `${describe(interactive).message} — if the browser blocked the popup, allow popups for this site and run the check again.`);
+      return out;
+    }
   }
 
   try {

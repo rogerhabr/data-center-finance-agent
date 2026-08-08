@@ -311,9 +311,11 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   });
 
   // Both sides are struck on the same NPV-of-contracted-kW-months basis, so the
-  // comparison is like-for-like on timing and escalation. Neither side carries
-  // any exit proceeds: this measures whether the asset pays for itself out of
-  // operations alone.
+  // comparison is like-for-like on timing and escalation, both struck over the
+  // period the case is held. Cost is net of the post-tax sale, because a data
+  // centre is sold rather than consumed and charging the whole capex against the
+  // rent contradicted the very IRRs sitting beside it. The hold-to-horizon
+  // figure is quoted alongside as the reading with no sale assumed.
   const levCost = results.levelisedCostUsdPerKwMonth;
   const levRevenue = results.levelisedRevenueUsdPerKwMonth;
   const spread = levRevenue - levCost;
@@ -324,9 +326,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     status: spread <= 0 ? 'fail' : spreadPct < 0.05 ? 'warn' : 'pass',
     value: `$${levRevenue.toFixed(0)} vs $${levCost.toFixed(0)}/kW/mo`,
     detail:
-      spread <= 0
-        ? `Levelised revenue does not recover capex plus retained opex. At $${k.priceUsdPerKwMonth.toFixed(0)}/kW/mo the asset relies entirely on exit value.`
-        : `${(spreadPct * 100).toFixed(1)}% levelised spread, exit proceeds excluded. Below 5% means the return is carried by the terminal value rather than by operations.`,
+      (spread <= 0
+        ? `Rent does not recover capex plus retained opex even after the sale is credited. `
+        : `${(spreadPct * 100).toFixed(1)}% levelised spread. `) +
+      `The sale takes $${results.residualValueCreditUsdPerKwMonth.toFixed(0)}/kW/mo off the cost; held to the ${t.horizonYears}-year horizon with no sale it would be $${results.levelisedCostHoldToHorizonUsdPerKwMonth.toFixed(0)}/kW/mo. A case that only clears once the residual is credited is a case that depends on selling well.`,
   });
 
   const margin = results.stabilisedEbitdaMarginPct;

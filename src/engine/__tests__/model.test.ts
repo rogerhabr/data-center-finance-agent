@@ -648,3 +648,50 @@ describe('horizon and stabilisation consistency', () => {
     expect(runChecks(base, r).find((c) => c.id === 'debt-repaid-in-horizon')?.status).toBe('pass');
   });
 });
+
+/**
+ * A data centre is sold, not consumed. Charging the whole capex against the rent
+ * produced a levelised cost above levelised revenue on a case returning a 19%
+ * levered IRR — two numbers from the same model that could not both be true.
+ */
+describe('levelised cost is struck over the period the case is held', () => {
+  it('credits the sale and stops at the exit', () => {
+    const r = runModel(base);
+    expect(base.finance.exitYear).toBeGreaterThan(0);
+    // The sale takes real money off the cost, so the held figure sits below the
+    // hold-to-horizon one.
+    expect(r.residualValueCreditUsdPerKwMonth).toBeGreaterThan(0);
+    expect(r.levelisedCostUsdPerKwMonth).toBeLessThan(
+      r.levelisedCostHoldToHorizonUsdPerKwMonth,
+    );
+  });
+
+  it('collapses to the hold-to-horizon figure when nothing is sold', () => {
+    const i = clone((x) => (x.finance.exitYear = 0));
+    const r = runModel(i);
+    expect(r.residualValueCreditUsdPerKwMonth).toBe(0);
+    expect(r.levelisedCostUsdPerKwMonth).toBeCloseTo(
+      r.levelisedCostHoldToHorizonUsdPerKwMonth,
+      6,
+    );
+  });
+
+  it('falls as the exit multiple rises, because more capex comes back', () => {
+    const low = runModel(clone((x) => (x.finance.exitEbitdaMultiple = 10)));
+    const high = runModel(clone((x) => (x.finance.exitEbitdaMultiple = 25)));
+    expect(high.levelisedCostUsdPerKwMonth).toBeLessThan(low.levelisedCostUsdPerKwMonth);
+    // The hold-to-horizon reading ignores the exit entirely, so it must not move.
+    expect(high.levelisedCostHoldToHorizonUsdPerKwMonth).toBeCloseTo(
+      low.levelisedCostHoldToHorizonUsdPerKwMonth,
+      6,
+    );
+  });
+
+  it('agrees with the returns rather than contradicting them', () => {
+    const r = runModel(base);
+    // A case clearing its hurdle should not simultaneously fail to cover its
+    // own levelised cost.
+    expect(r.equityIrrWithTvPct ?? 0).toBeGreaterThan(base.finance.discountRatePct);
+    expect(r.levelisedRevenueUsdPerKwMonth).toBeGreaterThan(r.levelisedCostUsdPerKwMonth);
+  });
+});

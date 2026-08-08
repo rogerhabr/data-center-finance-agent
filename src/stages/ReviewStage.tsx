@@ -80,7 +80,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     {
       label: 'LEVELISED CAPACITY COST',
       value: `$${results.levelisedCostUsdPerKwMonth.toFixed(0)}`,
-      detail: `/kW/mo vs $${results.levelisedRevenueUsdPerKwMonth.toFixed(0)} revenue`,
+      detail: `/kW/mo vs $${results.levelisedRevenueUsdPerKwMonth.toFixed(0)} revenue · $${results.levelisedCostHoldToHorizonUsdPerKwMonth.toFixed(0)} if never sold`,
     },
     {
       label: 'BLENDED ENERGY COST',

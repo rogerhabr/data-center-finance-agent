@@ -396,21 +396,44 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     .filter((d): d is number => d !== null && Number.isFinite(d));
 
   const discount = f.discountRatePct / 100;
-  const npvCost = periods.reduce(
-    (acc, p, i) =>
-      acc +
-      (p.capex + p.opexTotal - p.passThroughRevenue + p.sustainingCapex) /
-        Math.pow(1 + discount, i + 1),
-    0,
-  );
-  const npvKwMonths = periods.reduce(
-    (acc, p, i) => acc + (p.contractedMw * 1000 * MONTHS) / Math.pow(1 + discount, i + 1),
-    0,
-  );
-  const npvColoRevenue = periods.reduce(
-    (acc, p, i) => acc + p.coloRevenue / Math.pow(1 + discount, i + 1),
-    0,
-  );
+
+  /**
+   * Levelised cost and revenue are struck over the period the case is actually
+   * held, and the sale is credited against the cost.
+   *
+   * Both matter. Running cost to the horizon while the case exits in year 10
+   * charges fifteen years of cost nobody bears. And charging the whole capex
+   * against the rent treats the building as consumed — but a data centre is
+   * sold, not burnt: on the reference case the post-tax proceeds recover 80% of
+   * the capex. Ignoring that produced a levelised cost above the rent on a case
+   * returning a 19% levered IRR, which cannot both be true.
+   *
+   * The hold-to-horizon figure is kept alongside as the conservative reading:
+   * what the rent must cover if the asset is never sold.
+   */
+  const ownershipYears = exitYear >= 1 ? exitYear : periods.length;
+  const pvOver = (
+    upto: number,
+    amount: (p: PeriodResult) => number,
+  ): number =>
+    periods
+      .slice(0, upto)
+      .reduce((acc, p, i) => acc + amount(p) / Math.pow(1 + discount, i + 1), 0);
+
+  const cashCost = (p: PeriodResult) =>
+    p.capex + p.opexTotal - p.passThroughRevenue + p.sustainingCapex;
+
+  // Residual value: what the sale returns, discounted to the same point.
+  const pvExitProceeds =
+    exitYear >= 1 ? exitEnterpriseValuePostTax / Math.pow(1 + discount, exitYear) : 0;
+
+  const npvKwMonths = pvOver(ownershipYears, (p) => p.contractedMw * 1000 * MONTHS);
+  const npvCost = pvOver(ownershipYears, cashCost) - pvExitProceeds;
+  const npvColoRevenue = pvOver(ownershipYears, (p) => p.coloRevenue);
+
+  // The same measure with no sale assumed and the full horizon run.
+  const npvKwMonthsFull = pvOver(periods.length, (p) => p.contractedMw * 1000 * MONTHS);
+  const npvCostFull = pvOver(periods.length, cashCost);
 
   // Cash flows with no terminal value: the same series truncated at the exit year
   // but without the sale proceeds. This is the "without TV" convention a lender or
@@ -500,6 +523,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     exitEquityValue,
     leaseExpiryYear: leaseExpiry,
     levelisedCostUsdPerKwMonth: npvKwMonths > 0 ? npvCost / npvKwMonths : 0,
+    levelisedCostHoldToHorizonUsdPerKwMonth:
+      npvKwMonthsFull > 0 ? npvCostFull / npvKwMonthsFull : 0,
+    residualValueCreditUsdPerKwMonth: npvKwMonths > 0 ? pvExitProceeds / npvKwMonths : 0,
     levelisedRevenueUsdPerKwMonth: npvKwMonths > 0 ? npvColoRevenue / npvKwMonths : 0,
     blendedEnergyCostUsdPerKwh:
       stabilisedPeriod && stabilisedPeriod.energyMwh > 0

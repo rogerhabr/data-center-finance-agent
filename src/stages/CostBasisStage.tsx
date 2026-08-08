@@ -45,7 +45,12 @@ export function CostBasisStage({ inputs, results, patch , advice }: Props) {
   ];
 
   const [benchLo, benchHi] = CAPEX_BENCHMARK_USD_PER_MW;
-  const outsideBenchmark = capex.usdPerMwIt < benchLo || capex.usdPerMwIt > benchHi;
+  // A cost basis nobody has entered is not "below benchmark", it is empty. The
+  // field advice asks for the rates; a red band about $0/MW on arrival is the
+  // model marking its own blank page.
+  const costEntered = capex.directTotal > 0;
+  const outsideBenchmark =
+    costEntered && (capex.usdPerMwIt < benchLo || capex.usdPerMwIt > benchHi);
 
   return (
     <>

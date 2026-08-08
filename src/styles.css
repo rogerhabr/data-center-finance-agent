@@ -2163,3 +2163,13 @@ i {
   line-height: 1.5;
   color: var(--amber);
 }
+
+/* A review with nothing to review reads as neutral, not as a verdict. */
+.architectureStatus.pending {
+  border-color: var(--line);
+  background: var(--panel-2);
+}
+
+.architectureStatus.pending b {
+  color: var(--muted);
+}

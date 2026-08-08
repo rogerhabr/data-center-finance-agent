@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blankInputs, defaultInputs, isBlank, withDerivedLoad } from '../defaults';
 import { runChecks } from '../checks';
 import { buildCapex, runModel } from '../model';
+import { reviewArchitecture } from '../architecture';
 import type { ModelInputs } from '../types';
 
 const base = defaultInputs('dubai');
@@ -693,5 +694,45 @@ describe('levelised cost is struck over the period the case is held', () => {
     // own levelised cost.
     expect(r.equityIrrWithTvPct ?? 0).toBeGreaterThan(base.finance.discountRatePct);
     expect(r.levelisedRevenueUsdPerKwMonth).toBeGreaterThan(r.levelisedCostUsdPerKwMonth);
+  });
+});
+
+/**
+ * A design review that fires before anything is entered is the model marking its
+ * own blank page. Nobody chose a PUE of zero; they simply have not typed one yet.
+ */
+describe('the design review waits for something to review', () => {
+  it('is pending on an empty case rather than not-deliverable', () => {
+    const empty = blankInputs('dubai');
+    const review = reviewArchitecture(empty.technical, runModel(empty).architecture);
+    expect(review.alignment).toBe('pending');
+    expect(review.headline).not.toMatch(/not deliverable/i);
+  });
+
+  it('stays pending once a load is entered but no PUE', () => {
+    const i = blankInputs('dubai');
+    i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 140, coolingType: 'liquid-dlc' };
+    expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).toBe('pending');
+  });
+
+  it('reviews properly once both are set', () => {
+    const i = blankInputs('dubai');
+    i.technical = {
+      ...i.technical,
+      dlcLoadKw: 9_000,
+      dlcRackKw: 140,
+      coolingType: 'liquid-dlc',
+      pue: 1.35,
+    };
+    expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).not.toBe('pending');
+  });
+
+  it('names the topology, not a zero density ceiling, when there is no liquid loop', () => {
+    const i = blankInputs('dubai');
+    i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 230, coolingType: 'none', pue: 1.4 };
+    const review = reviewArchitecture(i.technical, runModel(i).architecture);
+    expect(review.alignment).toBe('not-aligned');
+    expect(review.summary).not.toMatch(/0 kW ceiling/);
+    expect(review.summary).toMatch(/no heat to water|liquid technology/i);
   });
 });

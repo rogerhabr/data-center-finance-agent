@@ -90,7 +90,8 @@ export function deriveArchitecture(
   };
 }
 
-export type ArchitectureAlignment = 'aligned' | 'conditional' | 'not-aligned';
+/** `pending` means the inputs it judges have not been entered yet. */
+export type ArchitectureAlignment = 'aligned' | 'conditional' | 'not-aligned' | 'pending';
 
 export interface ArchitectureCard {
   discipline: string;
@@ -119,10 +120,22 @@ export function reviewArchitecture(
   const weakest =
     electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
+  // A field still at its opening zero has not been chosen, and judging it is
+  // judging nobody's decision. An empty case opened on a red "not deliverable"
+  // verdict about a PUE the user had not yet had the chance to enter; the advice
+  // bubbles already ask for the value, in the right tone, on the field itself.
+  const notYetEntered = a.deployment.totalItKw <= 0 || t.pue <= 0;
+
+  // A liquid load under a topology with no liquid loop is a mismatch in the
+  // topology. Testing the density against an envelope of zero produced "exceeds
+  // the 0 kW ceiling", which names the wrong field and reads as nonsense.
+  const noLiquidLoop = a.deployment.dlcLoadKw > 0 && cooling.maxRackDensityKw <= 0;
   const densityBreach =
-    a.deployment.dlcLoadKw > 0 && a.deployment.dlcRackKw > cooling.maxRackDensityKw;
-  const pueBelowFloor = t.pue < cooling.pueFloor;
-  const pueOutsideClimate = t.pue < region.puePlausible[0];
+    a.deployment.dlcLoadKw > 0 &&
+    cooling.maxRackDensityKw > 0 &&
+    a.deployment.dlcRackKw > cooling.maxRackDensityKw;
+  const pueBelowFloor = t.pue > 0 && t.pue < cooling.pueFloor;
+  const pueOutsideClimate = t.pue > 0 && t.pue < region.puePlausible[0];
   const puePoor = t.pue > region.puePlausible[1];
 
   let alignment: ArchitectureAlignment = 'aligned';
@@ -134,13 +147,15 @@ export function reviewArchitecture(
     `cooling supports ${tier}, set by the ${weakest} side` +
     `${t.targetTierLevel > 0 ? `, against a ${TIER_LABELS[t.targetTierLevel]} target` : ''}.`;
 
-  if (densityBreach || pueBelowFloor) {
+  if (noLiquidLoop || densityBreach || pueBelowFloor) {
     alignment = 'not-aligned';
     headline = 'Architecture is not deliverable as configured';
-    summary = densityBreach
-      ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
-      : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +
-        `${cooling.label}. The energy line understates cost at this setting.`;
+    summary = noLiquidLoop
+      ? `${(a.deployment.dlcLoadKw / 1000).toFixed(1)} MW sits on direct-to-chip racks but the topology is ${cooling.label}, which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`
+      : densityBreach
+        ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
+        : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +
+          `${cooling.label}. The energy line understates cost at this setting.`;
   } else if (pueOutsideClimate || puePoor) {
     alignment = 'conditional';
     headline = 'Architecture is deliverable with conditions';
@@ -150,6 +165,15 @@ export function reviewArchitecture(
         `${region.puePlausible[1].toFixed(2)}. Treat the energy line as a best case.`
       : `PUE ${t.pue.toFixed(2)} is above the ${region.puePlausible[1].toFixed(2)} upper band for ` +
         `${region.label}. Energy cost carries avoidable load.`;
+  }
+
+  if (notYetEntered) {
+    alignment = 'pending';
+    headline = 'Nothing to review yet';
+    summary =
+      'Enter the IT load split and a design PUE, and this panel reports whether the ' +
+      'architecture is deliverable — rack density against the cooling envelope, PUE against ' +
+      'its physical floor, and the tier the two redundancy choices support.';
   }
 
   return {

@@ -2,6 +2,7 @@ import { AssumptionRow } from '../components/fields';
 import type { ModelInputs, ModelResults, PricingMode } from '../engine/types';
 import { usd } from '../format';
 import { adviceFor, type Advice } from '../engine/advice';
+import type { FieldEdit } from '../collab';
 import type { Patch } from './types';
 
 interface Props {
@@ -9,9 +10,11 @@ interface Props {
   results: ModelResults;
   patch: Patch;
   advice: Advice[];
+  /** Who last changed a field, on a shared model. */
+  editOn: (section: string, key: string) => FieldEdit | undefined;
 }
 
-export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
+export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Props) {
   const { commercial: k, energy: e, opex: o, finance: f } = inputs;
   const stabilised = results.periods[results.stabilisedYear - 1];
   // `results` is built from the resolved inputs, so in yield mode this is the
@@ -50,7 +53,8 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
                 value={k.targetYieldOnCostPct}
                 unit="%"
                 step={0.25}
-                onChange={(value) => patch('commercial', 'targetYieldOnCostPct', value)}
+                edit={editOn('commercial', 'targetYieldOnCostPct')}
+            onChange={(value) => patch('commercial', 'targetYieldOnCostPct', value)}
               />
               <div className="assumptionRow derivedRow">
                 <span>
@@ -71,6 +75,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
               unit="USD"
               step={1}
               advice={adviceFor(advice, 'commercial', 'priceUsdPerKwMonth')}
+            edit={editOn('commercial', 'priceUsdPerKwMonth')}
             onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
             />
           )}
@@ -79,6 +84,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             hint="Annual uplift"
             value={k.priceEscalationPct}
             unit="%/yr"
+            edit={editOn('commercial', 'priceEscalationPct')}
             onChange={(value) => patch('commercial', 'priceEscalationPct', value)}
           />
           <AssumptionRow
@@ -87,6 +93,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={k.targetOccupancyPct}
             unit="%"
             advice={adviceFor(advice, 'commercial', 'targetOccupancyPct')}
+            edit={editOn('commercial', 'targetOccupancyPct')}
             onChange={(value) => patch('commercial', 'targetOccupancyPct', value)}
           />
           <AssumptionRow
@@ -95,6 +102,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={k.leaseUpMonths}
             unit="months"
             step={1}
+            edit={editOn('commercial', 'leaseUpMonths')}
             onChange={(value) => patch('commercial', 'leaseUpMonths', value)}
           />
           <AssumptionRow
@@ -112,6 +120,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             hint="Permanently unlet"
             value={k.churnPct}
             unit="%"
+            edit={editOn('commercial', 'churnPct')}
             onChange={(value) => patch('commercial', 'churnPct', value)}
           />
           <AssumptionRow
@@ -120,6 +129,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={k.nonRecurringRevenueUsd}
             unit="USD"
             step={100_000}
+            edit={editOn('commercial', 'nonRecurringRevenueUsd')}
             onChange={(value) => patch('commercial', 'nonRecurringRevenueUsd', value)}
           />
           <AssumptionRow
@@ -128,6 +138,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={k.reservationRevenueUsdPerYear}
             unit="USD"
             step={100_000}
+            edit={editOn('commercial', 'reservationRevenueUsdPerYear')}
             onChange={(value) => patch('commercial', 'reservationRevenueUsdPerYear', value)}
           />
           <AssumptionRow
@@ -136,6 +147,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={k.workingCapitalPctOfRevenue}
             unit="% revenue"
             step={0.5}
+            edit={editOn('commercial', 'workingCapitalPctOfRevenue')}
             onChange={(value) => patch('commercial', 'workingCapitalPctOfRevenue', value)}
           />
           <AssumptionRow
@@ -143,6 +155,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             hint="Billed to tenants"
             value={k.powerPassThroughPct}
             unit="%"
+            edit={editOn('commercial', 'powerPassThroughPct')}
             onChange={(value) => patch('commercial', 'powerPassThroughPct', value)}
           />
         </section>
@@ -156,6 +169,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="USD/kWh"
             step={0.005}
             advice={adviceFor(advice, 'energy', 'tariffUsdPerKwh')}
+            edit={editOn('energy', 'tariffUsdPerKwh')}
             onChange={(value) => patch('energy', 'tariffUsdPerKwh', value)}
           />
           <AssumptionRow
@@ -163,6 +177,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             hint="Annual uplift"
             value={e.tariffEscalationPct}
             unit="%/yr"
+            edit={editOn('energy', 'tariffEscalationPct')}
             onChange={(value) => patch('energy', 'tariffEscalationPct', value)}
           />
           <AssumptionRow
@@ -171,6 +186,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={e.gridIntensityKgPerKwh}
             unit="kg/kWh"
             step={0.01}
+            edit={editOn('energy', 'gridIntensityKgPerKwh')}
             onChange={(value) => patch('energy', 'gridIntensityKgPerKwh', value)}
           />
           <AssumptionRow
@@ -179,6 +195,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={e.carbonPriceUsdPerTon}
             unit="USD/t"
             step={5}
+            edit={editOn('energy', 'carbonPriceUsdPerTon')}
             onChange={(value) => patch('energy', 'carbonPriceUsdPerTon', value)}
           />
           <AssumptionRow
@@ -187,6 +204,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={e.waterUsdPerMwYear}
             unit="USD"
             step={1000}
+            edit={editOn('energy', 'waterUsdPerMwYear')}
             onChange={(value) => patch('energy', 'waterUsdPerMwYear', value)}
           />
           <AssumptionRow
@@ -196,6 +214,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="USD"
             step={10_000}
             advice={adviceFor(advice, 'opex', 'fixedOpexUsdPerMwYear')}
+            edit={editOn('opex', 'fixedOpexUsdPerMwYear')}
             onChange={(value) => patch('opex', 'fixedOpexUsdPerMwYear', value)}
           />
           <AssumptionRow
@@ -204,6 +223,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={o.maintenancePctOfCapex}
             unit="%"
             step={0.05}
+            edit={editOn('opex', 'maintenancePctOfCapex')}
             onChange={(value) => patch('opex', 'maintenancePctOfCapex', value)}
           />
           <AssumptionRow
@@ -212,6 +232,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={o.insurancePctOfCapex}
             unit="%"
             step={0.05}
+            edit={editOn('opex', 'insurancePctOfCapex')}
             onChange={(value) => patch('opex', 'insurancePctOfCapex', value)}
           />
           <AssumptionRow
@@ -220,6 +241,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={o.sgaPctOfRevenue}
             unit="%"
             step={0.25}
+            edit={editOn('opex', 'sgaPctOfRevenue')}
             onChange={(value) => patch('opex', 'sgaPctOfRevenue', value)}
           />
           <AssumptionRow
@@ -228,6 +250,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={o.sustainingCapexPctOfRevenue}
             unit="%"
             step={0.25}
+            edit={editOn('opex', 'sustainingCapexPctOfRevenue')}
             onChange={(value) => patch('opex', 'sustainingCapexPctOfRevenue', value)}
           />
           <AssumptionRow
@@ -235,6 +258,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             hint="Annual uplift"
             value={o.opexEscalationPct}
             unit="%/yr"
+            edit={editOn('opex', 'opexEscalationPct')}
             onChange={(value) => patch('opex', 'opexEscalationPct', value)}
           />
         </section>
@@ -248,6 +272,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="% debt"
             step={1}
             advice={adviceFor(advice, 'finance', 'gearingPct')}
+            edit={editOn('finance', 'gearingPct')}
             onChange={(value) => patch('finance', 'gearingPct', value)}
           />
           <AssumptionRow
@@ -257,6 +282,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="%/yr"
             step={0.05}
             advice={adviceFor(advice, 'finance', 'interestRatePct')}
+            edit={editOn('finance', 'interestRatePct')}
             onChange={(value) => patch('finance', 'interestRatePct', value)}
           />
           <AssumptionRow
@@ -266,6 +292,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="years"
             step={1}
             advice={adviceFor(advice, 'finance', 'debtTenorYears')}
+            edit={editOn('finance', 'debtTenorYears')}
             onChange={(value) => patch('finance', 'debtTenorYears', value)}
           />
           <AssumptionRow
@@ -274,6 +301,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.arrangementFeePct}
             unit="%"
             step={0.05}
+            edit={editOn('finance', 'arrangementFeePct')}
             onChange={(value) => patch('finance', 'arrangementFeePct', value)}
           />
           <AssumptionRow
@@ -282,6 +310,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.commitmentFeePct}
             unit="%/yr"
             step={0.1}
+            edit={editOn('finance', 'commitmentFeePct')}
             onChange={(value) => patch('finance', 'commitmentFeePct', value)}
           />
           <AssumptionRow
@@ -290,6 +319,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.refinancingTenorYears}
             unit="years"
             step={1}
+            edit={editOn('finance', 'refinancingTenorYears')}
             onChange={(value) => patch('finance', 'refinancingTenorYears', value)}
           />
           <AssumptionRow
@@ -298,6 +328,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.refinancingFeePct}
             unit="%"
             step={0.25}
+            edit={editOn('finance', 'refinancingFeePct')}
             onChange={(value) => patch('finance', 'refinancingFeePct', value)}
           />
           <AssumptionRow
@@ -306,6 +337,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.dscrCovenant}
             unit="×"
             step={0.05}
+            edit={editOn('finance', 'dscrCovenant')}
             onChange={(value) => patch('finance', 'dscrCovenant', value)}
           />
           <AssumptionRow
@@ -314,6 +346,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.taxRatePct}
             unit="%"
             step={0.5}
+            edit={editOn('finance', 'taxRatePct')}
             onChange={(value) => patch('finance', 'taxRatePct', value)}
           />
           <AssumptionRow
@@ -322,6 +355,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.shellDepreciationYears}
             unit="years"
             step={1}
+            edit={editOn('finance', 'shellDepreciationYears')}
             onChange={(value) => patch('finance', 'shellDepreciationYears', value)}
           />
           <AssumptionRow
@@ -330,6 +364,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.meDepreciationYears}
             unit="years"
             step={1}
+            edit={editOn('finance', 'meDepreciationYears')}
             onChange={(value) => patch('finance', 'meDepreciationYears', value)}
           />
           <AssumptionRow
@@ -339,6 +374,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="%"
             step={0.25}
             advice={adviceFor(advice, 'finance', 'discountRatePct')}
+            edit={editOn('finance', 'discountRatePct')}
             onChange={(value) => patch('finance', 'discountRatePct', value)}
           />
           <AssumptionRow
@@ -356,6 +392,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             unit="×"
             step={0.5}
             advice={adviceFor(advice, 'finance', 'exitEbitdaMultiple')}
+            edit={editOn('finance', 'exitEbitdaMultiple')}
             onChange={(value) => patch('finance', 'exitEbitdaMultiple', value)}
           />
           <AssumptionRow
@@ -364,6 +401,7 @@ export function AssumptionsStage({ inputs, results, patch , advice }: Props) {
             value={f.exitTaxRatePct}
             unit="%"
             step={0.5}
+            edit={editOn('finance', 'exitTaxRatePct')}
             onChange={(value) => patch('finance', 'exitTaxRatePct', value)}
           />
         </section>

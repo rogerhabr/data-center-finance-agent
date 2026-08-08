@@ -23,6 +23,8 @@ import {
 import type { Patch } from './stages/types';
 import { remoteEnabled, saveRemoteModel } from './remote';
 import { deleteEverywhere, listAllModels, type MergedModel } from './models';
+import { SharePanel } from './components/SharePanel';
+import { editFor, loadEdits, type EditsByField } from './collab';
 import {
   STAGES,
   inputCount,
@@ -85,6 +87,22 @@ export default function App() {
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Who last changed each input, derived on the server from the version history.
+  // Loaded per model, refreshed after every save so a collaborator's edit shows
+  // up on the field the moment it lands.
+  const [edits, setEdits] = useState<EditsByField | null>(null);
+  const refreshEdits = useCallback((modelId: string | undefined) => {
+    if (!remoteEnabled || !modelId) {
+      setEdits(null);
+      return;
+    }
+    void loadEdits(modelId).then((r) => setEdits(r.ok ? (r.data ?? null) : null));
+  }, []);
+  /** Attribution for one field, or nothing. */
+  const editOn = useCallback(
+    (section: string, key: string) => editFor(edits, section, key),
+    [edits],
+  );
   const [sensitivity, setSensitivity] = useState<SensitivityState>(() =>
     defaultSensitivityState(blankInputs()),
   );
@@ -171,6 +189,7 @@ export default function App() {
     setSaveNote(null);
     setStage('architecture');
     setEntered(true);
+    setEdits(null);
   };
 
   const open = (model: SavedModel) => {
@@ -181,6 +200,7 @@ export default function App() {
     setSaveNote(null);
     setStage('architecture');
     setEntered(true);
+    refreshEdits(model.id);
   };
 
   const remove = (model: MergedModel) => {
@@ -220,6 +240,7 @@ export default function App() {
           : `Saved as "${outcome.model?.name}" on this device. Not synced: ${sync.error}`,
       );
       refreshModels();
+      refreshEdits(outcome.model?.id);
     });
   };
 
@@ -308,13 +329,14 @@ export default function App() {
             onPlatformChange={changePlatform}
             onTargetTierChange={changeTargetTier}
             advice={advice}
+            editOn={editOn}
           />
         ) : null}
         {stage === 'cost' && !blank ? (
-          <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} />
+          <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
         ) : null}
         {stage === 'assumptions' && !blank ? (
-          <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} />
+          <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
         ) : null}
         {stage === 'sensitivity' && !blank ? (
           <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
@@ -348,6 +370,10 @@ export default function App() {
           </button>
         </section>
         {saveNote ? <p className="saveNote">{saveNote}</p> : null}
+
+        {remoteEnabled && openModel ? (
+          <SharePanel modelId={openModel.id} onChanged={() => refreshEdits(openModel.id)} />
+        ) : null}
 
         {stageAdvice.length ? (
           <div className={blocking.length ? 'adviceGate is-stop' : 'adviceGate is-check'}>

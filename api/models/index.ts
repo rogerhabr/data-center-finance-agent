@@ -13,12 +13,19 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   await ensureSchema();
 
   if (req.method === 'GET') {
+    // Owned plus shared. Sharing is matched on email because an invitation is
+    // written before the invitee has ever signed in.
     const { rows } = await db().query(
-      `SELECT id, name, inputs, updated_at
-         FROM models
-        WHERE owner_oid = $1
-        ORDER BY updated_at DESC`,
-      [principal.oid],
+      `SELECT m.id, m.name, m.inputs, m.updated_at, m.owner_email,
+              (m.owner_oid = $1) AS owned
+         FROM models m
+        WHERE m.owner_oid = $1
+           OR EXISTS (
+                SELECT 1 FROM model_shares s
+                 WHERE s.model_id = m.id AND lower(s.invited_email) = lower($2)
+              )
+        ORDER BY m.updated_at DESC`,
+      [principal.oid, principal.email],
     );
     json(res, 200, {
       models: rows.map((r) => ({
@@ -26,6 +33,8 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         name: r.name as string,
         savedAt: (r.updated_at as Date).toISOString(),
         inputs: r.inputs as unknown,
+        role: r.owned ? 'owner' : 'collaborator',
+        ownerEmail: r.owner_email as string,
       })),
     });
     return;
@@ -43,6 +52,23 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         ? body.id
         : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
+    // A collaborator writes to the owner's model rather than forking a copy of
+    // their own, so the upsert has to target the existing row. Without this the
+    // ON CONFLICT (owner_oid, lower(name)) would miss and a second model would
+    // appear under the collaborator's name.
+    const existing = await db().query(
+      `SELECT m.owner_oid, m.owner_email
+         FROM models m
+        WHERE m.id = $1
+          AND (m.owner_oid = $2
+               OR EXISTS (SELECT 1 FROM model_shares s
+                           WHERE s.model_id = m.id
+                             AND lower(s.invited_email) = lower($3)))`,
+      [id, principal.oid, principal.email],
+    );
+    const ownerOid = (existing.rows[0]?.owner_oid as string) ?? principal.oid;
+    const ownerEmail = (existing.rows[0]?.owner_email as string) ?? principal.email;
+
     const client = await db().connect();
     try {
       await client.query('BEGIN');
@@ -55,7 +81,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
          ON CONFLICT (owner_oid, lower(name))
            DO UPDATE SET inputs = EXCLUDED.inputs, updated_at = now()
          RETURNING id, name, updated_at`,
-        [id, principal.oid, principal.email, name, JSON.stringify(inputs)],
+        [id, ownerOid, ownerEmail, name, JSON.stringify(inputs)],
       );
 
       // The append-only record. Written inside the same transaction as the save,

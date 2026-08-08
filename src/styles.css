@@ -2173,3 +2173,194 @@ i {
 .architectureStatus.pending b {
   color: var(--muted);
 }
+
+/* --------------------------------------------------- edit attribution */
+
+.editMarker {
+  position: relative;
+  display: inline-block;
+  margin-left: 7px;
+  vertical-align: middle;
+  cursor: default;
+  outline: none;
+}
+
+.editMarker > i {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #05202e;
+  background: var(--cyan);
+  border-radius: 50%;
+}
+
+/* The detail is the bubble, and it opens only when you are in the field. */
+.editDetail {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: block;
+  width: max-content;
+  max-width: 260px;
+  padding: 9px 11px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #dcecf6;
+  background: #10283a;
+  border: 1px solid var(--cyan);
+  border-radius: 3px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%) translateY(3px);
+  opacity: 0;
+  visibility: hidden;
+  /* Only the fade and the lift are animated. Transitioning visibility as well
+     makes whether the bubble is readable depend on the compositor having run,
+     which is a strange thing for a fact to depend on. */
+  transition:
+    opacity 0.12s,
+    transform 0.12s;
+}
+
+.editMarker:hover > .editDetail,
+.editMarker:focus > .editDetail,
+.editMarker:focus-within > .editDetail,
+.engField:focus-within .editDetail,
+.assumptionRow:focus-within .editDetail {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.editDetail::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -4px;
+  background: #10283a;
+  border-right: 1px solid var(--cyan);
+  border-bottom: 1px solid var(--cyan);
+  transform: rotate(45deg);
+}
+
+.editDetail b {
+  display: block;
+  color: #f2f8fa;
+}
+
+.editDetail em {
+  display: block;
+  margin-bottom: 5px;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+
+.editDetail small {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--cyan);
+}
+
+/* -------------------------------------------------------- share panel */
+
+.sharePanel {
+  margin-top: 22px;
+  padding: 18px 20px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.sharePanel h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aead3;
+}
+
+.shareIntro,
+.shareEmpty,
+.shareNote {
+  margin: 0 0 12px;
+  max-width: 78ch;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.shareNote {
+  margin: 12px 0 0;
+  color: var(--cyan);
+}
+
+.shareList {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.shareList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.shareList b {
+  display: block;
+  font-size: 13px;
+  color: #eef5f8;
+}
+
+.shareList small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.shareList button {
+  flex: none;
+  padding: 5px 11px;
+  font-size: 11px;
+  color: var(--coral);
+  background: transparent;
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.shareInvite {
+  display: flex;
+  gap: 10px;
+}
+
+.shareInvite input {
+  flex: 1;
+  padding: 9px 11px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.shareInvite input:focus {
+  outline: 0;
+  border-color: var(--mint);
+}

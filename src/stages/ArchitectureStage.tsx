@@ -20,6 +20,7 @@ import type {
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms';
 import { CDU_APPROACH_C } from '../engine/thermal';
 import { adviceFor, type Advice } from '../engine/advice';
+import type { FieldEdit } from '../collab';
 import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
 import type { Patch } from './types';
 
@@ -35,6 +36,8 @@ interface Props {
   /** Fills the loop fields with typical values for the chosen topology, on request. */
   onSeedLoops: () => void;
   advice: Advice[];
+  /** Who last changed a field, on a shared model. */
+  editOn: (section: string, key: string) => FieldEdit | undefined;
 }
 
 export function ArchitectureStage({
@@ -45,8 +48,7 @@ export function ArchitectureStage({
   onSeedLoops,
   onPlatformChange,
   onTargetTierChange,
-  advice,
-}: Props) {
+  advice, editOn }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
@@ -104,6 +106,7 @@ export function ArchitectureStage({
           min={5}
           max={40}
           advice={adviceFor(advice, 'technical', 'horizonYears')}
+            edit={editOn('technical', 'horizonYears')}
             onChange={(value) => patch('technical', 'horizonYears', value)}
         />
       </FormSection>
@@ -135,6 +138,7 @@ export function ArchitectureStage({
           min={0}
           note={`${(t.dlcLoadKw / 1000).toFixed(2)} MW · ${deployment.dlcRacks.toLocaleString()} racks`}
           advice={adviceFor(advice, 'technical', 'dlcLoadKw')}
+            edit={editOn('technical', 'dlcLoadKw')}
             onChange={(value) => patch('technical', 'dlcLoadKw', value)}
         />
         <NumberField
@@ -149,6 +153,7 @@ export function ArchitectureStage({
               : 'Select a liquid technology'
           }
           advice={adviceFor(advice, 'technical', 'dlcRackKw')}
+            edit={editOn('technical', 'dlcRackKw')}
             onChange={(value) => patch('technical', 'dlcRackKw', value)}
         />
         <NumberField
@@ -158,7 +163,8 @@ export function ArchitectureStage({
           step={50}
           min={0}
           note={`${(t.airLoadKw / 1000).toFixed(2)} MW · ${deployment.airRacks.toLocaleString()} racks`}
-          onChange={(value) => patch('technical', 'airLoadKw', value)}
+          edit={editOn('technical', 'airLoadKw')}
+            onChange={(value) => patch('technical', 'airLoadKw', value)}
         />
         <NumberField
           label="Air rack density"
@@ -168,6 +174,7 @@ export function ArchitectureStage({
           min={0}
           note={`${deployment.airRacks.toLocaleString()} racks`}
           advice={adviceFor(advice, 'technical', 'airRackKw')}
+            edit={editOn('technical', 'airRackKw')}
             onChange={(value) => patch('technical', 'airRackKw', value)}
         />
         <div className="engField loopImplied">
@@ -234,6 +241,7 @@ export function ArchitectureStage({
           min={1}
           note={`${region.label} band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`}
           advice={adviceFor(advice, 'technical', 'pue')}
+            edit={editOn('technical', 'pue')}
             onChange={(value) => patch('technical', 'pue', value)}
         />
         <NumberField
@@ -245,6 +253,7 @@ export function ArchitectureStage({
           max={100}
           note="% of contracted capacity"
           advice={adviceFor(advice, 'technical', 'itUtilisationPct')}
+            edit={editOn('technical', 'itUtilisationPct')}
             onChange={(value) => patch('technical', 'itUtilisationPct', value)}
         />
       </FormSection>
@@ -258,6 +267,7 @@ export function ArchitectureStage({
           step={1}
           note={`${region.label} reference ${region.designDryBulbC}°C`}
           advice={adviceFor(advice, 'technical', 'designDryBulbC')}
+            edit={editOn('technical', 'designDryBulbC')}
             onChange={(value) => patch('technical', 'designDryBulbC', value)}
         />
         <NumberField
@@ -266,7 +276,8 @@ export function ArchitectureStage({
           unit="°C"
           step={1}
           note={`Min ${CDU_APPROACH_C}°C above FWS supply`}
-          onChange={(value) => patch('technical', 'tcsSupplyTempC', value)}
+          edit={editOn('technical', 'tcsSupplyTempC')}
+            onChange={(value) => patch('technical', 'tcsSupplyTempC', value)}
         />
         <NumberField
           label="TCS return from cold plates"
@@ -278,7 +289,8 @@ export function ArchitectureStage({
               ? `ΔT ${thermal.tcs.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.tcs.flowM3PerHour).toLocaleString()} m³/h`
               : 'Return must exceed supply'
           }
-          onChange={(value) => patch('technical', 'tcsReturnTempC', value)}
+          edit={editOn('technical', 'tcsReturnTempC')}
+            onChange={(value) => patch('technical', 'tcsReturnTempC', value)}
         />
         <NumberField
           label="FWS supply to CDU"
@@ -286,7 +298,8 @@ export function ArchitectureStage({
           unit="°C"
           step={1}
           note={`COP ${thermal.liquidChillerCop.toFixed(2)} · ${Math.round(thermal.liquidFreeCooling.effectiveHours).toLocaleString()} free-cooling h/yr`}
-          onChange={(value) => patch('technical', 'fwsLiquidSupplyTempC', value)}
+          edit={editOn('technical', 'fwsLiquidSupplyTempC')}
+            onChange={(value) => patch('technical', 'fwsLiquidSupplyTempC', value)}
         />
         <NumberField
           label="FWS return from CDU"
@@ -298,7 +311,8 @@ export function ArchitectureStage({
               ? `ΔT ${thermal.fwsLiquid.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsLiquid.flowM3PerHour).toLocaleString()} m³/h`
               : 'Return must exceed supply'
           }
-          onChange={(value) => patch('technical', 'fwsLiquidReturnTempC', value)}
+          edit={editOn('technical', 'fwsLiquidReturnTempC')}
+            onChange={(value) => patch('technical', 'fwsLiquidReturnTempC', value)}
         />
         <NumberField
           label="FWS supply to CRAHs"
@@ -306,7 +320,8 @@ export function ArchitectureStage({
           unit="°C"
           step={1}
           note={`COP ${thermal.airChillerCop.toFixed(2)} · ${Math.round(thermal.airFreeCooling.effectiveHours).toLocaleString()} free-cooling h/yr`}
-          onChange={(value) => patch('technical', 'fwsAirSupplyTempC', value)}
+          edit={editOn('technical', 'fwsAirSupplyTempC')}
+            onChange={(value) => patch('technical', 'fwsAirSupplyTempC', value)}
         />
         <NumberField
           label="FWS return from CRAHs"
@@ -318,7 +333,8 @@ export function ArchitectureStage({
               ? `ΔT ${thermal.fwsAir.deltaTempC.toFixed(1)}°C · ${Math.round(thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h`
               : 'Return must exceed supply'
           }
-          onChange={(value) => patch('technical', 'fwsAirReturnTempC', value)}
+          edit={editOn('technical', 'fwsAirReturnTempC')}
+            onChange={(value) => patch('technical', 'fwsAirReturnTempC', value)}
         />
         <div className="engField loopImplied">
           <span>Implied PUE from these loops</span>
@@ -362,7 +378,8 @@ export function ArchitectureStage({
           unit="months"
           step={1}
           min={0}
-          onChange={(value) => patch('technical', 'phaseSpacingMonths', value)}
+          edit={editOn('technical', 'phaseSpacingMonths')}
+            onChange={(value) => patch('technical', 'phaseSpacingMonths', value)}
         />
         <NumberField
           label="Construction duration per phase"
@@ -372,6 +389,7 @@ export function ArchitectureStage({
           min={1}
           note={`Final COD month ${architecture.finalCodMonth}`}
           advice={adviceFor(advice, 'technical', 'constructionMonths')}
+            edit={editOn('technical', 'constructionMonths')}
             onChange={(value) => patch('technical', 'constructionMonths', value)}
         />
       </FormSection>

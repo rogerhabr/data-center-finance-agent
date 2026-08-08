@@ -58,6 +58,19 @@ CREATE TABLE IF NOT EXISTS model_versions (
 );
 
 CREATE INDEX IF NOT EXISTS versions_model_idx ON model_versions (model_id, saved_at DESC);
+
+-- Who else may open a model. Keyed on email rather than object id because an
+-- invitation is written before that person has ever signed in, and their oid
+-- does not exist until they do.
+CREATE TABLE IF NOT EXISTS model_shares (
+  model_id      TEXT NOT NULL,
+  invited_email TEXT NOT NULL,
+  invited_by    TEXT NOT NULL,
+  invited_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (model_id, invited_email)
+);
+
+CREATE INDEX IF NOT EXISTS shares_email_idx ON model_shares (invited_email);
 CREATE INDEX IF NOT EXISTS versions_owner_idx ON model_versions (owner_email, saved_at DESC);
 CREATE INDEX IF NOT EXISTS versions_saved_idx ON model_versions (saved_at DESC);
 `;

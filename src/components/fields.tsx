@@ -1,6 +1,27 @@
 import type { ReactNode } from 'react';
 import { readNumberInput } from './numberInput';
 import type { Advice } from '../engine/advice';
+import { initials, since, type FieldEdit } from '../collab';
+
+/**
+ * Who last changed this input. A marker sits on the field permanently — a
+ * collaborator needs to see at a glance that a number is not theirs — and the
+ * detail opens only when the field is focused or hovered, so a shared model does
+ * not read as a wall of annotations.
+ */
+export function EditMarker({ edit }: { edit: FieldEdit }) {
+  return (
+    <span className="editMarker" tabIndex={0} aria-label={`Last changed by ${edit.name}`}>
+      <i>{initials(edit.name, edit.email)}</i>
+      <span className="editDetail" role="note">
+        <b>{edit.name}</b>
+        <em>{edit.email}</em>
+        {edit.from} → {edit.to}
+        <small>{since(edit.at)}</small>
+      </span>
+    </span>
+  );
+}
 
 /**
  * A flag attached to a field, with the value it suggests. Advice never blocks
@@ -37,6 +58,8 @@ interface NumberFieldProps {
   max?: number;
   note?: ReactNode;
   advice?: Advice;
+  /** Who last changed this input, on a shared model. */
+  edit?: FieldEdit;
   onApplyAdvice?: (value: number) => void;
   onChange: (value: number) => void;
 }
@@ -50,12 +73,16 @@ export function NumberField({
   max,
   note,
   advice,
+  edit,
   onApplyAdvice,
   onChange,
 }: NumberFieldProps) {
   return (
     <label className={advice ? `engField has-advice is-${advice.level}` : 'engField'}>
-      <span>{label}</span>
+      <span>
+        {label}
+        {edit ? <EditMarker edit={edit} /> : null}
+      </span>
       <div>
         <input
           type="number"
@@ -159,6 +186,7 @@ interface AssumptionRowProps {
   unit: string;
   step?: number;
   advice?: Advice;
+  edit?: FieldEdit;
   onChange: (value: number) => void;
 }
 
@@ -169,12 +197,16 @@ export function AssumptionRow({
   unit,
   step = 0.1,
   advice,
+  edit,
   onChange,
 }: AssumptionRowProps) {
   return (
     <div className={advice ? `assumptionRow has-advice is-${advice.level}` : 'assumptionRow'}>
       <span>
-        <b>{label}</b>
+        <b>
+          {label}
+          {edit ? <EditMarker edit={edit} /> : null}
+        </b>
         <small>{hint}</small>
       </span>
       <input

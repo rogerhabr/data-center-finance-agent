@@ -2128,3 +2128,38 @@ i {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
+
+.originBadge {
+  display: inline-block;
+  margin-left: 9px;
+  padding: 2px 6px;
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  border-radius: 2px;
+  vertical-align: 1px;
+}
+
+.originBadge.is-both {
+  color: #06231c;
+  background: var(--mint);
+}
+
+.originBadge.is-account {
+  color: #05202e;
+  background: var(--cyan);
+}
+
+.originBadge.is-device {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--field-line);
+}
+
+.savedListNote {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--amber);
+}

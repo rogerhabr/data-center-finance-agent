@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
@@ -22,9 +22,9 @@ import {
 } from './stages/SensitivityStage';
 import type { Patch } from './stages/types';
 import { remoteEnabled, saveRemoteModel } from './remote';
+import { deleteEverywhere, listAllModels, type MergedModel } from './models';
 import {
   STAGES,
-  deleteModel,
   inputCount,
   listSavedModels,
   reseedFromReference,
@@ -63,7 +63,24 @@ export default function App() {
       ),
     );
   }, []);
-  const [savedModels, setSavedModels] = useState<SavedModel[]>(() => listSavedModels());
+  const [savedModels, setSavedModels] = useState<MergedModel[]>(() =>
+    listSavedModels().map((m) => ({ ...m, origin: 'device' as const })),
+  );
+  const [listNote, setListNote] = useState<string | null>(null);
+
+  // Local first so the list is never empty while the network is in flight, then
+  // reconciled with the account. A colleague signing in on another machine sees
+  // their own saved work because of this call.
+  const refreshModels = useCallback(() => {
+    void listAllModels().then(({ models, remoteError }) => {
+      setSavedModels(models);
+      setListNote(
+        remoteError ? `Showing this device only — your account could not be reached: ${remoteError}` : null,
+      );
+    });
+  }, []);
+
+  useEffect(refreshModels, [refreshModels]);
   const [openModel, setOpenModel] = useState<SavedModel | null>(null);
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
@@ -166,9 +183,11 @@ export default function App() {
     setEntered(true);
   };
 
-  const remove = (model: SavedModel) => {
-    deleteModel(model.id);
-    setSavedModels(listSavedModels());
+  const remove = (model: MergedModel) => {
+    void deleteEverywhere(model).then(({ error }) => {
+      refreshModels();
+      if (error) setListNote(`Removed here, but not from your account: ${error}`);
+    });
   };
 
   // Local first, so a save never depends on the network, then to the user's
@@ -181,7 +200,7 @@ export default function App() {
       setSaveNote(outcome.error ?? 'The model was not saved.');
       return;
     }
-    setSavedModels(listSavedModels());
+    refreshModels();
     setOpenModel(outcome.model ?? null);
     setSaveName(outcome.model?.name ?? name);
     setSaveNote(`Saved as "${outcome.model?.name}".`);
@@ -200,6 +219,7 @@ export default function App() {
           ? `Saved as "${outcome.model?.name}" — on this device and to your account.`
           : `Saved as "${outcome.model?.name}" on this device. Not synced: ${sync.error}`,
       );
+      refreshModels();
     });
   };
 
@@ -207,6 +227,7 @@ export default function App() {
     return (
       <Landing
         savedModels={savedModels}
+        listNote={listNote}
         onStartNew={startNew}
         onOpen={open}
         onDelete={remove}
@@ -394,7 +415,7 @@ export default function App() {
             type="button"
             className="outlineButton"
             onClick={() => {
-              setSavedModels(listSavedModels());
+              refreshModels();
               setEntered(false);
             }}
           >

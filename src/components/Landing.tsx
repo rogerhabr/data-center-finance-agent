@@ -1,11 +1,24 @@
-import type { SavedModel } from '../state';
+import type { MergedModel } from '../models';
 
 interface LandingProps {
-  savedModels: readonly SavedModel[];
+  savedModels: readonly MergedModel[];
+  /** Why the list may be incomplete, when the account could not be reached. */
+  listNote?: string | null;
   onStartNew: () => void;
-  onOpen: (model: SavedModel) => void;
-  onDelete: (model: SavedModel) => void;
+  onOpen: (model: MergedModel) => void;
+  onDelete: (model: MergedModel) => void;
 }
+
+/**
+ * Where a model is held. A model on the account opens on any machine; one only
+ * on this device does not, and that is worth saying before someone travels
+ * expecting to find it.
+ */
+const ORIGIN: Record<MergedModel['origin'], { badge: string; title: string }> = {
+  both: { badge: 'SYNCED', title: 'On this device and in your account' },
+  account: { badge: 'ACCOUNT', title: 'In your account — not yet copied to this device' },
+  device: { badge: 'THIS DEVICE', title: 'Only on this device — it will not open elsewhere' },
+};
 
 const CAPABILITIES: Array<[string, string]> = [
   ['10', 'LINKED SHEETS'],
@@ -27,7 +40,7 @@ const when = (iso: string): string => {
       });
 };
 
-export function Landing({ savedModels, onStartNew, onOpen, onDelete }: LandingProps) {
+export function Landing({ savedModels, listNote, onStartNew, onOpen, onDelete }: LandingProps) {
   return (
     <main className="loginGate">
       <nav className="loginNav">
@@ -76,6 +89,7 @@ export function Landing({ savedModels, onStartNew, onOpen, onDelete }: LandingPr
           {savedModels.length > 0 ? (
             <div className="savedList">
               <p className="savedHeading">Saved models</p>
+              {listNote ? <p className="savedListNote">{listNote}</p> : null}
               {savedModels.map((model) => (
                 <div key={model.id} className="savedRow">
                   <button type="button" className="savedOpen" onClick={() => onOpen(model)}>
@@ -83,6 +97,9 @@ export function Landing({ savedModels, onStartNew, onOpen, onDelete }: LandingPr
                       <b>{model.name}</b>
                       <small>
                         {model.inputs.technical.itLoadMw} MW · {when(model.savedAt)}
+                        <i className={`originBadge is-${model.origin}`} title={ORIGIN[model.origin].title}>
+                          {ORIGIN[model.origin].badge}
+                        </i>
                       </small>
                     </span>
                     <em>→</em>

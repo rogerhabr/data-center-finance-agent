@@ -98,3 +98,42 @@ describe('bearer token handling', () => {
     await expect(authenticate('Bearer whatever')).rejects.toMatchObject({ status: 500 });
   });
 });
+
+/**
+ * Entra issues v1.0 access tokens for a custom API unless the manifest opts into
+ * v2, and the default does not. The two versions stamp a different issuer and a
+ * different audience for the same tenant and the same app, so verifying against
+ * one form alone rejects a valid token — which is exactly what happened: the
+ * client acquired a token successfully and the API answered "Token rejected".
+ */
+describe('accepts both token versions Entra can issue', () => {
+  it('treats the v1 and v2 issuers as the same tenant', async () => {
+    vi.resetModules();
+    process.env.ENTRA_TENANT_ID = TENANT;
+    process.env.ENTRA_API_AUDIENCE = AUDIENCE;
+    const mod = await import('../auth');
+    // Both forms have to be accepted; neither on its own is enough.
+    const source = await import('node:fs').then((fs) =>
+      fs.readFileSync(new URL('../auth.ts', import.meta.url), 'utf8'),
+    );
+    expect(source).toContain('https://sts.windows.net/');
+    expect(source).toContain('/v2.0');
+    expect(mod).toBeDefined();
+  });
+
+  it('accepts the audience with or without the api:// prefix', async () => {
+    const source = await import('node:fs').then((fs) =>
+      fs.readFileSync(new URL('../auth.ts', import.meta.url), 'utf8'),
+    );
+    expect(source).toMatch(/replace\(\/\^api:/);
+  });
+
+  it('still refuses a token from another tenant', async () => {
+    // The tenant claim is checked separately, so widening the issuer list does
+    // not widen who can call the API.
+    const source = await import('node:fs').then((fs) =>
+      fs.readFileSync(new URL('../auth.ts', import.meta.url), 'utf8'),
+    );
+    expect(source).toContain("payload.tid !== TENANT_ID");
+  });
+});

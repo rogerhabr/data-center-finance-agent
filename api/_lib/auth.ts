@@ -41,6 +41,15 @@ export class AuthError extends Error {
   }
 }
 
+/** Both issuer forms Entra uses for the same tenant. */
+const ACCEPTED_ISSUERS = [
+  `https://login.microsoftonline.com/${TENANT_ID}/v2.0`,
+  `https://sts.windows.net/${TENANT_ID}/`,
+];
+
+/** `api://<id>` and the bare `<id>`, since the version decides which appears. */
+const ACCEPTED_AUDIENCES = [API_AUDIENCE, API_AUDIENCE.replace(/^api:\/\//, '')].filter(Boolean);
+
 // One JWKS client for the process, so warm invocations reuse the cached keys
 // rather than fetching Entra's key set on every request.
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
@@ -87,8 +96,16 @@ export async function authenticate(authorizationHeader: string | undefined): Pro
   let payload: JWTPayload;
   try {
     ({ payload } = await jwtVerify(match[1], keySet(), {
-      issuer: `https://login.microsoftonline.com/${TENANT_ID}/v2.0`,
-      audience: API_AUDIENCE,
+      // Entra issues v1.0 access tokens for a custom API unless the manifest
+      // sets accessTokenAcceptedVersion to 2, and the default is not 2. A v1
+      // token is signed by the same tenant but stamped
+      // https://sts.windows.net/{tid}/ rather than the v2 issuer, so verifying
+      // against the v2 form alone rejects a perfectly valid token. Both are
+      // accepted; the tenant is checked separately below either way.
+      issuer: ACCEPTED_ISSUERS,
+      // Likewise the audience arrives as the Application ID URI on one version
+      // and the bare client id on the other.
+      audience: ACCEPTED_AUDIENCES,
       clockTolerance: 60,
     }));
   } catch {

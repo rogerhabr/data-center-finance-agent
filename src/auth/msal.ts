@@ -172,6 +172,23 @@ export async function diagnose(): Promise<Array<{ step: string; ok: boolean; det
     }
   }
 
+  // The claims the server verifies against. Read straight off the token this
+  // browser already holds — nothing secret is revealed that the browser did not
+  // already have, and guessing which issuer Entra stamped is what cost the last
+  // two rounds.
+  try {
+    const [, body] = token.split('.');
+    const claims = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/'))) as Record<
+      string,
+      unknown
+    >;
+    add('Token issuer', true, String(claims.iss ?? '(none)'));
+    add('Token audience', true, String(claims.aud ?? '(none)'));
+    add('Token tenant', true, String(claims.tid ?? '(none)'));
+  } catch {
+    add('Token claims readable', false, 'Could not decode the token payload.');
+  }
+
   try {
     const response = await fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } });
     const body = await response.text();

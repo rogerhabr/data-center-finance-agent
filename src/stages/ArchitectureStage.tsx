@@ -223,6 +223,7 @@ export function ArchitectureStage({
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
           note={`Max ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
+          advice={adviceFor(advice, 'technical', 'coolingType')}
           onChange={(value) => patch('technical', 'coolingType', value)}
         />
         <NumberField

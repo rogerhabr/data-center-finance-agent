@@ -12,9 +12,11 @@ export function AdviceBubble({ advice, onApply }: { advice: Advice; onApply: () 
     <span className={`adviceBubble is-${advice.level}`} role="note">
       <b>{advice.level === 'stop' ? 'Needs a value' : 'Worth checking'}</b>
       {advice.message}
-      <button type="button" onClick={onApply}>
-        Use {formatRecommended(advice.recommended)}
-      </button>
+      {advice.recommended === undefined ? null : (
+        <button type="button" onClick={onApply}>
+          Use {formatRecommended(advice.recommended)}
+        </button>
+      )}
       <small>{advice.basis}</small>
     </span>
   );
@@ -74,7 +76,7 @@ export function NumberField({
       {advice ? (
         <AdviceBubble
           advice={advice}
-          onApply={() => (onApplyAdvice ?? onChange)(advice.recommended)}
+          onApply={() => (onApplyAdvice ?? onChange)(advice.recommended ?? value)}
         />
       ) : null}
       {note ? <span className="fieldNote">{note}</span> : null}
@@ -108,6 +110,8 @@ interface SelectFieldProps<T extends string> {
   options?: Array<{ value: T; label: string }>;
   groups?: Array<{ label: string; options: Array<{ value: T; label: string }> }>;
   note?: ReactNode;
+  /** A choice can be wrong too — a liquid load under an air-only topology. */
+  advice?: Advice;
   onChange: (value: T) => void;
 }
 
@@ -117,10 +121,11 @@ export function SelectField<T extends string>({
   options,
   groups,
   note,
+  advice,
   onChange,
 }: SelectFieldProps<T>) {
   return (
-    <label className="engField">
+    <label className={advice ? `engField has-advice is-${advice.level}` : 'engField'}>
       <span>{label}</span>
       <div>
         <select value={value} onChange={(event) => onChange(event.target.value as T)}>
@@ -141,6 +146,7 @@ export function SelectField<T extends string>({
               ))}
         </select>
       </div>
+      {advice ? <AdviceBubble advice={advice} onApply={() => undefined} /> : null}
       {note ? <span className="fieldNote">{note}</span> : null}
     </label>
   );
@@ -180,7 +186,7 @@ export function AssumptionRow({
       />
       <em>{unit}</em>
       {advice ? (
-        <AdviceBubble advice={advice} onApply={() => onChange(advice.recommended)} />
+        <AdviceBubble advice={advice} onApply={() => onChange(advice.recommended ?? value)} />
       ) : null}
     </div>
   );

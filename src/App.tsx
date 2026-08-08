@@ -341,12 +341,14 @@ export default function App() {
                   <span>
                     <i>{a.label}</i> {a.message}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => patch(a.section, a.key as never, a.recommended as never)}
-                  >
-                    Use {a.recommended.toLocaleString('en-US')}
-                  </button>
+                  {a.recommended === undefined ? null : (
+                    <button
+                      type="button"
+                      onClick={() => patch(a.section, a.key as never, a.recommended as never)}
+                    >
+                      Use {a.recommended.toLocaleString('en-US')}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -356,12 +358,12 @@ export default function App() {
               type="button"
               className="adviceApplyAll"
               onClick={() =>
-                stageAdvice.forEach((a) =>
-                  patch(a.section, a.key as never, a.recommended as never),
-                )
+                stageAdvice
+                  .filter((a) => a.recommended !== undefined)
+                  .forEach((a) => patch(a.section, a.key as never, a.recommended as never))
               }
             >
-              Apply all {stageAdvice.length}
+              Apply all {stageAdvice.filter((a) => a.recommended !== undefined).length}
             </button>
           </div>
         ) : null}

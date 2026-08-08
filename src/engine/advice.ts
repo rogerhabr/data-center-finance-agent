@@ -25,7 +25,12 @@ export interface Advice {
   level: AdviceLevel;
   /** One line: what is wrong and what it does to the output. */
   message: string;
-  recommended: number;
+  /**
+   * The value to offer. Absent when the fix is not a number — picking a cooling
+   * technology, for instance. Offering "Use 0" for a rack density because the
+   * selected topology has no liquid ceiling is worse than offering nothing.
+   */
+  recommended?: number;
   /** Where the recommendation comes from. */
   basis: string;
 }
@@ -62,7 +67,17 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 140, basis: 'AMD Helios MI455X / NVIDIA GB300 class',
     });
   }
-  if (t.dlcRackKw > cooling.maxRackDensityKw) {
+  // A liquid load with no liquid technology selected is a mismatch in the
+  // topology, not in the density. The ceiling for "air only" is zero, so testing
+  // the density against it produced advice to set the density to zero — which
+  // would delete the rack count rather than fix anything.
+  if (t.dlcLoadKw > 0 && cooling.maxRackDensityKw <= 0) {
+    add({
+      section: 'technical', key: 'coolingType', label: 'Liquid cooling', level: 'stop',
+      message: `${(t.dlcLoadKw / 1000).toFixed(1)} MW is on direct-to-chip racks but the topology is "${cooling.label}", which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`,
+      basis: 'the DLC load needs a liquid loop to reject into',
+    });
+  } else if (cooling.maxRackDensityKw > 0 && t.dlcRackKw > cooling.maxRackDensityKw) {
     add({
       section: 'technical', key: 'dlcRackKw', label: 'DLC rack density', level: 'check',
       message: `${cooling.label} tops out around ${cooling.maxRackDensityKw} kW per rack; above that the heat cannot be captured to water.`,

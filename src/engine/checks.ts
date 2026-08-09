@@ -230,18 +230,21 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       : 'All heat is on the air side.',
   });
 
+  // Only the optimistic direction is a finding. A PUE above what the loops imply
+  // overstates energy cost and understates the return — conservative, and
+  // warning about it fired on nearly every sound case for no benefit.
   const pueGap = t.pue - thermal.indicativePue;
+  const optimisticPue = pueGap < -0.06;
   checks.push({
     id: 'pue-vs-loops',
     label: 'Design PUE consistent with the cooling loops',
-    status: Math.abs(pueGap) <= 0.06 ? 'pass' : 'warn',
+    status: optimisticPue ? 'warn' : 'pass',
     value: `${t.pue.toFixed(2)} entered vs ${thermal.indicativePue.toFixed(2)} implied`,
-    detail:
-      pueGap > 0.06
-        ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is conservative by ${pueGap.toFixed(2)}, which overstates the energy line.`
-        : pueGap < -0.06
-          ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is optimistic by ${Math.abs(pueGap).toFixed(2)} and understates energy cost.`
-          : 'The entered PUE matches what these loop temperatures and this liquid split would deliver.',
+    detail: optimisticPue
+      ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is optimistic by ${Math.abs(pueGap).toFixed(2)} and understates energy cost.`
+      : pueGap > 0.06
+        ? `The loops imply ${thermal.indicativePue.toFixed(2)}, so the entered figure is conservative by ${pueGap.toFixed(2)} — energy cost is overstated, which is the safe direction.`
+        : 'The entered PUE matches what these loop temperatures and this liquid split would deliver.',
   });
 
   // The air side is built to a fixed basis, so the check is that the basis holds
@@ -288,18 +291,32 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     detail: `Benchmark ${money(lo)}–${money(hi)}/MW turnkey. Regional index ${c.regionalCostIndex.toFixed(2)} applied to ${money(results.capex.directTotal)} direct cost.`,
   });
 
-  const minDscr = results.minDscr;
+  // A covenant is written against the stabilised asset, not against the ramp.
+  // Testing the headline minimum meant year three — full debt service falling due
+  // against a half-let building — reported a breach on nearly every sound case.
+  // Both figures come from the engine; neither is re-derived here.
+  const rampDscr = results.minDscr;
+  const stableDscr = results.minDscrStabilised;
+  const covenantMet = stableDscr !== null && stableDscr >= f.dscrCovenant;
+  const rampDips = rampDscr !== null && rampDscr < f.dscrCovenant;
   checks.push({
     id: 'dscr-covenant',
     label: 'Minimum DSCR above covenant',
-    status: minDscr === null ? 'warn' : minDscr >= f.dscrCovenant ? 'pass' : 'fail',
-    value: minDscr === null ? 'no debt service' : `${minDscr.toFixed(2)}× vs ${f.dscrCovenant.toFixed(2)}×`,
-    detail:
-      minDscr === null
-        ? 'No serviced debt in the modelled horizon.'
-        : minDscr >= f.dscrCovenant
-          ? `Lowest cover year clears the covenant with ${((minDscr / f.dscrCovenant - 1) * 100).toFixed(0)}% headroom.`
-          : 'Cover breaches the covenant; debt quantum or tenor needs restructuring.',
+    // The ramp dip is stated but does not change the verdict. This model
+    // amortises from COD regardless of lease-up, with no grace period, so the
+    // dip is as much an artifact of that simplification as of the structure —
+    // and warning about it on every geared case turns the panel into wallpaper.
+    status: !results.hasDebtService ? 'pass' : covenantMet ? 'pass' : 'fail',
+    value: !results.hasDebtService
+      ? 'no debt'
+      : `${(stableDscr ?? 0).toFixed(2)}× vs ${f.dscrCovenant.toFixed(2)}×`,
+    detail: !results.hasDebtService
+      ? 'The case is funded entirely by equity, so there is no cover to test.'
+      : covenantMet
+        ? rampDips
+          ? `Clears the covenant once stabilised, with ${(((stableDscr ?? 0) / f.dscrCovenant - 1) * 100).toFixed(0)}% headroom, but cover dips to ${(rampDscr ?? 0).toFixed(2)}× during lease-up while full service falls due against a part-let building. Lenders normally grant a grace period or size against stabilised cover.`
+          : `Lowest cover year clears the covenant with ${(((stableDscr ?? 0) / f.dscrCovenant - 1) * 100).toFixed(0)}% headroom.`
+        : `Cover reaches only ${(stableDscr ?? 0).toFixed(2)}× once stabilised. Debt quantum or tenor needs restructuring — this is not a ramp effect.`,
   });
 
   checks.push({

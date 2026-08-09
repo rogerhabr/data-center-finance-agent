@@ -407,7 +407,19 @@ export interface ModelResults {
   equityIrrNoTvPct: number | null;
   projectNpv: number;
   minDscr: number | null;
+  /**
+   * Worst cover from the stabilised year onward.
+   *
+   * The headline `minDscr` includes the lease-up, where full debt service falls
+   * due against a half-let building — a real cash profile, but not what a
+   * covenant is written against, and testing it flagged a breach on nearly every
+   * sound case. Published so a check can read the right one rather than
+   * re-deriving it and getting the window wrong.
+   */
+  minDscrStabilised: number | null;
   avgDscr: number | null;
+  /** True when the case carries no debt at all, so cover is not a question. */
+  hasDebtService: boolean;
   /** Worst CFADS over interest expense across the debt term. */
   minInterestCover: number | null;
   /** Peak gross debt over contracted EBITDA — the leverage a lender underwrites. */

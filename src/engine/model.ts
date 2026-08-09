@@ -466,6 +466,14 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     equityIrrNoTvPct: equityIrrNoTv === null ? null : equityIrrNoTv * 100,
     projectNpv: npv(discount, [0, ...projectFlows.slice(1)]),
     minDscr: dscrValues.length ? Math.min(...dscrValues) : null,
+    minDscrStabilised: (() => {
+      const settled = periods
+        .filter((p) => p.debtService > 0 && p.year >= stabilised)
+        .map((p) => p.dscr)
+        .filter((d): d is number => d !== null && Number.isFinite(d));
+      return settled.length ? Math.min(...settled) : null;
+    })(),
+    hasDebtService: periods.some((p) => p.debtService > 0),
     avgDscr: dscrValues.length
       ? dscrValues.reduce((a, b) => a + b, 0) / dscrValues.length
       : null,

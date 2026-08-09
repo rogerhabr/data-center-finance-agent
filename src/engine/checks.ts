@@ -411,19 +411,28 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   }
 
   // --------------------------------------------------- horizon consistency
-  // Debt that outlives the modelled horizon is neither repaid nor deducted from
-  // equity anywhere, so the balance is silently forgiven and the levered return
-  // is overstated by whatever it was worth.
+  // Debt that outlives the horizon is only a problem when nothing settles it.
+  // With an exit the balance is deducted from the sale proceeds — exit equity is
+  // enterprise value less debt outstanding — so the money is accounted for and
+  // the return is not flattered. Failing that case told the user to set an exit
+  // year they had already set.
   const closing = results.periods[results.periods.length - 1]?.debtBalance ?? 0;
-  const residual = closing > 1;
+  const settledBySale = f.exitYear >= 1 && results.exitEnterpriseValuePostTax > 0;
+  const unsettled = closing > 1 && !settledBySale;
   checks.push({
     id: 'debt-repaid-in-horizon',
-    label: 'Debt repaid inside the modelled horizon',
-    status: residual ? 'fail' : 'pass',
-    value: residual ? `${money(closing)} outstanding at year ${t.horizonYears}` : 'fully repaid',
-    detail: residual
-      ? `A ${f.debtTenorYears}-year tenor does not amortise inside a ${t.horizonYears}-year horizon. The balance is not repaid and not deducted from equity, so the levered return is flattered. Shorten the tenor, extend the horizon, or set an exit year so the debt is settled out of the sale.`
-      : `The facility amortises to zero by year ${t.horizonYears}.`,
+    label: 'Debt settled inside the modelled horizon',
+    status: unsettled ? 'fail' : 'pass',
+    value: unsettled
+      ? `${money(closing)} outstanding at year ${t.horizonYears}`
+      : closing > 1
+        ? `${money(closing)} repaid out of the sale`
+        : 'fully amortised',
+    detail: unsettled
+      ? `A ${f.debtTenorYears}-year tenor does not amortise inside a ${t.horizonYears}-year horizon and there is no exit to repay it from. The balance is neither repaid nor deducted from equity, so the levered return is flattered. Shorten the tenor, extend the horizon, or set an exit year.`
+      : closing > 1
+        ? `The tenor runs past the horizon, but the exit in year ${f.exitYear} clears the balance: exit equity is the post-tax sale less ${money(closing)} of debt.`
+        : `The facility amortises to zero by year ${t.horizonYears}.`,
   });
 
   // Capacity that never reaches stabilised occupancy makes every "stabilised"

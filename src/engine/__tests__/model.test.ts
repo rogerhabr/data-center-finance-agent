@@ -628,7 +628,7 @@ describe('horizon and stabilisation consistency', () => {
     }
   });
 
-  it('flags debt that cannot amortise inside the horizon', () => {
+  it('flags debt that cannot amortise inside the horizon and has no exit to settle it', () => {
     const i = clone((x) => {
       x.finance.debtTenorYears = 40;
       x.finance.exitYear = 0;
@@ -641,6 +641,21 @@ describe('horizon and stabilisation consistency', () => {
     // The balance is neither repaid nor deducted anywhere, which is exactly why
     // it has to be flagged rather than quietly carried.
     expect(r.exitEquityValue).toBe(0);
+  });
+
+  it('passes when an exit settles the balance out of the sale', () => {
+    // Exit equity is the post-tax sale less debt outstanding, so the money is
+    // accounted for. Failing this told the user to set an exit they already had.
+    const i = clone((x) => {
+      x.technical.horizonYears = 10;
+      x.finance.debtTenorYears = 10;
+      x.finance.exitYear = 10;
+    });
+    const r = runModel(i);
+    const closing = r.periods[r.periods.length - 1].debtBalance;
+    expect(closing).toBeGreaterThan(1);
+    expect(r.exitEquityValue).toBeCloseTo(r.exitEnterpriseValuePostTax - closing, 6);
+    expect(runChecks(i, r).find((c) => c.id === 'debt-repaid-in-horizon')?.status).toBe('pass');
   });
 
   it('passes when the facility does amortise inside the horizon', () => {

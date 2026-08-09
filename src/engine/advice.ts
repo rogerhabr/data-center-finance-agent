@@ -304,15 +304,26 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: Math.max(1, t.horizonYears - 5), basis: 'amortised well inside the modelled horizon',
     });
   }
-  // A lease-up running most of the term never fills the building before it
-  // expires. It also collapses the levelised cost, which divides the whole capex
-  // by however many contracted kW-months actually arrive.
-  if (k.leaseTermYears > 0 && k.leaseUpMonths > k.leaseTermYears * 12 * 0.5) {
+  // What a long lease-up means depends entirely on the basis. Under absorption
+  // the hall never fills; under a rent-free concession it is fully committed and
+  // simply unpaid for that long, which is a commercial giveaway rather than a
+  // modelling artefact. Both are worth flagging, for different reasons.
+  const leaseMonthsTotal = k.leaseTermYears * 12;
+  if (k.leaseTermYears > 0 && k.leaseUpMonths > leaseMonthsTotal * 0.5) {
     add({
-      section: 'commercial', key: 'leaseUpMonths', label: 'Lease-up period', level: 'check',
-      message: `${k.leaseUpMonths} months to let up against a ${k.leaseTermYears}-year term means the hall is still filling for most of the contract. Capacity arrives late, so the levelised cost divides the whole capex by very few contracted kW-months.`,
-      recommended: Math.max(1, Math.round(k.leaseTermYears * 12 * 0.15)),
-      basis: 'let up inside the first sixth of the term',
+      section: 'commercial',
+      key: 'leaseUpMonths',
+      label: k.leaseUpMode === 'rentFree' ? 'Free rent conceded' : 'Lease-up period',
+      level: 'check',
+      message:
+        k.leaseUpMode === 'rentFree'
+          ? `${k.leaseUpMonths} months of free rent against a ${k.leaseTermYears}-year term gives away more than half the lease. The capacity is committed and running the whole time, so cost accrues from handover against no revenue.`
+          : `${k.leaseUpMonths} months to let up against a ${k.leaseTermYears}-year term means the hall is still filling for most of the contract. Capacity arrives late, so the levelised cost divides the whole capex by very few billed kW-months.`,
+      recommended: Math.max(1, Math.round(leaseMonthsTotal * (k.leaseUpMode === 'rentFree' ? 0.04 : 0.15))),
+      basis:
+        k.leaseUpMode === 'rentFree'
+          ? 'a concession of a few months, not years'
+          : 'let up inside the first sixth of the term',
     });
   }
   if (k.leaseTermYears > 0 && k.leaseUpMonths >= k.leaseTermYears * 12) {

@@ -110,13 +110,38 @@ describe('capacity and revenue', () => {
     expect(stabilised.occupancyPct).toBeCloseTo(expected, 1);
   });
 
-  it('ties colocation revenue to contracted kW-months at the escalated price', () => {
+  it('ties colocation revenue to billed kW-months at the escalated price', () => {
+    // Billed, not contracted: under a rent-free concession the hall is fully
+    // committed from handover and earns nothing until the free months run out.
     for (const p of results.periods) {
       const price =
         base.commercial.priceUsdPerKwMonth *
         Math.pow(1 + base.commercial.priceEscalationPct / 100, p.year - 1);
-      expect(p.coloRevenue).toBeCloseTo(p.contractedMw * 1000 * 12 * price, 4);
+      expect(p.coloRevenue).toBeCloseTo(p.billedMw * 1000 * 12 * price, 4);
     }
+  });
+
+  it('delivers capacity during the free months while billing none of it', () => {
+    const r = runModel(clone((i) => { i.commercial.leaseUpMode = 'rentFree'; i.commercial.leaseUpMonths = 12; }));
+    const firstOnline = r.periods.find((p) => p.onlineMw > 0)!;
+    // The tenant occupies and draws power; only the invoice waits.
+    expect(firstOnline.contractedMw).toBeGreaterThan(0);
+    expect(firstOnline.billedMw).toBeLessThan(firstOnline.contractedMw);
+    expect(firstOnline.energyMwh).toBeGreaterThan(0);
+    expect(firstOnline.coloRevenue).toBe(0);
+  });
+
+  it('under absorption, billed and contracted capacity are the same thing', () => {
+    const r = runModel(clone((i) => { i.commercial.leaseUpMode = 'absorption'; i.commercial.leaseUpMonths = 18; }));
+    for (const p of r.periods) expect(p.billedMw).toBeCloseTo(p.contractedMw, 9);
+  });
+
+  it('does not call a rent-free year stabilised', () => {
+    const r = runModel(clone((i) => { i.commercial.leaseUpMode = 'rentFree'; i.commercial.leaseUpMonths = 12; }));
+    // Keying stabilisation on contracted capacity measured run-rate revenue and
+    // development yield in a year with no revenue at all.
+    expect(r.periods[r.stabilisedYear - 1].coloRevenue).toBeGreaterThan(0);
+    expect(r.stabilisedRevenue).toBeGreaterThan(0);
   });
 
   it('ties energy consumption to contracted capacity, utilisation and PUE', () => {

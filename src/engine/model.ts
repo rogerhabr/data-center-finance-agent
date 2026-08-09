@@ -136,7 +136,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     (_, p) => t.constructionMonths + p * t.phaseSpacingMonths,
   );
   const targetOccupancy = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
-  const leaseUp = Math.max(1, k.leaseUpMonths);
+  const leaseUp = Math.max(0, k.leaseUpMonths);
+  const rentFree = k.leaseUpMode === 'rentFree';
   // A term of zero is a rolling book with no expiry; anything else rolls the
   // capacity off that many years after each phase's own COD.
   const leaseMonths = k.leaseTermYears > 0 ? k.leaseTermYears * MONTHS : Number.POSITIVE_INFINITY;
@@ -203,29 +204,45 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
 
     let onlineMwMonths = 0;
     let contractedMwMonths = 0;
+    let billedMwMonths = 0;
     let coloRevenue = 0;
     let energyMwh = 0;
 
     for (let m = (year - 1) * MONTHS; m < year * MONTHS; m += 1) {
       let onlineMw = 0;
       let contractedMw = 0;
+      let billedMw = 0;
       for (const cod of codMonths) {
         if (m < cod) continue;
         // The asset still exists after the lease expires — it just stops
         // earning, and its operating cost carries on.
         onlineMw += mwPerPhase;
         if (m >= cod + leaseMonths) continue;
-        const ramp = clamp((m - cod + 1) / leaseUp, 0, 1);
-        contractedMw += mwPerPhase * targetOccupancy * ramp;
+
+        if (rentFree) {
+          // Committed in full at handover; the concession defers the invoice,
+          // not the occupancy. The tenant is drawing power the whole time, so
+          // capacity and energy are full from day one and only billing waits.
+          const committed = mwPerPhase * targetOccupancy;
+          contractedMw += committed;
+          if (m >= cod + leaseUp) billedMw += committed;
+        } else {
+          const ramp = clamp((m - cod + 1) / leaseUp, 0, 1);
+          const let_ = mwPerPhase * targetOccupancy * ramp;
+          contractedMw += let_;
+          billedMw += let_;
+        }
       }
       onlineMwMonths += onlineMw;
       contractedMwMonths += contractedMw;
-      coloRevenue += contractedMw * 1000 * effectivePrice * escPrice;
+      billedMwMonths += billedMw;
+      coloRevenue += billedMw * 1000 * effectivePrice * escPrice;
       energyMwh += contractedMw * utilisation * effectivePue * HOURS_PER_MONTH;
     }
 
     const onlineMw = onlineMwMonths / MONTHS;
     const contractedMw = contractedMwMonths / MONTHS;
+    const billedMw = billedMwMonths / MONTHS;
     const capexThisYear = sumRange(monthlyCapex, (year - 1) * MONTHS, year * MONTHS);
     cumulativeCapex += capexThisYear;
 
@@ -323,6 +340,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       year,
       onlineMw,
       contractedMw,
+      billedMw,
       occupancyPct: onlineMw > 0 ? (contractedMw / onlineMw) * 100 : 0,
       capex: capexThisYear,
       cumulativeCapex,
@@ -423,7 +441,10 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const cashCost = (p: PeriodResult) =>
     p.capex + p.opexTotal - p.passThroughRevenue + p.sustainingCapex;
 
-  const npvKwMonths = pvOver(periods.length, (p) => p.contractedMw * 1000 * MONTHS);
+  // Billed, not delivered. Conceded months are real delivery but earn nothing,
+  // so loading them into the denominator would understate the rate the paid
+  // months have to carry. The concession belongs in the required rate.
+  const npvKwMonths = pvOver(periods.length, (p) => p.billedMw * 1000 * MONTHS);
   const npvCost = pvOver(periods.length, cashCost);
   const npvColoRevenue = pvOver(periods.length, (p) => p.coloRevenue);
 
@@ -552,8 +573,17 @@ function buildFlows(
   return flows;
 }
 
+/**
+ * The first year the income is at run-rate.
+ *
+ * Keyed on billed capacity rather than contracted. Under a rent-free
+ * concession the hall is fully committed from handover while earning nothing,
+ * so keying on contracted capacity called the first free-rent year
+ * "stabilised" and measured the run-rate revenue, EBITDA and development yield
+ * in a year with no revenue at all.
+ */
 function findStabilisedYear(periods: readonly PeriodResult[], targetMw: number): number {
   const threshold = targetMw * 0.985;
-  const found = periods.find((p) => p.contractedMw >= threshold);
+  const found = periods.find((p) => p.billedMw >= threshold);
   return found ? found.year : periods.length;
 }

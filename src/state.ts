@@ -74,10 +74,19 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   // disagrees with the costs built on it. Deriving here means every reader of a
   // saved model sees the same number, including the card on the landing page,
   // which reads the stored payload and never goes near the engine.
+  // A model saved before lease-up had a mode was built and read as an
+  // absorption ramp. Filling the new field from the current default would
+  // silently change every number in it on the next open, so it keeps the
+  // behaviour it was saved under until someone changes it deliberately.
+  const commercial = {
+    ...fallback.commercial,
+    ...saved.commercial,
+    leaseUpMode: saved.commercial?.leaseUpMode ?? ('absorption' as const),
+  };
   return withDerivedLoad({
     technical: { ...fallback.technical, ...saved.technical, ...migrated },
     cost: { ...fallback.cost, ...saved.cost },
-    commercial: { ...fallback.commercial, ...saved.commercial },
+    commercial,
     energy: { ...fallback.energy, ...saved.energy },
     opex: { ...fallback.opex, ...saved.opex },
     finance: { ...fallback.finance, ...saved.finance },

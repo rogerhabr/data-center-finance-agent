@@ -96,9 +96,28 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             edit={editOn('commercial', 'targetOccupancyPct')}
             onChange={(value) => patch('commercial', 'targetOccupancyPct', value)}
           />
+          {/* The same number describes two different deals, so the basis is
+              stated beside it rather than left to a reader's assumption. */}
+          <div className="assumptionRow modeRow">
+            <span>
+              <b>Lease-up basis</b>
+              <small>What those months represent</small>
+            </span>
+            <select
+              value={k.leaseUpMode}
+              aria-label="Lease-up basis"
+              onChange={(event) =>
+                patch('commercial', 'leaseUpMode', event.target.value as 'rentFree' | 'absorption')
+              }
+            >
+              <option value="rentFree">Rent-free months conceded</option>
+              <option value="absorption">Progressive absorption</option>
+            </select>
+            <em />
+          </div>
           <AssumptionRow
-            label="Lease-up period"
-            hint="COD to stabilised"
+            label={k.leaseUpMode === 'rentFree' ? 'Free rent conceded' : 'Lease-up period'}
+            hint={k.leaseUpMode === 'rentFree' ? 'Committed at COD, billed after' : 'COD to stabilised'}
             value={k.leaseUpMonths}
             unit="months"
             step={1}

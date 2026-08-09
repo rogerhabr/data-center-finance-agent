@@ -186,7 +186,22 @@ export interface CommercialInputs {
   priceEscalationPct: number;
   /** Stabilised occupancy of delivered capacity, %. */
   targetOccupancyPct: number;
-  /** Months from phase COD to stabilised occupancy. */
+  /**
+   * What the lease-up months represent.
+   *
+   * `rentFree` — the tenant commits to the whole capacity at handover and the
+   * first months are conceded rent-free. Capacity is delivered in full from COD;
+   * only the billing is deferred. This is the shape of a single-tenant deal where
+   * free months are given instead of discounting the headline rate.
+   *
+   * `absorption` — the hall fills progressively as tenants are signed, which is
+   * what a multi-tenant colocation book actually does.
+   *
+   * The difference is large: under absorption the model delivers almost nothing
+   * in month one, under rentFree it delivers everything and bills none of it.
+   */
+  leaseUpMode: 'rentFree' | 'absorption';
+  /** Months from phase COD to stabilised occupancy, or of conceded free rent. */
   leaseUpMonths: number;
   /**
    * Contracted lease term in years, running from each phase's COD. Capacity rolls
@@ -326,7 +341,10 @@ export interface CapexBreakdown {
 export interface PeriodResult {
   year: number;
   onlineMw: number;
+  /** Capacity committed and delivered, whether or not it is being invoiced. */
   contractedMw: number;
+  /** Capacity actually being invoiced — below contracted during free rent. */
+  billedMw: number;
   occupancyPct: number;
   capex: number;
   cumulativeCapex: number;

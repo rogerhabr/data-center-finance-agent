@@ -121,6 +121,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
     },
     commercial: {
       pricingMode: 'price',
+      leaseUpMode: 'rentFree',
       targetYieldOnCostPct: 12,
       nonRecurringRevenueUsd: 0,
       reservationRevenueUsdPerYear: 0,
@@ -128,7 +129,10 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       priceUsdPerKwMonth: r.priceUsdPerKwMonth,
       priceEscalationPct: 2.5,
       targetOccupancyPct: 95,
-      leaseUpMonths: 18,
+      // Months of conceded rent, not months of filling up. Eighteen was an
+      // absorption ramp; as a free-rent concession it would be a year and a half
+      // of an unpaid lease, which is not a deal anyone writes.
+      leaseUpMonths: 3,
       // Zero means a rolling multi-tenant book: capacity re-lets and revenue runs
       // to the horizon. Set a term to model a single-tenant lease that expires.
       leaseTermYears: 0,
@@ -225,6 +229,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     },
     commercial: {
       pricingMode: 'price',
+      leaseUpMode: 'rentFree',
       targetYieldOnCostPct: 0,
       nonRecurringRevenueUsd: 0,
       reservationRevenueUsdPerYear: 0,

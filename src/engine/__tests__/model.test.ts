@@ -651,56 +651,49 @@ describe('horizon and stabilisation consistency', () => {
 });
 
 /**
- * A data centre is sold, not consumed. Charging the whole capex against the rent
- * produced a levelised cost above levelised revenue on a case returning a 19%
- * levered IRR — two numbers from the same model that could not both be true.
+ * The levelised cost describes the asset, not the buyer.
+ *
+ * Two earlier versions netted the exit into it. Crediting the sale price made it
+ * unbounded and it went negative on a case selling for nearly three times its
+ * build cost; crediting unconsumed capex kept it positive but still moved it
+ * with the hold period and the discount rate. Both failed the same test: a
+ * levelised cost that changes when the exit multiple changes is not measuring
+ * what it claims to.
  */
-describe('levelised cost is struck over the period the case is held', () => {
-  it('credits the sale and stops at the exit', () => {
-    const r = runModel(base);
-    expect(base.finance.exitYear).toBeGreaterThan(0);
-    // The sale takes real money off the cost, so the held figure sits below the
-    // hold-to-horizon one.
-    expect(r.residualValueCreditUsdPerKwMonth).toBeGreaterThan(0);
-    expect(r.levelisedCostUsdPerKwMonth).toBeLessThan(
-      r.levelisedCostHoldToHorizonUsdPerKwMonth,
-    );
+describe('levelised cost is invariant to the exit', () => {
+  it('does not move when the exit multiple changes', () => {
+    const low = runModel(clone((x) => (x.finance.exitEbitdaMultiple = 5)));
+    const high = runModel(clone((x) => (x.finance.exitEbitdaMultiple = 30)));
+    expect(high.levelisedCostUsdPerKwMonth).toBeCloseTo(low.levelisedCostUsdPerKwMonth, 9);
   });
 
-  it('collapses to the hold-to-horizon figure when nothing is sold', () => {
-    const i = clone((x) => (x.finance.exitYear = 0));
-    const r = runModel(i);
-    expect(r.residualValueCreditUsdPerKwMonth).toBe(0);
-    expect(r.levelisedCostUsdPerKwMonth).toBeCloseTo(
-      r.levelisedCostHoldToHorizonUsdPerKwMonth,
-      6,
-    );
+  it('does not move when the exit year changes, or is removed entirely', () => {
+    const early = runModel(clone((x) => (x.finance.exitYear = 5)));
+    const late = runModel(clone((x) => (x.finance.exitYear = 20)));
+    const never = runModel(clone((x) => (x.finance.exitYear = 0)));
+    expect(late.levelisedCostUsdPerKwMonth).toBeCloseTo(early.levelisedCostUsdPerKwMonth, 9);
+    expect(never.levelisedCostUsdPerKwMonth).toBeCloseTo(early.levelisedCostUsdPerKwMonth, 9);
   });
 
-  it('falls as the exit multiple rises, because more capex comes back', () => {
-    const low = runModel(clone((x) => (x.finance.exitEbitdaMultiple = 10)));
-    const high = runModel(clone((x) => (x.finance.exitEbitdaMultiple = 25)));
-    expect(high.levelisedCostUsdPerKwMonth).toBeLessThan(low.levelisedCostUsdPerKwMonth);
-    // The hold-to-horizon reading ignores the exit entirely, so it must not move.
-    expect(high.levelisedCostHoldToHorizonUsdPerKwMonth).toBeCloseTo(
-      low.levelisedCostHoldToHorizonUsdPerKwMonth,
-      6,
-    );
+  it('is never negative, whatever the case sells for', () => {
+    for (const multiple of [0, 10, 25, 60]) {
+      const r = runModel(clone((x) => (x.finance.exitEbitdaMultiple = multiple)));
+      expect(r.levelisedCostUsdPerKwMonth).toBeGreaterThan(0);
+    }
   });
 
-  it('agrees with the returns rather than contradicting them', () => {
-    const r = runModel(base);
-    // A case clearing its hurdle should not simultaneously fail to cover its
-    // own levelised cost.
-    expect(r.equityIrrWithTvPct ?? 0).toBeGreaterThan(base.finance.discountRatePct);
-    expect(r.levelisedRevenueUsdPerKwMonth).toBeGreaterThan(r.levelisedCostUsdPerKwMonth);
+  it('rises with cost and falls with delivered capacity', () => {
+    const dearer = runModel(clone((x) => (x.cost.regionalCostIndex *= 1.5)));
+    const base = runModel(clone(() => {}));
+    expect(dearer.levelisedCostUsdPerKwMonth).toBeGreaterThan(base.levelisedCostUsdPerKwMonth);
+    const fuller = runModel(clone((x) => (x.commercial.targetOccupancyPct = 100)));
+    const emptier = runModel(clone((x) => (x.commercial.targetOccupancyPct = 50)));
+    expect(emptier.levelisedCostUsdPerKwMonth).toBeGreaterThan(
+      fuller.levelisedCostUsdPerKwMonth,
+    );
   });
 });
 
-/**
- * A design review that fires before anything is entered is the model marking its
- * own blank page. Nobody chose a PUE of zero; they simply have not typed one yet.
- */
 describe('the design review waits for something to review', () => {
   it('is pending on an empty case rather than not-deliverable', () => {
     const empty = blankInputs('dubai');

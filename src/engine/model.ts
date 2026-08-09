@@ -16,6 +16,7 @@ import type {
 } from './types';
 
 const MONTHS = 12;
+
 const HOURS_PER_MONTH = 8760 / 12;
 
 /**
@@ -398,24 +399,23 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const discount = f.discountRatePct / 100;
 
   /**
-   * Levelised cost and revenue are struck over the period the case is actually
-   * held, and the sale is credited against the cost.
+   * Levelised cost of capacity: every cost the project bears, over every
+   * contracted kW-month it delivers, both discounted.
    *
-   * Both matter. Running cost to the horizon while the case exits in year 10
-   * charges fifteen years of cost nobody bears. And charging the whole capex
-   * against the rent treats the building as consumed — but a data centre is
-   * sold, not burnt: on the reference case the post-tax proceeds recover 80% of
-   * the capex. Ignoring that produced a levelised cost above the rent on a case
-   * returning a 19% levered IRR, which cannot both be true.
+   * The full life, with no credit for the sale. Two earlier attempts to net the
+   * exit into it both failed, and the reason is the same each time: the exit is
+   * not a cost recovery, it is the sale of the income that comes after the
+   * window this measure looks at. Crediting the sale price made the number
+   * unbounded — on a case selling for nearly three times its build cost the
+   * levelised cost went negative — and crediting unconsumed capex instead made
+   * it swing on the discount rate while still moving with the hold period.
    *
-   * The hold-to-horizon figure is kept alongside as the conservative reading:
-   * what the rent must cover if the asset is never sold.
+   * A levelised cost that changes when the exit multiple changes is not
+   * describing the asset, and that is the whole job of the measure. This one is
+   * invariant to the exit: the terminal value belongs in the returns, where it
+   * already is, quoted four ways.
    */
-  const ownershipYears = exitYear >= 1 ? exitYear : periods.length;
-  const pvOver = (
-    upto: number,
-    amount: (p: PeriodResult) => number,
-  ): number =>
+  const pvOver = (upto: number, amount: (p: PeriodResult) => number): number =>
     periods
       .slice(0, upto)
       .reduce((acc, p, i) => acc + amount(p) / Math.pow(1 + discount, i + 1), 0);
@@ -423,17 +423,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const cashCost = (p: PeriodResult) =>
     p.capex + p.opexTotal - p.passThroughRevenue + p.sustainingCapex;
 
-  // Residual value: what the sale returns, discounted to the same point.
-  const pvExitProceeds =
-    exitYear >= 1 ? exitEnterpriseValuePostTax / Math.pow(1 + discount, exitYear) : 0;
-
-  const npvKwMonths = pvOver(ownershipYears, (p) => p.contractedMw * 1000 * MONTHS);
-  const npvCost = pvOver(ownershipYears, cashCost) - pvExitProceeds;
-  const npvColoRevenue = pvOver(ownershipYears, (p) => p.coloRevenue);
-
-  // The same measure with no sale assumed and the full horizon run.
-  const npvKwMonthsFull = pvOver(periods.length, (p) => p.contractedMw * 1000 * MONTHS);
-  const npvCostFull = pvOver(periods.length, cashCost);
+  const npvKwMonths = pvOver(periods.length, (p) => p.contractedMw * 1000 * MONTHS);
+  const npvCost = pvOver(periods.length, cashCost);
+  const npvColoRevenue = pvOver(periods.length, (p) => p.coloRevenue);
 
   // Cash flows with no terminal value: the same series truncated at the exit year
   // but without the sale proceeds. This is the "without TV" convention a lender or
@@ -523,9 +515,6 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     exitEquityValue,
     leaseExpiryYear: leaseExpiry,
     levelisedCostUsdPerKwMonth: npvKwMonths > 0 ? npvCost / npvKwMonths : 0,
-    levelisedCostHoldToHorizonUsdPerKwMonth:
-      npvKwMonthsFull > 0 ? npvCostFull / npvKwMonthsFull : 0,
-    residualValueCreditUsdPerKwMonth: npvKwMonths > 0 ? pvExitProceeds / npvKwMonths : 0,
     levelisedRevenueUsdPerKwMonth: npvKwMonths > 0 ? npvColoRevenue / npvKwMonths : 0,
     blendedEnergyCostUsdPerKwh:
       stabilisedPeriod && stabilisedPeriod.energyMwh > 0

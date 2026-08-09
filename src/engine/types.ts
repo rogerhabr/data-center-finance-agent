@@ -432,15 +432,12 @@ export interface ModelResults {
   /** First model year in which contracted capacity has fully rolled off. */
   leaseExpiryYear: number | null;
   /**
-   * NPV of capex and retained opex, net of the post-tax sale, over NPV of
-   * contracted kW-months — both struck over the period the case is held. This is
-   * the figure comparable to levelised revenue.
+   * Every cost the project bears over every contracted kW-month it delivers,
+   * both discounted across the full horizon. Deliberately carries no credit for
+   * the exit: a levelised cost that moves with the sale price is describing the
+   * buyer rather than the asset. Comparable to levelised revenue below.
    */
   levelisedCostUsdPerKwMonth: number;
-  /** The same measure with no sale assumed, run to the full horizon. */
-  levelisedCostHoldToHorizonUsdPerKwMonth: number;
-  /** How much of the levelised cost the sale takes back, per kW-month. */
-  residualValueCreditUsdPerKwMonth: number;
   /** NPV of colocation revenue on the same basis. Excludes exit proceeds. */
   levelisedRevenueUsdPerKwMonth: number;
   blendedEnergyCostUsdPerKwh: number;

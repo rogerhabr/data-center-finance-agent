@@ -326,10 +326,9 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     status: spread <= 0 ? 'fail' : spreadPct < 0.05 ? 'warn' : 'pass',
     value: `$${levRevenue.toFixed(0)} vs $${levCost.toFixed(0)}/kW/mo`,
     detail:
-      (spread <= 0
-        ? `Rent does not recover capex plus retained opex even after the sale is credited. `
-        : `${(spreadPct * 100).toFixed(1)}% levelised spread. `) +
-      `The sale takes $${results.residualValueCreditUsdPerKwMonth.toFixed(0)}/kW/mo off the cost; held to the ${t.horizonYears}-year horizon with no sale it would be $${results.levelisedCostHoldToHorizonUsdPerKwMonth.toFixed(0)}/kW/mo. A case that only clears once the residual is credited is a case that depends on selling well.`,
+      spread <= 0
+        ? `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo the rent does not cover capex plus retained opex over the life, so the return depends on the exit rather than on operations. The exit is in the four IRRs above; it is deliberately not in this number.`
+        : `${(spreadPct * 100).toFixed(1)}% levelised spread over the full horizon, before any exit. Below 5% the return is carried by the terminal value rather than by the lease.`,
   });
 
   const margin = results.stabilisedEbitdaMarginPct;

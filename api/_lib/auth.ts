@@ -63,11 +63,31 @@ function keySet() {
   return jwks;
 }
 
+/**
+ * A guest invited from another tenant signs in under a mangled principal name:
+ * `someone_theirdomain.ae#EXT#@hosttenant.onmicrosoft.com`. Read literally, the
+ * domain check sees the host tenant's onmicrosoft.com address and refuses a
+ * colleague who was deliberately invited. This puts the original address back
+ * together — everything before `#EXT#`, with the final underscore returned to an
+ * `@` — so the allowlist tests the address the person actually has.
+ */
+export function unwrapGuestAddress(value: string): string {
+  const marker = value.indexOf('#EXT#');
+  if (marker < 0) return value;
+  const external = value.slice(0, marker);
+  const split = external.lastIndexOf('_');
+  return split < 0 ? external : `${external.slice(0, split)}@${external.slice(split + 1)}`;
+}
+
 /** Entra puts the sign-in name in one of these, depending on account type. */
 function emailFrom(payload: JWTPayload): string {
-  const candidates = [payload.preferred_username, payload.email, payload.upn, payload.unique_name];
+  // `email` first: on a guest it carries the real address, where
+  // preferred_username carries the mangled one.
+  const candidates = [payload.email, payload.preferred_username, payload.upn, payload.unique_name];
   for (const value of candidates) {
-    if (typeof value === 'string' && value.includes('@')) return value.toLowerCase();
+    if (typeof value !== 'string') continue;
+    const address = unwrapGuestAddress(value).toLowerCase();
+    if (address.includes('@')) return address;
   }
   throw new AuthError(403, 'The token carries no email claim.');
 }

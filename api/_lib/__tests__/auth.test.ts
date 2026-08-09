@@ -137,3 +137,48 @@ describe('accepts both token versions Entra can issue', () => {
     expect(source).toContain("payload.tid !== TENANT_ID");
   });
 });
+
+/**
+ * Colleagues on gulfdatahub.ae are in a different Entra tenant, so they reach
+ * this app as B2B guests of the gulfdatahubfzco.ae directory. A guest's
+ * principal name is mangled — someone_theirdomain.ae#EXT#@host.onmicrosoft.com —
+ * and read literally the domain check would refuse the very person who was
+ * deliberately invited.
+ */
+describe('guest accounts from an invited domain', () => {
+  it('puts the original address back together', async () => {
+    const { unwrapGuestAddress } = await load();
+    expect(unwrapGuestAddress('sara_gulfdatahub.ae#EXT#@gulfdatahubfzco.onmicrosoft.com')).toBe(
+      'sara@gulfdatahub.ae',
+    );
+    // Names containing underscores must survive: only the final one is the split.
+    expect(
+      unwrapGuestAddress('sara_al_amiri_gulfdatahub.ae#EXT#@gulfdatahubfzco.onmicrosoft.com'),
+    ).toBe('sara_al_amiri@gulfdatahub.ae');
+  });
+
+  it('leaves an ordinary address untouched', async () => {
+    const { unwrapGuestAddress } = await load();
+    expect(unwrapGuestAddress('roger@gulfdatahubfzco.ae')).toBe('roger@gulfdatahubfzco.ae');
+  });
+
+  it('admits the unwrapped domain when it is on the allowlist', async () => {
+    vi.resetModules();
+    process.env.ALLOWED_EMAIL_DOMAINS = 'gulfdatahubfzco.ae,gulfdatahub.ae';
+    const { isAllowedDomain, unwrapGuestAddress } = await import('../auth');
+    const guest = unwrapGuestAddress('sara_gulfdatahub.ae#EXT#@gulfdatahubfzco.onmicrosoft.com');
+    expect(isAllowedDomain(guest)).toBe(true);
+    // The host tenant's onmicrosoft.com address is not itself on the list, so
+    // reading the mangled form literally would have refused this person.
+    expect(isAllowedDomain('sara_gulfdatahub.ae#ext#@gulfdatahubfzco.onmicrosoft.com')).toBe(false);
+  });
+
+  it('still refuses a guest from a domain nobody invited', async () => {
+    vi.resetModules();
+    process.env.ALLOWED_EMAIL_DOMAINS = 'gulfdatahubfzco.ae,gulfdatahub.ae';
+    const { isAllowedDomain, unwrapGuestAddress } = await import('../auth');
+    expect(
+      isAllowedDomain(unwrapGuestAddress('x_competitor.com#EXT#@gulfdatahubfzco.onmicrosoft.com')),
+    ).toBe(false);
+  });
+});

@@ -13,6 +13,7 @@ export const SHEET_NAMES = [
   'OPEX',
   'Debt',
   'Cashflow',
+  'Monthly',
   'Returns',
   'Sensitivity',
 ] as const;
@@ -28,6 +29,7 @@ export const SHEET_DESCRIPTIONS: Record<SheetName, string> = {
   OPEX: 'Energy, staff, maintenance, insurance and overhead',
   Debt: 'Facility sizing and annuity amortisation',
   Cashflow: 'EBITDA to equity cash flow with tax and DSCR',
+  Monthly: 'Dated monthly cash flow, the basis for XIRR',
   Returns: 'Exit, IRR, NPV, cover and levelised cost',
   Sensitivity: 'Two-way grids over the axes you chose',
 };

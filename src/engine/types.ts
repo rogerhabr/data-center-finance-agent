@@ -58,6 +58,9 @@ export type MechanicalRedundancyKey = 'N' | 'N+1' | 'N+2' | '3N/2' | '2N' | '2(N
  */
 export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion';
 
+/** Shape of the construction drawdown across the build months. */
+export type CapexCurve = 'even' | 'sCurve';
+
 export interface TechnicalInputs {
   projectName: string;
   region: RegionKey;
@@ -126,8 +129,25 @@ export interface TechnicalInputs {
   phaseSpacingMonths: number;
   /** Months from notice-to-proceed to COD for a single phase. */
   constructionMonths: number;
+  /**
+   * How the construction spend is distributed across those months.
+   *
+   * `even` divides the works equally. `sCurve` follows the shape a contractor's
+   * valuation profile actually takes — slow while the site is being enabled,
+   * peaking through structure and MEP install, tailing off into commissioning.
+   * The totals are identical; what differs is when the money leaves, which moves
+   * interest during construction and the equity drawdown timing, and therefore
+   * the return.
+   */
+  capexCurve: CapexCurve;
   /** Modelling horizon in years from financial close. */
   horizonYears: number;
+  /**
+   * Financial close, ISO `YYYY-MM-DD`. Month zero of the model. Carried so the
+   * cash flows can be dated for XIRR, which weights each flow by its actual day
+   * count rather than assuming twelve equal months.
+   */
+  startDate: string;
 }
 
 export interface CostInputs {
@@ -384,10 +404,54 @@ export interface PeriodResult {
   projectCashFlow: number;
 }
 
+/**
+ * One month of cash, dated. The annual periods remain the reporting grain — this
+ * series exists so the return can be struck on the timing the cash actually has.
+ * Every annual total is preserved exactly: a month is a placement of an annual
+ * figure, never a different figure.
+ */
+export interface MonthlyFlow {
+  /** Months since financial close, 0-based. */
+  month: number;
+  /** ISO `YYYY-MM-DD` for the last day of that month. */
+  date: string;
+  capex: number;
+  debtDrawn: number;
+  revenue: number;
+  opex: number;
+  tax: number;
+  sustainingCapex: number;
+  workingCapitalOutflow: number;
+  debtService: number;
+  financingFees: number;
+  /** Equity's cash in that month, before any exit proceeds. */
+  equityCashFlow: number;
+  /** The project's cash in that month, unlevered, before any exit proceeds. */
+  projectCashFlow: number;
+}
+
+/**
+ * Returns struck four ways on the same cash. Annual is the end-of-year
+ * convention the annual grid implies; monthly compounds twelve periods a year;
+ * XIRR weights each flow by its actual day count. They diverge most through
+ * construction and lease-up, which is exactly where the timing assumption bites.
+ */
+export interface ReturnTiming {
+  annualPct: number | null;
+  monthlyEffectivePct: number | null;
+  xirrPct: number | null;
+}
+
 export interface ModelResults {
   architecture: Architecture;
   capex: CapexBreakdown;
   periods: PeriodResult[];
+  /** Dated monthly cash, financial close to the exit. */
+  monthly: MonthlyFlow[];
+  /** Equity return on all three timing conventions, with the terminal value. */
+  equityReturnTiming: ReturnTiming;
+  /** Project return on all three timing conventions, with the terminal value. */
+  projectReturnTiming: ReturnTiming;
   equityFunded: number;
   debtFunded: number;
   stabilisedYear: number;

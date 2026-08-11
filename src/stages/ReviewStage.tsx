@@ -9,6 +9,12 @@ interface Props {
   checks: readonly CheckResult[];
 }
 
+/** Percentage-point gap, signed, so a timing difference reads as a difference. */
+function signed(points: number): string {
+  if (!Number.isFinite(points) || Math.abs(points) < 0.05) return 'level with annual';
+  return `${points > 0 ? '+' : ''}${points.toFixed(1)} pts`;
+}
+
 export function ReviewStage({ inputs, results, checks }: Props) {
   const summary = checkSummary(checks);
   const stabilised = results.periods[results.stabilisedYear - 1];
@@ -33,6 +39,20 @@ export function ReviewStage({ inputs, results, checks }: Props) {
       label: 'LEVERED IRR (WITHOUT TV)',
       value: pct(results.equityIrrNoTvPct),
       detail: 'No exit proceeds',
+    },
+    {
+      label: 'LEVERED XIRR (DATED)',
+      value: pct(results.equityReturnTiming.xirrPct),
+      detail: `Monthly cash from ${inputs.technical.startDate} · ${signed(
+        (results.equityReturnTiming.xirrPct ?? 0) - (results.equityReturnTiming.annualPct ?? 0),
+      )} vs annual`,
+    },
+    {
+      label: 'UNLEVERED XIRR (DATED)',
+      value: pct(results.projectReturnTiming.xirrPct),
+      detail: `${signed(
+        (results.projectReturnTiming.xirrPct ?? 0) - (results.projectReturnTiming.annualPct ?? 0),
+      )} vs annual`,
     },
     {
       label: 'DEVELOPMENT YIELD',

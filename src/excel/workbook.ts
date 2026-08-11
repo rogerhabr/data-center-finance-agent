@@ -191,6 +191,7 @@ export function buildWorkbook(
   const last = yearCol(horizon);
 
   buildInputsSheet(sheets.Inputs, inputs, results);
+  buildMonthlySheet(sheets.Monthly, results);
 
   const revenue = new Schedule(sheets.Revenue, horizon);
   const energy = new Schedule(sheets.Energy, horizon);
@@ -765,18 +766,24 @@ export function buildWorkbook(
   cash.blank();
   cash.section('TAX');
   const yearHeaderRange = `$C$${HEADER_ROW}:$${last}$${HEADER_ROW}`;
+  // The life is a live input cell, so a zero in it divides by zero. The engine
+  // treats a zero life as "no depreciation charged" and the sheet has to say the
+  // same thing rather than propagating #DIV/0! through tax, net income, CFADS
+  // and every return below it — which is exactly what it used to do.
+  const straightLine = (y: number, lifeCell: string, addRow: number) =>
+    `IF(${lifeCell}<=0,0,SUMPRODUCT((${yearHeaderRange}<=${yearCol(y)}$${HEADER_ROW})*` +
+    `(${yearHeaderRange}>${yearCol(y)}$${HEADER_ROW}-${lifeCell})*` +
+    `CAPEX!$C$${addRow}:$${last}$${addRow})/${lifeCell})`;
   const rowShellDep = cash.series(
     'Depreciation — shell',
     'USD',
-    (y) =>
-      `SUMPRODUCT((${yearHeaderRange}<=${yearCol(y)}$${HEADER_ROW})*(${yearHeaderRange}>${yearCol(y)}$${HEADER_ROW}-${IN.shellDepreciationYears})*CAPEX!$C$${rowShellAdd}:$${last}$${rowShellAdd})/${IN.shellDepreciationYears}`,
+    (y) => straightLine(y, IN.shellDepreciationYears, rowShellAdd),
     (y) => shellCharge(inputs, results, y),
   );
   const rowMeDep = cash.series(
     'Depreciation — M&E',
     'USD',
-    (y) =>
-      `SUMPRODUCT((${yearHeaderRange}<=${yearCol(y)}$${HEADER_ROW})*(${yearHeaderRange}>${yearCol(y)}$${HEADER_ROW}-${IN.meDepreciationYears})*CAPEX!$C$${rowMeAdd}:$${last}$${rowMeAdd})/${IN.meDepreciationYears}`,
+    (y) => straightLine(y, IN.meDepreciationYears, rowMeAdd),
     (y) => P(y).depreciation - shellCharge(inputs, results, y),
   );
   const rowDep = cash.series(
@@ -1028,6 +1035,28 @@ export function buildWorkbook(
     results.equityIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
+  // The same two returns struck on dated monthly cash. IRR above assumes twelve
+  // equal months and books everything at the year end; XIRR weights each flow by
+  // its actual day count. Through a construction draw and a lease-up ramp the two
+  // genuinely differ, and the gap is the timing assumption made visible.
+  const monthlyLast = MONTHLY_FIRST_ROW + Math.max(0, results.monthly.length - 1);
+  const monthlyDates = `Monthly!$${monthlyCol('date')}$${MONTHLY_FIRST_ROW}:$${monthlyCol('date')}$${monthlyLast}`;
+  const monthlyXirr = (key: 'projectCashFlow' | 'equityCashFlow') =>
+    `IFERROR(XIRR(Monthly!$${monthlyCol(key)}$${MONTHLY_FIRST_ROW}:$${monthlyCol(key)}$${monthlyLast},${monthlyDates})*100,"n/a")`;
+  returns.scalar(
+    'Unlevered XIRR (with TV, dated monthly)',
+    '%',
+    monthlyXirr('projectCashFlow'),
+    results.projectReturnTiming.xirrPct ?? 0,
+    { fmt: FMT.pct1 },
+  );
+  returns.scalar(
+    'Levered XIRR (with TV, dated monthly)',
+    '%',
+    monthlyXirr('equityCashFlow'),
+    results.equityReturnTiming.xirrPct ?? 0,
+    { fmt: FMT.pct1, bold: true },
+  );
   returns.scalar(
     'Project NPV at the discount rate',
     'USD',
@@ -1215,6 +1244,80 @@ interface InputRowSpec {
   unit: string;
   note?: string;
   fmt?: string;
+}
+
+/** Column layout of the Monthly sheet, in order. */
+const MONTHLY_COLUMNS = [
+  { key: 'month', label: 'Model month', fmt: FMT.num, width: 12 },
+  { key: 'date', label: 'Date', fmt: 'yyyy-mm-dd', width: 13 },
+  { key: 'capex', label: 'Capex', fmt: FMT.usd, width: 16 },
+  { key: 'debtDrawn', label: 'Debt drawn', fmt: FMT.usd, width: 16 },
+  { key: 'revenue', label: 'Revenue', fmt: FMT.usd, width: 16 },
+  { key: 'opex', label: 'Operating cost', fmt: FMT.usd, width: 16 },
+  { key: 'tax', label: 'Tax paid', fmt: FMT.usd, width: 14 },
+  { key: 'sustainingCapex', label: 'Sustaining capex', fmt: FMT.usd, width: 16 },
+  { key: 'workingCapitalOutflow', label: 'Working capital', fmt: FMT.usd, width: 15 },
+  { key: 'debtService', label: 'Debt service', fmt: FMT.usd, width: 16 },
+  { key: 'financingFees', label: 'Financing fees', fmt: FMT.usd, width: 14 },
+  { key: 'projectCashFlow', label: 'Project cash flow', fmt: FMT.usd, width: 18 },
+  { key: 'equityCashFlow', label: 'Equity cash flow', fmt: FMT.usd, width: 18 },
+] as const;
+
+const MONTHLY_HEADER_ROW = 4;
+const MONTHLY_FIRST_ROW = MONTHLY_HEADER_ROW + 1;
+
+/** Column letter for a Monthly-sheet field, by key. */
+function monthlyCol(key: (typeof MONTHLY_COLUMNS)[number]['key']): string {
+  return colLetter(MONTHLY_COLUMNS.findIndex((c) => c.key === key) + 1);
+}
+
+/**
+ * Dated monthly cash, one row per month.
+ *
+ * The annual grid books every flow at its year end, which through a ten-month
+ * construction draw and a lease-up ramp is a fiction worth several points of
+ * IRR. This sheet carries the same money on the month it actually moves, and it
+ * exists mainly so the workbook can run a real XIRR — which needs dates, and so
+ * needs a sheet shaped rows-down rather than years-across.
+ *
+ * The values are written as values, not formulas. Every figure here is an
+ * allocation of an annual line the other sheets already recalculate, and
+ * reproducing that allocation in ~3,900 spreadsheet formulas would be a second
+ * implementation of the same arithmetic — the exact thing this workbook is
+ * careful not to do anywhere else. The annual sheets stay live; this one is the
+ * timing view of them.
+ */
+function buildMonthlySheet(ws: Worksheet, results: ModelResults): void {
+  const title = ws.getCell('A1');
+  title.value = 'MONTHLY CASH FLOW — dated, for XIRR';
+  title.font = { bold: true, size: 14, color: { argb: INK } };
+  const sub = ws.getCell('A2');
+  sub.value =
+    'Each annual line placed on the month it moves. Twelve months sum back to the year on the Cashflow sheet.';
+  sub.font = { italic: true, size: 10, color: { argb: 'FF5B6B7D' } };
+
+  MONTHLY_COLUMNS.forEach((col, i) => {
+    const cell = ws.getCell(`${colLetter(i + 1)}${MONTHLY_HEADER_ROW}`);
+    cell.value = col.label;
+    cell.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PANEL } };
+    cell.alignment = { horizontal: 'center', wrapText: true };
+    ws.getColumn(i + 1).width = col.width;
+  });
+
+  results.monthly.forEach((flow, index) => {
+    const row = MONTHLY_FIRST_ROW + index;
+    MONTHLY_COLUMNS.forEach((col, i) => {
+      const cell = ws.getCell(`${colLetter(i + 1)}${row}`);
+      // A real date, not a string: XIRR reads day counts off it, and a text date
+      // silently makes XIRR return #VALUE!.
+      cell.value = col.key === 'date' ? new Date(`${flow.date}T00:00:00Z`) : flow[col.key];
+      cell.numFmt = col.fmt;
+      if (index % 12 === 11) cell.border = { bottom: { style: 'hair', color: { argb: 'FFD5DDE5' } } };
+    });
+  });
+
+  ws.views = [{ state: 'frozen', xSplit: 2, ySplit: MONTHLY_HEADER_ROW }];
 }
 
 function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResults): void {

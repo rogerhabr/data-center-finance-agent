@@ -513,6 +513,12 @@ describe('empty case', () => {
         // Phases and the cost index are structural: a build has at least one
         // phase, and an index of 1.0 is "no adjustment", not an assumption.
         if (key === 'phases' || key === 'regionalCostIndex') continue;
+        // Depreciation lives are the one place where zero is worse than a
+        // convention. Zero silently disables the tax shield — overstating tax,
+        // understating the return — and divides by zero in the exported
+        // workbook, which is how it was found. They are accounting policy, not a
+        // deal term, so the conventional lives are seeded and the user overrides.
+        if (key === 'shellDepreciationYears' || key === 'meDepreciationYears') continue;
         expect(`${group}.${key}=${value}`).toBe(`${group}.${key}=0`);
       }
     }

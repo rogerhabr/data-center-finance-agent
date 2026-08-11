@@ -482,3 +482,85 @@ describe('schedules read the values the engine used', () => {
     expect(valueOf(rl, 'Returns', 'Exit year', 3)).toBe(10);
   });
 });
+
+/**
+ * The monthly sheet and the XIRR that reads it. This is the seam OAJ pointed at
+ * from two directions at once: a #DIV/0! that propagated out of a zero
+ * depreciation life, and an annual IRR standing in for dated cash.
+ */
+describe('monthly cash flow sheet', () => {
+  it('ships one dated row per model month', () => {
+    const ws = sheet('Monthly');
+    // Header on row 4, data from row 5.
+    expect(ws.getCell('A4').value).toBe('Model month');
+    expect(ws.getCell('B4').value).toBe('Date');
+    const firstDate = ws.getCell('B5').value;
+    expect(firstDate).toBeInstanceOf(Date);
+    expect(ws.getCell('A5').value).toBe(0);
+
+    const lastRow = 4 + results.monthly.length;
+    expect(ws.getCell(`A${lastRow}`).value).toBe(results.monthly.length - 1);
+    // Nothing beyond the series.
+    expect(ws.getCell(`A${lastRow + 1}`).value).toBeFalsy();
+  });
+
+  it('carries dates as real dates, not text, or XIRR returns #VALUE!', async () => {
+    const xml = await partText('xl/worksheets/sheet9.xml');
+    // A text date would be written with t="s" or t="str"; a serial date is bare.
+    expect(xml).not.toMatch(/<c r="B5"[^>]*t="(s|str|inlineStr)"/);
+  });
+
+  it('sums back to the annual Cashflow sheet, year by year', () => {
+    const ws = sheet('Monthly');
+    const wholeYears = Math.floor(results.monthly.length / 12);
+    for (let year = 1; year <= wholeYears; year += 1) {
+      let capex = 0;
+      let revenue = 0;
+      for (let i = 0; i < 12; i += 1) {
+        const row = 5 + (year - 1) * 12 + i;
+        capex += Number(ws.getCell(`C${row}`).value ?? 0);
+        revenue += Number(ws.getCell(`E${row}`).value ?? 0);
+      }
+      expect(capex).toBeCloseTo(results.periods[year - 1].capex, 2);
+      expect(revenue).toBeCloseTo(results.periods[year - 1].revenue, 2);
+    }
+  });
+
+  it('drives a live XIRR on the Returns sheet, over dates and values', () => {
+    const row = rowOf('Returns', 'Levered XIRR (with TV, dated monthly)');
+    const formula = formulaOf('Returns', `C${row}`);
+    expect(formula).toContain('XIRR(');
+    expect(formula).toContain('Monthly!$M$5');
+    expect(formula).toContain('Monthly!$B$5');
+    expect(cachedNumber('Returns', `C${row}`)).toBeCloseTo(
+      results.equityReturnTiming.xirrPct ?? 0,
+      6,
+    );
+  });
+});
+
+describe('a zero depreciation life', () => {
+  it('charges nothing instead of dividing by zero', async () => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(inputs));
+    i.finance.shellDepreciationYears = 0;
+    i.finance.meDepreciationYears = 0;
+    const r = runModel(i);
+    const wb = buildWorkbook(i, r, runChecks(i, r));
+    const rl = new ExcelJS.Workbook();
+    await rl.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+
+    const ws = rl.getWorksheet('Cashflow');
+    let found = 0;
+    ws?.eachRow((row) => {
+      const label = String(row.getCell(1).value ?? '').trim();
+      if (label !== 'Depreciation — shell' && label !== 'Depreciation — M&E') return;
+      found += 1;
+      const v = row.getCell(3).value as { formula?: string; result?: unknown } | null;
+      // The guard has to be in the formula, not only in the cached value: the
+      // user recalculates and Excel evaluates the division for itself.
+      expect(v?.formula ?? '').toMatch(/^IF\(Inputs!\$B\$\d+<=0,0,/);
+      expect(String(v?.result ?? 0)).not.toContain('DIV');
+    });
+    expect(found).toBe(2);
+  });
+});

@@ -15,6 +15,15 @@ import type {
 } from './types';
 
 /**
+ * Financial close defaults to the first of next January — a date far enough out
+ * that nobody mistakes it for a real programme date, and clean enough that the
+ * dated cash flows read as whole months.
+ */
+export function firstOfNextYear(): string {
+  return `${new Date().getUTCFullYear() + 1}-01-01`;
+}
+
+/**
  * Direct cost basis implied by region, cooling topology and electrical redundancy.
  * The UI seeds the editable cost fields from this and shows the delta once the
  * user overrides a line, so an override is always visible as an override.
@@ -110,7 +119,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       phases: 4,
       phaseSpacingMonths: 9,
       constructionMonths: 22,
+      capexCurve: 'sCurve',
       horizonYears: 25,
+      startDate: firstOfNextYear(),
     },
     cost: {
       ...basis,
@@ -214,7 +225,9 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       phases: 1,
       phaseSpacingMonths: 0,
       constructionMonths: 0,
+      capexCurve: 'even',
       horizonYears: 0,
+      startDate: firstOfNextYear(),
     },
     cost: {
       shellUsdPerMw: 0,
@@ -267,8 +280,14 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       refinancingFeePct: 0,
       dscrCovenant: 0,
       taxRatePct: 0,
-      shellDepreciationYears: 0,
-      meDepreciationYears: 0,
+      // Not zero, unlike everything else here. A zero cost means "not entered
+      // yet" and reads as such; a zero depreciation life has no meaning at all —
+      // it silently disables the tax shield, overstating tax and understating the
+      // return, and it divides by zero in the exported workbook. These are
+      // accounting policy rather than deal terms, so seeding them with the
+      // conventional lives is safer than leaving a hole that looks answered.
+      shellDepreciationYears: 40,
+      meDepreciationYears: 15,
       discountRatePct: 0,
       exitYear: 0,
       exitEbitdaMultiple: 0,

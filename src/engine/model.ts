@@ -2,17 +2,22 @@ import { deriveArchitecture } from './architecture';
 import { withDerivedLoad } from './defaults';
 import {
   clamp,
+  effectiveAnnual,
   irr,
   npv,
   paybackYears,
   straightLineCharge,
+  xirr,
 } from './finance';
 import { priceForYieldOnCost, yieldOnCostPct } from './pricing';
 import type {
   CapexBreakdown,
+  CapexCurve,
   ModelInputs,
   ModelResults,
+  MonthlyFlow,
   PeriodResult,
+  ReturnTiming,
 } from './types';
 
 const MONTHS = 12;
@@ -103,14 +108,43 @@ function monthlySpendProfile(inputs: ModelInputs, baseCost: number): number[] {
   // month keeps the drawdown identity — every funded dollar is drawn — which a
   // bare `m < constructionMonths` loop silently breaks at zero.
   const months = Math.max(1, t.constructionMonths);
-  const monthly = perPhase / months;
+  const shape = spendShape(months, t.capexCurve);
   for (let p = 0; p < t.phases; p += 1) {
     const start = p * t.phaseSpacingMonths;
     for (let m = 0; m < months; m += 1) {
-      profile[start + m] = (profile[start + m] ?? 0) + monthly;
+      profile[start + m] = (profile[start + m] ?? 0) + perPhase * shape[m];
     }
   }
   return profile;
+}
+
+/**
+ * The share of a phase's works spent in each construction month, summing to one.
+ *
+ * `even` is a flat line. `sCurve` is the cumulative logistic every contractor's
+ * valuation profile approximates: enabling works and mobilisation spend little,
+ * structure and MEP installation carry the peak, commissioning tails off. The
+ * steepness is chosen so roughly a sixth of the works falls in the first quarter
+ * of the programme and a sixth in the last, which is the shape a ten-month DC
+ * shell-and-core build actually bills at.
+ *
+ * Normalising by the realised total rather than trusting the closed form is what
+ * guarantees the identity: every funded dollar is drawn exactly once, whatever
+ * the month count.
+ */
+export function spendShape(months: number, curve: CapexCurve): number[] {
+  if (months <= 1 || curve === 'even') return new Array<number>(months).fill(1 / months);
+  const STEEPNESS = 9;
+  const logistic = (x: number) => 1 / (1 + Math.exp(-STEEPNESS * (x - 0.5)));
+  // Rebase so cumulative spend runs from exactly 0 to exactly 1 over the build.
+  const lo = logistic(0);
+  const hi = logistic(1);
+  const cumulative = (x: number) => (logistic(x) - lo) / (hi - lo);
+  const raw = Array.from({ length: months }, (_, m) =>
+    cumulative((m + 1) / months) - cumulative(m / months),
+  );
+  const total = raw.reduce((a, b) => a + b, 0);
+  return raw.map((v) => v / total);
 }
 
 export function runModel(rawInputs: ModelInputs): ModelResults {
@@ -197,6 +231,13 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   let debtFunded = 0;
   let equityFunded = 0;
 
+  // Monthly cash, built alongside the annual grid rather than instead of it.
+  // Every line is an allocation of the annual figure across the twelve months on
+  // a weight the engine already knows, so the twelve always sum back to the year.
+  const monthly: MonthlyFlow[] = [];
+  const closeDate = parseStartDate(t.startDate);
+  const finalCodMonth = architecture.finalCodMonth;
+
   for (let year = 1; year <= horizon; year += 1) {
     const escPrice = Math.pow(1 + k.priceEscalationPct / 100, year - 1);
     const escTariff = Math.pow(1 + e.tariffEscalationPct / 100, year - 1);
@@ -207,6 +248,11 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     let billedMwMonths = 0;
     let coloRevenue = 0;
     let energyMwh = 0;
+    // Per-month detail for this year, used to place the annual lines on the
+    // month they actually belong to.
+    const mColo: number[] = [];
+    const mEnergy: number[] = [];
+    const mOnline: number[] = [];
 
     for (let m = (year - 1) * MONTHS; m < year * MONTHS; m += 1) {
       let onlineMw = 0;
@@ -236,8 +282,13 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       onlineMwMonths += onlineMw;
       contractedMwMonths += contractedMw;
       billedMwMonths += billedMw;
-      coloRevenue += billedMw * 1000 * effectivePrice * escPrice;
-      energyMwh += contractedMw * utilisation * effectivePue * HOURS_PER_MONTH;
+      const monthColo = billedMw * 1000 * effectivePrice * escPrice;
+      const monthEnergy = contractedMw * utilisation * effectivePue * HOURS_PER_MONTH;
+      coloRevenue += monthColo;
+      energyMwh += monthEnergy;
+      mColo.push(monthColo);
+      mEnergy.push(monthEnergy);
+      mOnline.push(onlineMw);
     }
 
     const onlineMw = onlineMwMonths / MONTHS;
@@ -381,6 +432,70 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       projectCashFlow:
         -capexThisYear + ebitda - unleveredTax - sustainingCapex - workingCapitalOutflow,
     });
+
+    // Place this year's cash on its months. Each line rides the weight that
+    // actually drives it — energy on kWh, fixed cost on capacity online, S&GA on
+    // revenue — and `allocate` renormalises, so the twelve months sum to the
+    // annual figure to the cent no matter what the weights look like.
+    const flat = new Array<number>(MONTHS).fill(1);
+    const energyW = allocate(1, mEnergy);
+    const onlineW = allocate(1, mOnline);
+    const revenueW = allocate(1, mColo);
+
+    const aEnergyCost = allocate(energyCost, energyW);
+    const aCarbon = allocate(carbonCost, energyW);
+    const aPassThrough = allocate(passThroughRevenue, energyW);
+    const aFixed = allocate(fixedOpex, onlineW);
+    const aWater = allocate(water, onlineW);
+    const aSga = allocate(sga, revenueW);
+    // Maintenance and insurance accrue on a capex base that steps at COD, not
+    // within the year, so nothing inside the year distinguishes one month from
+    // another.
+    const aMaintenance = allocate(maintenance, flat);
+    const aInsurance = allocate(insurance, flat);
+    const aReservation = allocate(reservationRevenue, flat);
+    const aSustaining = allocate(sustainingCapex, flat);
+    const aWorkingCapital = allocate(workingCapitalOutflow, flat);
+    // A lender bills quarterly or semi-annually; equal monthly instalments are far
+    // closer to that than a single year-end bullet.
+    const aDebtService = allocate(debtService, flat);
+    const aFees = allocate(financingFees, flat);
+
+    for (let i = 0; i < MONTHS; i += 1) {
+      const m = (year - 1) * MONTHS + i;
+      const capexMonth = monthlyCapex[m] ?? 0;
+      const drawn = gearing * capexMonth;
+      // Connection and setup fees are earned on handover, so they land on the
+      // month the last phase reaches commercial operation, not spread.
+      const nonRecurring = m === finalCodMonth ? nonRecurringRevenue : 0;
+      // Cash tax settles after the period it is assessed on. Year end is the
+      // earliest defensible month and never front-runs the liability.
+      const taxMonth = i === MONTHS - 1 ? tax : 0;
+      const taxMonthUnlevered = i === MONTHS - 1 ? unleveredTax : 0;
+      const revenueMonth = mColo[i] + nonRecurring + aReservation[i] + aPassThrough[i];
+      const opexMonth =
+        aEnergyCost[i] + aFixed[i] + aMaintenance[i] + aInsurance[i] + aWater[i] +
+        aCarbon[i] + aSga[i];
+      const ebitdaMonth = revenueMonth - opexMonth;
+      monthly.push({
+        month: m,
+        date: monthEndIso(closeDate, m),
+        capex: capexMonth,
+        debtDrawn: drawn,
+        revenue: revenueMonth,
+        opex: opexMonth,
+        tax: taxMonth,
+        sustainingCapex: aSustaining[i],
+        workingCapitalOutflow: aWorkingCapital[i],
+        debtService: aDebtService[i],
+        financingFees: aFees[i],
+        equityCashFlow:
+          -(capexMonth - drawn) + ebitdaMonth - taxMonth - aSustaining[i] -
+          aWorkingCapital[i] - aDebtService[i] - aFees[i],
+        projectCashFlow:
+          -capexMonth + ebitdaMonth - taxMonthUnlevered - aSustaining[i] - aWorkingCapital[i],
+      });
+    }
   }
 
   // Exit. Proceeds are taxed before debt is repaid, which is the convention a
@@ -461,6 +576,28 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const projectIrrNoTv = irr(projectFlowsNoTv);
   const equityReturned = equityFlows.reduce((a, v) => a + Math.max(0, v), 0);
 
+  // The same cash, dated. The annual series above books every flow at its year
+  // end; this one books it in the month it moves, which is a materially
+  // different return through a ten-month build and a lease-up ramp.
+  const exitMonthIndex =
+    exitYear >= 1 ? Math.min(exitYear * MONTHS - 1, monthly.length - 1) : monthly.length - 1;
+  const monthlyOut = monthly.slice(0, exitMonthIndex + 1).map((f) => ({ ...f }));
+  const last = monthlyOut[monthlyOut.length - 1];
+  if (last && exitYear >= 1) {
+    last.equityCashFlow += exitEquityValue;
+    last.projectCashFlow += exitEnterpriseValuePostTax;
+  }
+  const monthlyDates = monthlyOut.map((f) => new Date(`${f.date}T00:00:00Z`));
+  const timing = (annualPct: number | null, series: readonly number[]): ReturnTiming => {
+    const periodic = irr(series);
+    const dated = xirr(series, monthlyDates);
+    return {
+      annualPct,
+      monthlyEffectivePct: periodic === null ? null : effectiveAnnual(periodic) * 100,
+      xirrPct: dated === null ? null : dated * 100,
+    };
+  };
+
   const leaseExpiry =
     k.leaseTermYears > 0
       ? (periods.find((p) => p.year > 1 && p.contractedMw < 1e-9)?.year ?? null)
@@ -470,6 +607,15 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     architecture,
     capex,
     periods,
+    monthly: monthlyOut,
+    equityReturnTiming: timing(
+      equityIrrPct === null ? null : equityIrrPct * 100,
+      monthlyOut.map((f) => f.equityCashFlow),
+    ),
+    projectReturnTiming: timing(
+      projectIrrPct === null ? null : projectIrrPct * 100,
+      monthlyOut.map((f) => f.projectCashFlow),
+    ),
     equityFunded,
     debtFunded,
     stabilisedYear: stabilised,
@@ -550,6 +696,38 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         ? stabilisedPeriod.energyCost / (stabilisedPeriod.energyMwh * 1000)
         : 0,
   };
+}
+
+/**
+ * Split `total` across twelve months in proportion to `weights`, preserving the
+ * total exactly. A weight vector that sums to zero — no capacity online, no
+ * revenue, no energy drawn — falls back to an even split rather than losing the
+ * money, which is what a bare `w / sum` would do.
+ */
+function allocate(total: number, weights: readonly number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (!(Math.abs(sum) > 1e-12)) return new Array<number>(MONTHS).fill(total / MONTHS);
+  return Array.from({ length: MONTHS }, (_, i) => (total * (weights[i] ?? 0)) / sum);
+}
+
+/** Financial close as a date, tolerating a missing or unparseable input. */
+function parseStartDate(value: string | undefined): Date {
+  const parsed = value ? new Date(`${value}T00:00:00Z`) : new Date(NaN);
+  if (Number.isFinite(parsed.getTime())) return parsed;
+  // A model saved before dates existed still has to produce an XIRR, and any
+  // fixed epoch gives the same answer as any other — XIRR reads intervals, not
+  // absolute dates. January of the current year keeps the sheet readable.
+  return new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
+}
+
+/** Last day of the month `offset` months after `start`, ISO `YYYY-MM-DD`. */
+function monthEndIso(start: Date, offset: number): string {
+  // Day 0 of the following month is the last day of this one, and it carries the
+  // real day count — 28, 29, 30 or 31 — which is the whole point of XIRR.
+  const d = new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + offset + 1, 0),
+  );
+  return d.toISOString().slice(0, 10);
 }
 
 function sumRange(values: readonly number[], from: number, to: number): number {

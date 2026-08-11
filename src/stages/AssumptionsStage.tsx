@@ -374,6 +374,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={f.shellDepreciationYears}
             unit="years"
             step={1}
+            advice={adviceFor(advice, 'finance', 'shellDepreciationYears')}
             edit={editOn('finance', 'shellDepreciationYears')}
             onChange={(value) => patch('finance', 'shellDepreciationYears', value)}
           />
@@ -383,6 +384,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={f.meDepreciationYears}
             unit="years"
             step={1}
+            advice={adviceFor(advice, 'finance', 'meDepreciationYears')}
             edit={editOn('finance', 'meDepreciationYears')}
             onChange={(value) => patch('finance', 'meDepreciationYears', value)}
           />

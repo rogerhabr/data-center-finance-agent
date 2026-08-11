@@ -130,6 +130,24 @@ export function TextField({ label, value, note, onChange }: TextFieldProps) {
   );
 }
 
+/**
+ * A calendar date, ISO `YYYY-MM-DD`. Its own component rather than a TextField
+ * with a pattern: the native picker is what stops someone typing a date the
+ * XIRR cannot read, and an empty value is passed through untouched so clearing
+ * the field does not write `Invalid Date` into the model.
+ */
+export function DateField({ label, value, note, onChange }: TextFieldProps) {
+  return (
+    <label className="engField">
+      <span>{label}</span>
+      <div>
+        <input type="date" value={value} onChange={(event) => onChange(event.target.value)} />
+      </div>
+      {note ? <span className="fieldNote">{note}</span> : null}
+    </label>
+  );
+}
+
 interface SelectFieldProps<T extends string> {
   label: string;
   value: T;

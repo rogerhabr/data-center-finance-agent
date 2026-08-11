@@ -281,6 +281,24 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 65, basis: 'typical project finance gearing',
     });
   }
+  // A zero life is not a choice, it is a hole. It silently switches off the tax
+  // shield — overstating tax and understating the return — and in the exported
+  // workbook it divides by zero and carries #DIV/0! through tax, net income and
+  // every return below it. That is how it was found, in a colleague's review.
+  if (f.taxRatePct > 0 && f.shellDepreciationYears <= 0) {
+    add({
+      section: 'finance', key: 'shellDepreciationYears', label: 'Shell depreciation life', level: 'stop',
+      message: 'A zero life charges no depreciation at all, so the case pays tax on EBITDA with no shield and the exported workbook divides by zero.',
+      recommended: 40, basis: 'conventional life for structure and land improvements',
+    });
+  }
+  if (f.taxRatePct > 0 && f.meDepreciationYears <= 0) {
+    add({
+      section: 'finance', key: 'meDepreciationYears', label: 'M&E depreciation life', level: 'stop',
+      message: 'A zero life charges no depreciation at all, so the case pays tax on EBITDA with no shield and the exported workbook divides by zero.',
+      recommended: 15, basis: 'conventional life for M&E and fit-out',
+    });
+  }
   if (f.discountRatePct <= 0) {
     add({
       section: 'finance', key: 'discountRatePct', label: 'Discount rate', level: 'check',

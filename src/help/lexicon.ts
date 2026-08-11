@@ -47,6 +47,8 @@ export const LEXICON: LexiconGroup[] = [
       { term: 'Delivery phases', where: '01 Architecture', meaning: 'How many tranches the IT load is built in; capex and revenue step in with each one.' },
       { term: 'Months between phase starts', where: '01 Architecture', unit: 'months', meaning: 'Gap between consecutive phases beginning construction.' },
       { term: 'Construction duration per phase', where: '01 Architecture', unit: 'months', meaning: 'Notice-to-proceed to COD for one phase; sets the capex spend curve and interest during construction.' },
+      { term: 'Financial close', where: '01 Architecture', meaning: 'Month zero of the model. Dates every cash flow, which is what the XIRR weights by; it does not change any total.' },
+      { term: 'Construction spend curve', where: '01 Architecture', meaning: 'How the works are billed across the build months — an S-curve (light at each end, peaking mid-programme) or an even line. Same total, different timing, so it moves interest during construction and the return.' },
     ],
   },
   {
@@ -126,6 +128,9 @@ export const LEXICON: LexiconGroup[] = [
       { term: 'Levered IRR (without TV)', where: '05 Review', unit: '%', meaning: 'Return to equity on operating cash alone; strips out any reliance on selling well.' },
       { term: 'Unlevered IRR (with TV)', where: '05 Review', unit: '%', meaning: 'Return on total project cost before financing — compares assets, not capital structures.' },
       { term: 'Unlevered IRR (without TV)', where: '05 Review', unit: '%', meaning: 'Project return from operations alone; the most conservative of the four.' },
+      { term: 'Levered XIRR (dated)', where: '05 Review', unit: '%', meaning: 'The equity return struck on dated monthly cash rather than year-end annual cash. Same money, real timing — it is the more precise figure, and the gap to the annual IRR is the size of the year-end assumption.' },
+      { term: 'Unlevered XIRR (dated)', where: '05 Review', unit: '%', meaning: 'The project return on the same dated monthly basis.' },
+      { term: 'Monthly sheet', where: '06 Excel model', meaning: 'One row per month, dated: capex, debt drawn, revenue, opex, tax, debt service and both cash flows. Twelve rows sum back to the Cashflow year. It is what the workbook XIRR reads.' },
       { term: 'Development yield', where: '05 Review', unit: '%', meaning: 'Stabilised EBITDA over total funded cost — the yield on cost, before any exit assumption.' },
       { term: 'Build multiple', where: '05 Review', unit: '×', meaning: 'Total funded cost over stabilised EBITDA; the inverse of development yield.' },
       { term: 'Project NPV', where: '05 Review', unit: 'USD', meaning: 'Present value of project cash flows at the discount rate; positive means it clears the hurdle.' },

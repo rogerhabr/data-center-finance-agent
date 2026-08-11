@@ -83,8 +83,17 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...saved.commercial,
     leaseUpMode: saved.commercial?.leaseUpMode ?? ('absorption' as const),
   };
+  // Same reasoning for the spend curve: a model saved before the curve existed
+  // was drawn down evenly, and inheriting the reference case's S-curve would move
+  // its interest during construction and its return on the next open.
+  const technical = {
+    ...fallback.technical,
+    ...saved.technical,
+    ...migrated,
+    capexCurve: saved.technical?.capexCurve ?? ('even' as const),
+  };
   return withDerivedLoad({
-    technical: { ...fallback.technical, ...saved.technical, ...migrated },
+    technical,
     cost: { ...fallback.cost, ...saved.cost },
     commercial,
     energy: { ...fallback.energy, ...saved.energy },

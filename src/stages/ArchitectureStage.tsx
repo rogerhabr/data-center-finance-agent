@@ -1,4 +1,4 @@
-import { NumberField, SelectField, TextField, FormSection } from '../components/fields';
+import { DateField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { reviewArchitecture } from '../engine/architecture';
 import {
   COOLING,
@@ -362,6 +362,12 @@ export function ArchitectureStage({
       </div>
 
       <FormSection title="Delivery programme">
+        <DateField
+          label="Financial close"
+          value={t.startDate}
+          note="Month zero. Dates every cash flow, which is what XIRR weights by."
+          onChange={(value) => patch('technical', 'startDate', value)}
+        />
         <NumberField
           label="Delivery phases"
           value={t.phases}
@@ -391,6 +397,20 @@ export function ArchitectureStage({
           advice={adviceFor(advice, 'technical', 'constructionMonths')}
             edit={editOn('technical', 'constructionMonths')}
             onChange={(value) => patch('technical', 'constructionMonths', value)}
+        />
+        <SelectField
+          label="Construction spend curve"
+          value={t.capexCurve}
+          options={[
+            { value: 'sCurve', label: 'S-curve (contractor valuation profile)' },
+            { value: 'even', label: 'Even (straight line)' },
+          ]}
+          note={
+            t.capexCurve === 'sCurve'
+              ? 'Light through enabling works, peaking at structure and MEP, tailing into commissioning.'
+              : 'Equal spend every month. Draws cash earlier than a real programme does.'
+          }
+          onChange={(value) => patch('technical', 'capexCurve', value)}
         />
       </FormSection>
 

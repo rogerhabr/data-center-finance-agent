@@ -44,6 +44,58 @@ export function irr(flows: readonly number[], tolerance = 1e-12, maxIter = 300):
   return (lo + hi) / 2;
 }
 
+/**
+ * Extended internal rate of return: the annual rate that discounts a series of
+ * dated cash flows to zero, weighting each by its actual day count from the
+ * first flow. This is Excel's XIRR, and it is the right measure whenever the
+ * periods are not uniform — a ten-month construction draw, a phase landing
+ * mid-year, a sale on a completion date rather than a year end.
+ *
+ * Same bracketed bisection as `irr` and for the same reason. Flows and dates are
+ * paired by index; both must be the same length and dates need not be sorted.
+ */
+export function xirr(
+  flows: readonly number[],
+  dates: readonly Date[],
+  tolerance = 1e-10,
+  maxIter = 400,
+): number | null {
+  if (flows.length < 2 || flows.length !== dates.length) return null;
+  if (!flows.some((f) => f > 0) || !flows.some((f) => f < 0)) return null;
+
+  const t0 = Math.min(...dates.map((d) => d.getTime()));
+  // Actual/365, which is the convention XIRR itself uses.
+  const years = dates.map((d) => (d.getTime() - t0) / (365 * 24 * 3600 * 1000));
+  const value = (rate: number) =>
+    flows.reduce((acc, cf, i) => acc + cf / Math.pow(1 + rate, years[i]), 0);
+
+  let lo = -0.9999;
+  let hi = 10;
+  let fLo = value(lo);
+  if (fLo * value(hi) > 0) return null;
+
+  for (let i = 0; i < maxIter; i += 1) {
+    const mid = (lo + hi) / 2;
+    const fMid = value(mid);
+    if (Math.abs(fMid) < tolerance || hi - lo < tolerance) return mid;
+    if (fLo * fMid <= 0) {
+      hi = mid;
+    } else {
+      lo = mid;
+      fLo = fMid;
+    }
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * The effective annual rate equivalent to a periodic rate compounded `n` times a
+ * year. A monthly IRR of 1% is not a 12% annual return; it is 12.68%.
+ */
+export function effectiveAnnual(periodicRate: number, periodsPerYear = 12): number {
+  return Math.pow(1 + periodicRate, periodsPerYear) - 1;
+}
+
 /** Level annuity payment for a loan of `principal` over `periods` at `rate` per period. */
 export function annuityPayment(principal: number, rate: number, periods: number): number {
   if (periods <= 0) return 0;

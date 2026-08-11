@@ -53,18 +53,26 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
                 value={k.targetYieldOnCostPct}
                 unit="%"
                 step={0.25}
+                advice={adviceFor(advice, 'commercial', 'targetYieldOnCostPct')}
                 edit={editOn('commercial', 'targetYieldOnCostPct')}
             onChange={(value) => patch('commercial', 'targetYieldOnCostPct', value)}
               />
               <div className="assumptionRow derivedRow">
                 <span>
                   <b>Implied contract price</b>
-                  <small>Solved to deliver the target yield</small>
+                  {/* Say why it is blank rather than leaving the reader to guess:
+                      the solve needs a target, a capacity and a cost, and it is
+                      almost always the cost basis that is not entered yet. */}
+                  <small>
+                    {impliedPrice > 0
+                      ? 'Solved to deliver the target yield'
+                      : 'Needs a target yield, a contracted capacity and a cost basis'}
+                  </small>
                 </span>
                 <b>
-                  {impliedPrice > 0 ? impliedPrice.toFixed(2) : 'not reachable'}
+                  {impliedPrice > 0 ? impliedPrice.toFixed(2) : 'not yet'}
                 </b>
-                <em>USD</em>
+                <em>USD/kW/mo</em>
               </div>
             </>
           ) : (

@@ -211,11 +211,25 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   }
 
   // ---------------------------------------------------------------- commercial
-  if (k.priceUsdPerKwMonth <= 0) {
+  // Only when the rate is the input. Under a yield-on-cost basis the rate is the
+  // *answer* — it is solved from the target and the funded cost, and the entered
+  // rate is deliberately left at zero and ignored. Reading it anyway flagged a
+  // perfectly good case as producing no usable output, and offered a fix that
+  // patched a field the engine does not consult.
+  if (k.pricingMode === 'price' && k.priceUsdPerKwMonth <= 0) {
     add({
       section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'stop',
       message: 'With no contract price there is no revenue, so every return and the whole sensitivity grid read n/a.',
       recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
+    });
+  }
+  // The yield-mode equivalent: what breaks the solve is a target of zero, not a
+  // rate of zero.
+  if (k.pricingMode === 'yield' && k.targetYieldOnCostPct <= 0) {
+    add({
+      section: 'commercial', key: 'targetYieldOnCostPct', label: 'Target yield on cost', level: 'stop',
+      message: 'The contract rate is solved from this target, so at zero there is no rate, no revenue and every return reads n/a.',
+      recommended: 12, basis: 'typical development yield on a contracted asset',
     });
   }
   if (k.targetOccupancyPct <= 0) {

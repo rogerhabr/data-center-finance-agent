@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { adviseInputs } from '../advice';
+import { adviceFor, adviseInputs } from '../advice';
 import { blankInputs, defaultInputs } from '../defaults';
 import { COOLING } from '../reference';
+import { runModel } from '../model';
 import type { CoolingKey, ModelInputs } from '../types';
 
 const architecture = (cooling: CoolingKey, dlcLoadKw: number, dlcRackKw: number): ModelInputs => {
@@ -65,5 +66,48 @@ describe('advice never recommends a value that breaks the model', () => {
 
   it('raises nothing at all on the reference case', () => {
     expect(adviseInputs(defaultInputs('dammam'))).toHaveLength(0);
+  });
+});
+
+/**
+ * Pricing-mode awareness. Both directions of the price/yield toggle leave the
+ * other field at zero on purpose, so a rule that reads the field without reading
+ * the mode condemns a perfectly sound case — and offers a fix that patches an
+ * input the engine never consults.
+ */
+describe('the price basis in use', () => {
+  const yieldCase = (mutate: (i: ModelInputs) => void = () => {}): ModelInputs => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(defaultInputs('abu-dhabi')));
+    i.commercial.pricingMode = 'yield';
+    i.commercial.targetYieldOnCostPct = 17.8;
+    i.commercial.priceUsdPerKwMonth = 0;
+    mutate(i);
+    return i;
+  };
+
+  it('does not demand a contract rate when the rate is the solved output', () => {
+    const list = adviseInputs(yieldCase());
+    expect(adviceFor(list, 'commercial', 'priceUsdPerKwMonth')).toBeUndefined();
+  });
+
+  it('and the case really does price itself, so the warning was false', () => {
+    const r = runModel(yieldCase());
+    expect(r.effectivePriceUsdPerKwMonth).toBeGreaterThan(0);
+    expect(r.equityIrrWithTvPct).not.toBeNull();
+  });
+
+  it('flags the target instead, which is what actually breaks the solve', () => {
+    const list = adviseInputs(yieldCase((i) => (i.commercial.targetYieldOnCostPct = 0)));
+    const a = adviceFor(list, 'commercial', 'targetYieldOnCostPct');
+    expect(a?.level).toBe('stop');
+    expect(a?.recommended).toBeGreaterThan(0);
+    expect(adviceFor(list, 'commercial', 'priceUsdPerKwMonth')).toBeUndefined();
+  });
+
+  it('still demands a rate when the rate is the input', () => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(defaultInputs('abu-dhabi')));
+    i.commercial.pricingMode = 'price';
+    i.commercial.priceUsdPerKwMonth = 0;
+    expect(adviceFor(adviseInputs(i), 'commercial', 'priceUsdPerKwMonth')?.level).toBe('stop');
   });
 });

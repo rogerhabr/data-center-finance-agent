@@ -1785,6 +1785,17 @@ i {
   }
 }
 
+/*
+ * A mode row carries a choice, not a number, and the shared grid sizes its
+ * middle column for numbers — 95px, which clipped "Set the yield on cost" and
+ * "Rent-free months conceded" mid-word. The control column collapses to the
+ * width the longest option actually needs and takes the space back from the
+ * label, which has room to wrap.
+ */
+.assumptionRow.modeRow {
+  grid-template-columns: minmax(0, 1fr) minmax(95px, max-content) 0;
+}
+
 .assumptionRow.modeRow select {
   width: 100%;
   padding: 7px 9px;
@@ -1792,6 +1803,10 @@ i {
   background: var(--field);
   border: 1px solid var(--field-line);
   border-radius: 3px;
+}
+
+.assumptionRow.modeRow em {
+  display: none;
 }
 
 .assumptionRow.derivedRow > b {

@@ -174,6 +174,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       refinancingTenorYears: 0,
       refinancingFeePct: 1,
       dscrCovenant: 1.3,
+      dsraMonthsOfDebtService: 6,
       taxRatePct: r.taxRatePct,
       shellDepreciationYears: 40,
       meDepreciationYears: 15,
@@ -281,6 +282,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       refinancingTenorYears: 0,
       refinancingFeePct: 0,
       dscrCovenant: 0,
+      dsraMonthsOfDebtService: 0,
       taxRatePct: 0,
       // Not zero, unlike everything else here. A zero cost means "not entered
       // yet" and reads as such; a zero depreciation life has no meaning at all —

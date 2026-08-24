@@ -369,6 +369,24 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       : 'Amortisation runs past the horizon; the terminal balance is not fully tested.',
   });
 
+  // The reserve is a condition precedent, not a nicety: a facility whose reserve
+  // never fills is a facility in breach, and the model has to say so rather than
+  // quietly showing the equity return that assumes it filled.
+  if (f.dsraMonthsOfDebtService > 0 && results.hasDebtService) {
+    const drew = results.dsraDrawYears;
+    checks.push({
+      id: 'dsra-funded',
+      label: 'Debt service reserve funded to target',
+      status: !results.dsraAlwaysFunded ? 'fail' : drew.length ? 'warn' : 'pass',
+      value: `${f.dsraMonthsOfDebtService} months · peak ${money(results.peakDsraBalance)}`,
+      detail: !results.dsraAlwaysFunded
+        ? 'Operating cash never fills the reserve to its required balance, so the condition precedent is not met on the modelled case.'
+        : drew.length
+          ? `The reserve covers a debt service shortfall in year${drew.length > 1 ? 's' : ''} ${drew.join(', ')}. It refills afterwards, but a lender reads a draw as the covenant working rather than the case working.`
+          : 'Filled out of operating cash before any distribution, and never drawn.',
+    });
+  }
+
   // Read the rate the engine actually discounted at, not the entered field: on a
   // WACC basis the entered field is ignored and testing against it would compare
   // the return to a number nothing in the model used.

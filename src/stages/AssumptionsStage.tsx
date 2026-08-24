@@ -398,6 +398,27 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             edit={editOn('finance', 'meDepreciationYears')}
             onChange={(value) => patch('finance', 'meDepreciationYears', value)}
           />
+          <AssumptionRow
+            label="Debt service reserve"
+            hint="Months held · 0 = none"
+            value={f.dsraMonthsOfDebtService}
+            unit="months"
+            step={1}
+            edit={editOn('finance', 'dsraMonthsOfDebtService')}
+            onChange={(value) =>
+              patch('finance', 'dsraMonthsOfDebtService', Math.max(0, Math.round(value)))
+            }
+          />
+          {f.dsraMonthsOfDebtService > 0 ? (
+            <div className="assumptionRow derivedRow">
+              <span>
+                <b>Cash trapped at peak</b>
+                <small>Filled from operating cash before any distribution</small>
+              </span>
+              <b>{results.peakDsraBalance > 0 ? usd(results.peakDsraBalance) : 'not yet'}</b>
+              <em>USD</em>
+            </div>
+          ) : null}
           {/* NPV and both levelised measures run on unlevered cash, so the rate
               that belongs against them is a WACC. Deriving it is the default;
               entering one is for a committee hurdle, which is a policy choice

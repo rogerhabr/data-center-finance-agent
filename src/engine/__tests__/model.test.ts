@@ -249,8 +249,10 @@ describe('returns', () => {
       results.exitEnterpriseValue - results.exitTaxPaid,
       6,
     );
+    // Post-tax proceeds, less what the lender is owed, plus the debt service
+    // reserve — which is released on repayment and is equity's cash.
     expect(results.exitEquityValue).toBeCloseTo(
-      results.exitEnterpriseValuePostTax - exit.debtBalance,
+      results.exitEnterpriseValuePostTax - exit.debtBalance + exit.dsraBalance,
       6,
     );
   });

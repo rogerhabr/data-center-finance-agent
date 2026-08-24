@@ -615,3 +615,62 @@ describe('WACC chain', () => {
     expect(r.waccPct).not.toBeCloseTo(12, 3);
   });
 });
+
+/**
+ * The debt service reserve, live in the sheet. Laid out step by step because a
+ * lender reads it line by line, and wired into equity cash flow so changing the
+ * months on Inputs re-runs the whole waterfall in Excel.
+ */
+describe('debt service reserve block', () => {
+  it('chains the opening balance off the prior closing balance', () => {
+    const open = rowOf('Cashflow', 'Opening reserve balance');
+    const close = rowOf('Cashflow', 'Closing reserve balance');
+    expect(cell('Cashflow', `C${open}`).value).toBe(0);
+    expect(formulaOf('Cashflow', `D${open}`)).toBe(`C${close}`);
+  });
+
+  it('reads the target off next year, not this one', () => {
+    const target = rowOf('Cashflow', 'Required balance');
+    const service = rowOf('Cashflow', 'Debt service');
+    expect(formulaOf('Cashflow', `C${target}`)).toBe(
+      `D${service}*Inputs!$B$90/12`,
+    );
+    // Nothing left to secure in the final year, so the account empties.
+    expect(cachedNumber('Cashflow', `${yearCol(results.periods.length)}${target}`)).toBe(0);
+  });
+
+  it('caps the closing balance at the target, which is the release', () => {
+    const close = rowOf('Cashflow', 'Closing reserve balance');
+    expect(formulaOf('Cashflow', `C${close}`)).toMatch(/^MIN\(/);
+    for (let y = 1; y <= results.periods.length; y += 1) {
+      expect(cachedNumber('Cashflow', `${yearCol(y)}${close}`)).toBeCloseTo(
+        results.periods[y - 1].dsraBalance,
+        2,
+      );
+    }
+  });
+
+  it('subtracts the trapped cash from equity, and nothing else', () => {
+    const movement = rowOf('Cashflow', 'Cash trapped in the reserve');
+    const equity = formulaOf('Cashflow', `C${rowOf('Cashflow', 'Equity cash flow')}`);
+    expect(equity).toContain(`-C${movement}`);
+    // DSCR is struck above the reserve, so it must not appear in that formula.
+    expect(formulaOf('Cashflow', `C${rowOf('Cashflow', 'DSCR')}`)).not.toContain(`${movement}`);
+  });
+
+  it('cashes out to the engine on every line of the block', () => {
+    for (const [label, pick] of [
+      ['Drawn to cover debt service', (p: (typeof results.periods)[number]) => p.dsraDrawn],
+      ['Required balance', (p: (typeof results.periods)[number]) => p.dsraTarget],
+      ['Cash trapped in the reserve', (p: (typeof results.periods)[number]) => p.dsraMovement],
+    ] as const) {
+      const row = rowOf('Cashflow', label);
+      for (let y = 1; y <= results.periods.length; y += 1) {
+        expect(cachedNumber('Cashflow', `${yearCol(y)}${row}`)).toBeCloseTo(
+          pick(results.periods[y - 1]),
+          2,
+        );
+      }
+    }
+  });
+});

@@ -425,6 +425,13 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       sustainingCapex,
       cfads,
       dscr,
+      // Filled by the reserve pass below, once every year's debt service is
+      // known: the target is forward-looking, so year n cannot be settled until
+      // year n+1 exists.
+      dsraTarget: 0,
+      dsraBalance: 0,
+      dsraMovement: 0,
+      dsraDrawn: 0,
       equityInjection,
       // Phases delivered before the final COD generate cash while later phases
       // are still under construction, so operating cash counts in every year.
@@ -490,6 +497,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         workingCapitalOutflow: aWorkingCapital[i],
         debtService: aDebtService[i],
         financingFees: aFees[i],
+        // Set by the reserve pass, which subtracts it from equity's month.
+        dsraMovement: 0,
         equityCashFlow:
           -(capexMonth - drawn) + ebitdaMonth - taxMonth - aSustaining[i] -
           aWorkingCapital[i] - aDebtService[i] - aFees[i],
@@ -498,6 +507,17 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       });
     }
   }
+
+  // Stabilisation first: a reserve filled out of operating cash is legitimately
+  // still filling while the hall is, so "underfunded" only means something once
+  // the income is at run-rate.
+  const stabilised = findStabilisedYear(periods, t.itLoadMw * targetOccupancy);
+  const dsra = applyDebtServiceReserve(
+    periods,
+    monthly,
+    f.dsraMonthsOfDebtService,
+    stabilised,
+  );
 
   // Exit. Proceeds are taxed before debt is repaid, which is the convention a
   // sale-of-asset terminal value follows: the seller pays tax on the disposal and
@@ -514,10 +534,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     exitEnterpriseValue = p.ebitda * f.exitEbitdaMultiple;
     exitTaxPaid = Math.max(0, exitEnterpriseValue) * (f.exitTaxRatePct / 100);
     exitEnterpriseValuePostTax = exitEnterpriseValue - exitTaxPaid;
-    exitEquityValue = exitEnterpriseValuePostTax - p.debtBalance;
+    // The reserve is released on repayment and belongs to equity. Selling out of
+    // a facility that still has one means that cash comes back, and leaving it
+    // out understated the exit by the whole balance.
+    exitEquityValue = exitEnterpriseValuePostTax - p.debtBalance + p.dsraBalance;
   }
 
-  const stabilised = findStabilisedYear(periods, t.itLoadMw * targetOccupancy);
   const equityFlows = buildFlows(periods, 'equityCashFlow', exitYear, exitEquityValue);
   const projectFlows = buildFlows(
     periods,
@@ -624,6 +646,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     monthly: monthlyOut,
     waccPct,
     discountRatePctUsed,
+    peakDsraBalance: dsra.peak,
+    dsraAlwaysFunded: dsra.alwaysFunded,
+    dsraDrawYears: dsra.drawYears,
     equityReturnTiming: timing(
       equityIrrPct === null ? null : equityIrrPct * 100,
       monthlyOut.map((f) => f.equityCashFlow),
@@ -712,6 +737,89 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         ? stabilisedPeriod.energyCost / (stabilisedPeriod.energyMwh * 1000)
         : 0,
   };
+}
+
+/**
+ * The debt service reserve account, run as a pass over completed periods.
+ *
+ * Lenders on a project financing commonly require a cash reserve equal to six or
+ * twelve months of forward-looking debt service, filled before equity is paid
+ * anything — which is why the first revenue a project earns goes to the account
+ * rather than to the sponsor. It is drawn when a period cannot cover its own debt
+ * service, and released as the target falls away with the amortising balance.
+ *
+ * It runs after the main loop because the target is *forward*-looking: year n's
+ * requirement is a share of year n+1's debt service, so no year can be settled
+ * until the whole schedule exists.
+ *
+ * Its place in the waterfall is what keeps it honest. It sits below CFADS and
+ * above distributions, so it never touches DSCR — a reserve is protection
+ * against a bad year, not evidence of a good one — and it never touches the
+ * project cash flow, because trapping cash is a financing arrangement rather
+ * than an economic cost. It reaches equity, and only equity.
+ */
+function applyDebtServiceReserve(
+  periods: PeriodResult[],
+  monthly: MonthlyFlow[],
+  monthsRequired: number,
+  stabilisedYear: number,
+): { peak: number; alwaysFunded: boolean; drawYears: number[]; closingBalance: number } {
+  const months = Math.max(0, monthsRequired);
+  const drawYears: number[] = [];
+  let peak = 0;
+  let alwaysFunded = true;
+  let balance = 0;
+
+  if (months <= 0) return { peak, alwaysFunded, drawYears, closingBalance: 0 };
+
+  for (let i = 0; i < periods.length; i += 1) {
+    const p = periods[i];
+    // Forward-looking: what the lender wants held against the next period's
+    // service. After the final repayment the target is zero and the account
+    // empties back to equity.
+    const target = ((periods[i + 1]?.debtService ?? 0) * months) / MONTHS;
+
+    // A period that cannot service its own debt draws on the reserve first —
+    // that is the entire reason the account exists.
+    const cashAfterDebtService = p.cfads - p.debtService;
+    const drawn = cashAfterDebtService < 0 ? Math.min(balance, -cashAfterDebtService) : 0;
+    balance -= drawn;
+    if (drawn > 0) drawYears.push(p.year);
+
+    // Top up out of what is left, never beyond it: a reserve cannot be funded
+    // with cash the project does not have, and pretending otherwise would hide
+    // exactly the condition precedent a lender is testing for.
+    const shortOfTarget = Math.max(0, target - balance);
+    const deposit = Math.min(shortOfTarget, Math.max(0, cashAfterDebtService));
+    // Only a shortfall at run-rate is a shortfall. A reserve fed by operating
+    // cash fills as the hall does, so calling the ramp underfunded would be the
+    // same mistake as reading DSCR inside the lease-up.
+    if (p.year >= stabilisedYear && shortOfTarget - deposit > 0.01) alwaysFunded = false;
+    balance += deposit;
+
+    // Anything above the target is no longer trapped.
+    const release = Math.max(0, balance - target);
+    balance -= release;
+
+    const movement = deposit - release - drawn;
+    p.dsraTarget = target;
+    p.dsraBalance = balance;
+    p.dsraMovement = movement;
+    p.dsraDrawn = drawn;
+    p.equityCashFlow -= movement;
+    peak = Math.max(peak, balance);
+
+    // Spread the year's movement evenly across its months. The deposit is really
+    // made as cash arrives, but nothing inside the year distinguishes one month
+    // from another here, and an even split keeps the twelve summing to the year.
+    const perMonth = movement / MONTHS;
+    for (let m = i * MONTHS; m < (i + 1) * MONTHS && m < monthly.length; m += 1) {
+      monthly[m].dsraMovement = perMonth;
+      monthly[m].equityCashFlow -= perMonth;
+    }
+  }
+
+  return { peak, alwaysFunded, drawYears, closingBalance: balance };
 }
 
 /**

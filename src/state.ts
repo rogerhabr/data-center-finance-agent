@@ -99,6 +99,10 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...fallback.finance,
     ...saved.finance,
     discountRateBasis: saved.finance?.discountRateBasis ?? ('entered' as const),
+    // And the debt reserve. A model saved before it existed was built with no
+    // cash trapped, so inheriting the reference case's six months would move its
+    // equity return on the next open without anyone asking.
+    dsraMonthsOfDebtService: saved.finance?.dsraMonthsOfDebtService ?? 0,
   };
   return withDerivedLoad({
     technical,

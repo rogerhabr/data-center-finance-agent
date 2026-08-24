@@ -78,6 +78,7 @@ export const IN = {
   waccPct: 'Inputs!$B$87',
   discountRateBasis: 'Inputs!$B$88',
   discountRateUsedPct: 'Inputs!$B$89',
+  dsraMonthsOfDebtService: 'Inputs!$B$90',
   exitYear: 'Inputs!$B$62',
   exitEbitdaMultiple: 'Inputs!$B$63',
   exitTaxRatePct: 'Inputs!$B$64',

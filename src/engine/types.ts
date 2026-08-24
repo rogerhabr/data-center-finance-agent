@@ -287,6 +287,17 @@ export interface FinanceInputs {
   refinancingFeePct: number;
   /** Minimum DSCR the lender requires. */
   dscrCovenant: number;
+  /**
+   * Debt service reserve account, expressed as months of forward-looking debt
+   * service. 6 and 12 are the usual asks; 0 means the facility carries no
+   * reserve, which is a real structure rather than a missing input.
+   *
+   * The account is filled out of operating cash before equity sees anything, so
+   * the first revenue a project earns goes to the lender's reserve. It is drawn
+   * when cash cannot cover debt service and released as the target falls away
+   * with the amortising balance.
+   */
+  dsraMonthsOfDebtService: number;
   taxRatePct: number;
   /** Straight-line life for shell and land improvements, years. */
   shellDepreciationYears: number;
@@ -417,6 +428,17 @@ export interface PeriodResult {
   sustainingCapex: number;
   cfads: number;
   dscr: number | null;
+  /** Debt service reserve required at the close of the period. */
+  dsraTarget: number;
+  /** Cash held in the reserve at the close of the period. */
+  dsraBalance: number;
+  /**
+   * Cash trapped in the reserve this period, net. Positive is a deposit that
+   * equity does not receive; negative is a release or a draw that equity does.
+   */
+  dsraMovement: number;
+  /** Drawn from the reserve to cover a debt service the period could not. */
+  dsraDrawn: number;
   equityInjection: number;
   equityCashFlow: number;
   projectCashFlow: number;
@@ -442,6 +464,8 @@ export interface MonthlyFlow {
   workingCapitalOutflow: number;
   debtService: number;
   financingFees: number;
+  /** Cash trapped in (positive) or returned from (negative) the debt reserve. */
+  dsraMovement: number;
   /** Equity's cash in that month, before any exit proceeds. */
   equityCashFlow: number;
   /** The project's cash in that month, unlevered, before any exit proceeds. */
@@ -474,6 +498,16 @@ export interface ModelResults {
   waccPct: number;
   /** The rate the NPV and the levelised measures were actually struck at, %. */
   discountRatePctUsed: number;
+  /** Largest sum the debt service reserve ever holds. */
+  peakDsraBalance: number;
+  /**
+   * Whether the reserve reached its required balance in every year it was
+   * required. False means operating cash could not fill it, which is a condition
+   * precedent a lender would not waive.
+   */
+  dsraAlwaysFunded: boolean;
+  /** Years in which the reserve had to cover a debt service shortfall. */
+  dsraDrawYears: number[];
   /** Equity return on all three timing conventions, with the terminal value. */
   equityReturnTiming: ReturnTiming;
   /** Project return on all three timing conventions, with the terminal value. */

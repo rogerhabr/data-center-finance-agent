@@ -865,6 +865,75 @@ export function buildWorkbook(
     (y) => P(y).dscr ?? '',
     { fmt: FMT.ratio, bold: true },
   );
+  // Debt service reserve. Laid out step by step rather than as one nested
+  // formula, because a lender reads this block line by line: what was held, what
+  // had to be drawn, what the covenant asks for next year, what got topped up.
+  cash.blank();
+  cash.section('DEBT SERVICE RESERVE');
+  // Values now, formulas once the closing row exists — the same chaining the
+  // debt schedule uses, and for the same reason: each opening balance is the
+  // prior column's close.
+  const rowDsraOpen = cash.series(
+    'Opening reserve balance',
+    'USD',
+    null,
+    (y) => (y === 1 ? 0 : P(y - 1).dsraBalance),
+  );
+  const rowDsraDrawn = cash.series(
+    'Drawn to cover debt service',
+    'USD',
+    (y) =>
+      `MAX(0,MIN(${yearCol(y)}${rowDsraOpen},${yearCol(y)}${rowCfService}-${yearCol(y)}${rowCfads}))`,
+    (y) => P(y).dsraDrawn,
+  );
+  const rowDsraTarget = cash.series(
+    'Required balance',
+    'USD',
+    // Forward-looking: what the lender wants held against next year's service.
+    // The final year has no next year, so the target falls to zero and the
+    // account empties back to equity.
+    (y) =>
+      y >= horizon
+        ? '0'
+        : `${yearCol(y + 1)}${rowCfService}*${IN.dsraMonthsOfDebtService}/12`,
+    (y) => P(y).dsraTarget,
+  );
+  const rowDsraDeposit = cash.series(
+    'Deposited from operating cash',
+    'USD',
+    (y) =>
+      `MIN(MAX(0,${yearCol(y)}${rowDsraTarget}-${yearCol(y)}${rowDsraOpen}+${yearCol(y)}${rowDsraDrawn}),` +
+      `MAX(0,${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}))`,
+    (y) => Math.max(0, P(y).dsraMovement + P(y).dsraDrawn),
+  );
+  const rowDsraClose = cash.series(
+    'Closing reserve balance',
+    'USD',
+    // Whatever survived the draw plus the top-up, capped at the target — the cap
+    // is the release, so it needs no line of its own.
+    (y) =>
+      `MIN(${yearCol(y)}${rowDsraOpen}-${yearCol(y)}${rowDsraDrawn}+${yearCol(y)}${rowDsraDeposit},${yearCol(y)}${rowDsraTarget})`,
+    (y) => P(y).dsraBalance,
+    { bold: true },
+  );
+  const rowDsraMovement = cash.series(
+    'Cash trapped in the reserve',
+    'USD',
+    // Closing less opening is exactly deposit minus release minus draw, so the
+    // movement never needs re-deriving from its parts.
+    (y) => `${yearCol(y)}${rowDsraClose}-${yearCol(y)}${rowDsraOpen}`,
+    (y) => P(y).dsraMovement,
+  );
+  for (let y = 1; y <= horizon; y += 1) {
+    const cell = sheets.Cashflow.getCell(`${yearCol(y)}${rowDsraOpen}`);
+    cell.value =
+      y === 1
+        ? 0
+        : { formula: `${yearCol(y - 1)}${rowDsraClose}`, result: P(y - 1).dsraBalance };
+    cell.numFmt = FMT.usd;
+  }
+
+  cash.blank();
   const rowCfCapex = cash.series('Capex', 'USD', (y) => `CAPEX!${yearCol(y)}${rowCapex}`, (y) => P(y).capex);
   const rowCfDraw = cash.series('Debt drawn', 'USD', (y) => `Debt!${yearCol(y)}${rowDraw}`, (y) => P(y).debtDrawn);
   const rowEquityIn = cash.series(
@@ -877,7 +946,8 @@ export function buildWorkbook(
     'Equity cash flow',
     'USD',
     (y) =>
-      `-${yearCol(y)}${rowEquityIn}+${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}-${yearCol(y)}${rowFees}`,
+      `-${yearCol(y)}${rowEquityIn}+${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}` +
+      `-${yearCol(y)}${rowFees}-${yearCol(y)}${rowDsraMovement}`,
     (y) => P(y).equityCashFlow,
     { total: true },
   );
@@ -1580,6 +1650,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: 'text',
       fmt: FMT.text,
       note: 'Type WACC in this cell to value off the capital structure, anything else to use the entered rate.',
+    },
+    {
+      row: 90,
+      label: 'Debt service reserve',
+      value: f.dsraMonthsOfDebtService,
+      unit: 'months',
+      fmt: FMT.num,
+      note: 'Months of the next year\'s debt service held in reserve. 0 means the facility carries none.',
     },
     {
       row: 89,

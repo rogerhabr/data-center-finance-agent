@@ -143,6 +143,75 @@ export function resolvePressureDrop(
   return typicalPressureDropKpa(component, rackKw) * BAND_FACTOR[band];
 }
 
+/**
+ * The same flow, expressed the four ways it gets specified.
+ *
+ * A loop is sized in litres per second, a cold plate is quoted in litres per
+ * minute per kilowatt, a rack manifold in litres per minute, and a CDU in cubic
+ * metres per hour. They are one number in four costumes, and a design review
+ * asks for whichever one matches the drawing in front of it.
+ */
+export interface FlowBreakdown {
+  /** Whole TCS loop. */
+  totalLitresPerSecond: number;
+  totalM3PerHour: number;
+  /** The specific-flow figure a cold plate is quoted against. */
+  litresPerMinutePerKw: number;
+  /** Liquid heat carried by one direct-to-chip rack, kW. */
+  perRackHeatKw: number;
+  perRackLitresPerMinute: number;
+  perRackM3PerHour: number;
+  /** CDUs carrying duty, before any standby unit. */
+  cduDutyCount: number;
+  /** Units installed once mechanical redundancy is applied. */
+  cduInstalledCount: number;
+  perCduM3PerHour: number;
+  perCduLitresPerSecond: number;
+}
+
+/**
+ * Distribute the loop flow across the racks and CDUs it actually passes through.
+ *
+ * Per-rack heat is taken as liquid load over rack count rather than from the
+ * density input, because those two disagree whenever a rack sends part of its
+ * heat to air: the density field carries the rack's full power while the liquid
+ * load carries only what the loop captures. Dividing sidesteps the ambiguity and
+ * stays right under either reading.
+ */
+export function solveFlows(input: {
+  liquidHeatKw: number;
+  flowLitresPerSecond: number;
+  dlcRacks: number;
+  cduCapacityKw: number;
+  mechanicalRedundancyFactor: number;
+}): FlowBreakdown {
+  const flow = Math.max(0, input.flowLitresPerSecond);
+  const heat = Math.max(0, input.liquidHeatKw);
+  const racks = Math.max(0, Math.round(input.dlcRacks));
+  const capacity = Math.max(0, input.cduCapacityKw);
+
+  const perRackHeatKw = racks > 0 ? heat / racks : 0;
+  const perRackLitresPerSecond = racks > 0 ? flow / racks : 0;
+  const cduDutyCount = capacity > 0 && heat > 0 ? Math.ceil(heat / capacity) : 0;
+  // Redundancy buys standby units; it does not change what the duty units pass.
+  const cduInstalledCount =
+    cduDutyCount > 0 ? Math.ceil(cduDutyCount * Math.max(1, input.mechanicalRedundancyFactor)) : 0;
+  const perCduLitresPerSecond = cduDutyCount > 0 ? flow / cduDutyCount : 0;
+
+  return {
+    totalLitresPerSecond: flow,
+    totalM3PerHour: flow * 3.6,
+    litresPerMinutePerKw: heat > 0 ? (flow * 60) / heat : 0,
+    perRackHeatKw,
+    perRackLitresPerMinute: perRackLitresPerSecond * 60,
+    perRackM3PerHour: perRackLitresPerSecond * 3.6,
+    cduDutyCount,
+    cduInstalledCount,
+    perCduM3PerHour: perCduLitresPerSecond * 3.6,
+    perCduLitresPerSecond,
+  };
+}
+
 export interface HydraulicsInput {
   /** Flow the technology cooling loop has to move, litres per second. */
   flowLitresPerSecond: number;

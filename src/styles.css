@@ -2461,3 +2461,12 @@ i {
     display: none;
   }
 }
+
+.hydFlowHeading {
+  margin: 20px 0 -4px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}

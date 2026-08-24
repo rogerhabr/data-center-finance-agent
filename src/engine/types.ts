@@ -1,5 +1,5 @@
 import type { DeploymentResult } from './deployment';
-import type { AirHandlingResult, ThermalResult } from './thermal';
+import type { AirHandlingResult, FlowBreakdown, ThermalResult } from './thermal';
 
 /** Input and output contracts for the data center project finance engine. */
 
@@ -161,6 +161,12 @@ export interface TechnicalInputs {
   tcsLoopPressureDropKpa: number;
   /** Wire-to-water efficiency of the TCS pump set — pump, motor and drive, %. */
   pumpEfficiencyPct: number;
+  /**
+   * Nominal duty of one CDU, kW. Sets how many units the liquid load needs and
+   * therefore the flow each has to pass — which is the figure a CDU is actually
+   * selected against, more than its kW rating.
+   */
+  cduCapacityKw: number;
   /** Average IT draw as a share of contracted capacity, %. */
   itUtilisationPct: number;
   /** Number of delivery phases the IT load is split across. */
@@ -397,6 +403,8 @@ export interface Architecture {
   installedCoolingTons: number;
   /** Loop thermodynamics: flows, chiller COPs, free cooling and implied PUE. */
   thermal: ThermalResult;
+  /** TCS flow split per kW, per rack and per CDU. */
+  flows: FlowBreakdown;
   /** Rack split by cooling method. */
   deployment: DeploymentResult;
   /** Peripheral air handlers sized against the standing design basis. */

@@ -70,6 +70,7 @@ export function HydraulicsRubric({ inputs, architecture, patch }: Props) {
   const t = inputs.technical;
   const h = architecture.thermal.hydraulics;
   const tcs = architecture.thermal.tcs;
+  const flows = architecture.flows;
   const platform = AI_PLATFORMS.find((p) => p.id === t.platformId);
   const rackKw = t.dlcRackKw;
   const usingLoops = t.energyBasis === 'loops';
@@ -166,6 +167,66 @@ export function HydraulicsRubric({ inputs, architecture, patch }: Props) {
           />
           <em>%</em>
         </div>
+
+        <div className="hydRow">
+          <span>
+            <b>CDU nominal duty</b>
+            <small>
+              Sets how many units the load needs — {flows.cduDutyCount} on duty,{' '}
+              {flows.cduInstalledCount} installed at {t.mechanicalRedundancy}
+            </small>
+          </span>
+          <span className="hydSpacer" />
+          <input
+            type="number"
+            min={0}
+            step={50}
+            value={t.cduCapacityKw}
+            aria-label="CDU nominal duty"
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) => patch('technical', 'cduCapacityKw', Number(event.target.value))}
+          />
+          <em>kW</em>
+        </div>
+      </div>
+
+      <h3 className="hydFlowHeading">Flow requirements</h3>
+      <div className="fcSummary">
+        <div>
+          <span>Specific flow</span>
+          <b>{flows.litresPerMinutePerKw.toFixed(2)} l/min/kW</b>
+          <em>
+            What a cold plate is quoted against. Set entirely by the{' '}
+            {tcs.deltaTempC.toFixed(0)}°C loop delta — widen it and every flow below falls
+          </em>
+        </div>
+        <div>
+          <span>Per DLC rack</span>
+          <b>{num(Math.round(flows.perRackLitresPerMinute))} l/min</b>
+          <em>
+            {flows.perRackM3PerHour.toFixed(1)} m³/h · {flows.perRackHeatKw.toFixed(0)} kW of liquid
+            heat across {num(architecture.deployment.dlcRacks)} racks
+          </em>
+        </div>
+        <div>
+          <span>Per CDU</span>
+          <b>
+            {flows.cduDutyCount > 0 ? `${flows.perCduM3PerHour.toFixed(0)} m³/h` : 'set a duty'}
+          </b>
+          <em>
+            {flows.cduDutyCount > 0
+              ? `${flows.perCduLitresPerSecond.toFixed(1)} l/s through each of ${flows.cduDutyCount} duty units`
+              : 'Enter a CDU nominal duty above'}
+          </em>
+        </div>
+        <div>
+          <span>Whole TCS loop</span>
+          <b>{num(Math.round(flows.totalM3PerHour))} m³/h</b>
+          <em>
+            {num(Math.round(flows.totalLitresPerSecond))} l/s carrying{' '}
+            {(architecture.thermal.liquidHeatKw / 1000).toFixed(1)} MW
+          </em>
+        </div>
       </div>
 
       <div className="fcSummary">
@@ -173,13 +234,6 @@ export function HydraulicsRubric({ inputs, architecture, patch }: Props) {
           <span>Total pump head</span>
           <b>{h.totalHeadKpa.toFixed(0)} kPa</b>
           <em>{h.totalHeadMetres.toFixed(1)} m of water, the figure a pump curve reads</em>
-        </div>
-        <div>
-          <span>TCS flow</span>
-          <b>{num(Math.round(tcs.flowLitresPerSecond))} l/s</b>
-          <em>
-            {num(Math.round(tcs.flowM3PerHour))} m³/h at a {tcs.deltaTempC.toFixed(0)}°C loop delta
-          </em>
         </div>
         <div>
           <span>Pump draw</span>

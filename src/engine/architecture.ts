@@ -9,7 +9,7 @@ import {
 import { atSiteDesignCondition } from './climate';
 import { resolveDeployment } from './deployment';
 import { AIR_DESIGN } from './reference';
-import { resolvePressureDrop, sizeAirHandling, solveThermal } from './thermal';
+import { resolvePressureDrop, sizeAirHandling, solveFlows, solveThermal } from './thermal';
 import type { Architecture, TechnicalInputs } from './types';
 
 /** Refrigeration ton in kW. */
@@ -81,6 +81,16 @@ export function deriveArchitecture(
     coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
     installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
     thermal,
+    // One flow, expressed the four ways it gets specified: whole loop, per kW,
+    // per rack and per CDU. Redundancy buys standby units rather than changing
+    // what the duty units pass, so it moves the installed count and nothing else.
+    flows: solveFlows({
+      liquidHeatKw: thermal.liquidHeatKw,
+      flowLitresPerSecond: thermal.tcs.flowLitresPerSecond,
+      dlcRacks: deployment.dlcRacks,
+      cduCapacityKw: t.cduCapacityKw,
+      mechanicalRedundancyFactor: mechanical.factor,
+    }),
     deployment,
     airHandling: sizeAirHandling(
       deployment.airLoadKw,

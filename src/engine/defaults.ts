@@ -34,6 +34,12 @@ export function firstOfNextYear(): string {
  */
 export function pressureDefaults(
   band: PressureBand,
+  /**
+   * Nominal CDU duty. Zero is meaningful here in a way a zero pressure drop is
+   * not — it says no unit has been selected, and the rubric asks for one rather
+   * than inventing a count.
+   */
+  cduCapacityKw: number,
 ): Pick<
   ModelInputs['technical'],
   | 'rackPressureBand'
@@ -43,6 +49,7 @@ export function pressureDefaults(
   | 'tcsLoopPressureBand'
   | 'tcsLoopPressureDropKpa'
   | 'pumpEfficiencyPct'
+  | 'cduCapacityKw'
 > {
   return {
     rackPressureBand: band,
@@ -55,6 +62,7 @@ export function pressureDefaults(
     // together. A good variable-speed set on its curve; 55% is a fair derate for
     // one running off design.
     pumpEfficiencyPct: 65,
+    cduCapacityKw: Math.max(0, cduCapacityKw),
   };
 }
 
@@ -150,7 +158,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       coolingType: 'liquid-dlc',
       designDryBulbC: r.designDryBulbC,
       ...loopDefaults('liquid-dlc'),
-      ...pressureDefaults('typical'),
+      // Row-level CDUs run 300 to 700 kW; hall-level units reach 2.5 MW.
+      ...pressureDefaults('typical', 1300),
       itUtilisationPct: 80,
       phases: 4,
       phaseSpacingMonths: 9,
@@ -265,7 +274,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       // system can express — it would mean the pumps do no work — so the field
       // opens on a scaled typical and the entered figures sit behind `custom`,
       // waiting for a vendor curve.
-      ...pressureDefaults('typical'),
+      ...pressureDefaults('typical', 0),
       itUtilisationPct: 0,
       phases: 1,
       phaseSpacingMonths: 0,

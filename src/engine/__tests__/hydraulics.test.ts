@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deriveArchitecture } from '../architecture';
 import { defaultInputs } from '../defaults';
-import { resolvePressureDrop, solveHydraulics, typicalPressureDropKpa } from '../thermal';
+import { resolvePressureDrop, solveFlows, solveHydraulics, typicalPressureDropKpa } from '../thermal';
 import type { ModelInputs, PressureBand } from '../types';
 
 /**
@@ -188,5 +188,109 @@ describe('the loop reaches PUE', () => {
     // efficiency is wrong by an order of magnitude.
     const a = bands('typical');
     expect(a.thermal.hydraulics.pumpElectricalKw).toBeLessThan(a.thermal.liquidHeatKw * 0.05);
+  });
+});
+
+/**
+ * Flow, expressed the four ways a design review asks for it. They are one number
+ * in four costumes, so the tests that matter are the conversions closing and the
+ * whole thing tracking the loop delta.
+ */
+describe('flow requirements', () => {
+  it('converts between the four units without drift', () => {
+    const f = solveFlows({
+      liquidHeatKw: 1000,
+      flowLitresPerSecond: 24,
+      dlcRacks: 4,
+      cduCapacityKw: 500,
+      mechanicalRedundancyFactor: 1,
+    });
+    expect(f.totalM3PerHour).toBeCloseTo(24 * 3.6, 9);
+    expect(f.litresPerMinutePerKw).toBeCloseTo((24 * 60) / 1000, 9);
+    // Four racks share the flow and the heat equally.
+    expect(f.perRackLitresPerMinute).toBeCloseTo((24 / 4) * 60, 9);
+    expect(f.perRackHeatKw).toBeCloseTo(250, 9);
+    // 1000 kW over 500 kW units is two on duty, each passing half the flow.
+    expect(f.cduDutyCount).toBe(2);
+    expect(f.perCduLitresPerSecond).toBeCloseTo(12, 9);
+    expect(f.perCduM3PerHour).toBeCloseTo(12 * 3.6, 9);
+  });
+
+  it('lands on the rule of thumb a cold plate is quoted against', () => {
+    // Water carries about 1.4 l/min per kW at a 10 degC delta, and half that at
+    // 20 degC. If this drifts, the specific heat or the units are wrong.
+    const a = deriveArchitecture(
+      clone((i) => {
+        i.technical.tcsSupplyTempC = 32;
+        i.technical.tcsReturnTempC = 42;
+      }).technical,
+      0.4,
+    );
+    expect(a.flows.litresPerMinutePerKw).toBeGreaterThan(1.3);
+    expect(a.flows.litresPerMinutePerKw).toBeLessThan(1.5);
+
+    const wide = deriveArchitecture(
+      clone((i) => {
+        i.technical.tcsSupplyTempC = 32;
+        i.technical.tcsReturnTempC = 52;
+      }).technical,
+      0.4,
+    );
+    expect(wide.flows.litresPerMinutePerKw).toBeCloseTo(a.flows.litresPerMinutePerKw / 2, 6);
+  });
+
+  it('adds a standby unit for redundancy without changing the duty flow', () => {
+    const n = deriveArchitecture(
+      clone((i) => (i.technical.mechanicalRedundancy = 'N')).technical,
+      0.4,
+    );
+    const nPlus1 = deriveArchitecture(
+      clone((i) => (i.technical.mechanicalRedundancy = '2N')).technical,
+      0.4,
+    );
+    expect(nPlus1.flows.cduInstalledCount).toBeGreaterThan(n.flows.cduInstalledCount);
+    // The duty units still pass the same water; redundancy buys spares.
+    expect(nPlus1.flows.cduDutyCount).toBe(n.flows.cduDutyCount);
+    expect(nPlus1.flows.perCduM3PerHour).toBeCloseTo(n.flows.perCduM3PerHour, 9);
+  });
+
+  it('asks for a CDU duty rather than inventing a count', () => {
+    const f = solveFlows({
+      liquidHeatKw: 1000,
+      flowLitresPerSecond: 24,
+      dlcRacks: 4,
+      cduCapacityKw: 0,
+      mechanicalRedundancyFactor: 1.5,
+    });
+    expect(f.cduDutyCount).toBe(0);
+    expect(f.cduInstalledCount).toBe(0);
+    expect(f.perCduM3PerHour).toBe(0);
+    // Everything that does not depend on a CDU still resolves.
+    expect(f.perRackLitresPerMinute).toBeGreaterThan(0);
+  });
+
+  it('survives a hall with no racks and no heat', () => {
+    const f = solveFlows({
+      liquidHeatKw: 0,
+      flowLitresPerSecond: 0,
+      dlcRacks: 0,
+      cduCapacityKw: 1300,
+      mechanicalRedundancyFactor: 1,
+    });
+    for (const value of Object.values(f)) expect(Number.isFinite(value)).toBe(true);
+    expect(f.perRackHeatKw).toBe(0);
+    expect(f.litresPerMinutePerKw).toBe(0);
+  });
+
+  it('reconciles per-rack and per-CDU flow back to the loop', () => {
+    const a = deriveArchitecture(base.technical, 0.4);
+    expect(a.flows.perRackLitresPerMinute * a.deployment.dlcRacks).toBeCloseTo(
+      a.flows.totalLitresPerSecond * 60,
+      6,
+    );
+    expect(a.flows.perCduLitresPerSecond * a.flows.cduDutyCount).toBeCloseTo(
+      a.flows.totalLitresPerSecond,
+      6,
+    );
   });
 });

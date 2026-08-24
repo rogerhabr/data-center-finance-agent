@@ -154,8 +154,10 @@ describe('capacity and revenue', () => {
 
   it('recharges the contracted share of energy cost', () => {
     for (const p of results.periods) {
+      // Struck on the whole bill. `energyCost` is what the presentation charges
+      // to the P&L, which under a net basis is only the unrecovered share.
       expect(p.passThroughRevenue).toBeCloseTo(
-        p.energyCost * (base.commercial.powerPassThroughPct / 100),
+        p.energyCostGross * (base.commercial.powerPassThroughPct / 100),
         6,
       );
     }

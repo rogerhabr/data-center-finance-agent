@@ -82,6 +82,11 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...fallback.commercial,
     ...saved.commercial,
     leaseUpMode: saved.commercial?.leaseUpMode ?? ('absorption' as const),
+    // A model saved before the recharge had a basis was built gross, and its
+    // revenue and margin were read and quoted on that footing. Re-presenting it
+    // on open would move both without anyone asking — EBITDA would not budge,
+    // which is exactly what makes the change easy to miss.
+    energyRecharge: saved.commercial?.energyRecharge ?? ('gross' as const),
   };
   // Same reasoning for the spend curve: a model saved before the curve existed
   // was drawn down evenly, and inheriting the reference case's S-curve would move

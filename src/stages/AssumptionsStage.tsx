@@ -1,5 +1,11 @@
 import { AssumptionRow } from '../components/fields';
-import type { DiscountBasis, ModelInputs, ModelResults, PricingMode } from '../engine/types';
+import type {
+  DiscountBasis,
+  EnergyRechargeBasis,
+  ModelInputs,
+  ModelResults,
+  PricingMode,
+} from '../engine/types';
 import { usd } from '../format';
 import { adviceFor, type Advice } from '../engine/advice';
 import type { FieldEdit } from '../collab';
@@ -187,6 +193,38 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             edit={editOn('commercial', 'powerPassThroughPct')}
             onChange={(value) => patch('commercial', 'powerPassThroughPct', value)}
           />
+          {/* EBITDA is identical either way. What moves is the revenue base, and
+              the margin is struck against the revenue base — so this choice is
+              worth about twenty points of reported margin and no cash at all. */}
+          <div className="assumptionRow modeRow">
+            <span>
+              <b>Recharge shown as</b>
+              <small>Changes the revenue base, not the cash</small>
+            </span>
+            <select
+              value={k.energyRecharge}
+              aria-label="Recharge shown as"
+              onChange={(event) =>
+                patch('commercial', 'energyRecharge', event.target.value as EnergyRechargeBasis)
+              }
+            >
+              <option value="net">Net — a pass-through, off both sides</option>
+              <option value="gross">Gross — revenue and cost</option>
+            </select>
+            <em />
+          </div>
+          <div className="assumptionRow derivedRow">
+            <span>
+              <b>Stabilised margin</b>
+              <small>
+                {k.energyRecharge === 'net'
+                  ? 'On rent. Recovered energy is in neither revenue nor cost.'
+                  : 'On rent plus recharged energy, which earns nothing.'}
+              </small>
+            </span>
+            <b>{results.stabilisedEbitdaMarginPct.toFixed(1)}</b>
+            <em>%</em>
+          </div>
         </section>
 
         <section className="assumptionGroup">

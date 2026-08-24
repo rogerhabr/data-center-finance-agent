@@ -338,7 +338,9 @@ export function buildWorkbook(
     'Energy cost',
     'USD',
     (y) => `${yearCol(y)}${rowFacilityMwh}*1000*${yearCol(y)}${rowTariff}`,
-    (y) => P(y).energyCost,
+    // The whole bill. What lands in operating cost depends on the presentation,
+    // and that split is made on the OPEX sheet rather than here.
+    (y) => P(y).energyCostGross,
   );
   const rowRecharge = energy.series(
     'Power recharged to tenants',
@@ -346,11 +348,13 @@ export function buildWorkbook(
     (y) => `${yearCol(y)}${rowEnergyCost}*${pct(IN.powerPassThroughPct)}`,
     (y) => P(y).passThroughRevenue,
   );
-  energy.series(
+  const rowEnergyRetained = energy.series(
     'Energy cost retained by owner',
     'USD',
-    (y) => `${yearCol(y)}${rowEnergyCost}-${yearCol(y)}${rowRecharge}`,
-    (y) => P(y).energyCost - P(y).passThroughRevenue,
+    // Never below zero: billing above cost is a margin, not a negative cost, and
+    // it is picked up on the revenue side instead.
+    (y) => `MAX(0,${yearCol(y)}${rowEnergyCost}-${yearCol(y)}${rowRecharge})`,
+    (y) => P(y).energyCostRetained,
     { total: true },
   );
   energy.blank();
@@ -417,8 +421,13 @@ export function buildWorkbook(
   const rowRechargeRev = revenue.series(
     'Power recharge revenue',
     'USD',
-    (y) => `Energy!${yearCol(y)}${rowRecharge}`,
-    (y) => P(y).passThroughRevenue,
+    // Net shows only what the recharge earns above cost — usually nothing, since
+    // a pass-through is billed at cost. Gross shows the whole recharge.
+    (y) =>
+      `IF(${IN.energyRecharge}="Net",MAX(0,Energy!${yearCol(y)}${rowRecharge}-Energy!${yearCol(y)}${rowEnergyCost}),Energy!${yearCol(y)}${rowRecharge})`,
+    (y) => (inputs.commercial.energyRecharge === 'net'
+      ? Math.max(0, P(y).passThroughRevenue - P(y).energyCostGross)
+      : P(y).passThroughRevenue),
   );
   const rowRevenue = revenue.series(
     'Total revenue',
@@ -427,6 +436,32 @@ export function buildWorkbook(
       `${yearCol(y)}${rowColo}+${yearCol(y)}${rowNrc}+${yearCol(y)}${rowReservation}+${yearCol(y)}${rowRechargeRev}`,
     (y) => P(y).revenue,
     { total: true },
+  );
+  // Two bases the rest of the model needs, both independent of the presentation.
+  // Overhead and sustaining capex ride the revenue actually earned — nobody runs
+  // an admin function in proportion to the tenant's electricity bill — while
+  // receivables ride what is invoiced, and a recharge is invoiced either way.
+  const rowEarnedRevenue = revenue.series(
+    'Revenue excluding energy recovery',
+    'USD',
+    (y) =>
+      `${yearCol(y)}${rowRevenue}-IF(${IN.energyRecharge}="Net",0,MIN(Energy!${yearCol(y)}${rowRecharge},Energy!${yearCol(y)}${rowEnergyCost}))`,
+    (y) =>
+      P(y).coloRevenue +
+      P(y).nonRecurringRevenue +
+      P(y).reservationRevenue +
+      Math.max(0, P(y).passThroughRevenue - P(y).energyCostGross),
+  );
+  const rowBilledRevenue = revenue.series(
+    'Total invoiced, including energy',
+    'USD',
+    (y) =>
+      `${yearCol(y)}${rowEarnedRevenue}+MIN(Energy!${yearCol(y)}${rowRecharge},Energy!${yearCol(y)}${rowEnergyCost})`,
+    (y) =>
+      P(y).coloRevenue +
+      P(y).nonRecurringRevenue +
+      P(y).reservationRevenue +
+      P(y).passThroughRevenue,
   );
 
   // -------------------------------------------------------------------- CAPEX
@@ -610,7 +645,16 @@ export function buildWorkbook(
     'Energy from the Energy sheet; maintenance and insurance scale on deployed capex.',
   );
   opexSheet.section('OPERATING COST');
-  const rowOpEnergy = opexSheet.series('Energy', 'USD', (y) => `Energy!${yearCol(y)}${rowEnergyCost}`, (y) => P(y).energyCost);
+  // Net charges only the share the recharge does not recover; gross charges the
+  // whole bill and carries the recovery on the revenue side. Both leave EBITDA
+  // identical, which is the point.
+  const rowOpEnergy = opexSheet.series(
+    'Energy',
+    'USD',
+    (y) =>
+      `IF(${IN.energyRecharge}="Net",Energy!${yearCol(y)}${rowEnergyRetained},Energy!${yearCol(y)}${rowEnergyCost})`,
+    (y) => P(y).energyCost,
+  );
   const rowOpFixed = opexSheet.series(
     'Staff, security and soft services',
     'USD',
@@ -641,7 +685,7 @@ export function buildWorkbook(
   const rowOpSga = opexSheet.series(
     'Corporate overhead recharge',
     'USD',
-    (y) => `Revenue!${yearCol(y)}${rowRevenue}*${pct(IN.sgaPctOfRevenue)}`,
+    (y) => `Revenue!${yearCol(y)}${rowEarnedRevenue}*${pct(IN.sgaPctOfRevenue)}`,
     (y) => P(y).sga,
   );
   const rowOpTotal = opexSheet.series(
@@ -831,16 +875,20 @@ export function buildWorkbook(
   const rowSustaining = cash.series(
     'Sustaining capex',
     'USD',
-    (y) => `${yearCol(y)}${rowCfRevenue}*${pct(IN.sustainingCapexPctOfRevenue)}`,
+    // Earned revenue, not the invoiced total: reinvestment in the asset does not
+    // scale with electricity passed on to the tenant.
+    (y) => `Revenue!${yearCol(y)}${rowEarnedRevenue}*${pct(IN.sustainingCapexPctOfRevenue)}`,
     (y) => P(y).sustainingCapex,
   );
   const rowNwc = cash.series(
     'Increase in working capital',
     'USD',
+    // Receivables sit against what is invoiced, which includes the recharge
+    // whether or not the recharge is presented as revenue.
     (y) =>
       y === 1
-        ? `${yearCol(y)}${rowCfRevenue}*${pct(IN.workingCapitalPctOfRevenue)}`
-        : `(${yearCol(y)}${rowCfRevenue}-${yearCol(y - 1)}${rowCfRevenue})*${pct(IN.workingCapitalPctOfRevenue)}`,
+        ? `Revenue!${yearCol(y)}${rowBilledRevenue}*${pct(IN.workingCapitalPctOfRevenue)}`
+        : `(Revenue!${yearCol(y)}${rowBilledRevenue}-Revenue!${yearCol(y - 1)}${rowBilledRevenue})*${pct(IN.workingCapitalPctOfRevenue)}`,
     (y) => P(y).workingCapitalOutflow,
   );
   const rowCfads = cash.series(
@@ -1650,6 +1698,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: 'text',
       fmt: FMT.text,
       note: 'Type WACC in this cell to value off the capital structure, anything else to use the entered rate.',
+    },
+    {
+      row: 91,
+      label: 'Recharged energy shown as',
+      value: k.energyRecharge === 'net' ? 'Net' : 'Gross',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Net keeps recovered energy out of both revenue and cost. Gross books the recharge as revenue and the whole bill as cost. EBITDA is the same either way.',
     },
     {
       row: 90,

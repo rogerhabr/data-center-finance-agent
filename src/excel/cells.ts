@@ -79,6 +79,7 @@ export const IN = {
   discountRateBasis: 'Inputs!$B$88',
   discountRateUsedPct: 'Inputs!$B$89',
   dsraMonthsOfDebtService: 'Inputs!$B$90',
+  energyRecharge: 'Inputs!$B$91',
   exitYear: 'Inputs!$B$62',
   exitEbitdaMultiple: 'Inputs!$B$63',
   exitTaxRatePct: 'Inputs!$B$64',

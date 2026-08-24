@@ -149,6 +149,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       leaseTermYears: 0,
       churnPct: 2,
       powerPassThroughPct: 85,
+      energyRecharge: 'net',
     },
     energy: {
       tariffUsdPerKwh: r.tariffUsdPerKwh,
@@ -257,6 +258,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       leaseTermYears: 0,
       churnPct: 0,
       powerPassThroughPct: 0,
+      energyRecharge: 'net',
     },
     energy: {
       tariffUsdPerKwh: 0,

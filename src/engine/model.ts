@@ -300,6 +300,19 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
 
     const energyCost = energyMwh * 1000 * e.tariffUsdPerKwh * escTariff;
     const passThroughRevenue = energyCost * (k.powerPassThroughPct / 100);
+    // What the recharge actually recovers, and what it earns above cost. The two
+    // are separated because they are different things: recovery is not income,
+    // and anything billed above cost is.
+    const energyCostRecovered = Math.min(passThroughRevenue, energyCost);
+    const rechargeMargin = passThroughRevenue - energyCostRecovered;
+    // Agency or principal. Netting removes the recovered energy from both sides
+    // — the landlord is collecting the utility's charge and handing it on, not
+    // selling power — so only the unrecovered share is borne and only a genuine
+    // markup is income. EBITDA is the same number either way; the revenue base
+    // is not, and the margin is struck against the revenue base.
+    const netBasis = k.energyRecharge === 'net';
+    const energyRevenue = netBasis ? rechargeMargin : passThroughRevenue;
+    const energyInOpex = netBasis ? energyCost - energyCostRecovered : energyCost;
     // Recognised once, in the year the last phase reaches commercial operation.
     const nonRecurringRevenue = year === codYear ? Math.max(0, k.nonRecurringRevenueUsd) : 0;
     // Capacity held but not yet occupied still earns. Runs from year one until
@@ -307,7 +320,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const reservationRevenue =
       year < codYear ? Math.max(0, k.reservationRevenueUsdPerYear) : 0;
     const revenue =
-      coloRevenue + nonRecurringRevenue + reservationRevenue + passThroughRevenue;
+      coloRevenue + nonRecurringRevenue + reservationRevenue + energyRevenue;
 
     const fixedOpex = o.fixedOpexUsdPerMwYear * onlineMw * escOpex;
     // Charged on plant, not on the whole funded cost. Land, interest during
@@ -320,9 +333,15 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const water = e.waterUsdPerMwYear * onlineMw * escOpex;
     // tonnes CO2e = MWh x kg/kWh (1000 kWh/MWh cancels 1000 kg/tonne)
     const carbonCost = energyMwh * e.gridIntensityKgPerKwh * e.carbonPriceUsdPerTon;
-    const sga = revenue * (o.sgaPctOfRevenue / 100);
+    // Overhead is charged on earned revenue, never on cost recovery. Nobody runs
+    // a sales and admin function in proportion to the tenant's electricity bill,
+    // and striking it on the gross figure both overstated the cost and made the
+    // whole P&L move with a presentation choice.
+    const sgaBase =
+      coloRevenue + nonRecurringRevenue + reservationRevenue + rechargeMargin;
+    const sga = sgaBase * (o.sgaPctOfRevenue / 100);
     const opexTotal =
-      energyCost + fixedOpex + maintenance + insurance + water + carbonCost + sga;
+      energyInOpex + fixedOpex + maintenance + insurance + water + carbonCost + sga;
     const ebitda = revenue - opexTotal;
 
     const depreciation =
@@ -375,11 +394,18 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     }
     const tax = taxable * (f.taxRatePct / 100);
 
-    const workingCapital = revenue * (k.workingCapitalPctOfRevenue / 100);
+    // Receivables track what is invoiced, and a recharge is invoiced whether or
+    // not it is presented as revenue — so this one reads the billed figure, not
+    // the earned one. Both are independent of the presentation.
+    const billedRevenue =
+      coloRevenue + nonRecurringRevenue + reservationRevenue + passThroughRevenue;
+    const workingCapital = billedRevenue * (k.workingCapitalPctOfRevenue / 100);
     const workingCapitalOutflow = workingCapital - previousWorkingCapital;
     previousWorkingCapital = workingCapital;
 
-    const sustainingCapex = revenue * (o.sustainingCapexPctOfRevenue / 100);
+    // Reinvestment in the asset scales with the business actually run, not with
+    // the electricity passed on, so it takes the earned base like overhead does.
+    const sustainingCapex = sgaBase * (o.sustainingCapexPctOfRevenue / 100);
     const cfads = ebitda - tax - sustainingCapex - workingCapitalOutflow;
     const dscr = debtService > 0 ? cfads / debtService : null;
 
@@ -402,7 +428,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       reservationRevenue,
       passThroughRevenue,
       revenue,
-      energyCost,
+      energyCost: energyInOpex,
+      energyCostGross: energyCost,
+      energyCostRetained: energyCost - energyCostRecovered,
       fixedOpex,
       maintenance,
       insurance,
@@ -450,9 +478,11 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const onlineW = allocate(1, mOnline);
     const revenueW = allocate(1, mColo);
 
-    const aEnergyCost = allocate(energyCost, energyW);
+    // Both sides on the presented basis, so the monthly series reconciles to the
+    // annual revenue and opex it was built from.
+    const aEnergyCost = allocate(energyInOpex, energyW);
     const aCarbon = allocate(carbonCost, energyW);
-    const aPassThrough = allocate(passThroughRevenue, energyW);
+    const aPassThrough = allocate(energyRevenue, energyW);
     const aFixed = allocate(fixedOpex, onlineW);
     const aWater = allocate(water, onlineW);
     const aSga = allocate(sga, revenueW);
@@ -589,8 +619,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       .slice(0, upto)
       .reduce((acc, p, i) => acc + amount(p) / Math.pow(1 + discount, i + 1), 0);
 
+  // Cost the project actually bears. Swapping whatever energy the presentation
+  // put in opex for the share the recharge does not recover makes this identical
+  // under both bases — a levelised cost that moved with a presentation choice
+  // would not be describing the asset.
   const cashCost = (p: PeriodResult) =>
-    p.capex + p.opexTotal - p.passThroughRevenue + p.sustainingCapex;
+    p.capex + p.opexTotal - p.energyCost + p.energyCostRetained + p.sustainingCapex;
 
   // Billed, not delivered. Conceded months are real delivery but earn nothing,
   // so loading them into the denominator would understate the rate the paid
@@ -732,9 +766,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     leaseExpiryYear: leaseExpiry,
     levelisedCostUsdPerKwMonth: npvKwMonths > 0 ? npvCost / npvKwMonths : 0,
     levelisedRevenueUsdPerKwMonth: npvKwMonths > 0 ? npvColoRevenue / npvKwMonths : 0,
+    // The delivered cost of a kWh, which is a physical fact about the site and
+    // has nothing to do with who ends up paying for it. Reads the gross bill so
+    // it does not collapse to zero the moment the recharge is shown net.
     blendedEnergyCostUsdPerKwh:
       stabilisedPeriod && stabilisedPeriod.energyMwh > 0
-        ? stabilisedPeriod.energyCost / (stabilisedPeriod.energyMwh * 1000)
+        ? stabilisedPeriod.energyCostGross / (stabilisedPeriod.energyMwh * 1000)
         : 0,
   };
 }

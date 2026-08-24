@@ -348,13 +348,22 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         : `${(spreadPct * 100).toFixed(1)}% levelised spread over the full horizon, before any exit. Below 5% the return is carried by the terminal value rather than by the lease.`,
   });
 
+  // The plausible band depends entirely on what is in the revenue base, so the
+  // basis has to be read before the number is judged. Grossing a cost-recovery
+  // recharge into revenue moves the same case down by roughly twenty points, and
+  // banding both presentations against one range would fail whichever it was not
+  // written for.
   const margin = results.stabilisedEbitdaMarginPct;
+  const netBasis = k.energyRecharge === 'net';
+  const band = netBasis ? { low: 60, high: 92 } : { low: 35, high: 75 };
   checks.push({
     id: 'ebitda-margin',
     label: 'Stabilised EBITDA margin plausible',
-    status: margin < 35 || margin > 75 ? 'warn' : 'pass',
+    status: margin < band.low || margin > band.high ? 'warn' : 'pass',
     value: `${margin.toFixed(1)}%`,
-    detail: `Wholesale colocation stabilises at 45–65% with ${k.powerPassThroughPct}% power recharged. Outside 35–75% implies a pricing or opex error.`,
+    detail: netBasis
+      ? `Rent-based revenue with ${k.powerPassThroughPct}% of energy recharged and shown net, so the margin is struck on rent. Wholesale colocation runs 70–85% on this basis; outside ${band.low}–${band.high}% implies a pricing or opex error.`
+      : `Revenue includes ${k.powerPassThroughPct}% of energy recharged at cost, which earns nothing and dilutes the margin. Wholesale colocation stabilises at 45–65% on this basis; outside ${band.low}–${band.high}% implies a pricing or opex error.`,
   });
 
   const codYear = Math.ceil(results.architecture.finalCodMonth / 12);

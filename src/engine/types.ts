@@ -68,6 +68,9 @@ export type CapexCurve = 'even' | 'sCurve';
  */
 export type DiscountBasis = 'wacc' | 'entered';
 
+/** Whether recharged energy is shown as agency (net) or as principal (gross). */
+export type EnergyRechargeBasis = 'net' | 'gross';
+
 export interface TechnicalInputs {
   projectName: string;
   region: RegionKey;
@@ -240,6 +243,22 @@ export interface CommercialInputs {
   churnPct: number;
   /** Share of energy cost recharged to tenants, %. */
   powerPassThroughPct: number;
+  /**
+   * How the recharged energy is presented.
+   *
+   * `net` treats the recharge as agency: the landlord collects the utility's
+   * charge and hands it on, so the recovered part appears in neither revenue nor
+   * operating cost and only the unrecovered share is borne. `gross` books the
+   * full recharge as revenue and the full energy bill as cost, which is the
+   * principal treatment.
+   *
+   * EBITDA is identical either way — it is a presentation choice, not an
+   * economic one. What moves is the revenue base, and therefore the margin: a
+   * recharge rebilled at cost is a quarter of a typical top line earning
+   * nothing, and grossing it up drags the reported margin down by around twenty
+   * points against a peer who nets it.
+   */
+  energyRecharge: EnergyRechargeBasis;
 }
 
 export interface EnergyInputs {
@@ -401,9 +420,22 @@ export interface PeriodResult {
   coloRevenue: number;
   nonRecurringRevenue: number;
   reservationRevenue: number;
+  /** Energy billed on to tenants, whether or not it is shown in revenue. */
   passThroughRevenue: number;
   revenue: number;
+  /**
+   * Energy charged to the P&L, and the figure inside `opexTotal`. Under a net
+   * basis this is only the unrecovered share; under gross it is the whole bill.
+   */
   energyCost: number;
+  /** The whole energy bill for the period, whatever the presentation. */
+  energyCostGross: number;
+  /**
+   * The share of the energy bill the recharge does not recover, so the part the
+   * project genuinely bears. Basis-independent, which is what makes it safe for
+   * the levelised cost to read.
+   */
+  energyCostRetained: number;
   fixedOpex: number;
   maintenance: number;
   insurance: number;

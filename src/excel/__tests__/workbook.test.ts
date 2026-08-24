@@ -249,7 +249,11 @@ describe('cached values tie to the engine', () => {
     ['Revenue', 'Total contracted capacity', (y) => results.periods[y - 1].contractedMw],
     ['Revenue', 'Total revenue', (y) => results.periods[y - 1].revenue],
     ['Energy', 'Facility energy consumed', (y) => results.periods[y - 1].energyMwh],
-    ['Energy', 'Energy cost', (y) => results.periods[y - 1].energyCost],
+    // The Energy sheet carries the whole bill; the split between what is charged
+    // to opex and what the recharge recovers is made on the OPEX sheet.
+    ['Energy', 'Energy cost', (y) => results.periods[y - 1].energyCostGross],
+    ['Energy', 'Energy cost retained by owner', (y) => results.periods[y - 1].energyCostRetained],
+    ['OPEX', 'Energy', (y) => results.periods[y - 1].energyCost],
     ['OPEX', 'Total operating cost', (y) => results.periods[y - 1].opexTotal],
     ['CAPEX', 'Total capex drawn', (y) => results.periods[y - 1].capex],
     ['Debt', 'Closing balance', (y) => results.periods[y - 1].debtBalance],
@@ -671,6 +675,52 @@ describe('debt service reserve block', () => {
           2,
         );
       }
+    }
+  });
+});
+
+/**
+ * Net versus gross recharge, live in the sheet. The basis is a text cell, so a
+ * reader can switch it and watch the margin move without the cash moving.
+ */
+describe('energy recharge presentation', () => {
+  it('carries the basis as a switchable text cell', () => {
+    expect(cell('Inputs', 'B91').value).toBe('Net');
+  });
+
+  it('charges only the unrecovered share to opex on a net basis', () => {
+    const formula = formulaOf('OPEX', `C${rowOf('OPEX', 'Energy')}`);
+    expect(formula).toContain('Inputs!$B$91="Net"');
+    expect(formula).toContain('Energy!');
+    for (let y = 1; y <= results.periods.length; y += 1) {
+      expect(cachedNumber('OPEX', `${yearCol(y)}${rowOf('OPEX', 'Energy')}`)).toBeCloseTo(
+        results.periods[y - 1].energyCost,
+        2,
+      );
+    }
+  });
+
+  it('keeps overhead and sustaining capex off the recovered energy', () => {
+    const earned = rowOf('Revenue', 'Revenue excluding energy recovery');
+    expect(formulaOf('OPEX', `C${rowOf('OPEX', 'Corporate overhead recharge')}`)).toContain(
+      `Revenue!C${earned}`,
+    );
+    expect(formulaOf('Cashflow', `C${rowOf('Cashflow', 'Sustaining capex')}`)).toContain(
+      `Revenue!C${earned}`,
+    );
+  });
+
+  it('keeps working capital on what is invoiced, recharge included', () => {
+    const billed = rowOf('Revenue', 'Total invoiced, including energy');
+    expect(
+      formulaOf('Cashflow', `C${rowOf('Cashflow', 'Increase in working capital')}`),
+    ).toContain(`Revenue!C${billed}`);
+    for (let y = 1; y <= results.periods.length; y += 1) {
+      const p = results.periods[y - 1];
+      expect(cachedNumber('Revenue', `${yearCol(y)}${billed}`)).toBeCloseTo(
+        p.coloRevenue + p.nonRecurringRevenue + p.reservationRevenue + p.passThroughRevenue,
+        2,
+      );
     }
   });
 });

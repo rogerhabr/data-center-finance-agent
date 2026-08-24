@@ -92,13 +92,21 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...migrated,
     capexCurve: saved.technical?.capexCurve ?? ('even' as const),
   };
+  // And the discount basis. A model saved before the WACC existed was valued at
+  // the rate its author typed, and silently re-striking its NPV on a derived
+  // rate would move the headline number without anyone asking for it.
+  const finance = {
+    ...fallback.finance,
+    ...saved.finance,
+    discountRateBasis: saved.finance?.discountRateBasis ?? ('entered' as const),
+  };
   return withDerivedLoad({
     technical,
     cost: { ...fallback.cost, ...saved.cost },
     commercial,
     energy: { ...fallback.energy, ...saved.energy },
     opex: { ...fallback.opex, ...saved.opex },
-    finance: { ...fallback.finance, ...saved.finance },
+    finance,
   });
 }
 

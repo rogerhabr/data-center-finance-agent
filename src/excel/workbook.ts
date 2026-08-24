@@ -1060,7 +1060,7 @@ export function buildWorkbook(
   returns.scalar(
     'Project NPV at the discount rate',
     'USD',
-    `NPV(${pct(IN.discountRatePct)},${projRange})`,
+    `NPV(${pct(IN.discountRateUsedPct)},${projRange})`,
     results.projectNpv,
     { bold: true },
   );
@@ -1240,7 +1240,8 @@ function cumulativeEquity(results: ModelResults, exitYear: number, year: number)
 interface InputRowSpec {
   row: number;
   label: string;
-  value: string | number;
+  /** A formula when the input is derived from other inputs, as the WACC is. */
+  value: string | number | { formula: string; result: number };
   unit: string;
   note?: string;
   fmt?: string;
@@ -1546,6 +1547,50 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: '%',
       fmt: FMT.pct1,
       note: 'Charged on the terminal value before debt is repaid out of it.',
+    },
+    // Cost of capital. The WACC and the rate in use are formulas, not values, so
+    // changing gearing on this sheet moves the discount rate and the NPV the way
+    // it moves them in reality. A hard-coded rate left the NPV completely still
+    // while the capital structure changed underneath it.
+    {
+      row: 86,
+      label: 'Cost of equity',
+      value: f.costOfEquityPct,
+      unit: '%',
+      fmt: FMT.pct2,
+      note: 'The only term of the WACC not already an input in its own right.',
+    },
+    {
+      row: 87,
+      label: 'WACC',
+      value: {
+        formula:
+          `${pct(IN.gearingPct)}*${IN.interestRatePct}*(1-${pct(IN.taxRatePct)})` +
+          `+(1-${pct(IN.gearingPct)})*${IN.costOfEquityPct}`,
+        result: results.waccPct,
+      },
+      unit: '%',
+      fmt: FMT.pct2,
+      note: 'Gearing x after-tax cost of debt, plus equity x cost of equity.',
+    },
+    {
+      row: 88,
+      label: 'Discount rate basis',
+      value: f.discountRateBasis === 'wacc' ? 'WACC' : 'Entered',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Type WACC in this cell to value off the capital structure, anything else to use the entered rate.',
+    },
+    {
+      row: 89,
+      label: 'Discount rate used',
+      value: {
+        formula: `IF(${IN.discountRateBasis}="WACC",${IN.waccPct},${IN.discountRatePct})`,
+        result: results.discountRatePctUsed,
+      },
+      unit: '%',
+      fmt: FMT.pct2,
+      note: 'What the NPV and both levelised measures are struck at.',
     },
   ];
 

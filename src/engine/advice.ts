@@ -313,7 +313,17 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 15, basis: 'conventional life for M&E and fit-out',
     });
   }
-  if (f.discountRatePct <= 0) {
+  // On a WACC basis the cost of equity is the only term the model cannot see for
+  // itself, so a zero there collapses the whole rate to the debt leg — a 10%
+  // case would discount at 4%, and every NPV in the workbook would be wrong.
+  if (f.discountRateBasis === 'wacc' && f.costOfEquityPct <= 0) {
+    add({
+      section: 'finance', key: 'costOfEquityPct', label: 'Cost of equity', level: 'stop',
+      message: 'The WACC is built from this, so at zero the discount rate collapses to the after-tax cost of debt and every NPV is overstated.',
+      recommended: 15, basis: 'typical equity requirement on a contracted asset',
+    });
+  }
+  if (f.discountRateBasis === 'entered' && f.discountRatePct <= 0) {
     add({
       section: 'finance', key: 'discountRatePct', label: 'Discount rate', level: 'check',
       message: 'A zero discount rate makes NPV a plain sum of undiscounted cash, which is not a valuation.',

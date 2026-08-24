@@ -7,6 +7,7 @@ import {
   npv,
   paybackYears,
   straightLineCharge,
+  weightedAverageCostOfCapital,
   xirr,
 } from './finance';
 import { priceForYieldOnCost, yieldOnCostPct } from './pricing';
@@ -529,7 +530,20 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     .map((p) => p.dscr)
     .filter((d): d is number => d !== null && Number.isFinite(d));
 
-  const discount = f.discountRatePct / 100;
+  // The cost of the case's own capital structure. Always computed, so the
+  // entered rate can be read against it even when the entered rate is in use.
+  const waccPct = weightedAverageCostOfCapital(
+    f.gearingPct,
+    f.interestRatePct,
+    f.taxRatePct,
+    f.costOfEquityPct,
+  );
+  // NPV and both levelised measures run on unlevered cash, which is properly
+  // discounted at a WACC. Deriving it means a change in gearing moves the
+  // discount rate the way it moves the cost of capital in reality — sweeping
+  // gearing on the sensitivity grid used to leave the NPV completely still.
+  const discountRatePctUsed = f.discountRateBasis === 'wacc' ? waccPct : f.discountRatePct;
+  const discount = discountRatePctUsed / 100;
 
   /**
    * Levelised cost of capacity: every cost the project bears, over every
@@ -608,6 +622,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     capex,
     periods,
     monthly: monthlyOut,
+    waccPct,
+    discountRatePctUsed,
     equityReturnTiming: timing(
       equityIrrPct === null ? null : equityIrrPct * 100,
       monthlyOut.map((f) => f.equityCashFlow),

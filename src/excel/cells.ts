@@ -72,6 +72,12 @@ export const IN = {
   shellDepreciationYears: 'Inputs!$B$59',
   meDepreciationYears: 'Inputs!$B$60',
   discountRatePct: 'Inputs!$B$61',
+  // Appended at the end, like the loop block, so adding the cost of capital
+  // renumbered nothing above it.
+  costOfEquityPct: 'Inputs!$B$86',
+  waccPct: 'Inputs!$B$87',
+  discountRateBasis: 'Inputs!$B$88',
+  discountRateUsedPct: 'Inputs!$B$89',
   exitYear: 'Inputs!$B$62',
   exitEbitdaMultiple: 'Inputs!$B$63',
   exitTaxRatePct: 'Inputs!$B$64',

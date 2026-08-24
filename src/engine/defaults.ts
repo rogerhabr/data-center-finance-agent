@@ -177,6 +177,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       taxRatePct: r.taxRatePct,
       shellDepreciationYears: 40,
       meDepreciationYears: 15,
+      discountRateBasis: 'wacc',
+      costOfEquityPct: 15,
       discountRatePct: 9.5,
       exitYear: 10,
       exitEbitdaMultiple: 18,
@@ -288,6 +290,8 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       // conventional lives is safer than leaving a hole that looks answered.
       shellDepreciationYears: 40,
       meDepreciationYears: 15,
+      discountRateBasis: 'wacc',
+      costOfEquityPct: 0,
       discountRatePct: 0,
       exitYear: 0,
       exitEbitdaMultiple: 0,

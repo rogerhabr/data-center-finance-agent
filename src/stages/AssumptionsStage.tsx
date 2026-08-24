@@ -1,5 +1,5 @@
 import { AssumptionRow } from '../components/fields';
-import type { ModelInputs, ModelResults, PricingMode } from '../engine/types';
+import type { DiscountBasis, ModelInputs, ModelResults, PricingMode } from '../engine/types';
 import { usd } from '../format';
 import { adviceFor, type Advice } from '../engine/advice';
 import type { FieldEdit } from '../collab';
@@ -20,6 +20,8 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
   // `results` is built from the resolved inputs, so in yield mode this is the
   // rate the model actually charged rather than whatever is sitting in state.
   const impliedPrice = results.effectivePriceUsdPerKwMonth;
+  // Shown beside the WACC so the two legs of it are legible rather than implied.
+  const afterTaxDebt = f.interestRatePct * (1 - f.taxRatePct / 100);
 
   return (
     <>
@@ -396,16 +398,74 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             edit={editOn('finance', 'meDepreciationYears')}
             onChange={(value) => patch('finance', 'meDepreciationYears', value)}
           />
-          <AssumptionRow
-            label="Discount rate"
-            hint="For NPV"
-            value={f.discountRatePct}
-            unit="%"
-            step={0.25}
-            advice={adviceFor(advice, 'finance', 'discountRatePct')}
-            edit={editOn('finance', 'discountRatePct')}
-            onChange={(value) => patch('finance', 'discountRatePct', value)}
-          />
+          {/* NPV and both levelised measures run on unlevered cash, so the rate
+              that belongs against them is a WACC. Deriving it is the default;
+              entering one is for a committee hurdle, which is a policy choice
+              rather than an arithmetic one. */}
+          <div className="assumptionRow modeRow">
+            <span>
+              <b>Discount rate basis</b>
+              <small>What values the unlevered cash flow</small>
+            </span>
+            <select
+              value={f.discountRateBasis}
+              aria-label="Discount rate basis"
+              onChange={(event) =>
+                patch('finance', 'discountRateBasis', event.target.value as DiscountBasis)
+              }
+            >
+              <option value="wacc">Derive from the capital structure</option>
+              <option value="entered">Set the rate</option>
+            </select>
+            <em />
+          </div>
+          {f.discountRateBasis === 'wacc' ? (
+            <>
+              <AssumptionRow
+                label="Cost of equity"
+                hint="Equity's required return"
+                value={f.costOfEquityPct}
+                unit="%"
+                step={0.25}
+                advice={adviceFor(advice, 'finance', 'costOfEquityPct')}
+                edit={editOn('finance', 'costOfEquityPct')}
+                onChange={(value) => patch('finance', 'costOfEquityPct', value)}
+              />
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>WACC</b>
+                  <small>
+                    {`${f.gearingPct}% debt at ${afterTaxDebt.toFixed(2)}% after tax · ${(
+                      100 - f.gearingPct
+                    ).toFixed(0)}% equity at ${f.costOfEquityPct}%`}
+                  </small>
+                </span>
+                <b>{results.waccPct > 0 ? results.waccPct.toFixed(2) : 'not yet'}</b>
+                <em>%</em>
+              </div>
+            </>
+          ) : (
+            <>
+              <AssumptionRow
+                label="Discount rate"
+                hint="For NPV"
+                value={f.discountRatePct}
+                unit="%"
+                step={0.25}
+                advice={adviceFor(advice, 'finance', 'discountRatePct')}
+                edit={editOn('finance', 'discountRatePct')}
+                onChange={(value) => patch('finance', 'discountRatePct', value)}
+              />
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>This structure costs</b>
+                  <small>What a WACC would be, for comparison</small>
+                </span>
+                <b>{results.waccPct > 0 ? results.waccPct.toFixed(2) : 'n/a'}</b>
+                <em>%</em>
+              </div>
+            </>
+          )}
           <AssumptionRow
             label="Exit year"
             hint="0 = hold to horizon"

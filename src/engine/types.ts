@@ -61,6 +61,13 @@ export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion';
 /** Shape of the construction drawdown across the build months. */
 export type CapexCurve = 'even' | 'sCurve';
 
+/**
+ * Where the discount rate comes from. `wacc` derives it from the capital
+ * structure the case is already carrying; `entered` takes the number typed in,
+ * which is what a committee-set hurdle is.
+ */
+export type DiscountBasis = 'wacc' | 'entered';
+
 export interface TechnicalInputs {
   projectName: string;
   region: RegionKey;
@@ -285,7 +292,18 @@ export interface FinanceInputs {
   shellDepreciationYears: number;
   /** Straight-line life for M&E and fit-out, years. */
   meDepreciationYears: number;
-  /** Discount rate used for project NPV, %. */
+  /**
+   * Which rate discounts the project cash flow. The NPV and both levelised
+   * measures run on unlevered cash, and unlevered cash is properly discounted at
+   * a WACC — so this defaults to deriving it rather than asking for it.
+   */
+  discountRateBasis: DiscountBasis;
+  /**
+   * Cost of equity, %. The only term of the WACC the model cannot already see:
+   * gearing, the cost of debt and the tax rate are all inputs in their own right.
+   */
+  costOfEquityPct: number;
+  /** Discount rate used when the basis is `entered`, %. */
   discountRatePct: number;
   /** Year in which the asset is assumed sold. 0 disables the exit. */
   exitYear: number;
@@ -448,6 +466,14 @@ export interface ModelResults {
   periods: PeriodResult[];
   /** Dated monthly cash, financial close to the exit. */
   monthly: MonthlyFlow[];
+  /**
+   * Weighted average cost of capital implied by the case's own capital
+   * structure. Always published, whichever basis is in use, so the entered rate
+   * can be read against what the structure actually costs.
+   */
+  waccPct: number;
+  /** The rate the NPV and the levelised measures were actually struck at, %. */
+  discountRatePctUsed: number;
   /** Equity return on all three timing conventions, with the terminal value. */
   equityReturnTiming: ReturnTiming;
   /** Project return on all three timing conventions, with the terminal value. */

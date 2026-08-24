@@ -369,10 +369,15 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       : 'Amortisation runs past the horizon; the terminal balance is not fully tested.',
   });
 
-  const irrHurdle = f.discountRatePct;
+  // Read the rate the engine actually discounted at, not the entered field: on a
+  // WACC basis the entered field is ignored and testing against it would compare
+  // the return to a number nothing in the model used.
+  const irrHurdle = results.discountRatePctUsed;
+  const onWacc = f.discountRateBasis === 'wacc';
+  const basis = onWacc ? 'WACC' : 'entered discount rate';
   checks.push({
     id: 'irr-vs-hurdle',
-    label: 'Project IRR above discount rate',
+    label: `Project IRR above the ${basis}`,
     status:
       results.projectIrrWithTvPct === null
         ? 'fail'
@@ -385,6 +390,24 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         ? 'No IRR exists in a real range — the project never returns its capital.'
         : `NPV at ${irrHurdle.toFixed(1)}%: ${money(results.projectNpv)}. Without the terminal value the same case returns ${pct(results.projectIrrNoTvPct)}.`,
   });
+
+  // An entered rate far from the cost of the capital structure is not wrong — a
+  // committee hurdle sits above the WACC on purpose — but a wide gap is usually
+  // a rate nobody revisited after the gearing changed, and it moves the NPV and
+  // both levelised measures without touching a single cash flow.
+  if (!onWacc && f.gearingPct > 0 && f.costOfEquityPct > 0) {
+    const gap = f.discountRatePct - results.waccPct;
+    checks.push({
+      id: 'discount-vs-wacc',
+      label: 'Entered discount rate against the WACC',
+      status: Math.abs(gap) <= 3 ? 'pass' : 'warn',
+      value: `${f.discountRatePct.toFixed(1)}% vs ${results.waccPct.toFixed(1)}% WACC`,
+      detail:
+        Math.abs(gap) <= 3
+          ? 'The entered rate sits within three points of what this capital structure costs.'
+          : `The entered rate is ${Math.abs(gap).toFixed(1)} points ${gap > 0 ? 'above' : 'below'} the ${results.waccPct.toFixed(1)}% this structure costs, so the NPV and both levelised measures are ${gap > 0 ? 'understated' : 'overstated'}. Switch the basis to WACC, or keep it deliberately as a hurdle.`,
+    });
+  }
 
   // A terminal value carrying the whole return is the single most important
   // structural fact about a case, so it gets its own check rather than a footnote.

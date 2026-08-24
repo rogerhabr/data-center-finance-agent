@@ -96,6 +96,29 @@ export function effectiveAnnual(periodicRate: number, periodsPerYear = 12): numb
   return Math.pow(1 + periodicRate, periodsPerYear) - 1;
 }
 
+/**
+ * Weighted average cost of capital, in percent.
+ *
+ * `g·Kd·(1−t) + (1−g)·Ke`. Interest is deductible, so the debt leg is taken after
+ * tax; the equity leg is not, because dividends are not. All four arguments are
+ * percentages and the result is a percentage.
+ *
+ * This is the rate that belongs against *unlevered* cash: the capital structure
+ * is expressed in the discount rate, so expressing it again in the cash flow
+ * would double count. Levered cash discounted at a WACC is the classic error in
+ * the other direction.
+ */
+export function weightedAverageCostOfCapital(
+  gearingPct: number,
+  costOfDebtPct: number,
+  taxRatePct: number,
+  costOfEquityPct: number,
+): number {
+  const g = clamp(gearingPct / 100, 0, 1);
+  const afterTaxDebt = costOfDebtPct * (1 - clamp(taxRatePct / 100, 0, 1));
+  return g * afterTaxDebt + (1 - g) * costOfEquityPct;
+}
+
 /** Level annuity payment for a loan of `principal` over `periods` at `rate` per period. */
 export function annuityPayment(principal: number, rate: number, periods: number): number {
   if (periods <= 0) return 0;

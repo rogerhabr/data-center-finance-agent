@@ -109,12 +109,18 @@ describe('inputs sheet', () => {
     expect(cell('Inputs', 'B5').value).toContain('Dubai');
   });
 
-  it('holds no formulas — it is the only hard-coded sheet', () => {
+  it('holds no formulas among the assumptions themselves', () => {
+    // Every row a user types into is a plain value; the sheet is the one place
+    // numbers are hard-coded. The exceptions are the two cost-of-capital rows at
+    // the end, which are *derived from* other inputs on this sheet and are
+    // formulas precisely so changing gearing here moves the discount rate.
     const ws = sheet('Inputs');
-    for (let r = 4; r <= 77; r += 1) {
+    const derived = [rowOf('Inputs', 'WACC'), rowOf('Inputs', 'Discount rate used')];
+    for (let r = 4; r <= 89; r += 1) {
       if (r === 65 || r === 66) continue; // blank row and the section band
       const value = ws.getCell(`B${r}`).value;
-      expect(typeof value === 'object' && value !== null && 'formula' in value).toBe(false);
+      const isFormula = typeof value === 'object' && value !== null && 'formula' in value;
+      expect(isFormula).toBe(derived.includes(r));
     }
   });
 });
@@ -174,7 +180,9 @@ describe('formula wiring', () => {
 
   it('computes returns with live IRR and NPV formulas', () => {
     const npvRow = rowOf('Returns', 'Project NPV at the discount rate');
-    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$61/100');
+    // The NPV reads the rate *in use*, not the entered field — that cell is a
+    // formula selecting between the WACC and the entered rate.
+    expect(formulaOf('Returns', `C${npvRow}`)).toContain('NPV(Inputs!$B$89/100');
     for (const label of [
       'Unlevered IRR (without TV)',
       'Unlevered IRR (with TV)',
@@ -562,5 +570,48 @@ describe('a zero depreciation life', () => {
       expect(String(v?.result ?? 0)).not.toContain('DIV');
     });
     expect(found).toBe(2);
+  });
+});
+
+/**
+ * The cost of capital, live in the sheet. The point of making the WACC a formula
+ * rather than a value is that changing gearing in the workbook has to move the
+ * discount rate and the NPV with it — the feedback loop that did not exist when
+ * the rate was a hard-coded number.
+ */
+describe('WACC chain', () => {
+  it('derives the WACC from gearing, the debt rate, tax and the cost of equity', () => {
+    const row = rowOf('Inputs', 'WACC');
+    const formula = formulaOf('Inputs', `B${row}`);
+    for (const ref of ['$B$53', '$B$54', '$B$58', '$B$86']) expect(formula).toContain(ref);
+    expect(cachedNumber('Inputs', `B${row}`)).toBeCloseTo(results.waccPct, 9);
+  });
+
+  it('selects between the WACC and the entered rate on a basis cell', () => {
+    const row = rowOf('Inputs', 'Discount rate used');
+    expect(formulaOf('Inputs', `B${row}`)).toBe('IF(Inputs!$B$88="WACC",Inputs!$B$87,Inputs!$B$61)');
+    expect(cachedNumber('Inputs', `B${row}`)).toBeCloseTo(results.discountRatePctUsed, 9);
+    expect(cell('Inputs', `B${rowOf('Inputs', 'Discount rate basis')}`).value).toBe('WACC');
+  });
+
+  it('feeds the NPV from the rate in use, not from the entered field', () => {
+    const npv = formulaOf('Returns', `C${rowOf('Returns', 'Project NPV at the discount rate')}`);
+    expect(npv).toContain('Inputs!$B$89/100');
+    expect(npv).not.toContain('Inputs!$B$61');
+  });
+
+  it('writes the basis as text a reader can change', async () => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(inputs));
+    i.finance.discountRateBasis = 'entered';
+    i.finance.discountRatePct = 12;
+    const r = runModel(i);
+    const wb = buildWorkbook(i, r, runChecks(i, r));
+    const rl = new ExcelJS.Workbook();
+    await rl.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+    const ws = rl.getWorksheet('Inputs');
+    expect(ws?.getCell('B88').value).toBe('Entered');
+    // The selector still resolves, and to the entered rate this time.
+    expect(r.discountRatePctUsed).toBeCloseTo(12, 9);
+    expect(r.waccPct).not.toBeCloseTo(12, 3);
   });
 });

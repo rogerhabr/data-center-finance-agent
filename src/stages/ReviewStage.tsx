@@ -62,7 +62,10 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     {
       label: 'PROJECT NPV',
       value: usd(results.projectNpv),
-      detail: `At ${inputs.finance.discountRatePct}%`,
+      detail:
+        inputs.finance.discountRateBasis === 'wacc'
+          ? `At the ${results.waccPct.toFixed(2)}% WACC`
+          : `At an entered ${results.discountRatePctUsed.toFixed(2)}% · WACC is ${results.waccPct.toFixed(2)}%`,
     },
     {
       label: 'MINIMUM DSCR',

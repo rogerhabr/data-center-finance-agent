@@ -71,6 +71,14 @@ export type DiscountBasis = 'wacc' | 'entered';
 /** Whether recharged energy is shown as agency (net) or as principal (gross). */
 export type EnergyRechargeBasis = 'net' | 'gross';
 
+/**
+ * Which hydraulic restriction band a component sits in. The three named bands
+ * are scaled from the selected platform's rack power, since flow scales with the
+ * heat carried; `custom` hands the field back to the user for a vendor figure,
+ * which is always the better number when you have it.
+ */
+export type PressureBand = 'low' | 'typical' | 'high' | 'custom';
+
 export interface TechnicalInputs {
   projectName: string;
   region: RegionKey;
@@ -131,6 +139,28 @@ export interface TechnicalInputs {
   fwsAirSupplyTempC: number;
   /** FWS return from the CRAHs, degC. */
   fwsAirReturnTempC: number;
+  /**
+   * Hydraulic restriction around the technology cooling loop, in kPa. Together
+   * these are the head the TCS pumps have to develop, and pump power is flow
+   * times head — so they are what turns a temperature specification into an
+   * energy number. Before they existed the pump term was a flat 1.5% allowance
+   * that no input could move.
+   *
+   * Each carries a band and a figure. The band scales a typical value from the
+   * selected platform's rack power; `custom` uses the figure entered, which is
+   * what a vendor's pressure-drop curve should always override to.
+   */
+  rackPressureBand: PressureBand;
+  /** Across the cold plates and the rack manifold, secondary side, kPa. */
+  rackPressureDropKpa: number;
+  cduPressureBand: PressureBand;
+  /** Across the CDU heat exchanger on the secondary side, kPa. */
+  cduPressureDropKpa: number;
+  tcsLoopPressureBand: PressureBand;
+  /** Distribution piping, valves, strainers and fittings in the TCS loop, kPa. */
+  tcsLoopPressureDropKpa: number;
+  /** Wire-to-water efficiency of the TCS pump set — pump, motor and drive, %. */
+  pumpEfficiencyPct: number;
   /** Average IT draw as a share of contracted capacity, %. */
   itUtilisationPct: number;
   /** Number of delivery phases the IT load is split across. */

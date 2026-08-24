@@ -68,6 +68,10 @@ describe('hybrid split', () => {
     fwsLiquidReturnTempC: 37,
     fwsAirSupplyTempC: 14,
     fwsAirReturnTempC: 20,
+    rackKpa: 80,
+    cduKpa: 50,
+    distributionKpa: 70,
+    pumpEfficiencyPct: 65,
     climate: REGIONS.dubai.climate,
   };
 

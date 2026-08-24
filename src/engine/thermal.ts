@@ -14,6 +14,7 @@
  */
 
 import { freeCoolingHours, type ClimateProfile, type FreeCoolingHours } from './climate';
+import type { PressureBand } from './types';
 
 /** Specific heat of water, kJ/kg·K. Density is taken as 1 kg/L. */
 const CP_WATER = 4.18;
@@ -42,8 +43,14 @@ const ELECTRICAL_LOSS_FRACTION = 0.05;
 /** Lighting, controls, BMS and small power as a share of IT load. */
 const AUXILIARY_FRACTION = 0.02;
 
-/** Pumping energy on a liquid loop as a share of the heat it moves. */
-const LIQUID_PUMP_FRACTION = 0.015;
+/**
+ * Facility-side pumping — the primary FWS loop and the condenser water pumps —
+ * as a share of the liquid heat moved. The technology cooling loop is no longer
+ * an allowance: it is derived from the pressure drops the user specifies. This
+ * is the remainder, and it stays a constant because nothing in the model
+ * describes the facility pipework's geometry.
+ */
+const FACILITY_PUMP_FRACTION = 0.008;
 
 /** CRAH fan energy as a share of the heat moved on air. Air is expensive to push. */
 const AIR_FAN_FRACTION = 0.06;
@@ -86,6 +93,112 @@ export function solveLoop(spec: LoopSpec): LoopResult {
   };
 }
 
+/**
+ * Typical hydraulic restriction for a rack of a given power, in kPa.
+ *
+ * These are **planning allowances scaled from rack power, not vendor figures**,
+ * on the same footing as the support-load allowance in the platform table. The
+ * reasoning is that flow scales with the heat carried, and pressure drop rises
+ * with flow through a manifold whose size grows more slowly than the duty — so a
+ * denser rack is a more restrictive one. A vendor's own pressure-drop curve
+ * beats every number here and the `custom` band exists to take it.
+ *
+ * Fabricating a per-vendor figure would be worse than scaling an honest one: the
+ * platform table carries a source against every row precisely so that nobody has
+ * to guess which numbers were checked.
+ */
+export function typicalPressureDropKpa(
+  component: 'rack' | 'cdu' | 'distribution',
+  rackKw: number,
+): number {
+  const kw = Math.max(0, rackKw);
+  switch (component) {
+    // Cold plates in series across a rack, plus the rack manifold.
+    case 'rack':
+      return 40 + 0.35 * kw;
+    // Secondary side of a liquid-to-liquid CDU sized for the row.
+    case 'cdu':
+      return 35 + 0.12 * kw;
+    // Hall distribution: headers, drops, valves, strainers and fittings.
+    case 'distribution':
+      return 60 + 0.1 * kw;
+  }
+}
+
+/** Multiplier on the typical figure for each named restriction band. */
+const BAND_FACTOR: Record<'low' | 'typical' | 'high', number> = {
+  low: 0.7,
+  typical: 1,
+  high: 1.35,
+};
+
+/** The pressure drop a band implies, or the entered figure when custom. */
+export function resolvePressureDrop(
+  band: PressureBand,
+  entered: number,
+  component: 'rack' | 'cdu' | 'distribution',
+  rackKw: number,
+): number {
+  if (band === 'custom') return Math.max(0, entered);
+  return typicalPressureDropKpa(component, rackKw) * BAND_FACTOR[band];
+}
+
+export interface HydraulicsInput {
+  /** Flow the technology cooling loop has to move, litres per second. */
+  flowLitresPerSecond: number;
+  rackKpa: number;
+  cduKpa: number;
+  distributionKpa: number;
+  /** Wire-to-water efficiency of the pump set, %. */
+  pumpEfficiencyPct: number;
+}
+
+export interface HydraulicsResult {
+  rackKpa: number;
+  cduKpa: number;
+  distributionKpa: number;
+  /** Everything the TCS pumps must overcome, kPa. */
+  totalHeadKpa: number;
+  /** The same head expressed the way a pump curve reads it, metres of water. */
+  totalHeadMetres: number;
+  /** Flow times head. The work actually done on the water, kW. */
+  hydraulicKw: number;
+  /** What the pumps draw at the wire, kW. */
+  pumpElectricalKw: number;
+  /** Pump draw as a share of the liquid heat moved — the old flat allowance. */
+  pumpFractionOfHeat: number;
+}
+
+/**
+ * Pump power from first principles: P = Q x dp, divided by the wire-to-water
+ * efficiency.
+ *
+ * One pascal is one joule per cubic metre, so a flow in m3/s times a pressure in
+ * Pa is watts exactly — no fudge factor, and no unit that has to be remembered.
+ */
+export function solveHydraulics(input: HydraulicsInput): HydraulicsResult {
+  const totalHeadKpa =
+    Math.max(0, input.rackKpa) + Math.max(0, input.cduKpa) + Math.max(0, input.distributionKpa);
+  const flowM3PerSecond = Math.max(0, input.flowLitresPerSecond) / 1000;
+  const hydraulicKw = (flowM3PerSecond * totalHeadKpa * 1000) / 1000;
+  // A zero or nonsensical efficiency would divide the answer to infinity. The
+  // checks report that as a specification error; the model refuses to poison
+  // every downstream number while it waits.
+  const efficiency = Math.min(1, Math.max(0.05, input.pumpEfficiencyPct / 100));
+  const pumpElectricalKw = hydraulicKw / efficiency;
+  return {
+    rackKpa: Math.max(0, input.rackKpa),
+    cduKpa: Math.max(0, input.cduKpa),
+    distributionKpa: Math.max(0, input.distributionKpa),
+    totalHeadKpa,
+    // 1 metre of water is 9.80665 kPa.
+    totalHeadMetres: totalHeadKpa / 9.80665,
+    hydraulicKw,
+    pumpElectricalKw,
+    pumpFractionOfHeat: 0,
+  };
+}
+
 /** Mechanical chiller COP at a given chilled water supply temperature. */
 export function chillerCop(fwsSupplyTempC: number): number {
   const cop = CHILLER_COP_AT_7C * (1 + COP_GAIN_PER_DEGC * (fwsSupplyTempC - 7));
@@ -111,6 +224,11 @@ export interface CoolingSplitInput {
   fwsLiquidReturnTempC: number;
   fwsAirSupplyTempC: number;
   fwsAirReturnTempC: number;
+  /** Resolved TCS pressure drops, kPa, and the pump set's efficiency. */
+  rackKpa: number;
+  cduKpa: number;
+  distributionKpa: number;
+  pumpEfficiencyPct: number;
   /** ASHRAE design conditions for the site, used to count free-cooling hours. */
   climate: ClimateProfile;
 }
@@ -143,6 +261,8 @@ export interface ThermalResult {
   indicativePue: number;
   /** The same configuration with no economiser duty at all, for comparison. */
   pueNoEconomiser: number;
+  /** TCS head, pump duty and what it costs in PUE terms. */
+  hydraulics: HydraulicsResult;
 }
 
 export function solveThermal(input: CoolingSplitInput): ThermalResult {
@@ -186,9 +306,25 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
   const liquidEffectiveCop = effectiveCop(input.fwsLiquidSupplyTempC, liquidFreeCoolingFraction);
   const airEffectiveCop = effectiveCop(input.fwsAirSupplyTempC, airFreeCoolingFraction);
 
+  // TCS pumping, derived rather than assumed. Flow comes from the loop delta,
+  // head from the pressure drops around it, and the product is the work done on
+  // the water — so a restrictive cold plate or a long distribution run now shows
+  // up in PUE instead of disappearing into a flat allowance.
+  const hydraulics = solveHydraulics({
+    flowLitresPerSecond: tcs.flowLitresPerSecond,
+    rackKpa: input.rackKpa,
+    cduKpa: input.cduKpa,
+    distributionKpa: input.distributionKpa,
+    pumpEfficiencyPct: input.pumpEfficiencyPct,
+  });
+  const tcsPumpFraction =
+    liquidHeatKw > 0 ? hydraulics.pumpElectricalKw / liquidHeatKw : 0;
+  hydraulics.pumpFractionOfHeat = tcsPumpFraction;
+  const liquidPumpFraction = tcsPumpFraction + FACILITY_PUMP_FRACTION;
+
   // PUE = 1 + everything drawn that is not IT, per unit of IT.
   const liquidTerm =
-    liquidFraction * (1 / liquidEffectiveCop + LIQUID_PUMP_FRACTION);
+    liquidFraction * (1 / liquidEffectiveCop + liquidPumpFraction);
   const airTerm = (1 - liquidFraction) * (1 / airEffectiveCop + AIR_FAN_FRACTION);
   const indicativePue =
     1 + ELECTRICAL_LOSS_FRACTION + AUXILIARY_FRACTION + liquidTerm + airTerm;
@@ -202,7 +338,7 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     1 +
     ELECTRICAL_LOSS_FRACTION +
     AUXILIARY_FRACTION +
-    liquidFraction * (1 / liquidMechanicalCop + LIQUID_PUMP_FRACTION) +
+    liquidFraction * (1 / liquidMechanicalCop + liquidPumpFraction) +
     (1 - liquidFraction) * (1 / airMechanicalCop + AIR_FAN_FRACTION);
 
   return {
@@ -222,6 +358,7 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     airEffectiveCop,
     indicativePue,
     pueNoEconomiser,
+    hydraulics,
   };
 }
 

@@ -5,11 +5,13 @@ import {
   MECHANICAL_REDUNDANCY,
   REGIONS,
 } from './reference';
+import { typicalPressureDropKpa } from './thermal';
 import type {
   CoolingKey,
   CostInputs,
   ElectricalRedundancyKey,
   MechanicalRedundancyKey,
+  PressureBand,
   ModelInputs,
   RegionKey,
 } from './types';
@@ -21,6 +23,39 @@ import type {
  */
 export function firstOfNextYear(): string {
   return `${new Date().getUTCFullYear() + 1}-01-01`;
+}
+
+/**
+ * Opening state for the TCS hydraulics rubric.
+ *
+ * The entered figures are seeded from a 200 kW rack so that switching a field to
+ * `custom` starts somewhere sensible rather than at zero, but they are inert
+ * until that switch is made — the band is what the model reads.
+ */
+export function pressureDefaults(
+  band: PressureBand,
+): Pick<
+  ModelInputs['technical'],
+  | 'rackPressureBand'
+  | 'rackPressureDropKpa'
+  | 'cduPressureBand'
+  | 'cduPressureDropKpa'
+  | 'tcsLoopPressureBand'
+  | 'tcsLoopPressureDropKpa'
+  | 'pumpEfficiencyPct'
+> {
+  return {
+    rackPressureBand: band,
+    rackPressureDropKpa: Math.round(typicalPressureDropKpa('rack', 200)),
+    cduPressureBand: band,
+    cduPressureDropKpa: Math.round(typicalPressureDropKpa('cdu', 200)),
+    tcsLoopPressureBand: band,
+    tcsLoopPressureDropKpa: Math.round(typicalPressureDropKpa('distribution', 200)),
+    // Wire to water: pump hydraulic efficiency, motor efficiency and drive losses
+    // together. A good variable-speed set on its curve; 55% is a fair derate for
+    // one running off design.
+    pumpEfficiencyPct: 65,
+  };
 }
 
 /**
@@ -115,6 +150,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       coolingType: 'liquid-dlc',
       designDryBulbC: r.designDryBulbC,
       ...loopDefaults('liquid-dlc'),
+      ...pressureDefaults('typical'),
       itUtilisationPct: 80,
       phases: 4,
       phaseSpacingMonths: 9,
@@ -225,6 +261,11 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       fwsLiquidReturnTempC: 0,
       fwsAirSupplyTempC: 0,
       fwsAirReturnTempC: 0,
+      // Bands, not zeros. A zero pressure drop is not a choice a hydraulic
+      // system can express — it would mean the pumps do no work — so the field
+      // opens on a scaled typical and the entered figures sit behind `custom`,
+      // waiting for a vendor curve.
+      ...pressureDefaults('typical'),
       itUtilisationPct: 0,
       phases: 1,
       phaseSpacingMonths: 0,

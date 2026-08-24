@@ -9,7 +9,7 @@ import {
 import { atSiteDesignCondition } from './climate';
 import { resolveDeployment } from './deployment';
 import { AIR_DESIGN } from './reference';
-import { sizeAirHandling, solveThermal } from './thermal';
+import { resolvePressureDrop, sizeAirHandling, solveThermal } from './thermal';
 import type { Architecture, TechnicalInputs } from './types';
 
 /** Refrigeration ton in kW. */
@@ -48,6 +48,18 @@ export function deriveArchitecture(
     fwsLiquidReturnTempC: t.fwsLiquidReturnTempC,
     fwsAirSupplyTempC: t.fwsAirSupplyTempC,
     fwsAirReturnTempC: t.fwsAirReturnTempC,
+    // The bands scale from the density of the racks actually being deployed, so
+    // picking a denser platform tightens the hydraulics without anything else
+    // being touched. A custom band takes the vendor's own figure instead.
+    rackKpa: resolvePressureDrop(t.rackPressureBand, t.rackPressureDropKpa, 'rack', t.dlcRackKw),
+    cduKpa: resolvePressureDrop(t.cduPressureBand, t.cduPressureDropKpa, 'cdu', t.dlcRackKw),
+    distributionKpa: resolvePressureDrop(
+      t.tcsLoopPressureBand,
+      t.tcsLoopPressureDropKpa,
+      'distribution',
+      t.dlcRackKw,
+    ),
+    pumpEfficiencyPct: t.pumpEfficiencyPct,
     climate: atSiteDesignCondition(REGIONS[t.region].climate, t.designDryBulbC),
   });
   // One PUE drives everything: the facility load, the energy line and the

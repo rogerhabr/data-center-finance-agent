@@ -2379,3 +2379,85 @@ i {
   outline: 0;
   border-color: var(--mint);
 }
+
+/* --------------------------------------------------- TCS hydraulics rubric */
+
+.hydRows {
+  display: grid;
+  gap: 1px;
+  margin: 14px 0 18px;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+}
+
+.hydRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, max-content) 92px 44px;
+  gap: 10px;
+  align-items: center;
+  padding: 11px 14px;
+  background: var(--panel-2);
+}
+
+.hydRow > span > b {
+  display: block;
+  font-size: 12px;
+  color: #dce8ed;
+}
+
+.hydRow > span > small {
+  display: block;
+  margin-top: 3px;
+  font-size: 9px;
+  color: #657b8e;
+}
+
+.hydRow select,
+.hydRow input {
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+  outline: none;
+  color-scheme: dark;
+}
+
+.hydRow input {
+  text-align: right;
+  color: var(--cyan);
+}
+
+.hydRow input:focus {
+  border-color: var(--mint);
+}
+
+/* The resolved figure sits where the override input would, so switching to a
+   vendor figure does not shift the column. */
+.hydResolved {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+  font-size: 13px;
+}
+
+.hydRow > em {
+  font-style: normal;
+  font-size: 10px;
+  color: #758a9c;
+}
+
+@media (max-width: 900px) {
+  .hydRow {
+    grid-template-columns: minmax(0, 1fr) 92px 44px;
+  }
+
+  .hydRow select {
+    grid-column: 1 / -1;
+  }
+
+  .hydSpacer {
+    display: none;
+  }
+}

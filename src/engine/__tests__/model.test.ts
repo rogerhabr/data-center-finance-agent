@@ -523,6 +523,11 @@ describe('empty case', () => {
         // workbook, which is how it was found. They are accounting policy, not a
         // deal term, so the conventional lives are seeded and the user overrides.
         if (key === 'shellDepreciationYears' || key === 'meDepreciationYears') continue;
+        // Same reasoning for the hydraulics. A zero pressure drop would mean the
+        // pumps do no work, and a zero pump efficiency divides by nothing — both
+        // are impossible rather than unanswered. The bands carry the model; these
+        // figures sit behind the `custom` band waiting for a vendor curve.
+        if (key.endsWith('PressureDropKpa') || key === 'pumpEfficiencyPct') continue;
         expect(`${group}.${key}=${value}`).toBe(`${group}.${key}=0`);
       }
     }

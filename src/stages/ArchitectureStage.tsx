@@ -22,6 +22,7 @@ import { CDU_APPROACH_C } from '../engine/thermal';
 import { adviceFor, type Advice } from '../engine/advice';
 import type { FieldEdit } from '../collab';
 import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
+import { HydraulicsRubric } from '../components/HydraulicsRubric';
 import type { Patch } from './types';
 
 interface Props {
@@ -346,6 +347,8 @@ export function ArchitectureStage({
       </FormSection>
 
       <FreeCoolingRubric inputs={inputs} architecture={architecture} patch={patch} />
+
+      <HydraulicsRubric inputs={inputs} architecture={architecture} patch={patch} />
 
       <div className="actionBar">
         <div>

@@ -96,6 +96,13 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...saved.technical,
     ...migrated,
     capexCurve: saved.technical?.capexCurve ?? ('even' as const),
+    // The hydraulics rubric is new, and a model saved before it existed was run
+    // on the flat pump allowance the engine used to carry. `low` reproduces that
+    // allowance closely enough that a saved case does not move its PUE on open;
+    // the note in the rubric says so, and one click re-bands it.
+    rackPressureBand: saved.technical?.rackPressureBand ?? ('low' as const),
+    cduPressureBand: saved.technical?.cduPressureBand ?? ('low' as const),
+    tcsLoopPressureBand: saved.technical?.tcsLoopPressureBand ?? ('low' as const),
   };
   // And the discount basis. A model saved before the WACC existed was valued at
   // the rate its author typed, and silently re-striking its NPV on a derived

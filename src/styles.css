@@ -2462,9 +2462,13 @@ i {
   }
 }
 
+/* The negative bottom margin here pulled the summary grid up over the heading
+   and sheared the descenders off — the Q in "FLOW REQUIREMENTS" lost its tail.
+   An explicit line-height keeps room for them whatever the font resolves to. */
 .hydFlowHeading {
-  margin: 20px 0 -4px;
+  margin: 22px 0 9px;
   font-size: 10px;
+  line-height: 1.5;
   font-weight: 900;
   letter-spacing: 0.14em;
   text-transform: uppercase;

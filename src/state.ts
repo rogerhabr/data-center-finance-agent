@@ -10,6 +10,7 @@ export type Stage =
   | 'assumptions'
   | 'sensitivity'
   | 'review'
+  | 'panel'
   | 'export';
 
 export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
@@ -18,7 +19,10 @@ export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
   { key: 'assumptions', index: '03', label: 'Assumptions' },
   { key: 'sensitivity', index: '04', label: 'Sensitivity' },
   { key: 'review', index: '05', label: 'Review' },
-  { key: 'export', index: '06', label: 'Excel model' },
+  // The panel reads the finished case, so it sits after Review and before the
+  // workbook — the last thing anyone looks at before the file leaves the room.
+  { key: 'panel', index: '06', label: 'Expert panel' },
+  { key: 'export', index: '07', label: 'Excel model' },
 ];
 
 export interface SavedModel {

@@ -1,0 +1,175 @@
+import { useMemo, useState } from 'react';
+import { runPanel } from '../agents/panel';
+import type { AgentReport, Discipline } from '../agents/types';
+import { AgentGraph } from '../components/AgentGraph';
+import { requestNarrative, narrativeAvailability } from '../agents/narrative';
+import type { ModelInputs, ModelResults } from '../engine/types';
+
+interface Props {
+  inputs: ModelInputs;
+  results: ModelResults;
+}
+
+const VERDICT_LABEL: Record<string, string> = {
+  clear: 'Clear',
+  conditional: 'Clear with conditions',
+  blocked: 'Cannot sign off',
+  pending: 'Nothing to review yet',
+};
+
+/**
+ * The panel dashboard.
+ *
+ * Three specialists, what each owns, what each needs from the others, and where
+ * the case is weakest once all three have reported. Every number on this page is
+ * computed by the engine — the panel decides who is answerable for it, not what
+ * it is.
+ *
+ * The written commentary is the one part a model produces, it is asked for
+ * rather than automatic, and the page works completely without it.
+ */
+export function AgentsStage({ inputs, results }: Props) {
+  const report = useMemo(() => runPanel(inputs, results), [inputs, results]);
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [narratives, setNarratives] = useState<Partial<Record<Discipline, string>>>({});
+  const [asking, setAsking] = useState(false);
+  const [narrativeError, setNarrativeError] = useState<string | null>(null);
+
+  const askPanel = async () => {
+    setAsking(true);
+    setNarrativeError(null);
+    try {
+      const written = await requestNarrative(report, inputs);
+      setNarratives(written);
+    } catch (error) {
+      setNarrativeError(
+        error instanceof Error ? error.message : 'The panel could not be reached.',
+      );
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  return (
+    <>
+      <div className={`architectureStatus ${report.verdict === 'clear' ? '' : report.verdict}`}>
+        <div>
+          <span>PANEL VERDICT</span>
+          <b>{VERDICT_LABEL[report.verdict]}</b>
+        </div>
+        <p>{report.summary}</p>
+      </div>
+
+      <div className="actionBar agentBar">
+        <div>
+          <span>Three disciplines, one case</span>
+          <b>
+            {report.agents.map((a) => a.name.split(' ')[0]).join(' · ')} ·{' '}
+            {report.handoffs.length} hand-offs
+          </b>
+        </div>
+        <button type="button" className="primaryButton" onClick={() => setGraphOpen(true)}>
+          Open the working diagram
+        </button>
+        <button type="button" className="outlineButton" onClick={askPanel} disabled={asking}>
+          {asking ? 'Asking the panel…' : 'Ask each specialist to comment'}
+        </button>
+      </div>
+
+      {narrativeError ? <div className="technicalWarning">{narrativeError}</div> : null}
+      {!narrativeError && Object.keys(narratives).length === 0 ? (
+        <p className="capexBasis agentNote">
+          Every number below is computed. {narrativeAvailability()}
+        </p>
+      ) : null}
+
+      <div className="agentGrid">
+        {report.agents.map((agent) => (
+          <AgentCard key={agent.discipline} agent={agent} narrative={narratives[agent.discipline]} />
+        ))}
+      </div>
+
+      {graphOpen ? <AgentGraph report={report} onClose={() => setGraphOpen(false)} /> : null}
+    </>
+  );
+}
+
+function AgentCard({ agent, narrative }: { agent: AgentReport; narrative?: string }) {
+  const fails = agent.findings.filter((f) => f.status === 'fail').length;
+  const warns = agent.findings.filter((f) => f.status === 'warn').length;
+
+  return (
+    <article className={`agentCard is-${agent.discipline} is-${agent.verdict}`}>
+      <header>
+        <span className="agentDiscipline">{agent.discipline}</span>
+        <h3>{agent.name}</h3>
+        <em>{agent.role}</em>
+        <p className="agentBrief">{agent.brief}</p>
+      </header>
+
+      <div className="agentVerdict">
+        <b>{VERDICT_LABEL[agent.verdict]}</b>
+        <span>
+          {agent.findings.length} checks · {fails} failing · {warns} to confirm
+        </span>
+      </div>
+
+      <div className="agentHeadline">
+        {agent.headline.map((h) => (
+          <div key={h.label}>
+            <span>{h.label}</span>
+            <b>{h.value}</b>
+            {h.note ? <em>{h.note}</em> : null}
+          </div>
+        ))}
+      </div>
+
+      <p className="agentSummary">{agent.summary}</p>
+
+      {narrative ? (
+        <div className="agentNarrative">
+          <span>WRITTEN COMMENT</span>
+          <p>{narrative}</p>
+        </div>
+      ) : null}
+
+      <div className="agentFlow">
+        <div>
+          <span>Needs</span>
+          <ul>
+            {agent.consumes.map((h) => (
+              <li key={h.id} className={h.feedback ? 'is-feedback' : undefined}>
+                <b>{h.label}</b>
+                <em>{h.value}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <span>Hands on</span>
+          <ul>
+            {agent.produces.map((h) => (
+              <li key={h.id} className={h.feedback ? 'is-feedback' : undefined}>
+                <b>{h.label}</b>
+                <em>{h.value}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <details className="agentFindings">
+        <summary>{agent.findings.length} checks this discipline owns</summary>
+        <ul>
+          {agent.findings.map((f) => (
+            <li key={f.id} className={`is-${f.status}`}>
+              <b>{f.label}</b>
+              <em>{f.value}</em>
+              <small>{f.detail}</small>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </article>
+  );
+}

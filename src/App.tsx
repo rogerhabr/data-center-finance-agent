@@ -14,6 +14,7 @@ import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
+import { AgentsStage } from './stages/AgentsStage';
 import {
   SensitivityStage,
   defaultSensitivityState,
@@ -43,7 +44,8 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = {
   assumptions: { eyebrow: 'STAGE 03', title: 'Assumptions' },
   sensitivity: { eyebrow: 'STAGE 04', title: 'Sensitivity' },
   review: { eyebrow: 'STAGE 05', title: 'Review' },
-  export: { eyebrow: 'STAGE 06', title: 'Excel model' },
+  panel: { eyebrow: 'STAGE 06', title: 'Expert panel' },
+  export: { eyebrow: 'STAGE 07', title: 'Excel model' },
 };
 
 export default function App() {
@@ -343,6 +345,9 @@ export default function App() {
         ) : null}
         {stage === 'review' && !blank ? (
           <ReviewStage inputs={inputs} results={results} checks={checks} />
+        ) : null}
+        {stage === 'panel' && !blank ? (
+          <AgentsStage inputs={inputs} results={results} />
         ) : null}
         {stage === 'export' && !blank ? (
           <ExportStage

@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+import { blankInputs, defaultInputs } from '../../engine/defaults';
+import { runChecks } from '../../engine/checks';
+import { runModel } from '../../engine/model';
+import { runPanel } from '../panel';
+import { DISCIPLINES } from '../types';
+import type { ModelInputs } from '../../engine/types';
+
+const build = (mutate: (i: ModelInputs) => void = () => {}) => {
+  const inputs: ModelInputs = JSON.parse(JSON.stringify(defaultInputs('abu-dhabi')));
+  mutate(inputs);
+  const results = runModel(inputs);
+  return { inputs, results, report: runPanel(inputs, results) };
+};
+
+describe('the panel divides the case between three disciplines', () => {
+  const { inputs, results, report } = build();
+
+  it('fields all three specialists', () => {
+    expect(report.agents.map((a) => a.discipline)).toEqual(DISCIPLINES);
+  });
+
+  it('gives every check exactly one owner', () => {
+    // A check nobody owns is a check nobody answers, and a check owned twice is
+    // two people each assuming the other has it.
+    const checks = runChecks(inputs, results);
+    const owned = report.agents.flatMap((a) => a.findings.map((f) => f.id));
+    expect(owned.slice().sort()).toEqual(checks.map((c) => c.id).sort());
+    expect(new Set(owned).size).toBe(owned.length);
+  });
+
+  it('never invents a finding the engine did not produce', () => {
+    const ids = new Set(runChecks(inputs, results).map((c) => c.id));
+    for (const agent of report.agents) {
+      for (const finding of agent.findings) expect(ids.has(finding.id)).toBe(true);
+    }
+  });
+
+  it('takes the panel verdict from the weakest discipline', () => {
+    const rank = { pending: 0, blocked: 1, conditional: 2, clear: 3 };
+    const worst = report.agents.reduce(
+      (acc, a) => (rank[a.verdict] < rank[acc] ? a.verdict : acc),
+      'clear' as typeof report.verdict,
+    );
+    expect(report.verdict).toBe(worst);
+  });
+});
+
+describe('the hand-offs are real dependencies, not decoration', () => {
+  const { report } = build();
+
+  it('connects every edge to a node that exists', () => {
+    const nodes = new Set<string>([...DISCIPLINES, 'brief', 'result']);
+    for (const h of report.handoffs) {
+      expect(nodes.has(h.from)).toBe(true);
+      expect(nodes.has(h.to)).toBe(true);
+      expect(h.from).not.toBe(h.to);
+    }
+  });
+
+  it('lists each hand-off on both the sending and the receiving agent', () => {
+    // The dashboard reads these two lists independently. If they disagree, one
+    // side of the card is describing a hand-off the other does not make.
+    for (const agent of report.agents) {
+      for (const h of agent.consumes) expect(h.to).toBe(agent.discipline);
+      for (const h of agent.produces) expect(h.from).toBe(agent.discipline);
+    }
+    for (const h of report.handoffs) {
+      if (h.from !== 'brief') {
+        const sender = report.agents.find((a) => a.discipline === h.from)!;
+        expect(sender.produces.map((x) => x.id)).toContain(h.id);
+      }
+      if (h.to !== 'result') {
+        const receiver = report.agents.find((a) => a.discipline === h.to)!;
+        expect(receiver.consumes.map((x) => x.id)).toContain(h.id);
+      }
+    }
+  });
+
+  it('carries the case its own numbers on the edges', () => {
+    const { results, report: r } = build();
+    const heat = r.handoffs.find((h) => h.id === 'electrical-to-mechanical')!;
+    expect(heat.value).toContain(Math.round(results.architecture.coolingLoadTons).toLocaleString('en-US'));
+    const brief = r.handoffs.find((h) => h.id === 'brief-to-electrical')!;
+    expect(brief.value).toContain((results.architecture.deployment.totalItKw / 1000).toFixed(2));
+  });
+
+  it('runs two edges backwards, because the work is a loop', () => {
+    // The cooling design's own draw landing on the electrical sizing, and the
+    // analyst pricing a design choice. A panel with no feedback edge is a relay.
+    const feedback = report.handoffs.filter((h) => h.feedback);
+    expect(feedback.map((h) => h.id).sort()).toEqual([
+      'financial-to-electrical',
+      'financial-to-mechanical',
+      'mechanical-to-electrical',
+    ].sort());
+  });
+
+  it('prices a point of PUE by running the model, not by estimating it', () => {
+    const cheap = build((i) => {
+      i.energy.tariffUsdPerKwh = 0.04;
+    });
+    const dear = build((i) => {
+      i.energy.tariffUsdPerKwh = 0.16;
+    });
+    const value = (r: ReturnType<typeof runPanel>) =>
+      r.handoffs.find((h) => h.id === 'financial-to-mechanical')!.value;
+    // Four times the tariff has to make a point of PUE worth visibly more.
+    expect(value(cheap.report)).not.toBe(value(dear.report));
+  });
+
+  it('prices the redundancy step against a bare N build', () => {
+    const lean = build((i) => {
+      i.technical.electricalRedundancy = 'N';
+    });
+    const rich = build((i) => {
+      i.technical.electricalRedundancy = '2(N+1)';
+    });
+    const step = (r: ReturnType<typeof runPanel>) =>
+      r.handoffs.find((h) => h.id === 'financial-to-electrical')!.value;
+    expect(step(lean.report)).toContain('$0.0M');
+    expect(step(rich.report)).not.toContain('$0.0M');
+  });
+});
+
+describe('a case nobody has filled in', () => {
+  it('reports pending rather than judging an empty page', () => {
+    const inputs = blankInputs();
+    const report = runPanel(inputs, runModel(inputs));
+    expect(report.verdict).toBe('pending');
+    for (const agent of report.agents) expect(agent.verdict).toBe('pending');
+    // And says what it is waiting for rather than passing judgement on nothing.
+    expect(report.summary).toContain('Enter a load');
+  });
+
+  it('still produces a complete graph, so the diagram is never half-drawn', () => {
+    const inputs = blankInputs();
+    const report = runPanel(inputs, runModel(inputs));
+    expect(report.handoffs).toHaveLength(8);
+    for (const h of report.handoffs) expect(h.value.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a broken case reaches the discipline that owns it', () => {
+  it('blocks on mechanical when the density exceeds the cooling envelope', () => {
+    const { report } = build((i) => {
+      i.technical.coolingType = 'none';
+      i.technical.dlcLoadKw = 40_000;
+    });
+    const mech = report.agents.find((a) => a.discipline === 'mechanical')!;
+    const elec = report.agents.find((a) => a.discipline === 'electrical')!;
+    expect(mech.verdict).toBe('blocked');
+    expect(mech.findings.some((f) => f.status === 'fail')).toBe(true);
+    // The fault belongs to the discipline that made the choice. A topology
+    // mismatch is not an electrical failure, and the panel must not read as if
+    // every discipline is at fault whenever the case is.
+    expect(elec.findings.some((f) => f.status === 'fail')).toBe(false);
+    expect(report.verdict).toBe('blocked');
+  });
+
+  it('blocks on financial when the covenant is breached', () => {
+    const { report } = build((i) => {
+      i.finance.dscrCovenant = 9;
+    });
+    const fin = report.agents.find((a) => a.discipline === 'financial')!;
+    expect(fin.verdict).toBe('blocked');
+    expect(fin.findings.some((f) => f.id === 'dscr-covenant' && f.status === 'fail')).toBe(true);
+  });
+});

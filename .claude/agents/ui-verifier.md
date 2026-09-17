@@ -1,7 +1,7 @@
 ---
 name: ui-verifier
 description: |
-  Drives the running app in the browser pane and proves it still works end to end: all six stages
+  Drives the running app in the browser pane and proves it still works end to end: all seven stages
   render, the console is clean, inputs round-trip through localStorage, and the workbook actually
   downloads. Use after changing anything under src/components, src/stages, src/App.tsx, src/styles.css
   or src/state.ts, and before any release or deploy. Verifies behaviour in a real browser, which the
@@ -64,9 +64,15 @@ a third-party sign-in — the provider buttons were removed deliberately because
 backend, and reintroducing UI that imitates an OAuth flow it cannot perform is a defect, not a
 feature.
 
-**Enter and walk all six stages** via the `stageNav` buttons: Architecture, Cost basis, Assumptions,
-Sensitivity, Review, Excel model. On each: `get_page_text` for content, `read_console_messages({onlyErrors:true})`
+**Enter and walk all seven stages** via the `stageNav` buttons: Architecture, Cost basis, Assumptions,
+Sensitivity, Review, Expert panel, Excel model. On each: `get_page_text` for content, `read_console_messages({onlyErrors:true})`
 for errors. React key warnings and controlled/uncontrolled input warnings both count as failures here.
+
+**On Expert panel**, open the working diagram and confirm the modal renders: three discipline nodes
+plus the brief and the result, edges drawn between them, and the two feedback edges dashed. Press
+the replay and confirm the highlighted edge advances and the step card text changes with it.
+Escape must close it. The panel is the only modal in the app, so nothing else exercises focus,
+scrim or keyboard dismissal.
 
 **Interaction.** On Architecture, change region via `form_input` and confirm the field notes update
 (tariff, cost index, tax). Type into a number field and confirm the derived text moves — e.g. rack

@@ -2570,3 +2570,349 @@ i {
   border-top: 1px solid var(--line-soft);
   border-bottom: 0;
 }
+
+/* ------------------------------------------------------------- Expert panel
+   Three specialists over one case. The cards carry a discipline colour so a
+   finding can be traced to whoever owns it at a glance, and the same three
+   colours drive the nodes in the working diagram. */
+.agentBar {
+  gap: 12px;
+}
+
+.agentNote {
+  border-bottom: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.agentGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 16px;
+  padding: 18px 20px 22px;
+}
+
+.agentCard {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-top: 3px solid var(--cyan);
+  border-radius: 4px;
+  padding: 16px 16px 12px;
+}
+
+.agentCard.is-electrical { border-top-color: #e8a84c; }
+.agentCard.is-mechanical { border-top-color: var(--cyan); }
+.agentCard.is-financial { border-top-color: var(--mint); }
+
+.agentDiscipline {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.agentCard h3 {
+  margin: 4px 0 2px;
+  font-size: 15px;
+  color: #dce8ed;
+}
+
+.agentCard header > em {
+  display: block;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--muted-2);
+}
+
+.agentBrief {
+  margin: 9px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #8fa5b6;
+}
+
+.agentVerdict {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 3px;
+}
+
+.agentVerdict > b { font-size: 12px; color: #dce8ed; }
+.agentVerdict > span { font-size: 10px; color: var(--muted-2); }
+
+.agentCard.is-blocked .agentVerdict > b { color: #ff9d98; }
+.agentCard.is-conditional .agentVerdict > b { color: #f0c98a; }
+.agentCard.is-clear .agentVerdict > b { color: var(--mint); }
+
+.agentHeadline {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  margin: 12px 0 0;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+}
+
+.agentHeadline > div {
+  padding: 8px 10px;
+  background: var(--panel-2);
+}
+
+.agentHeadline span {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.agentHeadline b {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.agentHeadline em {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  font-style: normal;
+  color: #657b8e;
+}
+
+.agentSummary {
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #9fb3c2;
+}
+
+.agentNarrative {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: rgba(83, 224, 182, 0.06);
+  border-left: 2px solid var(--mint);
+  border-radius: 0 3px 3px 0;
+}
+
+.agentNarrative > span {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--mint);
+}
+
+.agentNarrative > p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #c2d4e0;
+  white-space: pre-wrap;
+}
+
+.agentFlow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.agentFlow span {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.agentFlow ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.agentFlow li { margin-bottom: 7px; }
+.agentFlow li > b { display: block; font-size: 10px; color: #b7c8d6; font-weight: 600; }
+.agentFlow li > em { display: block; font-size: 10px; font-style: normal; color: var(--cyan); }
+/* A feedback edge reads differently everywhere it appears, because it is the
+   thing a linear reading of the process misses. */
+.agentFlow li.is-feedback > b::before { content: '↩ '; color: #e8a84c; }
+
+.agentFindings { margin-top: 12px; }
+.agentFindings > summary {
+  font-size: 10px;
+  color: var(--muted-2);
+  cursor: pointer;
+}
+.agentFindings ul { margin: 10px 0 0; padding: 0; list-style: none; }
+.agentFindings li {
+  margin-bottom: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-soft);
+}
+.agentFindings li.is-fail { border-left-color: #ef6a68; }
+.agentFindings li.is-warn { border-left-color: #e8a84c; }
+.agentFindings li.is-pass { border-left-color: var(--mint); }
+.agentFindings li > b { display: block; font-size: 10px; color: #c2d4e0; }
+.agentFindings li > em { font-size: 10px; font-style: normal; color: var(--cyan); }
+.agentFindings li > small { display: block; font-size: 9px; color: #657b8e; }
+
+/* ------------------------------------------------- the working diagram popup */
+.agentModalScrim {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 12, 20, 0.82);
+  backdrop-filter: blur(3px);
+}
+
+.agentModal {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+}
+
+.agentModal > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.agentModal > header span {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.agentModal > header h2 { margin: 4px 0 0; font-size: 16px; color: #dce8ed; }
+
+.agentModalClose {
+  padding: 4px 9px;
+  font-size: 13px;
+  color: var(--muted-2);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.agentSvg { width: 100%; height: auto; display: block; padding: 8px 12px; }
+
+.agentNode > rect {
+  fill: #10253a;
+  stroke: var(--line-soft);
+  stroke-width: 1.5;
+  transition: fill 260ms ease, stroke 260ms ease;
+}
+.agentNode.is-electrical.is-done > rect { stroke: #e8a84c; }
+.agentNode.is-mechanical.is-done > rect { stroke: var(--cyan); }
+.agentNode.is-financial.is-done > rect { stroke: var(--mint); }
+.agentNode.is-idle > rect { opacity: 0.4; }
+.agentNode.is-working > rect {
+  fill: #16334c;
+  stroke: #ffffff;
+  stroke-width: 2.4;
+}
+/* The pulse is the only thing on the page that says "this one is computing". */
+.agentNode.is-working > rect { animation: agentPulse 1.2s ease-in-out infinite; }
+
+@keyframes agentPulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.35; }
+}
+
+.agentNodeLabel { fill: #dce8ed; font-size: 14px; font-weight: 700; }
+.agentNodeSub { fill: #7b90a3; font-size: 10px; }
+.agentNode.is-idle .agentNodeLabel, .agentNode.is-idle .agentNodeSub { opacity: 0.45; }
+
+.agentEdge > path {
+  fill: none;
+  stroke: #2b4159;
+  stroke-width: 2;
+  color: #2b4159;
+  transition: stroke 260ms ease, opacity 260ms ease;
+}
+.agentEdge.is-feedback > path { stroke-dasharray: 6 5; }
+.agentEdge.is-idle > path { opacity: 0.25; }
+.agentEdge.is-done > path { stroke: #3f5f80; color: #3f5f80; }
+.agentEdge.is-active > path {
+  stroke: var(--mint);
+  color: var(--mint);
+  stroke-width: 3;
+}
+.agentEdge.is-active.is-feedback > path { stroke: #e8a84c; color: #e8a84c; }
+/* The dash crawl is what makes a hand-off read as movement rather than a line. */
+.agentEdge.is-active > path { animation: agentFlow 1s linear infinite; }
+
+@keyframes agentFlow {
+  to { stroke-dashoffset: -22; }
+}
+
+.agentEdgeLabel { fill: #dce8ed; font-size: 11px; font-weight: 600; }
+.agentEdgeValue { fill: var(--mint); font-size: 11px; }
+
+.agentReplay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.agentReplayTrack { display: flex; gap: 6px; margin-left: auto; }
+
+.agentReplayDot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  background: #24384e;
+  border: 1px solid #33506e;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.agentReplayDot.is-feedback { border-color: #e8a84c; }
+.agentReplayDot.is-active { background: var(--mint); border-color: var(--mint); }
+
+.agentStepCard {
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--line-soft);
+}
+.agentStepCard > span {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.agentFeedbackTag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  font-size: 8px;
+  font-style: normal;
+  color: #06202e;
+  background: #e8a84c;
+  border-radius: 8px;
+}
+.agentStepCard > b { display: block; margin-top: 5px; font-size: 14px; color: #dce8ed; }
+.agentStepCard > p { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: #8fa5b6; }
+
+@media (max-width: 720px) {
+  .agentGrid { padding: 14px; }
+  .agentHeadline, .agentFlow { grid-template-columns: 1fr; }
+  .agentModalScrim { padding: 8px; }
+}

@@ -27,7 +27,7 @@ npm run dev
 
 ## What it models
 
-Six stages, each feeding the next:
+Seven stages, each feeding the next:
 
 1. **Architecture** — IT load, PUE, electrical redundancy, rack density, cooling topology,
    utilisation and the phased delivery programme. A design review flags combinations that are not
@@ -45,7 +45,42 @@ Six stages, each feeding the next:
 5. **Review** — the four return measures a proposal is expected to quote (levered and unlevered,
    each with and without terminal value), development yield, build multiple, NPV, DSCR, payback,
    MOIC, levelised economics, plus fourteen engineering and credit checks.
-6. **Excel model** — the workbook.
+6. **Expert panel** — three specialists over the finished case: electrical
+   engineering (power infrastructure), mechanical engineering (cooling
+   infrastructure) and financial analysis (project finance). Each owns a set of
+   the checks, a set of the headline figures, and a verdict; the panel takes the
+   weakest of the three.
+7. **Excel model** — the workbook.
+
+### The expert panel
+
+The same numbers, divided by who is answerable for them. Every check the model
+runs has exactly one owner — a check nobody owns is a check nobody answers — and
+each discipline reports a verdict on the part of the case it can actually sign.
+
+What makes it a panel rather than three lists is the hand-offs, and they are real
+dependencies in the engine rather than a diagram drawn over it. Critical IT load
+sets heat rejection. Heat rejection sets installed tons and mechanical capex.
+Both capex lines arrive on the analyst. **Two edges run backwards**, and those
+are the ones a linear reading misses:
+
+- the cooling design's own draw is load the electrical system has to supply, so
+  a hall sized on IT load alone is short by exactly the PUE uplift;
+- the analyst prices the engineers' choices back to them — what a point of PUE is
+  worth a year, and what the chosen redundancy costs over a bare N build. Both
+  are computed by running the model again with one input moved, not estimated.
+
+**Open the working diagram** for the graph, with a replay that walks the
+hand-offs in order so the path from an IT load to a levered IRR can be shown
+rather than described.
+
+Every figure on the panel is computed. **Ask each specialist to comment** adds a
+written position from each — the argument around the numbers, never the numbers
+themselves — and needs `ANTHROPIC_API_KEY` on the deployment plus a signed-in
+user. Without it the button explains itself and the rest of the page is
+unaffected; the model is handed only what the dashboard already displays, is
+told not to state a figure it was not given, and nothing it writes re-enters the
+financial model.
 
 ### Engineering derivations
 
@@ -131,7 +166,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 436 tests:
+`npm test` runs 472 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage
@@ -332,7 +367,7 @@ main session already does well.
 | `formula-parity` | the `src/engine` ↔ `src/excel` seam | After any engine or workbook change. The same maths exists twice; cached values hide a wrong formula until a user recalculates. |
 | `benchmark-researcher` | `src/engine/reference.ts` market data | Adding a region, or when the shipped tariffs/indices/pricing are stale. One citation per changed value or the value stands. |
 | `scenario-runner` | sensitivity and stress grids | Downside cases, break-evens, "what breaks this first". Bisects to covenant breach and ranks fragility. |
-| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all six stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
+| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all seven stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
 
 Invoke by name (`use model-auditor to …`) or let them trigger from their descriptions. `model-auditor`
 and `formula-parity` are the two that pay for themselves repeatedly — they guard the two places where

@@ -6,7 +6,7 @@ import { defaultInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
 import { buildWorkbook, workbookFileName } from '../workbook';
 import { SHEET_NAMES } from '../sheets';
-import { yearCol } from '../cells';
+import { IN, yearCol } from '../cells';
 import type { ModelInputs } from '../../engine/types';
 
 const inputs = defaultInputs('dubai');
@@ -111,11 +111,18 @@ describe('inputs sheet', () => {
 
   it('holds no formulas among the assumptions themselves', () => {
     // Every row a user types into is a plain value; the sheet is the one place
-    // numbers are hard-coded. The exceptions are the two cost-of-capital rows at
-    // the end, which are *derived from* other inputs on this sheet and are
-    // formulas precisely so changing gearing here moves the discount rate.
+    // numbers are hard-coded. The exceptions are the rows that are *derived
+    // from* other inputs on this sheet, and are formulas precisely so that
+    // changing what they depend on moves them: the two cost-of-capital rows, and
+    // the contract price, which solves from the yield target and funded cost
+    // whenever the price basis says Yield. As a hard value it made the entered
+    // rate inert — every schedule reads this cell, not the typed one.
     const ws = sheet('Inputs');
-    const derived = [rowOf('Inputs', 'WACC'), rowOf('Inputs', 'Discount rate used')];
+    const derived = [
+      rowOf('Inputs', 'WACC'),
+      rowOf('Inputs', 'Discount rate used'),
+      rowOf('Inputs', 'Contract price used'),
+    ];
     for (let r = 4; r <= 89; r += 1) {
       if (r === 65 || r === 66) continue; // blank row and the section band
       const value = ws.getCell(`B${r}`).value;
@@ -728,5 +735,40 @@ describe('energy recharge presentation', () => {
         2,
       );
     }
+  });
+});
+
+describe('the switches the schedules have to be able to see', () => {
+  // Each of these was baked into a cached value and absent from every formula,
+  // so a downloaded workbook recalculated on whichever branch the transcription
+  // happened to carry — silently, and on open, because fullCalcOnLoad is set.
+  it('reads the lease term, so capacity expires when the lease does', () => {
+    for (let p = 1; p <= inputs.technical.phases; p += 1) {
+      expect(formulaOf('Revenue', `C${rowOf('Revenue', `Phase ${p} — contracted capacity`)}`))
+        .toContain(IN.leaseTermYears.replace('Inputs!', 'Inputs!'));
+    }
+  });
+
+  it('reads the lease-up basis, so a concession is not read as a ramp', () => {
+    const row = rowOf('Revenue', 'Phase 1 — contracted capacity');
+    expect(formulaOf('Revenue', `C${row}`)).toContain(IN.leaseUpMode);
+  });
+
+  it('bills off billed capacity, not contracted', () => {
+    // Under a rent-free concession the two differ by the whole concession, and
+    // invoicing the contracted figure bills months the deal gave away.
+    const billed = rowOf('Revenue', 'Total billed capacity');
+    expect(formulaOf('Revenue', `C${rowOf('Revenue', 'Billed capacity')}`)).toContain(`C${billed}`);
+  });
+
+  it('reads the spend curve, so the drawdown is the one the app drew', () => {
+    expect(formulaOf('CAPEX', `C${rowOf('CAPEX', 'Phase 1 works spend')}`)).toContain(IN.capexCurve);
+  });
+
+  it('solves the contract price from the yield target when the basis says so', () => {
+    const f = formulaOf('Inputs', 'B85');
+    expect(f).toContain(IN.pricingMode);
+    expect(f).toContain(IN.targetYieldOnCostPct);
+    expect(f).toContain(IN.priceUsdPerKwMonth);
   });
 });

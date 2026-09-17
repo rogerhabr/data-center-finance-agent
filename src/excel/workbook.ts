@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { monthsOnlineInYear } from '../engine/finance';
+import { S_CURVE_STEEPNESS, spendShape } from '../engine/model';
 import {
   AIR_DESIGN,
   COOLING,
@@ -152,16 +153,94 @@ class Schedule {
 
 const pct = (addr: string) => `${addr}/100`;
 
-/** Excel transcription of `rampMonthSum` from src/engine/finance.ts. */
+/**
+ * Lease length in months, as a formula. A term of zero is a rolling book with
+ * no expiry, expressed here as a month count nothing can reach rather than as a
+ * branch every caller would have to repeat.
+ */
+const LEASE_MONTHS = `IF(${IN.leaseTermYears}<=0,1E+09,${IN.leaseTermYears}*12)`;
+
+/**
+ * Last month of year `year`, counted from this phase's COD, that the lease is
+ * still running for. `k` counts months since COD from 1, so the lease covers
+ * k in [1, term] and this is the upper end of the year's window.
+ *
+ * Every capacity formula below is capped by this. Without it the schedules
+ * carried no reference to the lease term at all: the cached values expired on
+ * schedule because the engine wrote them, and the formulas underneath did not,
+ * so the first recalculation put the whole hall back on lease.
+ */
+function leaseEnd(codRef: string, year: number): string {
+  return `MIN((${year}*12-${codRef}),${LEASE_MONTHS})`;
+}
+
+/** First month of year `year` since COD, floored at the first month of the lease. */
+function leaseStart(codRef: string, year: number): string {
+  return `MAX(((${year}-1)*12-${codRef}+1),1)`;
+}
+
+/**
+ * Excel transcription of `rampMonthSum` from src/engine/finance.ts, capped at
+ * lease expiry. Used for progressive absorption, where capacity is let a piece
+ * at a time and each piece bills as soon as it is let.
+ */
 function rampMonthSumFormula(codRef: string, year: number, leaseUpRef: string): string {
-  const a = `((${year}-1)*12-${codRef}+1)`;
-  const b = `(${year}*12-${codRef})`;
-  const lo = `MAX(${a},1)`;
+  const b = leaseEnd(codRef, year);
+  const lo = leaseStart(codRef, year);
   const hi = `MIN(${b},${leaseUpRef}-1)`;
   const count = `MAX(0,${hi}-${lo}+1)`;
   const partial = `IF(${count}>0,(${lo}+${hi})*${count}/2/${leaseUpRef},0)`;
   const full = `MAX(0,${b}-MAX(${leaseUpRef}-1,${lo}-1))`;
   return `(${partial}+${full})`;
+}
+
+/**
+ * Months of the year the hall is committed under a rent-free concession: the
+ * whole capacity from COD to expiry, because the concession defers the invoice
+ * and not the occupancy.
+ */
+function committedMonthsFormula(codRef: string, year: number): string {
+  return `MAX(0,${leaseEnd(codRef, year)}-${leaseStart(codRef, year)}+1)`;
+}
+
+/** The same, but only the months past the concession, which are the billed ones. */
+function billedMonthsFormula(codRef: string, year: number, leaseUpRef: string): string {
+  return `MAX(0,${leaseEnd(codRef, year)}-MAX(${leaseStart(codRef, year)},${leaseUpRef}+1)+1)`;
+}
+
+/**
+ * Capacity in a year for one phase, on whichever of the two bases is asked for.
+ *
+ * Walks the months exactly as `runModel` does rather than reproducing its
+ * closed form, so the cached values cannot drift from the engine — the closed
+ * form lives in the formulas above and the ramp-parity test holds the two
+ * together.
+ */
+function phaseCapacityMw(
+  inputs: ModelInputs,
+  phase: number,
+  year: number,
+  basis: 'contracted' | 'billed',
+): number {
+  const t = inputs.technical;
+  const k = inputs.commercial;
+  const cod = t.constructionMonths + (phase - 1) * t.phaseSpacingMonths;
+  const leaseUp = Math.max(0, k.leaseUpMonths);
+  const target = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
+  const leaseMonths = k.leaseTermYears > 0 ? k.leaseTermYears * 12 : Number.POSITIVE_INFINITY;
+  const rentFree = k.leaseUpMode === 'rentFree';
+  let sum = 0;
+  for (let m = (year - 1) * 12; m < year * 12; m += 1) {
+    if (m < cod) continue;
+    // The asset still exists after expiry — it just stops earning.
+    if (m >= cod + leaseMonths) continue;
+    if (rentFree) {
+      if (basis === 'contracted' || m >= cod + leaseUp) sum += 1;
+    } else {
+      sum += leaseUp > 0 ? Math.max(0, Math.min(1, (m - cod + 1) / leaseUp)) : 1;
+    }
+  }
+  return (t.itLoadMw / t.phases) * target * (sum / 12);
 }
 
 export interface WorkbookMeta {
@@ -253,6 +332,12 @@ export function buildWorkbook(
       ),
     );
   }
+  // Contracted and billed are the same number under progressive absorption and
+  // very different under a rent-free concession, where the hall is committed in
+  // full at handover and the invoice waits. Energy rides contracted — the tenant
+  // is drawing power throughout — and revenue rides billed.
+  const isRentFree = `${IN.leaseUpMode}="Rent-free"`;
+  const billedRows: number[] = [];
   for (let p = 1; p <= phases; p += 1) {
     const codRef = `$C$${codMonthRows[p - 1]}`;
     contractedRows.push(
@@ -260,8 +345,21 @@ export function buildWorkbook(
         `Phase ${p} — contracted capacity`,
         'MW',
         (y) =>
-          `${perPhaseMw}*${targetOcc}*${rampMonthSumFormula(codRef, y, IN.leaseUpMonths)}/12`,
-        (y) => phaseContractedMw(inputs, p, y),
+          `${perPhaseMw}*${targetOcc}*IF(${isRentFree},${committedMonthsFormula(codRef, y)},${rampMonthSumFormula(codRef, y, IN.leaseUpMonths)})/12`,
+        (y) => phaseCapacityMw(inputs, p, y, 'contracted'),
+        { fmt: FMT.mw },
+      ),
+    );
+  }
+  for (let p = 1; p <= phases; p += 1) {
+    const codRef = `$C$${codMonthRows[p - 1]}`;
+    billedRows.push(
+      revenue.series(
+        `Phase ${p} — billed capacity`,
+        'MW',
+        (y) =>
+          `${perPhaseMw}*${targetOcc}*IF(${isRentFree},${billedMonthsFormula(codRef, y, IN.leaseUpMonths)},${rampMonthSumFormula(codRef, y, IN.leaseUpMonths)})/12`,
+        (y) => phaseCapacityMw(inputs, p, y, 'billed'),
         { fmt: FMT.mw },
       ),
     );
@@ -278,6 +376,13 @@ export function buildWorkbook(
     'MW',
     (y) => sumRows(contractedRows, y),
     (y) => P(y).contractedMw,
+    { fmt: FMT.mw, total: true },
+  );
+  const rowBilled = revenue.series(
+    'Total billed capacity',
+    'MW',
+    (y) => sumRows(billedRows, y),
+    (y) => P(y).billedMw,
     { fmt: FMT.mw, total: true },
   );
   const rowOccupancy = revenue.series(
@@ -383,19 +488,25 @@ export function buildWorkbook(
   // ---------------------------------------------------------------- Revenue 2/2
   revenue.blank();
   revenue.section('CONTRACTED INCOME');
+  // Billed, not contracted. Under a rent-free concession the two differ by the
+  // whole concession, and invoicing the contracted figure bills a tenant for
+  // months the deal gave away.
   const rowKwMonths = revenue.series(
-    'Contracted capacity',
+    'Billed capacity',
     'kW-months',
-    (y) => `${yearCol(y)}${rowContracted}*1000*12`,
-    (y) => P(y).contractedMw * 1000 * 12,
+    (y) => `${yearCol(y)}${rowBilled}*1000*12`,
+    (y) => P(y).billedMw * 1000 * 12,
     { fmt: FMT.num },
   );
   const rowPriceIndex = revenue.series(
     'Contract price',
     'USD/kW/mo',
     (y) => `${IN.effectivePrice}*(1+${pct(IN.priceEscalationPct)})^(${y}-1)`,
+    // The rate the engine actually charged, which under a yield-on-cost basis is
+    // solved from the capex base rather than typed. Caching the entered field
+    // here made the cached column disagree with its own formula in yield mode.
     (y) =>
-      inputs.commercial.priceUsdPerKwMonth *
+      results.effectivePriceUsdPerKwMonth *
       Math.pow(1 + inputs.commercial.priceEscalationPct / 100, y - 1),
     { fmt: FMT.usd2 },
   );
@@ -516,6 +627,27 @@ export function buildWorkbook(
     c.total,
     { bold: true },
   );
+  // The contract price the schedules read, written here rather than on the
+  // Inputs sheet because it needs the funded cost that CAPEX has only just
+  // struck. It was a hard value, which made two things inert in a downloaded
+  // workbook: the entered rate, because every schedule read this cell instead,
+  // and the yield target, because nothing read it at all.
+  //
+  // The inversion is exact — funded cost does not depend on the rate, since debt
+  // is sized on cost — so this is the same closed form as `priceForYieldOnCost`
+  // and needs no iteration. Occupancy here is the target before churn, matching
+  // `contractedKw`: the yield is quoted on what is contracted, not on what
+  // survives churn.
+  const contractedKwFormula =
+    `(${IN.dlcLoadKw}+${IN.airLoadKw})*${pct(IN.targetOccupancyPct)}`;
+  sheets.Inputs.getCell('B85').value = {
+    formula:
+      `IF(AND(${IN.pricingMode}="Yield",${contractedKwFormula}>0),` +
+      `${pct(IN.targetYieldOnCostPct)}*CAPEX!$C$${rowTotal}/(${contractedKwFormula}*12),` +
+      `${IN.priceUsdPerKwMonth})`,
+    result: results.effectivePriceUsdPerKwMonth,
+  } as ExcelJS.CellFormulaValue;
+
   const rowIdc = capexSheet.scalar(
     'Interest during construction',
     'USD',
@@ -574,13 +706,11 @@ export function buildWorkbook(
   const phaseSpendRows: number[] = [];
   for (let p = 1; p <= phases; p += 1) {
     const start = `(${p}-1)*${IN.phaseSpacingMonths}`;
-    const end = `((${p}-1)*${IN.phaseSpacingMonths}+${IN.constructionMonths})`;
     phaseSpendRows.push(
       capexSheet.series(
         `Phase ${p} works spend`,
         'USD',
-        (y) =>
-          `$C$${rowWorksPerPhase}*MAX(0,MIN(${end},${y}*12)-MAX(${start},(${y}-1)*12))/${IN.constructionMonths}`,
+        (y) => `$C$${rowWorksPerPhase}*${phaseSpendShareFormula(start, y)}`,
         (y) => phaseSpend(inputs, baseCost, p, y),
       ),
     );
@@ -1305,18 +1435,32 @@ function phaseOnlineMw(inputs: ModelInputs, phase: number, year: number): number
   return (monthsOnlineInYear(cod, year) / 12) * (t.itLoadMw / t.phases);
 }
 
-function phaseContractedMw(inputs: ModelInputs, phase: number, year: number): number {
-  const t = inputs.technical;
-  const k = inputs.commercial;
-  const cod = t.constructionMonths + (phase - 1) * t.phaseSpacingMonths;
-  const leaseUp = Math.max(1, k.leaseUpMonths);
-  const target = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
-  let sum = 0;
-  for (let m = (year - 1) * 12; m < year * 12; m += 1) {
-    if (m < cod) continue;
-    sum += Math.max(0, Math.min(1, (m - cod + 1) / leaseUp));
-  }
-  return (t.itLoadMw / t.phases) * target * (sum / 12);
+/**
+ * Share of one phase's works drawn in a model year, as a formula.
+ *
+ * The engine draws each phase on the cumulative logistic that `spendShape`
+ * defines, and the workbook drew it as a straight line — so a downloaded model
+ * recalculated to a different drawdown than the app had shown, and with it a
+ * different cumulative capex, maintenance base, insurance base and interest
+ * during construction. On the shipped reference case that was $6.6m of year-one
+ * capex, which is small against the total and not small against year one.
+ *
+ * The closed form telescopes: the months of a year sum to the difference of the
+ * cumulative curve at each end, so no month-by-month sum is needed and the
+ * normalisation `spendShape` applies is exactly 1 by construction.
+ */
+function phaseSpendShareFormula(startRef: string, year: number): string {
+  const months = IN.constructionMonths;
+  // Progress through this phase's programme at each end of the year, clamped to
+  // the build: before it starts nothing is drawn, after it ends nothing more is.
+  const at = (monthExpr: string) => `MIN(1,MAX(0,(${monthExpr}-${startRef})/${months}))`;
+  const lo = `(1/(1+EXP(${S_CURVE_STEEPNESS}/2)))`;
+  const hi = `(1/(1+EXP(-${S_CURVE_STEEPNESS}/2)))`;
+  const cum = (x: string) =>
+    `((1/(1+EXP(-${S_CURVE_STEEPNESS}*(${x}-0.5))))-${lo})/(${hi}-${lo})`;
+  const sCurve = `(${cum(at(`${year}*12`))}-${cum(at(`(${year}-1)*12`))})`;
+  const even = `(${at(`${year}*12`)}-${at(`(${year}-1)*12`)})`;
+  return `IF(${IN.capexCurve}="S-curve",${sCurve},${even})`;
 }
 
 function phaseSpend(inputs: ModelInputs, baseCost: number, phase: number, year: number): number {
@@ -1324,9 +1468,15 @@ function phaseSpend(inputs: ModelInputs, baseCost: number, phase: number, year: 
   const works = baseCost - inputs.cost.landUsd;
   const perPhase = works / t.phases;
   const start = (phase - 1) * t.phaseSpacingMonths;
-  const end = start + t.constructionMonths;
-  const months = Math.max(0, Math.min(end, year * 12) - Math.max(start, (year - 1) * 12));
-  return t.constructionMonths > 0 ? (perPhase * months) / t.constructionMonths : 0;
+  // The same shape the engine draws on, rather than a straight line beside it.
+  const months = Math.max(1, t.constructionMonths);
+  const shape = spendShape(months, t.capexCurve);
+  let share = 0;
+  for (let m = 0; m < months; m += 1) {
+    const month = start + m;
+    if (month >= (year - 1) * 12 && month < year * 12) share += shape[m];
+  }
+  return perPhase * share;
 }
 
 function phaseSpendTotal(inputs: ModelInputs, baseCost: number, year: number): number {
@@ -1816,6 +1966,38 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: '% revenue',
       fmt: FMT.pct1,
       note: 'On earned revenue, never on recovered energy.',
+    },
+    {
+      row: 97,
+      label: 'Lease-up basis',
+      value: k.leaseUpMode === 'rentFree' ? 'Rent-free' : 'Absorption',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Rent-free commits the whole hall at COD and defers the invoice. Absorption fills it gradually and bills each piece as it is let. Type either word here.',
+    },
+    {
+      row: 98,
+      label: 'Price basis',
+      value: k.pricingMode === 'yield' ? 'Yield' : 'Rate',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Yield solves the rate from the target below against funded cost. Anything else uses the contract price as entered.',
+    },
+    {
+      row: 100,
+      label: 'Construction spend curve',
+      value: t.capexCurve === 'sCurve' ? 'S-curve' : 'Even',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'S-curve bills little on mobilisation, peaks through structure and MEP, and tails off in commissioning. Anything else draws a straight line.',
+    },
+    {
+      row: 99,
+      label: 'Target yield on cost',
+      value: k.targetYieldOnCostPct,
+      unit: '%',
+      fmt: FMT.pct2,
+      note: 'Contracted annual rent over total funded cost. Only read when the price basis above says Yield.',
     },
   ];
 

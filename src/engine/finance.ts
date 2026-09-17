@@ -171,14 +171,58 @@ export function paybackYears(flows: readonly number[]): number | null {
  * this as a single cell formula, so the two implementations are pinned to each
  * other by test. Keep this in step with `rampMonthSumFormula` in src/excel.
  */
-export function rampMonthSum(a: number, b: number, leaseUp: number): number {
+export function rampMonthSum(
+  a: number,
+  b: number,
+  leaseUp: number,
+  /** Lease length in months. Infinite is a rolling book with no expiry. */
+  termMonths = Number.POSITIVE_INFINITY,
+): number {
   const l = Math.max(1, leaseUp);
-  const lo = Math.max(a, 1);
-  const hi = Math.min(b, l - 1);
+  const lo = leaseStartMonth(a);
+  const end = leaseEndMonth(b, termMonths);
+  const hi = Math.min(end, l - 1);
   const partialCount = Math.max(0, hi - lo + 1);
   const partialSum = partialCount > 0 ? ((lo + hi) * partialCount) / 2 / l : 0;
-  const fullCount = Math.max(0, b - Math.max(l - 1, lo - 1));
+  const fullCount = Math.max(0, end - Math.max(l - 1, lo - 1));
   return partialSum + fullCount;
+}
+
+/**
+ * The lease window inside one model year, counted in months since the phase's
+ * own COD from 1.
+ *
+ * These three exist for the same reason `rampMonthSum` does: the workbook needs
+ * each as a single cell formula, and a closed form nobody can check against the
+ * month walk is a closed form nobody should trust. Keep them in step with
+ * `leaseStart`, `leaseEnd`, `committedMonthsFormula` and `billedMonthsFormula`
+ * in src/excel/workbook.ts.
+ */
+export function leaseStartMonth(a: number): number {
+  return Math.max(a, 1);
+}
+
+export function leaseEndMonth(b: number, termMonths: number): number {
+  return Math.min(b, termMonths);
+}
+
+/**
+ * Months of the year the hall is committed under a rent-free concession — COD
+ * to expiry, because the concession defers the invoice and not the occupancy.
+ */
+export function committedMonths(a: number, b: number, termMonths: number): number {
+  return Math.max(0, leaseEndMonth(b, termMonths) - leaseStartMonth(a) + 1);
+}
+
+/** The same, less the concession: the months that actually invoice. */
+export function billedMonths(
+  a: number,
+  b: number,
+  termMonths: number,
+  leaseUp: number,
+): number {
+  const start = Math.max(leaseStartMonth(a), Math.max(0, leaseUp) + 1);
+  return Math.max(0, leaseEndMonth(b, termMonths) - start + 1);
 }
 
 export function clamp(value: number, min: number, max: number): number {

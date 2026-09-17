@@ -112,6 +112,14 @@ export const IN = {
   additionalSiteStaffUsdPerYear: 'Inputs!$B$94',
   landLeaseUsdPerYear: 'Inputs!$B$95',
   managementFeePctOfRevenue: 'Inputs!$B$96',
+
+  // The three switches the schedules could not previously see. Without them the
+  // lease-up basis and the pricing basis were baked into cached values, so a
+  // workbook recalculated on whichever branch the formulas happened to carry.
+  leaseUpMode: 'Inputs!$B$97',
+  pricingMode: 'Inputs!$B$98',
+  targetYieldOnCostPct: 'Inputs!$B$99',
+  capexCurve: 'Inputs!$B$100',
 } as const;
 
 export const FMT = {

@@ -26,6 +26,13 @@ const MONTHS = 12;
 const HOURS_PER_MONTH = 8760 / 12;
 
 /**
+ * Steepness of the drawdown S-curve. Exported because the generated workbook
+ * transcribes the same curve into a cell formula, and a constant that lives in
+ * two places is a constant that eventually differs in two places.
+ */
+export const S_CURVE_STEEPNESS = 9;
+
+/**
  * Total funded cost. Interest during construction and the arrangement fee both
  * depend on the debt quantum, which depends on total funded cost, so the three
  * are resolved by fixed-point iteration rather than left circular.
@@ -135,8 +142,7 @@ function monthlySpendProfile(inputs: ModelInputs, baseCost: number): number[] {
  */
 export function spendShape(months: number, curve: CapexCurve): number[] {
   if (months <= 1 || curve === 'even') return new Array<number>(months).fill(1 / months);
-  const STEEPNESS = 9;
-  const logistic = (x: number) => 1 / (1 + Math.exp(-STEEPNESS * (x - 0.5)));
+  const logistic = (x: number) => 1 / (1 + Math.exp(-S_CURVE_STEEPNESS * (x - 0.5)));
   // Rebase so cumulative spend runs from exactly 0 to exactly 1 over the build.
   const lo = logistic(0);
   const hi = logistic(1);

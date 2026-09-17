@@ -144,10 +144,18 @@ Change any of those in the app and export again.
 
 ## Deployment
 
-`.github/workflows/deploy.yml` builds and publishes `dist/` to GitHub Pages on every push to
-`main`. Enable it once under **Settings → Pages → Source → GitHub Actions**. `vite.config.ts` uses
-a relative `base`, so the same build works from a domain root, a Pages project path, or the local
-file system.
+**The app deploys to Vercel from `main`.** `vercel.json` builds `dist/` and serves the functions
+under `api/`; see [DEPLOYMENT.md](DEPLOYMENT.md) for the Entra ID and environment setup. A push to
+any other branch produces a Vercel *preview* at its own URL, not the production site — work on a
+branch never reaches the live URL until it is merged.
+
+`.github/workflows/ci.yml` runs typecheck, tests and build on every push.
+
+`.github/workflows/deploy.yml` is the abandoned GitHub Pages path. It ran once, failed at
+`configure-pages` because Pages had never been enabled on the repository, and was **disabled
+manually** the same day. It has not run since and merging to `main` does not trigger it. Either
+enable Pages under **Settings → Pages → Source → GitHub Actions** and re-enable the workflow, or
+delete the file — leaving a disabled workflow in the tree reads as a deployment path that works.
 
 ## Stack
 

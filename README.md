@@ -61,7 +61,7 @@ each discipline reports a verdict on the part of the case it can actually sign.
 What makes it a panel rather than three lists is the hand-offs, and they are real
 dependencies in the engine rather than a diagram drawn over it. Critical IT load
 sets heat rejection. Heat rejection sets installed tons and mechanical capex.
-Both capex lines arrive on the analyst. **Two edges run backwards**, and those
+Both capex lines arrive on the analyst. **Three edges run backwards**, and those
 are the ones a linear reading misses:
 
 - the cooling design's own draw is load the electrical system has to supply, so

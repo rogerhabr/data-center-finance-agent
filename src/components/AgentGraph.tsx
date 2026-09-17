@@ -34,11 +34,43 @@ const centre = (key: NodeKey) => {
   return { x: n.x + NODE_W / 2, y: n.y + NODE_H / 2 };
 };
 
+/** Clearance between a node's edge and the end of an arrow pointing at it. */
+const NODE_GAP = 9;
+
 /**
- * A curved edge between two nodes, bowed away from the straight line so the
- * forward and feedback edges between the same pair never sit on top of oneanother.
+ * Walks back from a node's centre, towards `fromX/fromY`, until it leaves the
+ * box.
+ *
+ * Without this an edge runs to the centre of its target and the arrowhead is
+ * drawn *inside* the node, on top of the label — which is what the first version
+ * did, and it sat squarely over "project finance" and "cost · return · cover".
  */
-function edgePath(from: NodeKey, to: NodeKey, feedback: boolean): string {
+function onBoundary(
+  centreX: number,
+  centreY: number,
+  fromX: number,
+  fromY: number,
+): { x: number; y: number } {
+  const dx = centreX - fromX;
+  const dy = centreY - fromY;
+  if (dx === 0 && dy === 0) return { x: centreX, y: centreY };
+  const halfW = NODE_W / 2 + NODE_GAP;
+  const halfH = NODE_H / 2 + NODE_GAP;
+  // How far back along the approach each axis would have to travel to clear the
+  // box; the nearer of the two is where the boundary actually is.
+  const scale = Math.min(
+    dx !== 0 ? halfW / Math.abs(dx) : Number.POSITIVE_INFINITY,
+    dy !== 0 ? halfH / Math.abs(dy) : Number.POSITIVE_INFINITY,
+  );
+  return { x: centreX - dx * scale, y: centreY - dy * scale };
+}
+
+/**
+ * The geometry of one edge: bowed away from the straight line so the forward and
+ * feedback edges between a pair never sit on top of one another, and clipped at
+ * both ends so it runs between the boxes rather than under them.
+ */
+function edgeGeometry(from: NodeKey, to: NodeKey, feedback: boolean) {
   const a = centre(from);
   const b = centre(to);
   const dx = b.x - a.x;
@@ -48,20 +80,22 @@ function edgePath(from: NodeKey, to: NodeKey, feedback: boolean): string {
   const bow = (feedback ? -1 : 1) * Math.min(70, len * 0.22);
   const mx = (a.x + b.x) / 2 + (-dy / len) * bow;
   const my = (a.y + b.y) / 2 + (dx / len) * bow;
-  return `M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}`;
+  // Each end is trimmed along its own approach — the control point, not the far
+  // node — so a bowed edge leaves and arrives pointing the way it is curving.
+  const start = onBoundary(a.x, a.y, mx, my);
+  const end = onBoundary(b.x, b.y, mx, my);
+  return { start, end, mx, my };
+}
+
+function edgePath(from: NodeKey, to: NodeKey, feedback: boolean): string {
+  const g = edgeGeometry(from, to, feedback);
+  return `M ${g.start.x} ${g.start.y} Q ${g.mx} ${g.my} ${g.end.x} ${g.end.y}`;
 }
 
 function midpoint(from: NodeKey, to: NodeKey, feedback: boolean) {
-  const a = centre(from);
-  const b = centre(to);
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const bow = (feedback ? -1 : 1) * Math.min(70, len * 0.22);
-  const mx = (a.x + b.x) / 2 + (-dy / len) * bow;
-  const my = (a.y + b.y) / 2 + (dx / len) * bow;
+  const g = edgeGeometry(from, to, feedback);
   // Quadratic midpoint, not the control point.
-  return { x: (a.x + 2 * mx + b.x) / 4, y: (a.y + 2 * my + b.y) / 4 };
+  return { x: (g.start.x + 2 * g.mx + g.end.x) / 4, y: (g.start.y + 2 * g.my + g.end.y) / 4 };
 }
 
 export function AgentGraph({ report, onClose }: Props) {
@@ -127,10 +161,12 @@ export function AgentGraph({ report, onClose }: Props) {
           </button>
         </header>
 
-        <svg viewBox="0 0 1040 520" className="agentSvg" role="img" aria-label="Agent dependency graph">
+        <svg viewBox="0 70 1040 430" className="agentSvg" role="img" aria-label="Agent dependency graph">
           <defs>
             <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
+              {/* context-stroke makes each arrowhead take its own edge's colour, so
+                  where two edges cross it is clear which head belongs to which. */}
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
             </marker>
           </defs>
 
@@ -171,7 +207,7 @@ export function AgentGraph({ report, onClose }: Props) {
         </svg>
 
         <div className="agentReplay">
-          <button type="button" className="primaryButton" onClick={play} disabled={playing}>
+          <button type="button" className="actionPrimary" onClick={play} disabled={playing}>
             {playing ? 'Playing…' : '▶ Replay the hand-offs'}
           </button>
           <button
@@ -217,10 +253,10 @@ export function AgentGraph({ report, onClose }: Props) {
               <span>RESTING STATE</span>
               <b>{report.summary}</b>
               <p>
-                Solid edges run with the work; the two dashed ones run back against it — the
+                Solid edges run with the work; the three dashed ones run back against it — the
                 cooling design&apos;s own draw landing on the electrical sizing, and the analyst
-                pricing a design choice for the engineer who made it. Those are what make this a
-                loop rather than a relay. Play the replay to walk them in order.
+                pricing both engineering choices for the engineers who made them. Those are what
+                make this a loop rather than a relay. Play the replay to walk them in order.
               </p>
             </>
           )}

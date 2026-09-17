@@ -68,7 +68,7 @@ export function AgentsStage({ inputs, results }: Props) {
             {report.handoffs.length} hand-offs
           </b>
         </div>
-        <button type="button" className="primaryButton" onClick={() => setGraphOpen(true)}>
+        <button type="button" className="actionPrimary" onClick={() => setGraphOpen(true)}>
           Open the working diagram
         </button>
         <button type="button" className="outlineButton" onClick={askPanel} disabled={asking}>

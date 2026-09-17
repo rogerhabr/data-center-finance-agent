@@ -118,8 +118,9 @@ describe('the hand-offs are real dependencies, not decoration', () => {
     });
     const step = (r: ReturnType<typeof runPanel>) =>
       r.handoffs.find((h) => h.id === 'financial-to-electrical')!.value;
-    expect(step(lean.report)).toContain('$0.0M');
-    expect(step(rich.report)).not.toContain('$0.0M');
+    // N over N is nothing, whatever scale the formatter picks for it.
+    expect(step(lean.report)).toMatch(/^\$0 /);
+    expect(step(rich.report)).not.toMatch(/^\$0 /);
   });
 });
 
@@ -165,5 +166,18 @@ describe('a broken case reaches the discipline that owns it', () => {
     const fin = report.agents.find((a) => a.discipline === 'financial')!;
     expect(fin.verdict).toBe('blocked');
     expect(fin.findings.some((f) => f.id === 'dscr-covenant' && f.status === 'fail')).toBe(true);
+  });
+});
+
+describe('figures are shown at the scale they actually are', () => {
+  it('does not round a five-figure annual saving away to $0.0M', () => {
+    // What a point of PUE is worth lands in the tens of thousands on a hall this
+    // size. A formatter that only knows millions rendered the most actionable
+    // number on the panel as "$0.0M", which reads as "this lever is worth
+    // nothing" when it is the cheapest one on the sheet.
+    const { report } = build();
+    const pue = report.handoffs.find((h) => h.id === 'financial-to-mechanical')!;
+    expect(pue.value).not.toContain('$0.0M');
+    expect(pue.value).toMatch(/^\$[\d,]+k?\/yr per 0\.01 PUE$/);
   });
 });

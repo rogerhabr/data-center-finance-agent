@@ -58,8 +58,21 @@ const OWNER: Record<string, Discipline> = {
 };
 
 const mw = (v: number) => `${v.toFixed(2)} MW`;
-const money = (v: number) =>
-  Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(2)}bn` : `$${(v / 1e6).toFixed(1)}M`;
+/**
+ * Money at whatever scale it actually is.
+ *
+ * The thousands branch is not cosmetic. What a point of PUE is worth lands around
+ * $54k a year on a 9 MW hall, and a formatter that only knows millions renders
+ * the single most actionable number on the panel as "$0.0M" — which reads as
+ * "this lever is worth nothing" when it is worth pulling.
+ */
+const money = (v: number) => {
+  const abs = Math.abs(v);
+  if (abs >= 1e9) return `$${(v / 1e9).toFixed(2)}bn`;
+  if (abs >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `$${Math.round(v / 1e3).toLocaleString('en-US')}k`;
+  return `$${Math.round(v).toLocaleString('en-US')}`;
+};
 const num = (v: number) => Math.round(v).toLocaleString('en-US');
 
 /** A case nobody has filled in has nothing for the panel to review. */

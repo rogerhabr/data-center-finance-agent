@@ -2842,14 +2842,23 @@ i {
 
 .agentEdge > path {
   fill: none;
-  stroke: #2b4159;
-  stroke-width: 2;
-  color: #2b4159;
+  /* The resting graph is what the diagram is for, so the edges have to carry at
+     rest. The first pass drew them at #2b4159 on a #0f2031 panel, which was
+     close enough to invisible that the dashed feedback edges could not be told
+     from the solid ones — losing the one thing the picture exists to show. */
+  stroke: #6f8daa;
+  stroke-width: 2.2;
+  color: #6f8daa;
   transition: stroke 260ms ease, opacity 260ms ease;
 }
-.agentEdge.is-feedback > path { stroke-dasharray: 6 5; }
-.agentEdge.is-idle > path { opacity: 0.25; }
-.agentEdge.is-done > path { stroke: #3f5f80; color: #3f5f80; }
+.agentEdge.is-feedback > path {
+  stroke: #c08a3e;
+  color: #c08a3e;
+  stroke-dasharray: 7 5;
+}
+.agentEdge.is-idle > path { opacity: 0.3; }
+.agentEdge.is-done > path { stroke: #8fb0cc; color: #8fb0cc; }
+.agentEdge.is-done.is-feedback > path { stroke: #d9a45c; color: #d9a45c; }
 .agentEdge.is-active > path {
   stroke: var(--mint);
   color: var(--mint);

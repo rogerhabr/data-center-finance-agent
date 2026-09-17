@@ -73,7 +73,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   // would delete the rack count rather than fix anything.
   if (t.dlcLoadKw > 0 && cooling.maxRackDensityKw <= 0) {
     add({
-      section: 'technical', key: 'coolingType', label: 'Liquid cooling', level: 'stop',
+      section: 'technical', key: 'coolingType', label: 'Cooling type', level: 'stop',
       message: `${(t.dlcLoadKw / 1000).toFixed(1)} MW is on direct-to-chip racks but the topology is "${cooling.label}", which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`,
       basis: 'the DLC load needs a liquid loop to reject into',
     });

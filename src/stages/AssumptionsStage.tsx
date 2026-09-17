@@ -1,4 +1,4 @@
-import { AssumptionRow } from '../components/fields';
+import { AssumptionRow, InfoHint } from '../components/fields';
 import type {
   DiscountBasis,
   EnergyRechargeBasis,
@@ -84,16 +84,52 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
               </div>
             </>
           ) : (
-            <AssumptionRow
-              label="Contract price"
-              hint="Per kW/month"
-              value={k.priceUsdPerKwMonth}
-              unit="USD"
-              step={1}
-              advice={adviceFor(advice, 'commercial', 'priceUsdPerKwMonth')}
-            edit={editOn('commercial', 'priceUsdPerKwMonth')}
-            onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
-            />
+            <>
+              <AssumptionRow
+                label="Contract price"
+                hint="Per kW/month"
+                value={k.priceUsdPerKwMonth}
+                unit="USD"
+                step={1}
+                advice={adviceFor(advice, 'commercial', 'priceUsdPerKwMonth')}
+                edit={editOn('commercial', 'priceUsdPerKwMonth')}
+                onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
+              />
+              {/* The mirror of the yield mode's implied price. Setting a rate
+                  without seeing the yield it produces is exactly how a case gets
+                  priced at a number the investment committee then rejects, and
+                  the yield is the measure that committee will ask for first. */}
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>Resulting yield on cost</b>
+                  <small>
+                    {results.yieldOnCostPct > 0
+                      ? `Stabilised EBITDA ${usd(results.stabilisedEbitda)} / funded cost ${usd(
+                          results.capex.total,
+                        )}`
+                      : 'Needs a rate, a contracted capacity and a cost basis'}
+                  </small>
+                </span>
+                <b>{results.yieldOnCostPct > 0 ? results.yieldOnCostPct.toFixed(2) : 'not yet'}</b>
+                <em>%</em>
+              </div>
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>Spread over this structure</b>
+                  <small>
+                    {results.waccPct > 0
+                      ? `Yield on cost less the ${results.waccPct.toFixed(2)}% cost of capital`
+                      : 'Needs a capital structure'}
+                  </small>
+                </span>
+                <b>
+                  {results.yieldOnCostPct > 0 && results.waccPct > 0
+                    ? `${(results.yieldOnCostPct - results.waccPct).toFixed(2)}`
+                    : 'not yet'}
+                </b>
+                <em>pts</em>
+              </div>
+            </>
           )}
           <AssumptionRow
             label="Price escalation"
@@ -116,7 +152,33 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
               stated beside it rather than left to a reader's assumption. */}
           <div className="assumptionRow modeRow">
             <span>
-              <b>Lease-up basis</b>
+              <b>
+                Lease-up basis
+                <InfoHint label="Lease-up basis">
+                  <p>
+                    The same number of months, two completely different deals. Which one you
+                    are in decides when revenue starts and how fast it climbs.
+                  </p>
+                  <p>
+                    <b>Progressive absorption</b> — the hall fills gradually. Capacity is let
+                    a piece at a time and each piece bills as soon as it is let, so revenue
+                    ramps from zero at COD to stabilised occupancy over the period. Use this
+                    when you are selling to many tenants and the constraint is demand.
+                  </p>
+                  <p>
+                    <b>Rent-free months conceded</b> — the hall is already let. The whole
+                    capacity is committed at COD, and the months are a concession: the tenant
+                    occupies and pays nothing, then pays for all of it. Revenue is zero, then
+                    steps to full. Use this on a single-tenant pre-let, where the constraint
+                    is what you gave away to win it.
+                  </p>
+                  <p>
+                    Absorption is the gentler assumption. Conceding six months of free rent on
+                    a fully committed hall costs more cash than six months of ramping into it,
+                    because the ramp is still billing the part that is let.
+                  </p>
+                </InfoHint>
+              </b>
               <small>What those months represent</small>
             </span>
             <select
@@ -183,6 +245,27 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             unit="% revenue"
             step={0.5}
             edit={editOn('commercial', 'workingCapitalPctOfRevenue')}
+            info={
+              <>
+                <p>
+                  The gap between billing a tenant and being paid. You have delivered the
+                  power, the invoice is out, and the cash is not in — so that money is tied up
+                  in the business and cannot be distributed.
+                </p>
+                <p>
+                  Entered as a share of what is <b>invoiced</b>, which includes recharged
+                  energy whether or not the recharge is presented as revenue. At 8% of a
+                  revenue of $50m, $4m is sitting in receivables at any moment. 8% is roughly
+                  a month of billing; 16% is two.
+                </p>
+                <p>
+                  <b>Only the year-on-year increase costs cash.</b> The balance itself is not
+                  a cost — it is recovered on the last invoice. What hits CFADS is the growth
+                  in it, so working capital bites hardest through lease-up, when revenue is
+                  climbing fastest, and goes to roughly zero once revenue is flat.
+                </p>
+              </>
+            }
             onChange={(value) => patch('commercial', 'workingCapitalPctOfRevenue', value)}
           />
           <AssumptionRow
@@ -275,14 +358,124 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             onChange={(value) => patch('energy', 'waterUsdPerMwYear', value)}
           />
           <AssumptionRow
-            label="Staff and soft services"
+            label="Site operations staff"
             hint="Per MW/year"
             value={o.fixedOpexUsdPerMwYear}
             unit="USD"
             step={10_000}
             advice={adviceFor(advice, 'opex', 'fixedOpexUsdPerMwYear')}
             edit={editOn('opex', 'fixedOpexUsdPerMwYear')}
+            info={
+              <>
+                <p>
+                  The shift team that runs the hall — operations, controls, escorts, the NOC.
+                  Scales with delivered capacity, so an undelivered phase carries none of it.
+                </p>
+                <p>
+                  Security and the hard-services FM contract used to be folded into this one
+                  figure. They are separate lines now, because they are separately negotiated
+                  and separately benchmarked — keep this one to the operations headcount or
+                  you will count the same money twice.
+                </p>
+              </>
+            }
             onChange={(value) => patch('opex', 'fixedOpexUsdPerMwYear', value)}
+          />
+          <AssumptionRow
+            label="Facilities management"
+            hint="Per MW/year"
+            value={o.facilitiesManagementUsdPerMwYear}
+            unit="USD"
+            step={5_000}
+            edit={editOn('opex', 'facilitiesManagementUsdPerMwYear')}
+            info={
+              <>
+                <p>
+                  The hard-services contract that holds the M&amp;E: the people and the
+                  management wrapper around planned and reactive maintenance.
+                </p>
+                <p>
+                  Distinct from <b>Planned maintenance</b> below, which is struck on capex and
+                  buys the parts, the spares and the major overhauls. This line buys the
+                  contract. Most FM tenders quote both, and a model that carries only one of
+                  them is understating the cost of running the building.
+                </p>
+              </>
+            }
+            onChange={(value) => patch('opex', 'facilitiesManagementUsdPerMwYear', value)}
+          />
+          <AssumptionRow
+            label="Security"
+            hint="Per MW/year"
+            value={o.securityUsdPerMwYear}
+            unit="USD"
+            step={5_000}
+            edit={editOn('opex', 'securityUsdPerMwYear')}
+            info={
+              <p>
+                Manned guarding, access control, CCTV monitoring and the compliance regime
+                behind them. Its own line because it is contracted separately and because a
+                tenant's security requirement can move it a long way without touching anything
+                else in the build.
+              </p>
+            }
+            onChange={(value) => patch('opex', 'securityUsdPerMwYear', value)}
+          />
+          <AssumptionRow
+            label="Additional site staff"
+            hint="Per year, flat"
+            value={o.additionalSiteStaffUsdPerYear}
+            unit="USD"
+            step={100_000}
+            edit={editOn('opex', 'additionalSiteStaffUsdPerYear')}
+            info={
+              <p>
+                Headcount over and above the per-MW operations team — a client-facing
+                engineer, a resident QA, a contractually obliged site manager. Flat rather
+                than per MW, because an obligation like that does not halve when a phase
+                slips. Starts with the first delivered capacity.
+              </p>
+            }
+            onChange={(value) => patch('opex', 'additionalSiteStaffUsdPerYear', value)}
+          />
+          <AssumptionRow
+            label="Land lease"
+            hint="Per year, from year one"
+            value={o.landLeaseUsdPerYear}
+            unit="USD"
+            step={100_000}
+            edit={editOn('opex', 'landLeaseUsdPerYear')}
+            info={
+              <>
+                <p>
+                  Ground rent on a leasehold site. Leave it at zero on a freehold site, where
+                  the acquisition sits in capex as <b>Land</b> on 02 Cost basis — entering it
+                  in both places pays for the same ground twice.
+                </p>
+                <p>
+                  Charged from <b>year one</b>, not from COD. A ground lease runs from
+                  possession, so it is payable right through construction, and those are the
+                  years with no revenue to carry it.
+                </p>
+              </>
+            }
+            onChange={(value) => patch('opex', 'landLeaseUsdPerYear', value)}
+          />
+          <AssumptionRow
+            label="Management fee"
+            hint="Of revenue"
+            value={o.managementFeePctOfRevenue}
+            unit="%"
+            step={0.25}
+            edit={editOn('opex', 'managementFeePctOfRevenue')}
+            info={
+              <p>
+                Asset or platform management fee, charged on <b>earned</b> revenue — rent plus
+                any genuine markup on energy, never the recovered energy itself. Nobody earns
+                a management fee for passing on the utility&apos;s bill.
+              </p>
+            }
+            onChange={(value) => patch('opex', 'managementFeePctOfRevenue', value)}
           />
           <AssumptionRow
             label="Planned maintenance"
@@ -313,12 +506,29 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
           />
           <AssumptionRow
             label="Sustaining capex"
-            hint="Of revenue"
-            value={o.sustainingCapexPctOfRevenue}
+            hint="Of deployed capex"
+            value={o.sustainingCapexPctOfCapex}
             unit="%"
-            step={0.25}
-            edit={editOn('opex', 'sustainingCapexPctOfRevenue')}
-            onChange={(value) => patch('opex', 'sustainingCapexPctOfRevenue', value)}
+            step={0.05}
+            edit={editOn('opex', 'sustainingCapexPctOfCapex')}
+            info={
+              <>
+                <p>
+                  Reinvestment to keep the asset at capacity: battery replacements, chiller
+                  overhauls, the refresh that is capital rather than maintenance. Struck below
+                  EBITDA, so it does not touch the margin — but it does come out of CFADS, and
+                  therefore out of DSCR and out of equity cash.
+                </p>
+                <p>
+                  Now a share of <b>deployed plant</b>, on the same base as planned maintenance:
+                  land, capitalised interest and the arrangement fee are excluded. A compressor
+                  costs what it costs whether the hall is half let or full, so a revenue base
+                  made this line vanish through exactly the lease-up years when it should have
+                  been climbing with the plant coming online.
+                </p>
+              </>
+            }
+            onChange={(value) => patch('opex', 'sustainingCapexPctOfCapex', value)}
           />
           <AssumptionRow
             label="Operating cost escalation"

@@ -17,7 +17,7 @@ import type {
 } from './types';
 
 /**
- * Financial close defaults to the first of next January — a date far enough out
+ * Contract closing defaults to the first of next January — a date far enough out
  * that nobody mistakes it for a real programme date, and clean enough that the
  * dated cash flows read as whole months.
  */
@@ -204,11 +204,23 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       waterUsdPerMwYear: r.waterUsdPerMwYear,
     },
     opex: {
-      fixedOpexUsdPerMwYear: 210_000,
+      // Operations staff, FM and security were one 210,000/MW line until the
+      // three were separated. They still sum to 210,000, so the reference case
+      // costs what it always did — what changed is that each can now be argued
+      // with on its own, which is how they are actually negotiated.
+      fixedOpexUsdPerMwYear: 140_000,
+      facilitiesManagementUsdPerMwYear: 45_000,
+      securityUsdPerMwYear: 25_000,
+      // Both off by default: one is contract-specific and the other only exists
+      // on a leasehold site, and a default nobody asked for is a cost nobody
+      // notices.
+      additionalSiteStaffUsdPerYear: 0,
+      landLeaseUsdPerYear: 0,
+      managementFeePctOfRevenue: 2,
       maintenancePctOfCapex: 1.6,
       insurancePctOfCapex: 0.35,
       sgaPctOfRevenue: 3,
-      sustainingCapexPctOfRevenue: 1.5,
+      sustainingCapexPctOfCapex: 0.5,
       opexEscalationPct: 3,
     },
     finance: {
@@ -319,10 +331,15 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     },
     opex: {
       fixedOpexUsdPerMwYear: 0,
+      facilitiesManagementUsdPerMwYear: 0,
+      securityUsdPerMwYear: 0,
+      additionalSiteStaffUsdPerYear: 0,
+      landLeaseUsdPerYear: 0,
+      managementFeePctOfRevenue: 0,
       maintenancePctOfCapex: 0,
       insurancePctOfCapex: 0,
       sgaPctOfRevenue: 0,
-      sustainingCapexPctOfRevenue: 0,
+      sustainingCapexPctOfCapex: 0,
       opexEscalationPct: 0,
     },
     finance: {

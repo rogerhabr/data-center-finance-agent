@@ -1,4 +1,5 @@
 import { HOURS_PER_YEAR } from '../engine/climate';
+import { FREE_COOLING_COP } from '../engine/thermal';
 import { REGIONS } from '../engine/reference';
 import type { Architecture, ModelInputs } from '../engine/types';
 import { num } from '../format';
@@ -41,11 +42,15 @@ export function FreeCoolingRubric({ inputs, architecture, patch }: Props) {
     </div>
   );
 
-  // What the compressors would draw with the coils valved out, against what they
-  // draw with them in. Pumps and fans are identical in both, so the whole gap is
-  // compressor work.
-  const saving =
-    th.pueNoEconomiser > 1 ? (th.pueNoEconomiser - th.indicativePue) / (th.pueNoEconomiser - 1) : 0;
+  // Two different denominators, and they answer two different questions. The
+  // compressor figure divides by compressor work alone; the overhead figure
+  // divides by the whole of PUE - 1, which includes the electrical losses, the
+  // auxiliary load, the pumps and the CRAH fans that no economiser touches.
+  // Only the first one is what the coils were bought for; the second is what
+  // lands on the energy line. Showing the second under the first one's name is
+  // what made a 58%-of-the-year economiser read as a 32% saving.
+  const compressorSaved = th.compressorEnergySaved;
+  const overheadSaved = th.overheadSaved;
 
   return (
     <section className="formSection freeCoolingRubric">
@@ -96,11 +101,38 @@ export function FreeCoolingRubric({ inputs, architecture, patch }: Props) {
           <em>COP {th.airEffectiveCop.toFixed(2)}</em>
         </div>
         <div>
-          <span>Compressor energy avoided</span>
-          <b>{(saving * 100).toFixed(0)}%</b>
-          <em>Pumps and fans run regardless</em>
+          <span>Compressor energy saved</span>
+          <b>{(compressorSaved * 100).toFixed(0)}%</b>
+          <em>
+            Of chiller compressor draw. {(overheadSaved * 100).toFixed(0)}% of total facility
+            overhead, which is what reaches the energy line
+          </em>
         </div>
       </div>
+
+      {/* The question this panel gets asked every time: why does an economiser
+          that is off for well over half the year not save well over half the
+          energy. Three separate dilutions, none of them obvious, all of them
+          real — so they are answered here rather than left to be rediscovered. */}
+      <p className="capexBasis fcReconcile">
+        <b>
+          Why {pct(liquid.effectiveHours)} of the year free-cooling is not a{' '}
+          {pct(liquid.effectiveHours)} saving.
+        </b>{' '}
+        Three things stand between the hours and the money. <b>Free cooling is not free</b> —
+        dry-cooler fans and the pumps behind them still run, at an effective COP of{' '}
+        {FREE_COOLING_COP.toFixed(0)} against {th.liquidChillerCop.toFixed(2)} on compressors, so a
+        free hour still costs about{' '}
+        {((th.liquidChillerCop / FREE_COOLING_COP) * 100).toFixed(0)}% of what a mechanical hour
+        would. <b>The air side barely participates</b> — its loop runs at{' '}
+        {t.fwsAirSupplyTempC}/{t.fwsAirReturnTempC}°C and gets only{' '}
+        {num(Math.round(air.effectiveHours))} h, so those compressors run nearly all year.
+        Together those two leave <b>{(compressorSaved * 100).toFixed(0)}%</b> of compressor
+        energy saved. Then <b>most of the facility overhead was never compressor energy</b>:
+        electrical losses, auxiliary load, pumps and CRAH fans are untouched, which dilutes the
+        saving to <b>{(overheadSaved * 100).toFixed(0)}%</b> of everything drawn that is not IT
+        — the move from PUE {th.pueNoEconomiser.toFixed(2)} to {th.indicativePue.toFixed(2)}.
+      </p>
 
       <label className="engField fcBasis">
         <span>Energy line runs on</span>

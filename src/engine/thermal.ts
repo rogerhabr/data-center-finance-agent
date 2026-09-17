@@ -32,7 +32,7 @@ const COP_GAIN_PER_DEGC = 0.025;
 const MAX_MECHANICAL_COP = 8;
 
 /** Effective COP when rejecting heat with fans and pumps only. */
-const FREE_COOLING_COP = 20;
+export const FREE_COOLING_COP = 20;
 
 /** Approach across the CDU heat exchanger between the FWS and TCS loops. */
 export const CDU_APPROACH_C = 2;
@@ -330,6 +330,30 @@ export interface ThermalResult {
   indicativePue: number;
   /** The same configuration with no economiser duty at all, for comparison. */
   pueNoEconomiser: number;
+  /**
+   * Chiller compressor draw per unit of IT load, with the economiser coils in.
+   * Pumps, fans, electrical losses and auxiliary load are all excluded, because
+   * free cooling does not touch any of them.
+   */
+  compressorTerm: number;
+  /** The same with the coils valved out: compressors for all 8,760 hours. */
+  compressorTermNoEconomiser: number;
+  /**
+   * Share of compressor energy the economiser removes, 0 to 1.
+   *
+   * This is deliberately struck on compressor work alone rather than on the
+   * whole of PUE − 1. Quoting it against total overhead answers a question
+   * nobody asked — it buries the plant's performance under electrical losses and
+   * fan power that no loop temperature can move — and it reads as a much worse
+   * economiser than the one actually being bought.
+   */
+  compressorEnergySaved: number;
+  /**
+   * Facility overhead the economiser removes, as a share of PUE − 1. The same
+   * saving measured against everything drawn that is not IT, which is the figure
+   * that lands on the energy line.
+   */
+  overheadSaved: number;
   /** TCS head, pump duty and what it costs in PUE terms. */
   hydraulics: HydraulicsResult;
 }
@@ -410,6 +434,15 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     liquidFraction * (1 / liquidMechanicalCop + liquidPumpFraction) +
     (1 - liquidFraction) * (1 / airMechanicalCop + AIR_FAN_FRACTION);
 
+  // Compressor work on its own, both ways. The COP terms are the compressors;
+  // the pump and fan fractions beside them in the PUE build are not, and neither
+  // are the electrical and auxiliary constants. Isolating them is what lets the
+  // saving be quoted as a share of the thing that actually changed.
+  const compressorTerm =
+    liquidFraction / liquidEffectiveCop + (1 - liquidFraction) / airEffectiveCop;
+  const compressorTermNoEconomiser =
+    liquidFraction / liquidMechanicalCop + (1 - liquidFraction) / airMechanicalCop;
+
   return {
     liquidHeatKw,
     airHeatKw,
@@ -427,6 +460,14 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     airEffectiveCop,
     indicativePue,
     pueNoEconomiser,
+    compressorTerm,
+    compressorTermNoEconomiser,
+    compressorEnergySaved:
+      compressorTermNoEconomiser > 0
+        ? (compressorTermNoEconomiser - compressorTerm) / compressorTermNoEconomiser
+        : 0,
+    overheadSaved:
+      pueNoEconomiser > 1 ? (pueNoEconomiser - indicativePue) / (pueNoEconomiser - 1) : 0,
     hydraulics,
   };
 }

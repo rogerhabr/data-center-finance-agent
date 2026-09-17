@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CDU_APPROACH_C,
+  FREE_COOLING_COP,
   chillerCop,
   effectiveCop,
   sizeAirHandling,
@@ -452,5 +453,83 @@ describe('free cooling drives energy when the loops are the basis', () => {
         (8760 * (defaultInputs('dammam').technical.itUtilisationPct / 100));
       expect(implied).toBeCloseTo(r.effectivePue, 6);
     }
+  });
+});
+
+describe('what free cooling actually saves', () => {
+  // The panel used to label the overhead saving "compressor energy avoided",
+  // and the two are a long way apart: on the Abu Dhabi 40/50 case the
+  // economiser removes about 48% of compressor work and about 32% of total
+  // facility overhead. Reading the second under the first one's name made a
+  // good economiser look like a poor one.
+  // The case in the screenshots: Abu Dhabi, a 40/50 liquid loop, a 20/30 air
+  // loop, 89% of the heat to liquid.
+  const abuDhabi = {
+    itLoadKw: 10_000,
+    liquidFraction: 0.89,
+    tcsSupplyTempC: 42,
+    tcsReturnTempC: 52,
+    fwsLiquidSupplyTempC: 40,
+    fwsLiquidReturnTempC: 50,
+    fwsAirSupplyTempC: 20,
+    fwsAirReturnTempC: 30,
+    rackKpa: 80,
+    cduKpa: 50,
+    distributionKpa: 70,
+    pumpEfficiencyPct: 65,
+    climate: REGIONS['abu-dhabi'].climate,
+  };
+  const r = solveThermal(abuDhabi);
+
+  it('strikes the compressor saving on compressor work alone', () => {
+    const expected =
+      (r.compressorTermNoEconomiser - r.compressorTerm) / r.compressorTermNoEconomiser;
+    expect(r.compressorEnergySaved).toBeCloseTo(expected, 12);
+  });
+
+  it('strikes the overhead saving on the whole of PUE minus one', () => {
+    const expected = (r.pueNoEconomiser - r.indicativePue) / (r.pueNoEconomiser - 1);
+    expect(r.overheadSaved).toBeCloseTo(expected, 12);
+  });
+
+  it('saves more compressor energy than it saves total overhead', () => {
+    // Electrical losses, auxiliary load, pumps and fans sit in the overhead
+    // denominator and in neither numerator, so the overhead figure is always
+    // the smaller of the two on a plant that has any economiser duty at all.
+    expect(r.compressorEnergySaved).toBeGreaterThan(r.overheadSaved);
+  });
+
+  it('saves a smaller share of energy than the share of hours it runs', () => {
+    // The gap the reconciliation paragraph exists to explain: free cooling is
+    // not free, it is cheap. An hour on dry coolers still costs 1/20 against
+    // 1/COP on compressors, so hours never convert one for one into energy.
+    const hoursShare = r.liquidFreeCooling.effectiveHours / 8760;
+    expect(hoursShare).toBeGreaterThan(r.compressorEnergySaved);
+    expect(r.liquidChillerCop).toBeLessThan(FREE_COOLING_COP);
+  });
+
+  it('saves nothing at all when no hour is cold enough', () => {
+    // A legacy 7/13 loop in a hot climate: the coils never make supply, so both
+    // measures have to read zero rather than a small positive rounding artefact.
+    const noEcon = solveThermal({
+      ...abuDhabi,
+      fwsLiquidSupplyTempC: 7,
+      fwsLiquidReturnTempC: 13,
+      fwsAirSupplyTempC: 7,
+      fwsAirReturnTempC: 13,
+    });
+    expect(noEcon.liquidFreeCooling.effectiveHours).toBeLessThan(50);
+    expect(noEcon.compressorEnergySaved).toBeLessThan(0.02);
+    expect(noEcon.overheadSaved).toBeLessThan(0.02);
+    expect(noEcon.compressorEnergySaved).toBeGreaterThanOrEqual(0);
+  });
+
+  it('saves more as the liquid loop is raised', () => {
+    const warm = solveThermal({
+      ...abuDhabi,
+      fwsLiquidSupplyTempC: 45,
+      fwsLiquidReturnTempC: 55,
+    });
+    expect(warm.compressorEnergySaved).toBeGreaterThan(r.compressorEnergySaved);
   });
 });

@@ -227,7 +227,7 @@ export function ArchitectureStage({
           onChange={(value) => patch('technical', 'mechanicalRedundancy', value)}
         />
         <SelectField<CoolingKey>
-          label="Liquid cooling"
+          label="Cooling type"
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
           note={`Max ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
@@ -366,7 +366,7 @@ export function ArchitectureStage({
 
       <FormSection title="Delivery programme">
         <DateField
-          label="Financial close"
+          label="Contract closing"
           value={t.startDate}
           note="Month zero. Dates every cash flow, which is what XIRR weights by."
           onChange={(value) => patch('technical', 'startDate', value)}

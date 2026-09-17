@@ -213,7 +213,7 @@ export function buildWorkbook(
     const cod = inputs.technical.constructionMonths + (p - 1) * inputs.technical.phaseSpacingMonths;
     codMonthRows.push(
       revenue.scalar(
-        `Phase ${p} — COD month from financial close`,
+        `Phase ${p} — COD month from contract closing`,
         'month',
         `${IN.constructionMonths}+(${p}-1)*${IN.phaseSpacingMonths}`,
         cod,
@@ -438,7 +438,7 @@ export function buildWorkbook(
     { total: true },
   );
   // Two bases the rest of the model needs, both independent of the presentation.
-  // Overhead and sustaining capex ride the revenue actually earned — nobody runs
+  // Overhead rides the revenue actually earned — nobody runs
   // an admin function in proportion to the tenant's electricity bill — while
   // receivables ride what is invoiced, and a recharge is invoiced either way.
   const rowEarnedRevenue = revenue.series(
@@ -642,7 +642,7 @@ export function buildWorkbook(
   // --------------------------------------------------------------------- OPEX
   opexSheet.header(
     'OPEX — operating cost build',
-    'Energy from the Energy sheet; maintenance and insurance scale on deployed capex.',
+    'Energy from the Energy sheet; maintenance, insurance and sustaining capex scale on deployed capex.',
   );
   opexSheet.section('OPERATING COST');
   // Net charges only the share the recharge does not recover; gross charges the
@@ -656,10 +656,41 @@ export function buildWorkbook(
     (y) => P(y).energyCost,
   );
   const rowOpFixed = opexSheet.series(
-    'Staff, security and soft services',
+    'Site operations staff',
     'USD',
     (y) => `${IN.fixedOpexUsdPerMwYear}*Revenue!${yearCol(y)}${rowOnline}*(1+${pct(IN.opexEscalationPct)})^(${y}-1)`,
     (y) => P(y).fixedOpex,
+  );
+  const rowOpFm = opexSheet.series(
+    'Facilities management',
+    'USD',
+    (y) =>
+      `${IN.facilitiesManagementUsdPerMwYear}*Revenue!${yearCol(y)}${rowOnline}*(1+${pct(IN.opexEscalationPct)})^(${y}-1)`,
+    (y) => P(y).facilitiesManagement,
+  );
+  const rowOpSecurity = opexSheet.series(
+    'Security',
+    'USD',
+    (y) =>
+      `${IN.securityUsdPerMwYear}*Revenue!${yearCol(y)}${rowOnline}*(1+${pct(IN.opexEscalationPct)})^(${y}-1)`,
+    (y) => P(y).security,
+  );
+  // Flat, and gated on there being capacity online — the IF is what stops the
+  // charge starting a year before anything exists to staff.
+  const rowOpExtraStaff = opexSheet.series(
+    'Additional site staff',
+    'USD',
+    (y) =>
+      `IF(Revenue!${yearCol(y)}${rowOnline}>0,${IN.additionalSiteStaffUsdPerYear}*(1+${pct(IN.opexEscalationPct)})^(${y}-1),0)`,
+    (y) => P(y).additionalSiteStaff,
+  );
+  // No such gate here: a ground lease is payable from possession, which is years
+  // before the first phase earns anything.
+  const rowOpLandLease = opexSheet.series(
+    'Land lease',
+    'USD',
+    (y) => `${IN.landLeaseUsdPerYear}*(1+${pct(IN.opexEscalationPct)})^(${y}-1)`,
+    (y) => P(y).landLease,
   );
   const rowOpMaint = opexSheet.series(
     'Planned maintenance',
@@ -682,12 +713,21 @@ export function buildWorkbook(
     (y) => P(y).water,
   );
   const rowOpCarbon = opexSheet.series('Carbon', 'USD', (y) => `Energy!${yearCol(y)}${rowCarbonCost}`, (y) => P(y).carbonCost);
+  const rowOpManagement = opexSheet.series(
+    'Management fee',
+    'USD',
+    (y) => `Revenue!${yearCol(y)}${rowEarnedRevenue}*${pct(IN.managementFeePctOfRevenue)}`,
+    (y) => P(y).managementFee,
+  );
   const rowOpSga = opexSheet.series(
     'Corporate overhead recharge',
     'USD',
     (y) => `Revenue!${yearCol(y)}${rowEarnedRevenue}*${pct(IN.sgaPctOfRevenue)}`,
     (y) => P(y).sga,
   );
+  // The range runs from the first cost row to the last, so every line added
+  // above is inside it by construction. A line appended after this row would
+  // not be, which is why they all go above it.
   const rowOpTotal = opexSheet.series(
     'Total operating cost',
     'USD',
@@ -696,7 +736,18 @@ export function buildWorkbook(
     (y) => P(y).opexTotal,
     { total: true },
   );
-  void [rowOpFixed, rowOpMaint, rowOpIns, rowOpWater, rowOpCarbon];
+  void [
+    rowOpFixed,
+    rowOpFm,
+    rowOpSecurity,
+    rowOpExtraStaff,
+    rowOpLandLease,
+    rowOpManagement,
+    rowOpMaint,
+    rowOpIns,
+    rowOpWater,
+    rowOpCarbon,
+  ];
 
   // --------------------------------------------------------------------- Debt
   debtSheet.header(
@@ -875,9 +926,12 @@ export function buildWorkbook(
   const rowSustaining = cash.series(
     'Sustaining capex',
     'USD',
-    // Earned revenue, not the invoiced total: reinvestment in the asset does not
-    // scale with electricity passed on to the tenant.
-    (y) => `Revenue!${yearCol(y)}${rowEarnedRevenue}*${pct(IN.sustainingCapexPctOfRevenue)}`,
+    // Deployed plant, on the same base as planned maintenance on the OPEX sheet:
+    // the maintainable share of cumulative capex, which strips out land, IDC and
+    // the arrangement fee. Reinvestment scales with the asset, not with what the
+    // asset happens to be earning this year.
+    (y) =>
+      `CAPEX!${yearCol(y)}${rowCumCapex}*(CAPEX!$C$${rowMaintainable}/CAPEX!$C$${rowTotal})*${pct(IN.sustainingCapexPctOfCapex)}`,
     (y) => P(y).sustainingCapex,
   );
   const rowNwc = cash.series(
@@ -1568,11 +1622,18 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     { row: 41, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
     { row: 42, label: 'Water cost', value: e.waterUsdPerMwYear, unit: 'USD/MW/yr' },
 
-    { row: 45, label: 'Staff, security and soft services', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
+    { row: 45, label: 'Site operations staff', value: o.fixedOpexUsdPerMwYear, unit: 'USD/MW/yr' },
     { row: 46, label: 'Planned maintenance', value: o.maintenancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
     { row: 47, label: 'Insurance', value: o.insurancePctOfCapex, unit: '% capex', fmt: FMT.pct2 },
     { row: 48, label: 'Corporate overhead recharge', value: o.sgaPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
-    { row: 49, label: 'Sustaining capex', value: o.sustainingCapexPctOfRevenue, unit: '% revenue', fmt: FMT.pct1 },
+    {
+      row: 49,
+      label: 'Sustaining capex',
+      value: o.sustainingCapexPctOfCapex,
+      unit: '% capex',
+      fmt: FMT.pct2,
+      note: 'Struck on deployed plant, on the same base as planned maintenance. Reinvestment scales with the asset, not with what it earns.',
+    },
     { row: 50, label: 'Operating cost escalation', value: o.opexEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
 
     { row: 53, label: 'Gearing', value: f.gearingPct, unit: '% of cost', fmt: FMT.pct1 },
@@ -1725,6 +1786,36 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: '%',
       fmt: FMT.pct2,
       note: 'What the NPV and both levelised measures are struck at.',
+    },
+    {
+      row: 92,
+      label: 'Facilities management',
+      value: o.facilitiesManagementUsdPerMwYear,
+      unit: 'USD/MW/yr',
+      note: 'The hard-services contract that holds the plant. Planned maintenance buys the parts; this buys the people.',
+    },
+    { row: 93, label: 'Security', value: o.securityUsdPerMwYear, unit: 'USD/MW/yr' },
+    {
+      row: 94,
+      label: 'Additional site staff',
+      value: o.additionalSiteStaffUsdPerYear,
+      unit: 'USD/yr',
+      note: 'Flat headcount over and above the per-MW operations team. Starts with the first delivered capacity.',
+    },
+    {
+      row: 95,
+      label: 'Land lease',
+      value: o.landLeaseUsdPerYear,
+      unit: 'USD/yr',
+      note: 'Ground rent on a leasehold site, charged from year one. Zero on a freehold site, where the land sits in capex instead.',
+    },
+    {
+      row: 96,
+      label: 'Management fee',
+      value: o.managementFeePctOfRevenue,
+      unit: '% revenue',
+      fmt: FMT.pct1,
+      note: 'On earned revenue, never on recovered energy.',
     },
   ];
 
@@ -1940,7 +2031,7 @@ function buildCoverSheet(
     ['CAPEX', 'Cost basis, funded cost, IDC, drawdown profile and depreciable pools'],
     ['Revenue', 'Phase delivery, lease-up ramp, contracted capacity and income'],
     ['Energy', 'PUE, consumption, tariff, recharge, emissions and water'],
-    ['OPEX', 'Energy, staff, maintenance, insurance, water, carbon and overhead'],
+    ['OPEX', 'Energy, staff, FM, security, land lease, maintenance, insurance, water, carbon, management fee and overhead'],
     ['Debt', 'Facility sizing and straight-line amortisation'],
     ['Cashflow', 'EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow'],
     ['Returns', 'Exit, IRR, NPV, cover ratios and levelised cost'],

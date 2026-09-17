@@ -13,9 +13,44 @@ import type { TechnicalInputs } from './types';
  * side is held to its own density ceiling, because averaging them tests nothing.
  */
 
-/** Floor area per rack including aisles, service clearance and CDU space. */
-const SQM_PER_AIR_RACK = 2.6;
-const SQM_PER_LIQUID_RACK = 3.8;
+/**
+ * White space per rack.
+ *
+ * A flat area per rack cannot be right, because the things that consume floor
+ * area around a rack scale with the power in it. A 250 kW NVL-class rack and a
+ * 12 kW network rack have almost the same footprint and nothing else in common:
+ * the dense one needs its share of a CDU, a busway rated for the load, a wider
+ * service aisle to pull trays into, and enough floor to spread 1.4 tonnes over
+ * a slab that is not rated for it. Charging both 3.8 m² produced 39 kW/m² of
+ * white space on an accelerator hall — roughly three times the densest thing
+ * anyone has built, and it understated the shell, the land and the gross area
+ * that follow from it.
+ *
+ * So each side is a rack module plus an allowance that scales with rack power,
+ * and the whole thing carries a circulation factor for the cross-aisles,
+ * end-of-row clearance, egress routes and column grid that no per-rack figure
+ * ever picks up.
+ *
+ * The result lands a 250 kW DLC hall near 18 kW/m² and a 12 kW air hall near
+ * 3 kW/m², which is where published white-space densities for each actually
+ * sit. `powerDensityKwPerSqm` on the architecture panel is the number to sanity
+ * check these against.
+ */
+/** Rack, its half of the hot and cold aisle, and the service clearance. */
+const RACK_MODULE_SQM = { liquid: 2.8, air: 2.2 } as const;
+/**
+ * Floor consumed per kW of rack power: CDU and manifold share on the liquid
+ * side, in-row and containment share on the air side, busway and RPP on both.
+ */
+const ANCILLARY_SQM_PER_KW = { liquid: 0.03, air: 0.04 } as const;
+/** Cross-aisles, end-of-row, egress and the column grid, over the row module. */
+const CIRCULATION_FACTOR = 1.35;
+
+/** White space one rack of a given kind and density occupies. */
+export function sqmPerRack(kind: 'liquid' | 'air', rackKw: number): number {
+  const power = Math.max(0, rackKw);
+  return (RACK_MODULE_SQM[kind] + ANCILLARY_SQM_PER_KW[kind] * power) * CIRCULATION_FACTOR;
+}
 
 export interface DeploymentResult {
   dlcLoadKw: number;
@@ -60,6 +95,7 @@ export function resolveDeployment(t: TechnicalInputs): DeploymentResult {
     peakRackKw: Math.max(dlcLoadKw > 0 ? dlcRackKw : 0, airLoadKw > 0 ? airRackKw : 0),
     averageRackKw: totalRacks > 0 ? totalItKw / totalRacks : 0,
     liquidFractionPct: totalItKw > 0 ? (dlcLoadKw / totalItKw) * 100 : 0,
-    whiteSpaceSqm: dlcRacks * SQM_PER_LIQUID_RACK + airRacks * SQM_PER_AIR_RACK,
+    whiteSpaceSqm:
+      dlcRacks * sqmPerRack('liquid', dlcRackKw) + airRacks * sqmPerRack('air', airRackKw),
   };
 }

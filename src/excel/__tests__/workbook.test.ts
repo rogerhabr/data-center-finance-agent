@@ -274,7 +274,7 @@ describe('cached values tie to the engine', () => {
 
   it('reproduces the phase delivery schedule', () => {
     for (let p = 1; p <= inputs.technical.phases; p += 1) {
-      const row = rowOf('Revenue', `Phase ${p} — COD month from financial close`);
+      const row = rowOf('Revenue', `Phase ${p} — COD month from contract closing`);
       const expected =
         inputs.technical.constructionMonths + (p - 1) * inputs.technical.phaseSpacingMonths;
       expect(cachedNumber('Revenue', `C${row}`)).toBe(expected);
@@ -700,14 +700,20 @@ describe('energy recharge presentation', () => {
     }
   });
 
-  it('keeps overhead and sustaining capex off the recovered energy', () => {
+  it('keeps the revenue-based charges off the recovered energy', () => {
     const earned = rowOf('Revenue', 'Revenue excluding energy recovery');
-    expect(formulaOf('OPEX', `C${rowOf('OPEX', 'Corporate overhead recharge')}`)).toContain(
-      `Revenue!C${earned}`,
-    );
-    expect(formulaOf('Cashflow', `C${rowOf('Cashflow', 'Sustaining capex')}`)).toContain(
-      `Revenue!C${earned}`,
-    );
+    for (const row of ['Corporate overhead recharge', 'Management fee']) {
+      expect(formulaOf('OPEX', `C${rowOf('OPEX', row)}`)).toContain(`Revenue!C${earned}`);
+    }
+  });
+
+  it('strikes sustaining capex on deployed plant, not on revenue', () => {
+    const formula = formulaOf('Cashflow', `C${rowOf('Cashflow', 'Sustaining capex')}`);
+    // Same base as planned maintenance: cumulative capex scaled by the
+    // maintainable share, which strips land, IDC and the arrangement fee out.
+    expect(formula).toContain('CAPEX!C');
+    expect(formula).not.toContain('Revenue!');
+    expect(formulaOf('OPEX', `C${rowOf('OPEX', 'Planned maintenance')}`)).toContain('CAPEX!C');
   });
 
   it('keeps working capital on what is invoiced, recharge included', () => {

@@ -127,7 +127,7 @@ export function HydraulicsRubric({ inputs, architecture, patch }: Props) {
                     kPa
                   </option>
                 ))}
-                <option value="custom">{BAND_LABEL.custom} — enter below</option>
+                <option value="custom">{BAND_LABEL.custom} — type it in the box</option>
               </select>
               {isCustom ? (
                 <input

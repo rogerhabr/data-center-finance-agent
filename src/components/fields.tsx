@@ -43,6 +43,30 @@ export function AdviceBubble({ advice, onApply }: { advice: Advice; onApply: () 
   );
 }
 
+/**
+ * An explainer attached to a label, opened by the reader rather than pushed at
+ * them.
+ *
+ * Distinct from `AdviceBubble`, which is the model telling you something is
+ * wrong with a value. This one answers "what is this field, and what am I
+ * choosing between" — it carries no judgement, never appears on its own, and
+ * stays shut until someone asks. Anything a reader would otherwise have to open
+ * the lexicon for belongs here instead.
+ */
+export function InfoHint({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="infoHint">
+      <button type="button" aria-label={`What is ${label}?`} tabIndex={0}>
+        ?
+      </button>
+      <span className="infoBubble" role="note">
+        <b>{label}</b>
+        {children}
+      </span>
+    </span>
+  );
+}
+
 function formatRecommended(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 2)}M`;
   if (value >= 1000) return value.toLocaleString('en-US');
@@ -205,6 +229,8 @@ interface AssumptionRowProps {
   step?: number;
   advice?: Advice;
   edit?: FieldEdit;
+  /** An explainer for a field whose name does not give it away. */
+  info?: ReactNode;
   onChange: (value: number) => void;
 }
 
@@ -216,6 +242,7 @@ export function AssumptionRow({
   step = 0.1,
   advice,
   edit,
+  info,
   onChange,
 }: AssumptionRowProps) {
   return (
@@ -223,6 +250,7 @@ export function AssumptionRow({
       <span>
         <b>
           {label}
+          {info ? <InfoHint label={label}>{info}</InfoHint> : null}
           {edit ? <EditMarker edit={edit} /> : null}
         </b>
         <small>{hint}</small>

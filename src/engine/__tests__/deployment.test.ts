@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDeployment } from '../deployment';
+import { resolveDeployment, sqmPerRack } from '../deployment';
 import { AI_PLATFORMS, findPlatform, platformDataAgeDays, sizeFromPlatform } from '../platforms';
 import { COOLING } from '../reference';
 import { runChecks } from '../checks';
@@ -140,5 +140,49 @@ describe('AI platform reference', () => {
   it('knows how stale it is', () => {
     expect(platformDataAgeDays(new Date('2026-08-04T00:00:00Z'))).toBe(0);
     expect(platformDataAgeDays(new Date('2026-09-03T00:00:00Z'))).toBe(30);
+  });
+});
+
+describe('white space', () => {
+  // A flat area per rack made every hall the same density, which put a 250 kW
+  // accelerator hall at 39 kW/m2 of white space — roughly three times the
+  // densest thing anyone has built, and understating the shell and land that
+  // follow from the area.
+  it('gives a dense rack more floor than a sparse one', () => {
+    expect(sqmPerRack('liquid', 250)).toBeGreaterThan(sqmPerRack('liquid', 130));
+    expect(sqmPerRack('liquid', 130)).toBeGreaterThan(sqmPerRack('liquid', 50));
+    expect(sqmPerRack('air', 30)).toBeGreaterThan(sqmPerRack('air', 12));
+  });
+
+  it('keeps a liquid rack larger than an air rack at the same density', () => {
+    // CDUs, manifolds and the clearance a heavy rack needs, against an air rack
+    // that only needs its aisle.
+    expect(sqmPerRack('liquid', 30)).toBeGreaterThan(sqmPerRack('air', 30));
+  });
+
+  it('lands white space density inside the band real halls are built at', () => {
+    // The screenshot case: 10 MW as 40 dense liquid racks beside 40 air racks.
+    const dense = resolveDeployment(
+      hall({ dlcLoadKw: 8_900, dlcRackKw: 222.5, airLoadKw: 1_100, airRackKw: 27.5 }).technical,
+    );
+    const density = 10_000 / dense.whiteSpaceSqm;
+    expect(density).toBeGreaterThan(8);
+    expect(density).toBeLessThan(20);
+
+    // A conventional air hall sits an order of magnitude lower, and the same
+    // formula has to produce both or it is fitted to one case.
+    const conventional = resolveDeployment(
+      hall({ dlcLoadKw: 0, dlcRackKw: 0, airLoadKw: 5_000, airRackKw: 10 }).technical,
+    );
+    const airDensity = 5_000 / conventional.whiteSpaceSqm;
+    expect(airDensity).toBeGreaterThan(1.5);
+    expect(airDensity).toBeLessThan(4);
+  });
+
+  it('charges nothing for a rack count of zero', () => {
+    const empty = resolveDeployment(
+      hall({ dlcLoadKw: 0, dlcRackKw: 0, airLoadKw: 0, airRackKw: 0 }).technical,
+    );
+    expect(empty.whiteSpaceSqm).toBe(0);
   });
 });

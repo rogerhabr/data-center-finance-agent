@@ -51,8 +51,13 @@ Six stages, each feeding the next:
 
 Facility load at design PUE, UPS and standby generation sized on the redundancy factor,
 transformer capacity at 0.95 pf, heat rejection in refrigeration tons, rack count, white space and
-gross building area from the topology's deliverable power density, WUE-driven water draw, annual
-energy and scope 2 emissions.
+gross building area, WUE-driven water draw, annual energy and scope 2 emissions.
+
+White space is **per rack and density-aware**: a rack module plus an allowance that scales with
+rack power — CDUs, manifolds, busway and the service clearance a heavy rack needs — under a
+circulation factor for cross-aisles, end-of-row and the column grid. A flat area per rack put a
+250 kW accelerator hall at 39 kW/m² of white space, about three times the densest thing built; the
+same formula now lands that hall near 15 kW/m² and a 12 kW air hall near 3 kW/m².
 
 ### Financial mechanics
 
@@ -78,6 +83,14 @@ energy and scope 2 emissions.
 - **IRR** is found by bisection on NPV over `[-0.95, 10]`, returning `null` when no real rate
   exists — a bracketed method that always converges beats Newton-Raphson on a cash-flow shape with
   a long construction outflow, a ramp and a terminal exit.
+- **Operating cost** separates the lines that are separately negotiated: site operations staff,
+  the hard-services FM contract and security each carry their own per-MW rate, with a flat
+  allowance for contractually obliged site staff and for ground rent on a leasehold site. Ground
+  rent runs from contract closing rather than from COD, because that is when a lease starts.
+- **Sustaining capex** is a share of deployed plant, on the same base as planned maintenance — not
+  a share of revenue. A compressor overhaul costs what it costs whether the hall is half let or
+  full, and a revenue base made the reinvestment line collapse through exactly the lease-up years
+  when new plant was arriving.
 - **Levelised cost and levelised revenue** are both struck as NPV over NPV of contracted
   kW-months, so they compare like for like on timing and escalation. Neither includes exit
   proceeds: the check exists to show whether the asset pays for itself out of operations.
@@ -91,7 +104,7 @@ energy and scope 2 emissions.
 | CAPEX | Cost basis, funded cost, IDC, drawdown profile, depreciable pools |
 | Revenue | Phase COD dates, delivered and contracted capacity, lease-up, contracted income |
 | Energy | PUE, consumption, tariff, recharge, emissions, water |
-| OPEX | Energy, staff, maintenance, insurance, water, carbon, overhead |
+| OPEX | Energy, site staff, FM, security, additional staff, land lease, management fee, maintenance, insurance, water, carbon, overhead |
 | Debt | Facility sizing and annuity amortisation |
 | Cashflow | EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow |
 | Returns | Exit and its tax, all four IRR measures, NPV, cover ratios, development yield, build multiple, levelised cost |
@@ -109,7 +122,7 @@ Change any of those in the app and export again.
 
 ## Verification
 
-`npm test` runs 201 tests:
+`npm test` runs 436 tests:
 
 - **Finance primitives** — NPV, IRR against a hand-checked case and against `npv(irr) == 0`,
   `annuityPayment` against the Excel `PMT` convention and a full amortisation to zero, vintage

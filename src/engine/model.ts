@@ -323,6 +323,17 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       coloRevenue + nonRecurringRevenue + reservationRevenue + energyRevenue;
 
     const fixedOpex = o.fixedOpexUsdPerMwYear * onlineMw * escOpex;
+    // FM and security scale with the hall that exists, like the operations team
+    // does: an undelivered phase has no plant to maintain and no doors to guard.
+    const facilitiesManagement = o.facilitiesManagementUsdPerMwYear * onlineMw * escOpex;
+    const security = o.securityUsdPerMwYear * onlineMw * escOpex;
+    // Flat, not per MW — a contractually obliged headcount is the same whether
+    // one phase is live or four. It starts when the first capacity does.
+    const additionalSiteStaff =
+      onlineMw > 0 ? Math.max(0, o.additionalSiteStaffUsdPerYear) * escOpex : 0;
+    // Ground rent runs from year one, not from COD. A leasehold site is paid for
+    // through construction, and those are the years it is hardest to carry.
+    const landLease = Math.max(0, o.landLeaseUsdPerYear) * escOpex;
     // Charged on plant, not on the whole funded cost. Land, interest during
     // construction and the arrangement fee are inside cumulativeCapex, and
     // maintaining capitalised interest is not a thing — including them inflated
@@ -340,8 +351,22 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const sgaBase =
       coloRevenue + nonRecurringRevenue + reservationRevenue + rechargeMargin;
     const sga = sgaBase * (o.sgaPctOfRevenue / 100);
+    // The management fee takes the same earned base as overhead, and for the
+    // same reason: no manager charges a fee for passing on the utility's bill.
+    const managementFee = sgaBase * (o.managementFeePctOfRevenue / 100);
     const opexTotal =
-      energyInOpex + fixedOpex + maintenance + insurance + water + carbonCost + sga;
+      energyInOpex +
+      fixedOpex +
+      facilitiesManagement +
+      security +
+      additionalSiteStaff +
+      landLease +
+      managementFee +
+      maintenance +
+      insurance +
+      water +
+      carbonCost +
+      sga;
     const ebitda = revenue - opexTotal;
 
     const depreciation =
@@ -403,9 +428,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const workingCapitalOutflow = workingCapital - previousWorkingCapital;
     previousWorkingCapital = workingCapital;
 
-    // Reinvestment in the asset scales with the business actually run, not with
-    // the electricity passed on, so it takes the earned base like overhead does.
-    const sustainingCapex = sgaBase * (o.sustainingCapexPctOfRevenue / 100);
+    // Reinvestment scales with the asset, not with what it earns. A chiller
+    // compressor costs what it costs whether the hall is half let or full, and
+    // striking this on revenue made the line collapse through lease-up and move
+    // with a presentation choice on the energy recharge. Same base as planned
+    // maintenance: deployed plant, with land and financing excluded.
+    const sustainingCapex = maintainable * (o.sustainingCapexPctOfCapex / 100);
     const cfads = ebitda - tax - sustainingCapex - workingCapitalOutflow;
     const dscr = debtService > 0 ? cfads / debtService : null;
 
@@ -432,6 +460,11 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       energyCostGross: energyCost,
       energyCostRetained: energyCost - energyCostRecovered,
       fixedOpex,
+      facilitiesManagement,
+      security,
+      additionalSiteStaff,
+      landLease,
+      managementFee,
       maintenance,
       insurance,
       water,
@@ -484,13 +517,21 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const aCarbon = allocate(carbonCost, energyW);
     const aPassThrough = allocate(energyRevenue, energyW);
     const aFixed = allocate(fixedOpex, onlineW);
+    // FM and security ride capacity online for the same reason the staff line
+    // does; the management fee rides revenue for the same reason overhead does.
+    const aFm = allocate(facilitiesManagement, onlineW);
+    const aSecurity = allocate(security, onlineW);
     const aWater = allocate(water, onlineW);
     const aSga = allocate(sga, revenueW);
+    const aManagementFee = allocate(managementFee, revenueW);
     // Maintenance and insurance accrue on a capex base that steps at COD, not
     // within the year, so nothing inside the year distinguishes one month from
     // another.
     const aMaintenance = allocate(maintenance, flat);
     const aInsurance = allocate(insurance, flat);
+    // A payroll and a ground rent are the same in every month of the year.
+    const aExtraStaff = allocate(additionalSiteStaff, flat);
+    const aLandLease = allocate(landLease, flat);
     const aReservation = allocate(reservationRevenue, flat);
     const aSustaining = allocate(sustainingCapex, flat);
     const aWorkingCapital = allocate(workingCapitalOutflow, flat);
@@ -512,8 +553,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       const taxMonthUnlevered = i === MONTHS - 1 ? unleveredTax : 0;
       const revenueMonth = mColo[i] + nonRecurring + aReservation[i] + aPassThrough[i];
       const opexMonth =
-        aEnergyCost[i] + aFixed[i] + aMaintenance[i] + aInsurance[i] + aWater[i] +
-        aCarbon[i] + aSga[i];
+        aEnergyCost[i] + aFixed[i] + aFm[i] + aSecurity[i] + aExtraStaff[i] +
+        aLandLease[i] + aManagementFee[i] + aMaintenance[i] + aInsurance[i] +
+        aWater[i] + aCarbon[i] + aSga[i];
       const ebitdaMonth = revenueMonth - opexMonth;
       monthly.push({
         month: m,
@@ -871,7 +913,7 @@ function allocate(total: number, weights: readonly number[]): number[] {
   return Array.from({ length: MONTHS }, (_, i) => (total * (weights[i] ?? 0)) / sum);
 }
 
-/** Financial close as a date, tolerating a missing or unparseable input. */
+/** Contract closing as a date, tolerating a missing or unparseable input. */
 function parseStartDate(value: string | undefined): Date {
   const parsed = value ? new Date(`${value}T00:00:00Z`) : new Date(NaN);
   if (Number.isFinite(parsed.getTime())) return parsed;
@@ -897,7 +939,7 @@ function sumRange(values: readonly number[], from: number, to: number): number {
   return total;
 }
 
-/** Cash-flow vector indexed by year, with index 0 reserved for financial close. */
+/** Cash-flow vector indexed by year, with index 0 reserved for contract closing. */
 function buildFlows(
   periods: readonly PeriodResult[],
   key: 'equityCashFlow' | 'projectCashFlow',

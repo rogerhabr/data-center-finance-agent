@@ -2474,3 +2474,99 @@ i {
   text-transform: uppercase;
   color: var(--cyan);
 }
+
+/* ------------------------------------------------------------------ InfoHint
+   An explainer the reader opens, not one the model pushes at them. It sits
+   inline in a label and stays shut until hovered or focused, so a form with a
+   dozen of them still reads as a form. Distinct from .adviceBubble in colour as
+   well as behaviour: amber there means "something is wrong with this value",
+   and nothing is wrong here. */
+.infoHint {
+  position: relative;
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.infoHint > button {
+  display: block;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  color: var(--cyan);
+  background: rgba(98, 201, 255, 0.12);
+  border: 1px solid rgba(98, 201, 255, 0.35);
+  border-radius: 50%;
+  cursor: help;
+}
+
+.infoHint > button:hover,
+.infoHint > button:focus-visible {
+  color: #06202e;
+  background: var(--cyan);
+  border-color: var(--cyan);
+  outline: none;
+}
+
+.infoBubble {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 40;
+  /* Anchored to the marker but clamped to the viewport, so a bubble on a field
+     at the right-hand edge of a three-column layout does not open off-screen. */
+  width: min(320px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  padding: 12px 14px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #c9dae6;
+  background: #0b1a28;
+  border: 1px solid rgba(98, 201, 255, 0.35);
+  border-radius: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+}
+
+.infoHint:hover .infoBubble,
+.infoHint:focus-within .infoBubble {
+  opacity: 1;
+  visibility: visible;
+}
+
+.infoBubble > b {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.infoBubble p {
+  margin: 0 0 8px;
+}
+
+.infoBubble p:last-child {
+  margin-bottom: 0;
+}
+
+.infoBubble b {
+  color: #e4eef5;
+}
+
+/* The reconciliation under the free-cooling tiles: prose, not a note, so it
+   gets the line length to actually explain itself. */
+.fcReconcile {
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 0;
+}

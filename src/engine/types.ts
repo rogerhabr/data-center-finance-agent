@@ -186,10 +186,10 @@ export interface TechnicalInputs {
    * the return.
    */
   capexCurve: CapexCurve;
-  /** Modelling horizon in years from financial close. */
+  /** Modelling horizon in years from contract closing. */
   horizonYears: number;
   /**
-   * Financial close, ISO `YYYY-MM-DD`. Month zero of the model. Carried so the
+   * Contract closing, ISO `YYYY-MM-DD`. Month zero of the model. Carried so the
    * cash flows can be dated for XIRR, which weights each flow by its actual day
    * count rather than assuming twelve equal months.
    */
@@ -202,7 +202,7 @@ export interface CostInputs {
   electricalUsdPerMw: number;
   mechanicalUsdPerMw: number;
   fitOutUsdPerMw: number;
-  /** Land acquisition, USD total, spent at financial close. */
+  /** Land acquisition, USD total, spent at contract closing. */
   landUsd: number;
   /** Design, PM, legal and owner's cost, % of direct cost. */
   softCostPct: number;
@@ -238,7 +238,7 @@ export interface CommercialInputs {
    */
   nonRecurringRevenueUsd: number;
   /**
-   * Capacity reservation fee earned each year between financial close and the
+   * Capacity reservation fee earned each year between contract closing and the
    * final COD, while the tenant holds the capacity but cannot occupy it.
    */
   reservationRevenueUsdPerYear: number;
@@ -310,16 +310,55 @@ export interface EnergyInputs {
 }
 
 export interface OpexInputs {
-  /** Staff, security, soft services, USD per MW of IT load per year. */
+  /**
+   * Site operations staff — the shift team that runs the hall, USD per MW of IT
+   * load per year. Security and hard-services FM are their own lines below, so
+   * this one is the operations headcount alone.
+   */
   fixedOpexUsdPerMwYear: number;
+  /**
+   * Hard-services facilities management: the maintenance contract that holds
+   * the M&E plant, USD per MW of IT load per year. Distinct from planned
+   * maintenance, which buys the parts; this buys the people and the contract.
+   */
+  facilitiesManagementUsdPerMwYear: number;
+  /** Manned guarding, access control and monitoring, USD per MW of IT load per year. */
+  securityUsdPerMwYear: number;
+  /**
+   * Site staff over and above the per-MW operations team — a client-facing
+   * engineer, a resident QA, whatever the contract obliges. USD per year, flat,
+   * charged from the first delivered capacity.
+   */
+  additionalSiteStaffUsdPerYear: number;
+  /**
+   * Ground rent on a leased site, USD per year. Charged from year one rather
+   * than from COD: a ground lease runs from possession, and the years before
+   * revenue are exactly when it hurts. Zero on a freehold site, where the
+   * acquisition sits in capex as `landUsd` instead.
+   */
+  landLeaseUsdPerYear: number;
+  /**
+   * Asset or platform management fee, % of earned revenue. Charged on the same
+   * base as corporate overhead — never on recovered energy, which nobody earns
+   * a fee for collecting.
+   */
+  managementFeePctOfRevenue: number;
   /** Planned maintenance, % of deployed capex per year. */
   maintenancePctOfCapex: number;
   /** Insurance, % of deployed capex per year. */
   insurancePctOfCapex: number;
   /** Corporate overhead recharge, % of revenue. */
   sgaPctOfRevenue: number;
-  /** Sustaining capex, % of revenue. */
-  sustainingCapexPctOfRevenue: number;
+  /**
+   * Sustaining capex, % of deployed capex per year.
+   *
+   * Struck on the asset, not on revenue. Replacing a chiller compressor costs
+   * what it costs whether the hall is half let or full, and a revenue base made
+   * the reinvestment line collapse in exactly the lease-up years when the plant
+   * is new and the spend is genuinely low — right answer, wrong reason. It also
+   * made the charge move with a presentation choice on the energy recharge.
+   */
+  sustainingCapexPctOfCapex: number;
   opexEscalationPct: number;
 }
 
@@ -475,6 +514,13 @@ export interface PeriodResult {
    */
   energyCostRetained: number;
   fixedOpex: number;
+  /** Hard-services FM contract. */
+  facilitiesManagement: number;
+  security: number;
+  /** Flat site staff plus ground rent — the two lines that do not scale per MW. */
+  additionalSiteStaff: number;
+  landLease: number;
+  managementFee: number;
   maintenance: number;
   insurance: number;
   water: number;
@@ -521,7 +567,7 @@ export interface PeriodResult {
  * figure, never a different figure.
  */
 export interface MonthlyFlow {
-  /** Months since financial close, 0-based. */
+  /** Months since contract closing, 0-based. */
   month: number;
   /** ISO `YYYY-MM-DD` for the last day of that month. */
   date: string;
@@ -558,7 +604,7 @@ export interface ModelResults {
   architecture: Architecture;
   capex: CapexBreakdown;
   periods: PeriodResult[];
-  /** Dated monthly cash, financial close to the exit. */
+  /** Dated monthly cash, contract closing to the exit. */
   monthly: MonthlyFlow[];
   /**
    * Weighted average cost of capital implied by the case's own capital

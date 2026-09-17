@@ -167,8 +167,22 @@ describe('capacity and revenue', () => {
 describe('earnings and cover', () => {
   it('reconciles EBITDA to revenue less the opex build', () => {
     for (const p of results.periods) {
+      // Every line the opex build carries, named individually. Adding a cost to
+      // the engine without adding it here is exactly the slip this catches: the
+      // total would move and nothing else would notice.
       const opex =
-        p.energyCost + p.fixedOpex + p.maintenance + p.insurance + p.water + p.carbonCost + p.sga;
+        p.energyCost +
+        p.fixedOpex +
+        p.facilitiesManagement +
+        p.security +
+        p.additionalSiteStaff +
+        p.landLease +
+        p.managementFee +
+        p.maintenance +
+        p.insurance +
+        p.water +
+        p.carbonCost +
+        p.sga;
       expect(p.opexTotal).toBeCloseTo(opex, 6);
       expect(p.ebitda).toBeCloseTo(p.revenue - p.opexTotal, 6);
     }
@@ -782,5 +796,94 @@ describe('the design review waits for something to review', () => {
     expect(review.alignment).toBe('not-aligned');
     expect(review.summary).not.toMatch(/0 kW ceiling/);
     expect(review.summary).toMatch(/no heat to water|liquid technology/i);
+  });
+});
+
+describe('the operating cost stack', () => {
+  const withOpex = (patch: Partial<ModelInputs['opex']>) => {
+    const i = defaultInputs();
+    i.opex = { ...i.opex, ...patch };
+    return runModel(i);
+  };
+
+  it('scales FM and security with delivered capacity, like the staff line', () => {
+    const staffRate = defaultInputs().opex.fixedOpexUsdPerMwYear;
+    const r = withOpex({ facilitiesManagementUsdPerMwYear: 50_000, securityUsdPerMwYear: 20_000 });
+    for (const p of r.periods) {
+      // All three ride the same weight, so each is the staff line rescaled.
+      expect(p.facilitiesManagement).toBeCloseTo((p.fixedOpex / staffRate) * 50_000, 4);
+      expect(p.security).toBeCloseTo((p.fixedOpex / staffRate) * 20_000, 4);
+      // Nothing delivered, nothing charged.
+      if (p.onlineMw === 0) {
+        expect(p.facilitiesManagement).toBe(0);
+        expect(p.security).toBe(0);
+      }
+    }
+  });
+
+  it('holds the flat lines flat, and starts site staff only once capacity is live', () => {
+    const r = withOpex({ additionalSiteStaffUsdPerYear: 1_000_000, landLeaseUsdPerYear: 500_000 });
+    const preCod = r.periods.filter((p) => p.onlineMw === 0);
+    expect(preCod.length).toBeGreaterThan(0);
+    for (const p of preCod) {
+      expect(p.additionalSiteStaff).toBe(0);
+      // The ground rent does not wait for COD — that is the whole point of it.
+      expect(p.landLease).toBeGreaterThan(0);
+    }
+    const live = r.periods.filter((p) => p.onlineMw > 0);
+    for (const p of live) expect(p.additionalSiteStaff).toBeGreaterThan(0);
+  });
+
+  it('escalates the flat lines at the operating cost escalation', () => {
+    const r = withOpex({ landLeaseUsdPerYear: 1_000_000, opexEscalationPct: 4 });
+    expect(r.periods[0].landLease).toBeCloseTo(1_000_000, 6);
+    expect(r.periods[4].landLease).toBeCloseTo(1_000_000 * 1.04 ** 4, 6);
+  });
+
+  it('keeps the management fee off recovered energy, like overhead', () => {
+    // Net and gross move the revenue base by the whole recharge. A fee struck
+    // on the presented figure would move with a presentation choice; one struck
+    // on earned revenue does not.
+    const net = defaultInputs();
+    net.opex = { ...net.opex, managementFeePctOfRevenue: 3 };
+    net.commercial = { ...net.commercial, energyRecharge: 'net' };
+    const gross = { ...net, commercial: { ...net.commercial, energyRecharge: 'gross' as const } };
+    const a = runModel(net);
+    const b = runModel(gross);
+    for (let y = 0; y < a.periods.length; y += 1) {
+      expect(a.periods[y].managementFee).toBeCloseTo(b.periods[y].managementFee, 6);
+    }
+  });
+
+  it('strikes sustaining capex on deployed plant rather than on revenue', () => {
+    const maintenanceRate = defaultInputs().opex.maintenancePctOfCapex;
+    const r = withOpex({ sustainingCapexPctOfCapex: 1 });
+    for (const p of r.periods) {
+      // Same base as planned maintenance, so the ratio between them is exactly
+      // the ratio of their two rates and nothing else.
+      if (p.maintenance > 0) {
+        expect(p.sustainingCapex / p.maintenance).toBeCloseTo(1 / maintenanceRate, 6);
+      }
+    }
+  });
+
+  it('keeps sustaining capex climbing with the plant through lease-up', () => {
+    // The failure the old revenue base produced: the charge collapsed in the
+    // years capacity was arriving fastest, because revenue had not caught up.
+    const r = withOpex({ sustainingCapexPctOfCapex: 0.5 });
+    const codYear = r.periods.findIndex((p) => p.onlineMw > 0);
+    for (let y = codYear + 1; y < r.periods.length; y += 1) {
+      expect(r.periods[y].sustainingCapex).toBeGreaterThanOrEqual(
+        r.periods[y - 1].sustainingCapex - 1e-6,
+      );
+    }
+  });
+
+  it('takes sustaining capex out of CFADS and leaves EBITDA alone', () => {
+    const none = withOpex({ sustainingCapexPctOfCapex: 0 });
+    const some = withOpex({ sustainingCapexPctOfCapex: 1 });
+    const y = some.stabilisedYear - 1;
+    expect(some.periods[y].ebitda).toBeCloseTo(none.periods[y].ebitda, 6);
+    expect(some.periods[y].cfads).toBeLessThan(none.periods[y].cfads);
   });
 });

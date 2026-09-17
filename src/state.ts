@@ -116,12 +116,38 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // equity return on the next open without anyone asking.
     dsraMonthsOfDebtService: saved.finance?.dsraMonthsOfDebtService ?? 0,
   };
+  // The operating cost stack gained four lines that used to be folded into the
+  // per-MW staff figure or into nothing at all. A model saved before them was
+  // priced without them, so they open at zero: inheriting the reference case's
+  // FM and security contracts would add cost to somebody's case on the next
+  // open, and the staff line they saved already carries that money.
+  const opex = {
+    ...fallback.opex,
+    ...saved.opex,
+    facilitiesManagementUsdPerMwYear: saved.opex?.facilitiesManagementUsdPerMwYear ?? 0,
+    securityUsdPerMwYear: saved.opex?.securityUsdPerMwYear ?? 0,
+    additionalSiteStaffUsdPerYear: saved.opex?.additionalSiteStaffUsdPerYear ?? 0,
+    landLeaseUsdPerYear: saved.opex?.landLeaseUsdPerYear ?? 0,
+    managementFeePctOfRevenue: saved.opex?.managementFeePctOfRevenue ?? 0,
+  };
+  // Sustaining capex moved base, from a share of revenue to a share of deployed
+  // capex. This is the one field that cannot be carried across untouched: the
+  // two percentages measure different things and the conversion between them
+  // needs a revenue-to-capex ratio that only the engine knows. A model saved on
+  // the old base therefore opens on the reference charge rather than on a
+  // silent zero, and the field says what it is now struck on.
+  const legacySustaining = (saved.opex as { sustainingCapexPctOfRevenue?: number } | undefined)
+    ?.sustainingCapexPctOfRevenue;
+  if (saved.opex?.sustainingCapexPctOfCapex === undefined && legacySustaining === 0) {
+    // A model that deliberately carried no sustaining capex keeps carrying none.
+    opex.sustainingCapexPctOfCapex = 0;
+  }
   return withDerivedLoad({
     technical,
     cost: { ...fallback.cost, ...saved.cost },
     commercial,
     energy: { ...fallback.energy, ...saved.energy },
-    opex: { ...fallback.opex, ...saved.opex },
+    opex,
     finance,
   });
 }

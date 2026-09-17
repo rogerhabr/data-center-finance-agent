@@ -60,7 +60,7 @@ export const IN = {
   maintenancePctOfCapex: 'Inputs!$B$46',
   insurancePctOfCapex: 'Inputs!$B$47',
   sgaPctOfRevenue: 'Inputs!$B$48',
-  sustainingCapexPctOfRevenue: 'Inputs!$B$49',
+  sustainingCapexPctOfCapex: 'Inputs!$B$49',
   opexEscalationPct: 'Inputs!$B$50',
 
   gearingPct: 'Inputs!$B$53',
@@ -103,6 +103,15 @@ export const IN = {
   commitmentFeePct: 'Inputs!$B$81',
   refinancingTenorYears: 'Inputs!$B$82',
   refinancingFeePct: 'Inputs!$B$83',
+
+  // The operating cost stack gained five lines. They are appended here rather
+  // than inserted next to the opex block at rows 45-50, because inserting would
+  // renumber every address below it and every formula that reads one.
+  facilitiesManagementUsdPerMwYear: 'Inputs!$B$92',
+  securityUsdPerMwYear: 'Inputs!$B$93',
+  additionalSiteStaffUsdPerYear: 'Inputs!$B$94',
+  landLeaseUsdPerYear: 'Inputs!$B$95',
+  managementFeePctOfRevenue: 'Inputs!$B$96',
 } as const;
 
 export const FMT = {

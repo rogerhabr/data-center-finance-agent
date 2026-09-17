@@ -29,12 +29,6 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
     inputs.technical.mechanicalRedundancy,
   );
 
-  const delta = (actual: number, reference: number) => {
-    if (Math.abs(actual - reference) < 1) return 'at reference';
-    const pctDelta = reference === 0 ? 0 : ((actual - reference) / reference) * 100;
-    return `${pctDelta > 0 ? '+' : ''}${pctDelta.toFixed(0)}% vs ${usd(reference, 2)}/MW`;
-  };
-
   const buildUp = [
     line('Shell and civil', capex.shell, capex.shell / mw),
     line('Electrical plant', capex.electrical, capex.electrical / mw),
@@ -78,7 +72,6 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           value={c.shellUsdPerMw}
           unit="USD/MW"
           step={50_000}
-          note={delta(c.shellUsdPerMw, basis.shellUsdPerMw)}
           advice={adviceFor(advice, 'cost', 'shellUsdPerMw')}
             edit={editOn('cost', 'shellUsdPerMw')}
             onChange={(value) => patch('cost', 'shellUsdPerMw', value)}
@@ -88,7 +81,6 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           value={c.electricalUsdPerMw}
           unit="USD/MW"
           step={50_000}
-          note={delta(c.electricalUsdPerMw, basis.electricalUsdPerMw)}
           advice={adviceFor(advice, 'cost', 'electricalUsdPerMw')}
             edit={editOn('cost', 'electricalUsdPerMw')}
             onChange={(value) => patch('cost', 'electricalUsdPerMw', value)}
@@ -98,7 +90,6 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           value={c.mechanicalUsdPerMw}
           unit="USD/MW"
           step={50_000}
-          note={delta(c.mechanicalUsdPerMw, basis.mechanicalUsdPerMw)}
           advice={adviceFor(advice, 'cost', 'mechanicalUsdPerMw')}
             edit={editOn('cost', 'mechanicalUsdPerMw')}
             onChange={(value) => patch('cost', 'mechanicalUsdPerMw', value)}
@@ -108,7 +99,6 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           value={c.fitOutUsdPerMw}
           unit="USD/MW"
           step={25_000}
-          note={delta(c.fitOutUsdPerMw, basis.fitOutUsdPerMw)}
           advice={adviceFor(advice, 'cost', 'fitOutUsdPerMw')}
             edit={editOn('cost', 'fitOutUsdPerMw')}
             onChange={(value) => patch('cost', 'fitOutUsdPerMw', value)}

@@ -11,8 +11,12 @@ import {
   TIER_LABELS,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
-import { FMT, IN, colLetter, yearCol } from './cells';
+import { FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
 import { buildSensitivitySheet } from './sensitivitySheet';
+import { registerDataTables, workbookToBuffer } from './dataTable';
+// Re-exported so every caller reaches the serialiser through the module that
+// built the workbook, and none of them can accidentally bypass the injection.
+export { workbookToBuffer } from './dataTable';
 import type { SensitivityRequest } from '../engine/sensitivity';
 import { SHEET_NAMES } from './sheets';
 
@@ -270,6 +274,7 @@ export function buildWorkbook(
   const last = yearCol(horizon);
 
   buildInputsSheet(sheets.Inputs, inputs, results);
+  writeResolvedInputs(sheets.Inputs, inputs);
   buildMonthlySheet(sheets.Monthly, results);
 
   const revenue = new Schedule(sheets.Revenue, horizon);
@@ -1309,28 +1314,28 @@ export function buildWorkbook(
   const eqRange = `$C$${rowEqFlow}:$${last}$${rowEqFlow}`;
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
-  returns.scalar(
+  const rowMetricUnleveredNoTv = returns.scalar(
     'Unlevered IRR (without TV)',
     '%',
     `IFERROR(IRR(${projRangeNoTv})*100,"n/a")`,
     results.projectIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
-  returns.scalar(
+  const rowMetricUnleveredTv = returns.scalar(
     'Unlevered IRR (with TV)',
     '%',
     `IFERROR(IRR(${projRange})*100,"n/a")`,
     results.projectIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
-  returns.scalar(
+  const rowMetricLeveredNoTv = returns.scalar(
     'Levered IRR (without TV)',
     '%',
     `IFERROR(IRR(${eqRangeNoTv})*100,"n/a")`,
     results.equityIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
-  returns.scalar(
+  const rowMetricLeveredTv = returns.scalar(
     'Levered IRR (with TV)',
     '%',
     `IFERROR(IRR(${eqRange})*100,"n/a")`,
@@ -1366,7 +1371,7 @@ export function buildWorkbook(
     results.projectNpv,
     { bold: true },
   );
-  returns.scalar('Minimum DSCR', 'x', `MIN(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.minDscr ?? 0, {
+  const rowMetricMinDscr = returns.scalar('Minimum DSCR', 'x', `MIN(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.minDscr ?? 0, {
     fmt: FMT.ratio,
   });
   returns.scalar('Average DSCR', 'x', `AVERAGE(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.avgDscr ?? 0, {
@@ -1387,7 +1392,7 @@ export function buildWorkbook(
     results.equityMoic ?? 0,
     { fmt: FMT.ratio },
   );
-  returns.scalar(
+  const rowMetricDevYield = returns.scalar(
     'Development yield',
     '%',
     `IF(CAPEX!C${rowTotal}=0,"n/a",Cashflow!${yearCol(results.stabilisedYear)}${rowEbitda}/CAPEX!C${rowTotal}*100)`,
@@ -1410,7 +1415,18 @@ export function buildWorkbook(
   );
 
   // -------------------------------------------------------------- Sensitivity
-  buildSensitivitySheet(sheets.Sensitivity, inputs, sensitivities);
+  // The grids are the one part of this workbook that cannot be an ordinary
+  // formula — every cell is a whole model re-run — so they are Excel data
+  // tables, injected into the file once ExcelJS has written it.
+  const { dataTables } = buildSensitivitySheet(sheets.Sensitivity, inputs, sensitivities, {
+    'unlevered-no-tv': rowMetricUnleveredNoTv,
+    'unlevered-with-tv': rowMetricUnleveredTv,
+    'levered-no-tv': rowMetricLeveredNoTv,
+    'levered-with-tv': rowMetricLeveredTv,
+    'min-dscr': rowMetricMinDscr,
+    'development-yield': rowMetricDevYield,
+  });
+  registerDataTables(wb, dataTables);
 
   // -------------------------------------------------------------------- Cover
   buildCoverSheet(sheets.Cover, inputs, results, checks, meta, {
@@ -1983,6 +1999,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       fmt: FMT.text,
       note: 'Yield solves the rate from the target below against funded cost. Anything else uses the contract price as entered.',
     },
+    ...RESOLVED_INPUTS.map(({ row, label, unit, fmt, value }) => ({
+      row,
+      label,
+      value: value(inputs),
+      unit,
+      fmt,
+      note: 'Reads the Inputs cell it copies unless a Sensitivity grid is filling its override. Do not type here.',
+    })),
     {
       row: 100,
       label: 'Construction spend curve',
@@ -2029,6 +2053,7 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       note.font = { size: 9, italic: true, color: { argb: 'FF8695A5' } };
     }
   }
+  writeResolvedInputs(ws, inputs);
   if (rows.length !== expected.size) {
     throw new Error(
       `Inputs sheet writes ${rows.length} rows but the IN cell map declares ${expected.size}`,
@@ -2229,9 +2254,55 @@ function buildCoverSheet(
   }
 }
 
+/**
+ * The resolved copies of the seven inputs a sensitivity grid can vary.
+ *
+ * Each returns the entered value unless the matching override on the Sensitivity
+ * sheet holds one, and every schedule reads these rather than the typed cells.
+ * Excel substitutes a data table's inputs only into cells on the table's own
+ * sheet, so the overrides have to live on Sensitivity; this is the wire back.
+ *
+ * In a downloaded file every override is blank, so each of these equals the cell
+ * it copies and the workbook behaves exactly as if they were not here. They hold
+ * a value only for the instant Excel is computing one grid cell.
+ */
+const RESOLVED_INPUTS: Array<{
+  axis: OverrideAxis;
+  row: number;
+  label: string;
+  unit: string;
+  fmt: string;
+  entered: string;
+  value: (i: ModelInputs) => number;
+}> = [
+  { axis: 'lease-price', row: 101, label: 'Contract price in use', unit: 'USD/kW/mo', fmt: FMT.usd2, entered: IN.priceUsdPerKwMonthEntered, value: (i) => i.commercial.priceUsdPerKwMonth },
+  { axis: 'yield-on-cost', row: 102, label: 'Target yield on cost in use', unit: '%', fmt: FMT.pct2, entered: IN.targetYieldOnCostPctEntered, value: (i) => i.commercial.targetYieldOnCostPct },
+  { axis: 'lease-term', row: 103, label: 'Lease term in use', unit: 'years', fmt: FMT.num, entered: IN.leaseTermYearsEntered, value: (i) => i.commercial.leaseTermYears },
+  { axis: 'capex-index', row: 104, label: 'Regional cost index in use', unit: 'x', fmt: FMT.num2, entered: IN.regionalCostIndexEntered, value: (i) => i.cost.regionalCostIndex },
+  { axis: 'interest-rate', row: 105, label: 'Interest rate in use', unit: '%/yr', fmt: FMT.pct2, entered: IN.interestRatePctEntered, value: (i) => i.finance.interestRatePct },
+  { axis: 'exit-multiple', row: 106, label: 'Exit EBITDA multiple in use', unit: 'x', fmt: FMT.ratio, entered: IN.exitEbitdaMultipleEntered, value: (i) => i.finance.exitEbitdaMultiple },
+  { axis: 'gearing', row: 107, label: 'Gearing in use', unit: '% of cost', fmt: FMT.pct1, entered: IN.gearingPctEntered, value: (i) => i.finance.gearingPct },
+];
+
+function writeResolvedInputs(ws: Worksheet, inputs: ModelInputs): void {
+  for (const spec of RESOLVED_INPUTS) {
+    const cell = `Sensitivity!${overrideCell(spec.axis)}`;
+    const target = ws.getCell(`B${spec.row}`);
+    target.value = {
+      formula: `IF(${cell}="",${spec.entered},${cell})`,
+      result: spec.value(inputs),
+    } as ExcelJS.CellFormulaValue;
+    target.numFmt = spec.fmt;
+    target.font = { bold: true, color: { argb: 'FF7A8794' } };
+  }
+}
+
 export async function workbookToBlob(wb: ExcelJS.Workbook): Promise<Blob> {
-  const buffer = await wb.xlsx.writeBuffer();
-  return new Blob([buffer as ArrayBuffer], {
+  // Through workbookToBuffer, never wb.xlsx.writeBuffer directly: that is where
+  // the sensitivity data tables are written into the file, and a grid that
+  // skipped it would reach the user as a block of dead numbers.
+  const buffer = await workbookToBuffer(wb);
+  return new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
 }

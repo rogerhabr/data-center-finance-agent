@@ -108,10 +108,19 @@ same formula now lands that hall near 15 kW/m² and a 12 kW air hall near 3 kW/m
 | Debt | Facility sizing and annuity amortisation |
 | Cashflow | EBITDA, depreciation, tax with loss carry-forward, CFADS, DSCR, equity cash flow |
 | Returns | Exit and its tax, all four IRR measures, NPV, cover ratios, development yield, build multiple, levelised cost |
-| Sensitivity | The two-way grids you configured, computed cell by cell |
+| Sensitivity | The two-way grids you configured, as **live Excel data tables** |
 
 Prices, tariffs, escalations, the cost basis, gearing, rate, tenor, tax, exit year and exit
-multiple all recalculate live in Excel. Three things are fixed at generation because they change
+multiple all recalculate live in Excel — including the sensitivity grids, which are two-variable
+data tables: Excel re-runs the whole model once per cell. Because Excel substitutes a data table's
+inputs only into cells on the table's own sheet, the seven axis overrides sit at the top of the
+Sensitivity sheet and the Inputs sheet reads back from them. They are blank in a downloaded file,
+which means "use the Inputs sheet", and hold a value only while Excel is computing a grid cell.
+
+**Only Excel evaluates data tables.** In any other reader the grid shows the values as generated —
+the engine's own figures — and the anchor cell reads blank. Each grid carries a self-check that
+compares its base-case cell against the metric struck directly on Returns, so a grid that has gone
+stale against a changed model says so on the sheet rather than being read as current. Three things are fixed at generation because they change
 the *shape* of the grid rather than a number, and the Cover sheet says so explicitly:
 
 1. the number of phase rows,

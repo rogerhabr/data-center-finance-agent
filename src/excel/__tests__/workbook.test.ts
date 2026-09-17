@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { runChecks } from '../../engine/checks';
 import { defaultInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
-import { buildWorkbook, workbookFileName } from '../workbook';
+import { buildWorkbook, workbookFileName, workbookToBuffer } from '../workbook';
 import { SHEET_NAMES } from '../sheets';
 import { IN, yearCol } from '../cells';
 import type { ModelInputs } from '../../engine/types';
@@ -21,10 +21,12 @@ beforeAll(async () => {
     generatedAt: new Date('2026-07-30T00:00:00.000Z'),
     appVersion: '1.0.0',
   });
-  const buffer = await wb.xlsx.writeBuffer();
+  // Through workbookToBuffer, so the tests read the file as downloaded —
+  // data tables injected — rather than ExcelJS's intermediate output.
+  const buffer = await workbookToBuffer(wb);
   reloaded = new ExcelJS.Workbook();
-  await reloaded.xlsx.load(buffer as ArrayBuffer);
-  archive = await JSZip.loadAsync(buffer as ArrayBuffer);
+  await reloaded.xlsx.load(buffer);
+  archive = await JSZip.loadAsync(buffer);
 });
 
 const partText = async (path: string): Promise<string> => {
@@ -135,7 +137,11 @@ describe('inputs sheet', () => {
 describe('formula wiring', () => {
   it('drives capex off the Inputs sheet, not off pasted numbers', () => {
     const row = rowOf('CAPEX', 'Shell and civil');
-    expect(formulaOf('CAPEX', `C${row}`)).toBe('Inputs!$B$19*Inputs!$B$6*Inputs!$B$26');
+    // The cost index is read through its resolved cell, not the typed one, so a
+    // sensitivity grid varying capex moves every direct line with it.
+    expect(formulaOf('CAPEX', `C${row}`)).toBe(
+      `${IN.shellUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`,
+    );
     expect(cachedNumber('CAPEX', `C${row}`)).toBeCloseTo(results.capex.shell, 2);
   });
 
@@ -374,7 +380,9 @@ describe('exit year beyond the horizon', () => {
     };
     const r = runModel(i);
     const wb = buildWorkbook(i, r, runChecks(i, r));
-    const buffer = await wb.xlsx.writeBuffer();
+    // Through workbookToBuffer, so the tests read the file as downloaded —
+  // data tables injected — rather than ExcelJS's intermediate output.
+  const buffer = await workbookToBuffer(wb);
     const rl = new ExcelJS.Workbook();
     await rl.xlsx.load(buffer as ArrayBuffer);
     const sheet = rl.getWorksheet('Returns') as ExcelJS.Worksheet;
@@ -594,7 +602,11 @@ describe('WACC chain', () => {
   it('derives the WACC from gearing, the debt rate, tax and the cost of equity', () => {
     const row = rowOf('Inputs', 'WACC');
     const formula = formulaOf('Inputs', `B${row}`);
-    for (const ref of ['$B$53', '$B$54', '$B$58', '$B$86']) expect(formula).toContain(ref);
+    // Gearing and the debt rate come through their resolved cells, so a grid on
+    // either axis re-strikes the discount rate the NPV is taken at.
+    for (const ref of [IN.gearingPct, IN.interestRatePct, IN.taxRatePct, IN.costOfEquityPct]) {
+      expect(formula).toContain(ref.replace('Inputs!', ''));
+    }
     expect(cachedNumber('Inputs', `B${row}`)).toBeCloseTo(results.waccPct, 9);
   });
 

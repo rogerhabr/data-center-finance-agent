@@ -40,13 +40,10 @@ export const IN = {
   landUsd: 'Inputs!$B$23',
   softCostPct: 'Inputs!$B$24',
   contingencyPct: 'Inputs!$B$25',
-  regionalCostIndex: 'Inputs!$B$26',
 
-  priceUsdPerKwMonth: 'Inputs!$B$29',
   priceEscalationPct: 'Inputs!$B$30',
   targetOccupancyPct: 'Inputs!$B$31',
   leaseUpMonths: 'Inputs!$B$32',
-  leaseTermYears: 'Inputs!$B$33',
   churnPct: 'Inputs!$B$34',
   powerPassThroughPct: 'Inputs!$B$35',
 
@@ -63,8 +60,6 @@ export const IN = {
   sustainingCapexPctOfCapex: 'Inputs!$B$49',
   opexEscalationPct: 'Inputs!$B$50',
 
-  gearingPct: 'Inputs!$B$53',
-  interestRatePct: 'Inputs!$B$54',
   debtTenorYears: 'Inputs!$B$55',
   arrangementFeePct: 'Inputs!$B$56',
   dscrCovenant: 'Inputs!$B$57',
@@ -81,7 +76,6 @@ export const IN = {
   dsraMonthsOfDebtService: 'Inputs!$B$90',
   energyRecharge: 'Inputs!$B$91',
   exitYear: 'Inputs!$B$62',
-  exitEbitdaMultiple: 'Inputs!$B$63',
   exitTaxRatePct: 'Inputs!$B$64',
 
   // Cooling loops sit in their own block at the end so adding them renumbered
@@ -118,9 +112,62 @@ export const IN = {
   // workbook recalculated on whichever branch the formulas happened to carry.
   leaseUpMode: 'Inputs!$B$97',
   pricingMode: 'Inputs!$B$98',
-  targetYieldOnCostPct: 'Inputs!$B$99',
   capexCurve: 'Inputs!$B$100',
+
+  /**
+   * The seven inputs a sensitivity grid can vary, in two forms.
+   *
+   * `...Entered` is the cell the user types into on the Inputs sheet. The bare
+   * name is a *resolved* cell that returns the entered value unless the matching
+   * override on the Sensitivity sheet is filled, and every schedule reads the
+   * resolved one.
+   *
+   * The indirection exists because Excel will only substitute into an input cell
+   * on the same sheet as the data table driving it. The overrides therefore have
+   * to live on Sensitivity, and this is what carries them back into the model.
+   * They are blank in a downloaded file and only ever hold a value for the
+   * instant Excel is computing a grid cell.
+   */
+  priceUsdPerKwMonthEntered: 'Inputs!$B$29',
+  targetYieldOnCostPctEntered: 'Inputs!$B$99',
+  leaseTermYearsEntered: 'Inputs!$B$33',
+  regionalCostIndexEntered: 'Inputs!$B$26',
+  interestRatePctEntered: 'Inputs!$B$54',
+  exitEbitdaMultipleEntered: 'Inputs!$B$63',
+  gearingPctEntered: 'Inputs!$B$53',
+
+  priceUsdPerKwMonth: 'Inputs!$B$101',
+  targetYieldOnCostPct: 'Inputs!$B$102',
+  leaseTermYears: 'Inputs!$B$103',
+  regionalCostIndex: 'Inputs!$B$104',
+  interestRatePct: 'Inputs!$B$105',
+  exitEbitdaMultiple: 'Inputs!$B$106',
+  gearingPct: 'Inputs!$B$107',
 } as const;
+
+/**
+ * Where each axis override lives on the Sensitivity sheet.
+ *
+ * Fixed addresses, written whether or not a grid uses that axis, so the resolved
+ * cells on Inputs can reference them unconditionally. An override left blank is
+ * the normal state and means "use the Inputs sheet".
+ */
+export const OVERRIDE_ROW = {
+  'lease-price': 5,
+  'yield-on-cost': 6,
+  'lease-term': 7,
+  'capex-index': 8,
+  'interest-rate': 9,
+  'exit-multiple': 10,
+  gearing: 11,
+} as const;
+
+export type OverrideAxis = keyof typeof OVERRIDE_ROW;
+
+/** Absolute, same-sheet reference to an axis override, as a data table needs it. */
+export function overrideCell(axis: OverrideAxis): string {
+  return `$B$${OVERRIDE_ROW[axis]}`;
+}
 
 export const FMT = {
   usd: '#,##0;[Red](#,##0)',

@@ -467,6 +467,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={o.managementFeePctOfRevenue}
             unit="%"
             step={0.25}
+            advice={adviceFor(advice, 'opex', 'managementFeePctOfRevenue')}
             edit={editOn('opex', 'managementFeePctOfRevenue')}
             info={
               <p>
@@ -483,6 +484,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={o.maintenancePctOfCapex}
             unit="%"
             step={0.05}
+            advice={adviceFor(advice, 'opex', 'maintenancePctOfCapex')}
             edit={editOn('opex', 'maintenancePctOfCapex')}
             onChange={(value) => patch('opex', 'maintenancePctOfCapex', value)}
           />
@@ -492,6 +494,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={o.insurancePctOfCapex}
             unit="%"
             step={0.05}
+            advice={adviceFor(advice, 'opex', 'insurancePctOfCapex')}
             edit={editOn('opex', 'insurancePctOfCapex')}
             onChange={(value) => patch('opex', 'insurancePctOfCapex', value)}
           />
@@ -501,6 +504,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={o.sgaPctOfRevenue}
             unit="%"
             step={0.25}
+            advice={adviceFor(advice, 'opex', 'sgaPctOfRevenue')}
             edit={editOn('opex', 'sgaPctOfRevenue')}
             onChange={(value) => patch('opex', 'sgaPctOfRevenue', value)}
           />
@@ -510,6 +514,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             value={o.sustainingCapexPctOfCapex}
             unit="%"
             step={0.05}
+            advice={adviceFor(advice, 'opex', 'sustainingCapexPctOfCapex')}
             edit={editOn('opex', 'sustainingCapexPctOfCapex')}
             info={
               <>

@@ -111,3 +111,71 @@ describe('the price basis in use', () => {
     expect(adviceFor(adviseInputs(i), 'commercial', 'priceUsdPerKwMonth')?.level).toBe('stop');
   });
 });
+
+describe('a percentage field holding an amount', () => {
+  const inputs = (mutate: (i: ModelInputs) => void): ModelInputs => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(defaultInputs('abu-dhabi')));
+    mutate(i);
+    return i;
+  };
+
+  it('catches 900 typed for 9 on the cost percentages', () => {
+    for (const key of ['softCostPct', 'contingencyPct'] as const) {
+      const a = adviceFor(adviseInputs(inputs((i) => (i.cost[key] = 900))), 'cost', key);
+      expect(a?.level, key).toBe('stop');
+      // The fix is one click, so the corrected value has to come with it.
+      expect(a?.recommended, key).toBeGreaterThan(0);
+      expect(a?.recommended, key).toBeLessThan(100);
+    }
+  });
+
+  it('catches 120 typed for 1.20 on the regional index', () => {
+    // The worst field for this error and previously the only unguarded one: the
+    // index multiplies every direct line, so a misplaced decimal point inflates
+    // the whole build a hundredfold.
+    const a = adviceFor(adviseInputs(inputs((i) => (i.cost.regionalCostIndex = 120))), 'cost', 'regionalCostIndex');
+    expect(a?.level).toBe('stop');
+    expect(a?.recommended).toBeCloseTo(defaultInputs('abu-dhabi').cost.regionalCostIndex, 6);
+  });
+
+  it('flags an index outside anything the reference table supports', () => {
+    const high = adviceFor(adviseInputs(inputs((i) => (i.cost.regionalCostIndex = 4))), 'cost', 'regionalCostIndex');
+    const low = adviceFor(adviseInputs(inputs((i) => (i.cost.regionalCostIndex = 0.2))), 'cost', 'regionalCostIndex');
+    expect(high?.level).toBe('check');
+    expect(low?.level).toBe('check');
+  });
+
+  it('leaves every real market index alone', () => {
+    // 0.78 to 1.38 across the 21 markets. A guard that fires on the shipped
+    // reference data is a guard nobody will read.
+    for (const index of [0.78, 1, 1.38]) {
+      expect(
+        adviceFor(adviseInputs(inputs((i) => (i.cost.regionalCostIndex = index))), 'cost', 'regionalCostIndex'),
+      ).toBeUndefined();
+    }
+  });
+
+  it('catches the same error on the operating cost percentages', () => {
+    const keys = [
+      'maintenancePctOfCapex',
+      'insurancePctOfCapex',
+      'sustainingCapexPctOfCapex',
+      'sgaPctOfRevenue',
+      'managementFeePctOfRevenue',
+    ] as const;
+    for (const key of keys) {
+      const a = adviceFor(adviseInputs(inputs((i) => (i.opex[key] = 160))), 'opex', key);
+      expect(a?.level, key).toBe('stop');
+      expect(a?.recommended, key).toBeGreaterThan(0);
+    }
+  });
+
+  it('says nothing about the shipped reference case', () => {
+    // Every guard added here has to be silent on the defaults, or the model
+    // opens shouting about its own opening position.
+    const quiet = adviseInputs(defaultInputs('abu-dhabi')).filter(
+      (a) => a.section === 'opex' || a.key === 'regionalCostIndex',
+    );
+    expect(quiet).toEqual([]);
+  });
+});

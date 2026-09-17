@@ -51,18 +51,16 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
 
   return (
     <>
+      {/* The band, and nothing else. This banner used to also try to diagnose a
+          percentage field holding an amount, and did it worse than the field
+          advice does: it only fired when the mistake happened to push the total
+          outside the band, and it named both percentage fields when one of them
+          was fine. The advice bubble sits on the offending field, fires whatever
+          the total does, and carries the corrected value on a button. */}
       {outsideBenchmark ? (
         <div className="technicalWarning">
           {usd(capex.usdPerMwIt, 2)}/MW is outside the {usd(benchLo, 0)}–{usd(benchHi, 0)}/MW
           benchmark band.
-          {Math.max(c.softCostPct, c.contingencyPct) > 100 ? (
-            <>
-              {' '}
-              Soft cost is {c.softCostPct.toLocaleString()}% and contingency{' '}
-              {c.contingencyPct.toLocaleString()}% <b>of direct cost</b> — these two fields take
-              percentages, not amounts.
-            </>
-          ) : null}
         </div>
       ) : null}
 

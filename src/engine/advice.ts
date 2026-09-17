@@ -187,6 +187,23 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       message: 'An index of zero multiplies every direct cost to nothing.',
       recommended: 1, basis: 'as-entered basis with no regional adjustment',
     });
+  } else if (c.regionalCostIndex > 10) {
+    // The same fat-finger as a percentage field holding an amount, in the field
+    // where it does the most damage: this one multiplies *every* direct line, so
+    // 120 for a 1.20 index inflates the whole build a hundredfold. Every market
+    // in the reference table sits between 0.78 and 1.38; nothing above 10 is a
+    // regional premium, it is a decimal point.
+    add({
+      section: 'cost', key: 'regionalCostIndex', label: 'Regional cost index', level: 'stop',
+      message: `This field is a multiplier, not a percentage. At ${c.regionalCostIndex.toLocaleString()}× every direct cost is ${c.regionalCostIndex.toLocaleString()} times the rate above — a 1.2 index is entered as 1.2, not 120.`,
+      recommended: region.costIndex, basis: `${region.label} reference index`,
+    });
+  } else if (c.regionalCostIndex > 2.5 || c.regionalCostIndex < 0.4) {
+    add({
+      section: 'cost', key: 'regionalCostIndex', label: 'Regional cost index', level: 'check',
+      message: `Every market in the reference table sits between 0.78× and 1.38×. ${c.regionalCostIndex.toLocaleString()}× is outside anything the data supports — confirm the basis before this leaves the room.`,
+      recommended: region.costIndex, basis: `${region.label} reference index`,
+    });
   }
   // The single most damaging entry in the model: a percentage field holding an
   // amount produces a total that is arithmetically correct and wildly wrong.
@@ -265,10 +282,37 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   // --------------------------------------------------------------------- opex
   if (o.fixedOpexUsdPerMwYear <= 0) {
     add({
-      section: 'opex', key: 'fixedOpexUsdPerMwYear', label: 'Staff and soft services', level: 'check',
-      message: 'No fixed operating cost means the facility runs unstaffed; EBITDA is overstated.',
-      recommended: 180_000, basis: 'staff, security and soft services per MW per year',
+      section: 'opex', key: 'fixedOpexUsdPerMwYear', label: 'Site operations staff', level: 'check',
+      message: 'No operations staff means the facility runs unattended; EBITDA is overstated.',
+      recommended: 140_000, basis: 'the shift team per MW per year, before FM and security',
     });
+  }
+  // The operating cost stack carries five percentage fields and had no guard on
+  // any of them, while the two on the cost basis page did. The error is the same
+  // in both places — a percentage field holding an amount — and it is quieter
+  // here, because an absurd opex rate still produces a clean-looking P&L rather
+  // than a funded cost in the billions.
+  const opexPctRules: Array<[string, number, string, number, string]> = [
+    ['maintenancePctOfCapex', o.maintenancePctOfCapex, 'Planned maintenance', 1.6, 'of deployed capex per year'],
+    ['insurancePctOfCapex', o.insurancePctOfCapex, 'Insurance', 0.35, 'of deployed capex per year'],
+    ['sustainingCapexPctOfCapex', o.sustainingCapexPctOfCapex, 'Sustaining capex', 0.5, 'of deployed capex per year'],
+    ['sgaPctOfRevenue', o.sgaPctOfRevenue, 'Corporate overhead', 3, 'of earned revenue'],
+    ['managementFeePctOfRevenue', o.managementFeePctOfRevenue, 'Management fee', 2, 'of earned revenue'],
+  ];
+  for (const [key, value, label, reference, basis] of opexPctRules) {
+    if (value > 100) {
+      add({
+        section: 'opex', key, label, level: 'stop',
+        message: `This field is a percentage ${basis}, not an amount. At ${value.toLocaleString()}% the charge exceeds the base it is struck on every year.`,
+        recommended: reference, basis: `typical allowance, ${basis}`,
+      });
+    } else if (value > 25) {
+      add({
+        section: 'opex', key, label, level: 'check',
+        message: `${value.toLocaleString()}% ${basis} is an order of magnitude above what this line normally runs at — confirm the basis before this leaves the room.`,
+        recommended: reference, basis: `typical allowance, ${basis}`,
+      });
+    }
   }
 
   // ------------------------------------------------------------------ finance

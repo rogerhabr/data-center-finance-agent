@@ -8,6 +8,10 @@ import {
   overallTierLevel,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
+import { buildCapex } from '../engine/model';
+import { readProgramme } from '../pmo/pmo';
+import { runProcurement } from '../procurement/engine';
+import { procurementFindings, procurementSummary, procurementVerdict } from '../procurement/agent';
 import type { AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
 
 /**
@@ -199,7 +203,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     why: 'What the three disciplines together produce.',
   };
 
-  const handoffs = [
+  const handoffs: Handoff[] = [
     itLoad,
     heat,
     pueFeedback,
@@ -212,6 +216,95 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
 
   // ---------------------------------------------------------------- the agents
   const supportedTier = overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy);
+
+  // ------------------------------------------------- delivery and procurement
+  //
+  // The two disciplines that turn a design into a building. They read the same
+  // case and hand back the two things the other three cannot see for
+  // themselves: when the capacity is actually going to exist, and what the
+  // scope is actually going to cost once somebody has quoted it.
+  const pmoReading = readProgramme(inputs, results);
+  const position = runProcurement(inputs, buildCapex(inputs), inputs.programme);
+
+  const programmeToProcurement: Handoff = {
+    id: 'pmo-to-procurement',
+    from: 'pmo',
+    to: 'procurement',
+    label: 'When each phase goes live',
+    value: pmoReading.programmeFinish
+      ? `last phase ${pmoReading.programmeFinish}`
+      : `last phase ${pmoReading.modelFinish ?? 'not dated'} (assumed)`,
+    why: 'Every order-by date is that date less the install allowance less the lead time. Move the programme and every package moves with it.',
+  };
+
+  const programmeToFinancial: Handoff = {
+    id: 'pmo-to-financial',
+    from: 'pmo',
+    to: 'financial',
+    label: 'Schedule against the modelled phasing',
+    value:
+      pmoReading.againstModelDays === null
+        ? 'no baseline loaded'
+        : `${pmoReading.againstModelDays} days${pmoReading.delayCostUsd ? ` · ${money(pmoReading.delayCostUsd)} of funded cost` : ''}`,
+    why: 'A programme the model does not allow for is capitalised interest the case has not budgeted and revenue it has already counted.',
+  };
+
+  const procurementToFinancial: Handoff = {
+    id: 'procurement-to-financial',
+    from: 'procurement',
+    to: 'financial',
+    label: 'What the scope is actually costing',
+    value: position.empty
+      ? 'no BOQ loaded'
+      : `${money(position.committed)} committed · ${money(position.forecast)} forecast`,
+    why: 'The cost basis is a rate per MW until somebody quotes it. This is the priced position against that rate.',
+  };
+
+  const contingencyToProcurement: Handoff = {
+    id: 'financial-to-procurement',
+    from: 'financial',
+    to: 'procurement',
+    label: 'Contingency available',
+    value: position.contingency > 0 ? `${money(position.contingency)} in funded cost` : 'none carried',
+    why: 'How much a package is allowed to come in over before the case, rather than the package, is the thing that has to change.',
+    feedback: true,
+  };
+
+  const leadTimeToProgramme: Handoff = {
+    id: 'procurement-to-pmo',
+    from: 'procurement',
+    to: 'pmo',
+    label: 'Packages the programme cannot wait for',
+    value: position.empty
+      ? 'no BOQ loaded'
+      : `${position.packages.filter((x) => !x.ordered && (x.daysToOrderBy ?? 1) < 0).length} past order-by`,
+    why: 'A long-lead item ordered late does not delay procurement; it delays the building. This is the one that comes back at the programme.',
+    feedback: true,
+  };
+
+  const briefToProgramme: Handoff = {
+    id: 'brief-to-pmo',
+    from: 'brief',
+    to: 'pmo',
+    label: 'The phasing the case assumes',
+    value: `${t.phases} × ${t.constructionMonths} months, ${t.phaseSpacingMonths} apart`,
+    why: 'What the programme is measured against, until a real one is imported.',
+  };
+
+  handoffs.push(
+    briefToProgramme,
+    programmeToProcurement,
+    programmeToFinancial,
+    procurementToFinancial,
+    contingencyToProcurement,
+    leadTimeToProgramme,
+  );
+
+  // Every edge, and the two lookups the cards read. Derived rather than listed:
+  // an agent cannot now describe a hand-off the graph does not carry, and the
+  // graph cannot carry one the receiving agent has never heard of.
+  const inboundTo = (d: Discipline) => handoffs.filter((h) => h.to === d);
+  const outboundFrom = (d: Discipline) => handoffs.filter((h) => h.from === d);
 
   const electricalAgent: AgentReport = {
     discipline: 'electrical',
@@ -227,8 +320,8 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Tier supported', value: TIER_LABELS[supportedTier], note: `${electrical.label.split(' — ')[0]} electrical` },
     ],
     findings: owned('electrical'),
-    consumes: [itLoad, pueFeedback, redundancyValue],
-    produces: [heat, elecCapex],
+    consumes: inboundTo('electrical'),
+    produces: outboundFrom('electrical'),
     verdict: verdictOf(owned('electrical'), pending),
     summary: pending
       ? 'Waiting on an IT load and a design PUE.'
@@ -259,8 +352,8 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       },
     ],
     findings: owned('mechanical'),
-    consumes: [heat, pueValue],
-    produces: [pueFeedback, mechCapex],
+    consumes: inboundTo('mechanical'),
+    produces: outboundFrom('mechanical'),
     verdict: verdictOf(owned('mechanical'), pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
@@ -291,8 +384,8 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Yield on cost', value: `${results.yieldOnCostPct.toFixed(2)}%`, note: `WACC ${results.waccPct.toFixed(2)}%` },
     ],
     findings: owned('financial'),
-    consumes: [elecCapex, mechCapex],
-    produces: [pueValue, redundancyValue, outcome],
+    consumes: inboundTo('financial'),
+    produces: outboundFrom('financial'),
     verdict: verdictOf(owned('financial'), pending),
     summary: pending
       ? 'Waiting on a cost basis and a load to price.'
@@ -302,7 +395,74 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         `against a ${results.waccPct.toFixed(2)}% cost of capital.`,
   };
 
-  const agents = [electricalAgent, mechanicalAgent, financialAgent];
+
+  const pmoAgent: AgentReport = {
+    discipline: 'pmo',
+    name: 'Delivery and PMO',
+    role: 'Programme controls — PMP, Primavera P6 planning and forensic delay',
+    brief:
+      'Reads the delivery programme, holds it against the phasing the case assumes, ' +
+      'and prices the gap.',
+    headline: [
+      {
+        label: 'Programme finish',
+        value: pmoReading.programmeFinish ?? 'not imported',
+        note: pmoReading.programme ? `data date ${pmoReading.programme.dataDate}` : 'model phasing in use',
+      },
+      {
+        label: 'Against the model',
+        value: pmoReading.againstModelDays === null ? 'n/a' : `${pmoReading.againstModelDays} days`,
+        note: pmoReading.modelFinish ? `model COD ${pmoReading.modelFinish}` : undefined,
+      },
+      {
+        label: 'Complete',
+        value: pmoReading.programme ? `${pmoReading.programme.percentComplete.toFixed(0)}%` : 'n/a',
+        note: pmoReading.programme
+          ? `${pmoReading.programme.activityCount.toLocaleString('en-US')} activities`
+          : undefined,
+      },
+      {
+        label: 'On negative float',
+        value: pmoReading.negativeFloatPct === null ? 'n/a' : `${pmoReading.negativeFloatPct.toFixed(0)}%`,
+        note: 'of the work still to do',
+      },
+    ],
+    findings: pmoReading.findings,
+    consumes: inboundTo('pmo'),
+    produces: outboundFrom('pmo'),
+    verdict: pmoReading.verdict,
+    summary: pmoReading.summary,
+  };
+
+  const procurementAgent: AgentReport = {
+    discipline: 'procurement',
+    name: 'Procurement and cost control',
+    role: 'Commercial management — MRICS, quantity surveying and package delivery',
+    brief:
+      'Runs the BOQ from design freeze to delivered on site, and holds every package ' +
+      'against both its budget and the date it has to be ordered by.',
+    headline: [
+      { label: 'Forecast', value: position.empty ? 'no BOQ' : money(position.forecast), note: position.empty ? undefined : `budget ${money(position.budget)}` },
+      { label: 'Committed', value: position.empty ? 'n/a' : money(position.committed), note: `${position.committedPct.toFixed(0)}% of packages` },
+      {
+        label: 'Contingency used',
+        value: position.contingency > 0 ? `${position.contingencyUsedPct.toFixed(0)}%` : 'none carried',
+        note: position.contingency > 0 ? money(position.contingency) : undefined,
+      },
+      {
+        label: 'Live alerts',
+        value: `${position.alerts.length}`,
+        note: `${position.alerts.filter((a) => a.level === 'critical').length} critical`,
+      },
+    ],
+    findings: procurementFindings(position),
+    consumes: inboundTo('procurement'),
+    produces: outboundFrom('procurement'),
+    verdict: procurementVerdict(position, pending),
+    summary: procurementSummary(position),
+  };
+
+  const agents = [electricalAgent, mechanicalAgent, financialAgent, pmoAgent, procurementAgent];
   const verdict = weakest(agents.map((x) => x.verdict));
   const blocked = agents.filter((x) => x.verdict === 'blocked').map((x) => x.name);
   const conditional = agents.filter((x) => x.verdict === 'conditional').map((x) => x.name);

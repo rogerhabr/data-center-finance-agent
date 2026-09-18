@@ -9,14 +9,37 @@ import type { CheckStatus } from '../engine/types';
  * mechanical engineer raising a loop temperature and an analyst defending a DSCR
  * are all moving the same case in different directions.
  */
-export type Discipline = 'electrical' | 'mechanical' | 'financial';
+export type Discipline = 'electrical' | 'mechanical' | 'financial' | 'pmo' | 'procurement';
 
-export const DISCIPLINES: Discipline[] = ['electrical', 'mechanical', 'financial'];
+/**
+ * Order matters: it is the order the cards read in and the order the working
+ * diagram replays. The three design disciplines first, then the two that turn a
+ * design into a delivered building — which is also the order the work happens
+ * in, and the order the hand-offs flow.
+ */
+export const DISCIPLINES: Discipline[] = [
+  'electrical',
+  'mechanical',
+  'financial',
+  'pmo',
+  'procurement',
+];
+
+/**
+ * A finding's standing.
+ *
+ * The engine's checks are pass, warn or fail, because a check is a test. An
+ * agent also reports things that are not tests — how many activities sit on the
+ * driving path, how many packages carry no quote — and calling those a pass
+ * would be a verdict nobody gave. `note` is that fourth state, and it never
+ * moves a discipline's verdict.
+ */
+export type FindingStatus = CheckStatus | 'note';
 
 export interface AgentFinding {
   id: string;
   label: string;
-  status: CheckStatus;
+  status: FindingStatus;
   value: string;
   detail: string;
 }
@@ -87,6 +110,8 @@ export const HANDOFF_ORDER: Array<Discipline | 'brief' | 'result'> = [
   'brief',
   'electrical',
   'mechanical',
+  'pmo',
+  'procurement',
   'financial',
   'result',
 ];

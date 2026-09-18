@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, isBlank, withDerivedLoad } from '../defaults';
+import { blankInputs, defaultInputs, isBlank, withDerivedInputs } from '../defaults';
 import { runChecks } from '../checks';
 import { buildCapex, runModel } from '../model';
 import { reviewArchitecture } from '../architecture';
@@ -511,13 +511,13 @@ describe('empty case', () => {
   });
 
   it('derives critical IT load from the two totals', () => {
-    const withLoad = withDerivedLoad({
+    const withLoad = withDerivedInputs({
       ...blank,
       technical: { ...blank.technical, dlcLoadKw: 40_000, airLoadKw: 10_000 },
     });
     expect(withLoad.technical.itLoadMw).toBe(50);
     // And it overrides whatever was stored, so the two can never disagree.
-    const stale = withDerivedLoad({
+    const stale = withDerivedInputs({
       ...blank,
       technical: { ...blank.technical, itLoadMw: 999, dlcLoadKw: 8_000, airLoadKw: 1_000 },
     });
@@ -526,6 +526,9 @@ describe('empty case', () => {
 
   it('carries no numbers a user did not enter', () => {
     for (const [group, values] of Object.entries(blank)) {
+      // `programme` is an imported file or nothing at all, and a blank case has
+      // nothing. It has no fields to hold a number a user did not enter.
+      if (values === null || typeof values !== 'object') continue;
       for (const [key, value] of Object.entries(values)) {
         if (typeof value !== 'number') continue;
         // Phases and the cost index are structural: a build has at least one
@@ -542,6 +545,13 @@ describe('empty case', () => {
         // are impossible rather than unanswered. The bands carry the model; these
         // figures sit behind the `custom` band waiting for a vendor curve.
         if (key.endsWith('PressureDropKpa') || key === 'pumpEfficiencyPct') continue;
+        // The two procurement thresholds are control settings, not case
+        // assumptions: neither reaches a single financial output, and a blank
+        // case has no packages for them to act on at all. They decide only when
+        // the delivery section raises a warning, and at zero the "due soon" band
+        // is dead — a package is first heard about on the day it is already
+        // late, which is the one thing that section exists to prevent.
+        if (group === 'procurement') continue;
         expect(`${group}.${key}=${value}`).toBe(`${group}.${key}=0`);
       }
     }
@@ -583,7 +593,10 @@ describe('empty case', () => {
 
 describe('drawdown identity holds at every construction duration', () => {
   it('draws every funded dollar, including at a zero duration', () => {
-    for (const months of [0, 1, 2, 10, 22, 36]) {
+    // Including fractions: the grid rounds them, but the identity has to hold
+    // on whatever it rounds to rather than the profile being built on one
+    // duration and divided by another.
+    for (const months of [0, 1, 2, 10, 18.5, 22, 22.25, 36]) {
       const r = runModel(clone((i) => (i.technical.constructionMonths = months)));
       const drawn = r.periods.reduce((a, p) => a + p.capex, 0);
       expect.soft(drawn, `${months} months`).toBeCloseTo(r.capex.total, 0);

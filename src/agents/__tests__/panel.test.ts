@@ -16,23 +16,45 @@ const build = (mutate: (i: ModelInputs) => void = () => {}) => {
 describe('the panel divides the case between three disciplines', () => {
   const { inputs, results, report } = build();
 
-  it('fields all three specialists', () => {
+  it('fields all five specialists', () => {
     expect(report.agents.map((a) => a.discipline)).toEqual(DISCIPLINES);
   });
 
-  it('gives every check exactly one owner', () => {
+  it('gives every engine check exactly one owner among the design disciplines', () => {
     // A check nobody owns is a check nobody answers, and a check owned twice is
-    // two people each assuming the other has it.
+    // two people each assuming the other has it. The delivery disciplines are
+    // excluded because they read a programme and a BOQ, which runChecks has
+    // never seen — their findings are their own.
     const checks = runChecks(inputs, results);
-    const owned = report.agents.flatMap((a) => a.findings.map((f) => f.id));
+    const design = report.agents.filter((a) =>
+      ['electrical', 'mechanical', 'financial'].includes(a.discipline),
+    );
+    const owned = design.flatMap((a) => a.findings.map((f) => f.id));
     expect(owned.slice().sort()).toEqual(checks.map((c) => c.id).sort());
     expect(new Set(owned).size).toBe(owned.length);
   });
 
-  it('never invents a finding the engine did not produce', () => {
+  it('never lets a design discipline invent a check the engine did not produce', () => {
     const ids = new Set(runChecks(inputs, results).map((c) => c.id));
     for (const agent of report.agents) {
+      if (!['electrical', 'mechanical', 'financial'].includes(agent.discipline)) continue;
       for (const finding of agent.findings) expect(ids.has(finding.id)).toBe(true);
+    }
+  });
+
+  it('keeps every finding id unique across the whole panel', () => {
+    // Two agents reporting under the same id would collide in React keys and in
+    // any export, and the second one would silently disappear.
+    const all = report.agents.flatMap((a) => a.findings.map((f) => f.id));
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('gives the delivery disciplines findings of their own', () => {
+    const engineIds = new Set(runChecks(inputs, results).map((c) => c.id));
+    for (const discipline of ['pmo', 'procurement'] as const) {
+      const agent = report.agents.find((a) => a.discipline === discipline)!;
+      expect(agent.findings.length).toBeGreaterThan(0);
+      for (const f of agent.findings) expect(engineIds.has(f.id)).toBe(false);
     }
   });
 
@@ -85,15 +107,18 @@ describe('the hand-offs are real dependencies, not decoration', () => {
     expect(brief.value).toContain((results.architecture.deployment.totalItKw / 1000).toFixed(2));
   });
 
-  it('runs three edges backwards, because the work is a loop', () => {
-    // The cooling design's own draw landing on the electrical sizing, and the
-    // analyst pricing each engineering choice back to the engineer who made it.
-    // A panel with no feedback edge is a relay.
+  it('runs every return path backwards, because the work is a loop', () => {
+    // The cooling design's own draw landing on the electrical sizing, the analyst
+    // pricing each engineering choice back to the engineer who made it, the
+    // contingency the analyst will allow procurement, and the long-lead item that
+    // comes back at the programme. A panel with no feedback edge is a relay.
     const feedback = report.handoffs.filter((h) => h.feedback);
     expect(feedback.map((h) => h.id).sort()).toEqual([
       'financial-to-electrical',
       'financial-to-mechanical',
+      'financial-to-procurement',
       'mechanical-to-electrical',
+      'procurement-to-pmo',
     ].sort());
   });
 
@@ -138,7 +163,7 @@ describe('a case nobody has filled in', () => {
   it('still produces a complete graph, so the diagram is never half-drawn', () => {
     const inputs = blankInputs();
     const report = runPanel(inputs, runModel(inputs));
-    expect(report.handoffs).toHaveLength(8);
+    expect(report.handoffs).toHaveLength(14);
     for (const h of report.handoffs) expect(h.value.length).toBeGreaterThan(0);
   });
 });

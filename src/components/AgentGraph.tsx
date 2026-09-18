@@ -7,7 +7,7 @@ import type { Discipline, Handoff, PanelReport } from '../agents/types';
  * The resting state is the whole graph, because the dependencies are what the
  * diagram is for. The replay walks the hand-offs in order so the path from an IT
  * load to a levered IRR can be shown to someone rather than described — and
- * because three of those edges run backwards, which is the part that surprises
+ * because several of those edges run backwards, which is the part that surprises
  * people and the part a static list of stages hides.
  */
 
@@ -18,12 +18,23 @@ interface Props {
 
 type NodeKey = Discipline | 'brief' | 'result';
 
+/**
+ * Two bands. The design disciplines above, the delivery ones below, the brief
+ * feeding both and the case coming out the right.
+ *
+ * Laid out so the edges that matter most do not cross: the engineering loop
+ * stays in the top band, the delivery loop in the bottom one, and only the four
+ * edges that reach the analyst span between them — which is the truth of it,
+ * because the analyst is where the two halves of a project actually meet.
+ */
 const NODES: Array<{ key: NodeKey; label: string; sub: string; x: number; y: number }> = [
-  { key: 'brief', label: 'The brief', sub: 'load · site · tier', x: 90, y: 250 },
-  { key: 'electrical', label: 'Electrical', sub: 'power infrastructure', x: 330, y: 120 },
-  { key: 'mechanical', label: 'Mechanical', sub: 'cooling infrastructure', x: 330, y: 380 },
-  { key: 'financial', label: 'Financial', sub: 'project finance', x: 620, y: 250 },
-  { key: 'result', label: 'The case', sub: 'cost · return · cover', x: 870, y: 250 },
+  { key: 'brief', label: 'The brief', sub: 'load · site · tier', x: 40, y: 240 },
+  { key: 'electrical', label: 'Electrical', sub: 'power infrastructure', x: 300, y: 60 },
+  { key: 'mechanical', label: 'Mechanical', sub: 'cooling infrastructure', x: 300, y: 230 },
+  { key: 'pmo', label: 'Delivery / PMO', sub: 'programme controls', x: 300, y: 400 },
+  { key: 'procurement', label: 'Procurement', sub: 'packages · vendors', x: 530, y: 400 },
+  { key: 'financial', label: 'Financial', sub: 'project finance', x: 730, y: 200 },
+  { key: 'result', label: 'The case', sub: 'cost · return · cover', x: 960, y: 240 },
 ];
 
 const NODE_W = 150;
@@ -127,6 +138,9 @@ export function AgentGraph({ report, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // Counted rather than written: the last two times an edge was added, the prose
+  // under the diagram went on claiming there were three of them.
+  const feedbackCount = steps.filter((h) => h.feedback).length;
   const active = step >= 0 ? steps[step] : undefined;
   const doneKeys = useMemo(
     () => new Set(steps.slice(0, Math.max(0, step + 1)).map((h) => h.id)),
@@ -154,14 +168,14 @@ export function AgentGraph({ report, onClose }: Props) {
         <header>
           <div>
             <span>THE PANEL AT WORK</span>
-            <h2>How the three disciplines feed each other</h2>
+            <h2>How the {report.agents.length} disciplines feed each other</h2>
           </div>
           <button type="button" className="agentModalClose" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </header>
 
-        <svg viewBox="0 70 1040 430" className="agentSvg" role="img" aria-label="Agent dependency graph">
+        <svg viewBox="0 30 1160 470" className="agentSvg" role="img" aria-label="Agent dependency graph">
           <defs>
             <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               {/* context-stroke makes each arrowhead take its own edge's colour, so
@@ -253,10 +267,11 @@ export function AgentGraph({ report, onClose }: Props) {
               <span>RESTING STATE</span>
               <b>{report.summary}</b>
               <p>
-                Solid edges run with the work; the three dashed ones run back against it — the
-                cooling design&apos;s own draw landing on the electrical sizing, and the analyst
-                pricing both engineering choices for the engineers who made them. Those are what
-                make this a loop rather than a relay. Play the replay to walk them in order.
+                Solid edges run with the work; the {feedbackCount} dashed ones run back against
+                it — the cooling design&apos;s own draw landing on the electrical sizing, the
+                analyst pricing each choice for the engineer who made it, and the long-lead package
+                that comes back at the programme. Those are what make this a loop rather than a
+                relay. Play the replay to walk them in order.
               </p>
             </>
           )}

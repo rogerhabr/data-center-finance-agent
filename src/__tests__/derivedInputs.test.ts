@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, withDerivedLoad } from '../engine/defaults';
+import { blankInputs, withDerivedInputs } from '../engine/defaults';
 import { runModel } from '../engine/model';
 import { usd } from '../format';
 import type { ModelInputs } from '../engine/types';
@@ -40,7 +40,7 @@ const staleSavedModel = (): ModelInputs => {
 describe('derived IT load', () => {
   it('normalises a stale stored load to the entered split', () => {
     expect(staleSavedModel().technical.itLoadMw).toBe(0);
-    expect(withDerivedLoad(staleSavedModel()).technical.itLoadMw).toBe(10);
+    expect(withDerivedInputs(staleSavedModel()).technical.itLoadMw).toBe(10);
   });
 
   it('builds direct cost on the entered split, not the stale field', () => {
@@ -52,7 +52,7 @@ describe('derived IT load', () => {
   });
 
   it('quotes per-MW against the same load the costs were built on', () => {
-    const inputs = withDerivedLoad(staleSavedModel());
+    const inputs = withDerivedInputs(staleSavedModel());
     const capex = runModel(inputs).capex;
     const mw = inputs.technical.itLoadMw;
     expect(capex.shell / mw).toBe(inputs.cost.shellUsdPerMw);
@@ -63,5 +63,49 @@ describe('derived IT load', () => {
     expect(usd(20_000_000 / 0)).toBe('n/a');
     expect(usd(0 / 0)).toBe('n/a');
     expect(usd(20_000_000)).toBe('$20.0M');
+  });
+});
+
+/**
+ * The model draws capex down on a monthly grid, one array entry per month. A
+ * fractional duration therefore asked for an array of length 18.5 and threw
+ * `RangeError: Invalid array length` — so typing a decimal into the construction
+ * duration took the whole app down, and any caller that computed a duration
+ * rather than reading one took it down too.
+ */
+describe('the phasing grid is whole months', () => {
+  const at = (constructionMonths: number, phases = 1, phaseSpacingMonths = 0): ModelInputs => {
+    const i = staleSavedModel();
+    return {
+      ...i,
+      technical: { ...i.technical, constructionMonths, phases, phaseSpacingMonths },
+    };
+  };
+
+  it('rounds a fractional duration rather than throwing on it', () => {
+    expect(() => runModel(at(18.5))).not.toThrow();
+    expect(withDerivedInputs(at(18.5)).technical.constructionMonths).toBe(19);
+  });
+
+  it('rounds phase count and spacing too', () => {
+    const t = withDerivedInputs(at(22, 2.4, 9.6)).technical;
+    expect(t.phases).toBe(2);
+    expect(t.phaseSpacingMonths).toBe(10);
+  });
+
+  it('never rounds the phase count below one, which would divide by zero', () => {
+    expect(withDerivedInputs(at(22, 0.2)).technical.phases).toBe(1);
+    expect(Number.isFinite(runModel(at(22, 0.2)).capex.total)).toBe(true);
+  });
+
+  it('gives a fractional duration the same answer as the whole month it rounds to', () => {
+    expect(runModel(at(18.5)).capex.total).toBe(runModel(at(19)).capex.total);
+    expect(runModel(at(22.25)).capex.total).toBe(runModel(at(22)).capex.total);
+  });
+
+  it('leaves a grid that is already whole untouched', () => {
+    const whole = withDerivedInputs(at(24, 2, 9));
+    expect(whole.technical.constructionMonths).toBe(24);
+    expect(whole).toBe(withDerivedInputs(whole));
   });
 });

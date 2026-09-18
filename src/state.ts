@@ -1,4 +1,9 @@
-import { defaultInputs, derivedCostBasis, withDerivedLoad } from './engine/defaults';
+import {
+  defaultInputs,
+  defaultProcurement,
+  derivedCostBasis,
+  withDerivedInputs,
+} from './engine/defaults';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 
@@ -8,6 +13,7 @@ export type Stage =
   | 'architecture'
   | 'cost'
   | 'assumptions'
+  | 'delivery'
   | 'sensitivity'
   | 'review'
   | 'panel'
@@ -17,12 +23,18 @@ export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
   { key: 'architecture', index: '01', label: 'Architecture' },
   { key: 'cost', index: '02', label: 'Cost basis' },
   { key: 'assumptions', index: '03', label: 'Assumptions' },
-  { key: 'sensitivity', index: '04', label: 'Sensitivity' },
-  { key: 'review', index: '05', label: 'Review' },
+  // Delivery sits with the inputs rather than the outputs: a programme and a
+  // BOQ are things the case is built on, not things read off it. It comes after
+  // the cost basis because every package reconciles against a capex line, and
+  // before Sensitivity because a slipped programme is one of the things worth
+  // flexing.
+  { key: 'delivery', index: '04', label: 'Delivery' },
+  { key: 'sensitivity', index: '05', label: 'Sensitivity' },
+  { key: 'review', index: '06', label: 'Review' },
   // The panel reads the finished case, so it sits after Review and before the
   // workbook — the last thing anyone looks at before the file leaves the room.
-  { key: 'panel', index: '06', label: 'Expert panel' },
-  { key: 'export', index: '07', label: 'Excel model' },
+  { key: 'panel', index: '07', label: 'Expert panel' },
+  { key: 'export', index: '08', label: 'Excel model' },
 ];
 
 export interface SavedModel {
@@ -146,8 +158,25 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // A model that deliberately carried no sustaining capex keeps carrying none.
     opex.sustainingCapexPctOfCapex = 0;
   }
-  return withDerivedLoad({
+  // A model saved before the delivery section existed has no BOQ and no
+  // programme, and inventing either would put packages in front of someone who
+  // never entered them. Both open empty.
+  const procurement = {
+    ...defaultProcurement(),
+    ...saved.procurement,
+    // A package saved before planning lead times existed carries none, and the
+    // engine would schedule it as orderable the week it is needed. Zero is what
+    // it was saved under, and the alert on the section says so rather than a
+    // number being invented for somebody's committed position.
+    packages: (saved.procurement?.packages ?? []).map((p) => ({
+      ...p,
+      budgetLeadTimeWeeks: p.budgetLeadTimeWeeks ?? 0,
+    })),
+  };
+  return withDerivedInputs({
     technical,
+    procurement,
+    programme: saved.programme ?? null,
     cost: { ...fallback.cost, ...saved.cost },
     commercial,
     energy: { ...fallback.energy, ...saved.energy },
@@ -187,7 +216,7 @@ export function saveModel(name: string, inputs: ModelInputs): SaveOutcome {
     savedAt: new Date().toISOString(),
     // Derive on the way out too, so the stored payload stops being wrong rather
     // than being corrected on every read for the rest of its life.
-    inputs: structuredClone(withDerivedLoad(inputs)),
+    inputs: structuredClone(withDerivedInputs(inputs)),
   };
   const next = [model, ...models.filter((m) => m.id !== model.id)];
   if (!write(next)) {
@@ -239,5 +268,12 @@ export function reseedFromReference(inputs: ModelInputs): ModelInputs {
 
 /** Total number of editable assumptions, shown in the workspace header. */
 export function inputCount(inputs: ModelInputs): number {
-  return Object.values(inputs).reduce((acc, section) => acc + Object.keys(section).length, 0);
+  // The assumption groups only. A BOQ is a schedule of scope and an imported
+  // programme is somebody else's file — neither is a field a user drove this
+  // case with, and counting them would inflate the figure in the header every
+  // time a package was added.
+  const { procurement, programme, ...assumptions } = inputs;
+  void procurement;
+  void programme;
+  return Object.values(assumptions).reduce((acc, section) => acc + Object.keys(section).length, 0);
 }

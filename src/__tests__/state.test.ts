@@ -162,9 +162,21 @@ describe('reference re-seed', () => {
 });
 
 describe('input count', () => {
-  it('counts every editable assumption across all six groups', () => {
+  it('counts every editable assumption, and only those', () => {
+    const { procurement, programme, ...assumptions } = defaultInputs();
     expect(inputCount(defaultInputs())).toBe(
-      Object.values(defaultInputs()).reduce((a, g) => a + Object.keys(g).length, 0),
+      Object.values(assumptions).reduce((a, g) => a + Object.keys(g).length, 0),
     );
+    // A BOQ and an imported programme are scope and schedule, not assumptions.
+    // Adding a package must not move the figure the header reports.
+    const withPackages = defaultInputs();
+    withPackages.procurement.packages.push({
+      id: 'p1', name: 'Chillers', discipline: 'mechanical', phase: 1,
+      quantity: 4, unit: 'unit', budgetRate: 250_000, budgetLeadTimeWeeks: 42,
+      status: 'notStarted', quotes: [], awardedQuoteId: '', installWeeks: 6, note: '',
+    });
+    expect(inputCount(withPackages)).toBe(inputCount(defaultInputs()));
+    expect(procurement.packages).toEqual([]);
+    expect(programme).toBeNull();
   });
 });

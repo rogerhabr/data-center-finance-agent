@@ -1,5 +1,5 @@
 import { deriveArchitecture } from './architecture';
-import { withDerivedLoad } from './defaults';
+import { withDerivedInputs } from './defaults';
 import {
   clamp,
   effectiveAnnual,
@@ -38,7 +38,7 @@ export const S_CURVE_STEEPNESS = 9;
  * are resolved by fixed-point iteration rather than left circular.
  */
 export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
-  const inputs = withDerivedLoad(rawInputs);
+  const inputs = withDerivedInputs(rawInputs);
   const { technical: t, cost: c, finance: f } = inputs;
   const idx = c.regionalCostIndex;
   const mw = t.itLoadMw;
@@ -155,7 +155,7 @@ export function spendShape(months: number, curve: CapexCurve): number[] {
 }
 
 export function runModel(rawInputs: ModelInputs): ModelResults {
-  const inputs = withDerivedLoad(rawInputs);
+  const inputs = withDerivedInputs(rawInputs);
   const { technical: t, commercial: k, energy: e, opex: o, finance: f } = inputs;
   const architecture = deriveArchitecture(t, e.gridIntensityKgPerKwh);
   const capex = buildCapex(inputs);

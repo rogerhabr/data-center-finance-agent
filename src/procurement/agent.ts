@@ -1,0 +1,149 @@
+import type { AgentFinding, Verdict } from '../agents/types';
+import type { ProcurementPosition } from './engine';
+import { PACKAGE_STATUS_LABEL } from './types';
+
+/**
+ * The procurement agent's reading of the position.
+ *
+ * The engine already computes the alerts; this turns them into the same kind of
+ * finding the other disciplines report, so one verdict can be taken across all
+ * five. It adds the things that are true of the *portfolio* rather than of any
+ * package: how much of the BOQ is priced at all, how much is committed, and
+ * whether the whole thing still reconciles to the cost basis the case was built
+ * on.
+ */
+
+function money(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1e9) return `$${(v / 1e9).toFixed(2)}bn`;
+  if (abs >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `$${Math.round(v / 1e3).toLocaleString('en-US')}k`;
+  return `$${Math.round(v).toLocaleString('en-US')}`;
+}
+
+export function procurementFindings(position: ProcurementPosition): AgentFinding[] {
+  if (position.empty) {
+    return [
+      {
+        id: 'proc-empty',
+        label: 'Bill of quantities loaded',
+        status: 'warn',
+        value: 'none',
+        detail:
+          'Nothing is under control until the BOQ is in. Until then the case is carrying the ' +
+          'cost basis from 02 Cost basis as though it were a priced position, which it is not.',
+      },
+    ];
+  }
+
+  const findings: AgentFinding[] = [];
+  const late = position.packages.filter((p) => !p.ordered && (p.daysToOrderBy ?? 1) < 0);
+  const unpriced = position.packages.filter((p) => p.quoteCount === 0);
+  const single = position.packages.filter((p) => p.quoteCount === 1 && !p.ordered);
+
+  findings.push({
+    id: 'proc-order-by',
+    label: 'Packages past their order-by date',
+    status: late.length > 0 ? 'fail' : 'pass',
+    value: `${late.length} of ${position.packages.length}`,
+    detail:
+      late.length > 0
+        ? `Worst is ${late
+            .slice()
+            .sort((a, b) => (a.daysToOrderBy ?? 0) - (b.daysToOrderBy ?? 0))[0].pkg.name} at ` +
+          `${Math.abs(late[0].daysToOrderBy ?? 0)} days past. Either the lead time comes down or the phase moves.`
+        : 'Every package still has time to be ordered against the phase it serves.',
+  });
+
+  findings.push({
+    id: 'proc-against-budget',
+    label: 'Forecast against the design-freeze budget',
+    status:
+      position.budget > 0 && position.variance / position.budget > 0.1
+        ? 'fail'
+        : position.variance > 0
+          ? 'warn'
+          : 'pass',
+    value: `${money(position.forecast)} vs ${money(position.budget)}`,
+    detail:
+      position.variance === 0
+        ? 'On budget.'
+        : `${money(Math.abs(position.variance))} ${position.variance > 0 ? 'over' : 'under'}, ` +
+          `${position.contingency > 0 ? `${position.contingencyUsedPct.toFixed(0)}% of the contingency` : 'with no contingency in the funded cost'}.`,
+  });
+
+  findings.push({
+    id: 'proc-coverage',
+    label: 'Packages with a price against them',
+    status: unpriced.length === 0 ? 'pass' : unpriced.length > position.packages.length / 2 ? 'fail' : 'warn',
+    value: `${position.packages.length - unpriced.length} of ${position.packages.length}`,
+    detail:
+      unpriced.length === 0
+        ? 'Every package carries at least one quote.'
+        : `${unpriced.length} still forecast at their design-freeze budget, which is an assumption rather than a price.`,
+  });
+
+  if (single.length > 0) {
+    findings.push({
+      id: 'proc-single-source',
+      label: 'Packages with a single quote',
+      status: 'warn',
+      value: `${single.length}`,
+      detail: 'One price is not a market, and it is not a negotiating position either.',
+    });
+  }
+
+  findings.push({
+    id: 'proc-committed',
+    label: 'Committed against the programme',
+    status: 'note',
+    value: `${position.committedPct.toFixed(0)}% awarded`,
+    detail:
+      `${money(position.committed)} signed of ${money(position.forecast)} forecast. ` +
+      'The rest is still exposed to the market.',
+  });
+
+  // Reconciliation to the case is the one a cost controller is really asked for.
+  for (const d of position.byDiscipline) {
+    if (d.packages === 0 || d.assumption <= 0) continue;
+    const over = d.againstAssumption / d.assumption;
+    if (over > 0.05) {
+      findings.push({
+        id: `proc-vs-${d.discipline}`,
+        label: `${d.label} against its cost assumption`,
+        status: over > 0.15 ? 'fail' : 'warn',
+        value: `${(over * 100).toFixed(0)}% above`,
+        detail: `${money(d.forecast)} forecast against ${money(d.assumption)} in the case.`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+export function procurementVerdict(position: ProcurementPosition, pending: boolean): Verdict {
+  if (pending) return 'pending';
+  const findings = procurementFindings(position);
+  if (findings.some((f) => f.status === 'fail')) return 'blocked';
+  if (findings.some((f) => f.status === 'warn')) return 'conditional';
+  return 'clear';
+}
+
+export function procurementSummary(position: ProcurementPosition): string {
+  if (position.empty) {
+    return 'No bill of quantities loaded. Import one and every package gets an order-by date off the delivery programme.';
+  }
+  const critical = position.alerts.filter((a) => a.level === 'critical').length;
+  const packages = position.packages.length;
+  const statuses = new Map<string, number>();
+  for (const p of position.packages) {
+    statuses.set(p.pkg.status, (statuses.get(p.pkg.status) ?? 0) + 1);
+  }
+  const breakdown = [...statuses.entries()]
+    .map(([s, n]) => `${n} ${PACKAGE_STATUS_LABEL[s as keyof typeof PACKAGE_STATUS_LABEL].toLowerCase()}`)
+    .join(', ');
+  return (
+    `${packages} packages worth ${money(position.forecast)} forecast against ${money(position.budget)} budgeted — ` +
+    `${breakdown}. ${critical > 0 ? `${critical} need attention now.` : 'Nothing is past its order-by date.'}`
+  );
+}

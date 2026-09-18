@@ -3,7 +3,7 @@ import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
-import { blankInputs, isBlank, loopDefaults, withDerivedLoad } from './engine/defaults';
+import { blankInputs, isBlank, loopDefaults, withDerivedInputs } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
@@ -12,6 +12,7 @@ import type { ModelInputs } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
+import { DeliveryStage } from './stages/DeliveryStage';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
 import { AgentsStage } from './stages/AgentsStage';
@@ -42,10 +43,11 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = {
   architecture: { eyebrow: 'STAGE 01', title: 'Architecture' },
   cost: { eyebrow: 'STAGE 02', title: 'Cost basis' },
   assumptions: { eyebrow: 'STAGE 03', title: 'Assumptions' },
-  sensitivity: { eyebrow: 'STAGE 04', title: 'Sensitivity' },
-  review: { eyebrow: 'STAGE 05', title: 'Review' },
-  panel: { eyebrow: 'STAGE 06', title: 'Expert panel' },
-  export: { eyebrow: 'STAGE 07', title: 'Excel model' },
+  delivery: { eyebrow: 'STAGE 04', title: 'Delivery and procurement' },
+  sensitivity: { eyebrow: 'STAGE 05', title: 'Sensitivity' },
+  review: { eyebrow: 'STAGE 06', title: 'Review' },
+  panel: { eyebrow: 'STAGE 07', title: 'Expert panel' },
+  export: { eyebrow: 'STAGE 08', title: 'Excel model' },
 };
 
 export default function App() {
@@ -53,7 +55,7 @@ export default function App() {
   const [stage, setStage] = useState<Stage>('architecture');
   // An empty case on boot. A saved model is only loaded when the user opens one
   // by name, and no example figures are ever put in front of them.
-  const [inputs, setStoredInputs] = useState<ModelInputs>(() => withDerivedLoad(blankInputs()));
+  const [inputs, setStoredInputs] = useState<ModelInputs>(() => withDerivedInputs(blankInputs()));
 
   // Critical IT load is defined by the DLC and air totals, not entered. The
   // engine derives it on the way in, but the UI reads it straight off state, so
@@ -62,7 +64,7 @@ export default function App() {
   // built on. Deriving inside the setter makes a stale value unrepresentable.
   const setInputs = useCallback<Dispatch<SetStateAction<ModelInputs>>>((update) => {
     setStoredInputs((current) =>
-      withDerivedLoad(
+      withDerivedInputs(
         typeof update === 'function' ? (update as (prev: ModelInputs) => ModelInputs)(current) : update,
       ),
     );
@@ -339,6 +341,14 @@ export default function App() {
         ) : null}
         {stage === 'assumptions' && !blank ? (
           <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
+        ) : null}
+        {stage === 'delivery' && !blank ? (
+          <DeliveryStage
+            inputs={inputs}
+            results={results}
+            patch={patch}
+            onProgramme={(programme) => setInputs((prev) => ({ ...prev, programme }))}
+          />
         ) : null}
         {stage === 'sensitivity' && !blank ? (
           <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />

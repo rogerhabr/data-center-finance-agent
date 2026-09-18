@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
+import { withDerivedInputs } from '../engine/defaults';
 import { monthsOnlineInYear } from '../engine/finance';
 import { S_CURVE_STEEPNESS, spendShape } from '../engine/model';
 import {
@@ -253,13 +254,18 @@ export interface WorkbookMeta {
 }
 
 export function buildWorkbook(
-  inputs: ModelInputs,
+  rawInputs: ModelInputs,
   results: ModelResults,
   checks: readonly CheckResult[],
   meta: WorkbookMeta = { generatedAt: new Date(), appVersion: '1.0.0' },
   /** Sensitivity grids to compute onto the Sensitivity sheet. */
   sensitivities: readonly SensitivityRequest[] = [],
 ): ExcelJS.Workbook {
+  // Through the same normalisation the engine ran, so the month grid this sheet
+  // writes into B14/B15 is the one the results were computed on. Skipping it
+  // would put a fractional duration in a cell the drawdown loop below counts in
+  // whole months, which is a parity break that recalculates silently.
+  const inputs = withDerivedInputs(rawInputs);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'data-center-finance-agent';
   wb.created = meta.generatedAt;

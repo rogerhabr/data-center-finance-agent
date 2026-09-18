@@ -134,6 +134,25 @@ export function loopDefaults(cooling: CoolingKey): Pick<
   };
 }
 
+/**
+ * Opening procurement position.
+ *
+ * Empty of packages on purpose. A BOQ is the one thing in this model nobody can
+ * guess for you — it comes off a design at freeze — and seeding invented
+ * packages would put fictional commitments in front of someone who then has to
+ * notice they are fictional. The two control settings do have defaults, because
+ * they are policy rather than scope.
+ */
+export function defaultProcurement(): ModelInputs['procurement'] {
+  return {
+    packages: [],
+    // Long enough to run a tender and get a board decision, which is what the
+    // alert is really protecting.
+    bufferWeeks: 8,
+    contingencyTolerancePct: 50,
+  };
+}
+
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
@@ -223,6 +242,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       sustainingCapexPctOfCapex: 0.5,
       opexEscalationPct: 3,
     },
+    procurement: defaultProcurement(),
+    programme: null,
     finance: {
       gearingPct: 65,
       interestRatePct: 7.25,
@@ -342,6 +363,16 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       sustainingCapexPctOfCapex: 0,
       opexEscalationPct: 0,
     },
+    // Blank means blank: no packages, and no control figures either. The
+    // buffer and the tolerance are policy, and policy the user has not set is
+    // not policy this model should assume on their behalf.
+    // Not zeroed with the rest of the blank case. These two are control
+    // thresholds, not case assumptions: neither reaches a single financial
+    // output, they only decide when the section raises a warning. At zero the
+    // "due soon" band is dead and a package is first heard about on the day it
+    // is already late, which is the one thing this section exists to prevent.
+    procurement: defaultProcurement(),
+    programme: null,
     finance: {
       gearingPct: 0,
       interestRatePct: 0,
@@ -372,16 +403,38 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
 }
 
 /**
+ * Everything the engine derives rather than stores, in one place.
+ *
  * Critical IT load is the DLC and air totals added together, so it is derived
  * here rather than stored. Every entry point into the engine normalises through
  * this, which stops the stored field drifting away from the split that defines
  * it.
+ *
+ * The phasing grid is rounded here for a harder reason: the model is built on a
+ * monthly grid, and the drawdown profile allocates an array one entry per month.
+ * A fractional duration is not a slower build — it is an array of length 18.5,
+ * which throws. Rounding at the single point every reader passes through means
+ * the engine, the workbook and a saved model all count the same months, instead
+ * of each truncating a fraction its own way.
  */
-export function withDerivedLoad(inputs: ModelInputs): ModelInputs {
-  const itLoadMw =
-    (Math.max(0, inputs.technical.dlcLoadKw) + Math.max(0, inputs.technical.airLoadKw)) / 1000;
-  if (inputs.technical.itLoadMw === itLoadMw) return inputs;
-  return { ...inputs, technical: { ...inputs.technical, itLoadMw } };
+export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
+  const t = inputs.technical;
+  const itLoadMw = (Math.max(0, t.dlcLoadKw) + Math.max(0, t.airLoadKw)) / 1000;
+  const phases = Math.max(1, Math.round(t.phases));
+  const constructionMonths = Math.max(0, Math.round(t.constructionMonths));
+  const phaseSpacingMonths = Math.max(0, Math.round(t.phaseSpacingMonths));
+  if (
+    t.itLoadMw === itLoadMw &&
+    t.phases === phases &&
+    t.constructionMonths === constructionMonths &&
+    t.phaseSpacingMonths === phaseSpacingMonths
+  ) {
+    return inputs;
+  }
+  return {
+    ...inputs,
+    technical: { ...t, itLoadMw, phases, constructionMonths, phaseSpacingMonths },
+  };
 }
 
 /** True when the case has nothing in it yet. */

@@ -2604,6 +2604,8 @@ i {
 .agentCard.is-electrical { border-top-color: #e8a84c; }
 .agentCard.is-mechanical { border-top-color: var(--cyan); }
 .agentCard.is-financial { border-top-color: var(--mint); }
+.agentCard.is-pmo { border-top-color: #9b8cff; }
+.agentCard.is-procurement { border-top-color: #ff9d6e; }
 
 .agentDiscipline {
   font-size: 9px;
@@ -2756,6 +2758,8 @@ i {
 .agentFindings li.is-fail { border-left-color: #ef6a68; }
 .agentFindings li.is-warn { border-left-color: #e8a84c; }
 .agentFindings li.is-pass { border-left-color: var(--mint); }
+/* Informational: reported, not judged. */
+.agentFindings li.is-note { border-left-color: #4a6478; }
 .agentFindings li > b { display: block; font-size: 10px; color: #c2d4e0; }
 .agentFindings li > em { font-size: 10px; font-style: normal; color: var(--cyan); }
 .agentFindings li > small { display: block; font-size: 9px; color: #657b8e; }
@@ -2822,6 +2826,8 @@ i {
 .agentNode.is-electrical.is-done > rect { stroke: #e8a84c; }
 .agentNode.is-mechanical.is-done > rect { stroke: var(--cyan); }
 .agentNode.is-financial.is-done > rect { stroke: var(--mint); }
+.agentNode.is-pmo.is-done > rect { stroke: #9b8cff; }
+.agentNode.is-procurement.is-done > rect { stroke: #ff9d6e; }
 .agentNode.is-idle > rect { opacity: 0.4; }
 .agentNode.is-working > rect {
   fill: #16334c;
@@ -2924,4 +2930,579 @@ i {
   .agentGrid { padding: 14px; }
   .agentHeadline, .agentFlow { grid-template-columns: 1fr; }
   .agentModalScrim { padding: 8px; }
+}
+
+/* ==========================================================================
+   04 Delivery and procurement
+
+   Two halves of one question: when it gets built, and what it costs to buy.
+   The table is the section — everything else frames it — so it gets the width
+   and everything else stays out of its way.
+   ========================================================================== */
+
+.deliveryIntro p {
+  max-width: 78ch;
+  margin: 0 0 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------- the imported file */
+.programmeCard {
+  margin-bottom: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--cyan);
+}
+
+.programmeCard > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.programmeCard > header b {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.programmeCard > header small {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+
+.programmeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.programmeFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+}
+
+.programmeFacts article {
+  padding: 16px 20px;
+  background: var(--panel);
+}
+
+.programmeFacts span {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: #7f95a8;
+}
+
+.programmeFacts b {
+  display: block;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.programmeFacts small {
+  display: block;
+  margin-top: 5px;
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.programmeCost {
+  margin: 0;
+  padding: 14px 20px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-top: 1px solid var(--line-soft);
+}
+
+.programmeCost b {
+  color: var(--amber);
+  font-size: 13px;
+}
+
+.programmeBreakdown {
+  border-top: 1px solid var(--line-soft);
+}
+
+.programmeBreakdown > summary {
+  padding: 12px 20px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--muted-2);
+  cursor: pointer;
+}
+
+.programmeBreakdown > summary:hover {
+  color: var(--cyan);
+}
+
+.programmeBreakdown .gridScroll {
+  padding: 0 20px 18px;
+}
+
+/* --------------------------------------------------- nothing loaded yet */
+.programmeImport {
+  padding: 26px 24px;
+  margin-bottom: 18px;
+  background: var(--panel);
+  border: 1px dashed var(--field-line);
+}
+
+.programmeImport b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.programmeImport p {
+  max-width: 74ch;
+  margin: 0 0 16px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.programmeImport code {
+  padding: 1px 5px;
+  font-size: 10px;
+  color: var(--cyan);
+  background: var(--field);
+  border: 1px solid var(--line-soft);
+}
+
+.deliveryError {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #ffd9d8;
+  background: rgba(239, 106, 104, 0.1);
+  border-left: 3px solid var(--coral);
+}
+
+/* ------------------------------------------------- connectors, not yet wired */
+.connectorRows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.connectorRows > div {
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+}
+
+.connectorRows b {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.connectorRows small {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.connectorRows em {
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--amber);
+}
+
+.deliveryFindings {
+  margin-top: 18px;
+}
+
+/* ---------------------------------------------------------------- the table */
+.deliveryTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.deliveryTable th {
+  padding: 10px 8px;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-align: left;
+  color: #7f95a8;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.deliveryTable td {
+  padding: 7px 8px;
+  color: var(--text);
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: middle;
+}
+
+.deliveryTable td small {
+  display: block;
+  font-size: 9px;
+  color: var(--muted-2);
+}
+
+.deliveryTable tr.is-late td {
+  background: rgba(239, 106, 104, 0.07);
+}
+
+.deliveryTable .is-over {
+  color: var(--coral);
+}
+
+.boqTable {
+  min-width: 1080px;
+}
+
+.boqRow.is-late > td:nth-last-child(2) {
+  color: var(--coral);
+}
+
+.boqRow.is-due > td:nth-last-child(2) {
+  color: var(--amber);
+}
+
+/* Inputs live inside the cells, so they have to read as part of the table
+   rather than as twelve boxes sitting on top of it. */
+.deliveryTable input,
+.deliveryTable select {
+  width: 100%;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid transparent;
+  border-radius: 0;
+}
+
+.deliveryTable input:hover,
+.deliveryTable select:hover {
+  border-color: var(--line);
+}
+
+.deliveryTable input:focus,
+.deliveryTable select:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+
+.deliveryTable input[type='radio'] {
+  width: auto;
+  accent-color: var(--mint);
+}
+
+.boqNum {
+  text-align: right;
+  min-width: 78px;
+}
+
+.boqNarrow {
+  min-width: 52px;
+}
+
+.boqUnit {
+  min-width: 56px;
+}
+
+.boqNameCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 260px;
+}
+
+.boqToggle {
+  flex: none;
+  padding: 4px 6px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--cyan);
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.boqToggle:hover {
+  border-color: var(--line);
+}
+
+.boqToggle:focus-visible {
+  outline: 1px solid var(--cyan);
+}
+
+.boqOrdered {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--mint);
+}
+
+.boqDelete {
+  padding: 2px 7px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted-2);
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.boqDelete:hover {
+  color: var(--coral);
+  border-color: var(--line);
+}
+
+/* ------------------------------------------------ one package, opened up */
+.boqDetail > td {
+  padding: 0;
+  background: var(--panel-2);
+}
+
+.boqDetailInner {
+  padding: 18px 20px;
+  border-left: 3px solid var(--cyan);
+}
+
+.boqDates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 26px;
+  margin-bottom: 16px;
+}
+
+.boqDates span {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: #7f95a8;
+}
+
+.boqDates b {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.boqDates small {
+  display: block;
+  margin-top: 3px;
+  font-size: 9px;
+  color: var(--muted-2);
+}
+
+.boqInstall span {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: #7f95a8;
+}
+
+.boqInstall input {
+  width: 70px;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+}
+
+.boqNote {
+  max-width: 76ch;
+  margin: 0 0 16px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.quoteTable {
+  margin-bottom: 14px;
+  background: var(--panel);
+}
+
+.quoteTable tr.is-awarded td {
+  background: rgba(83, 224, 182, 0.07);
+}
+
+.boqEmptyQuotes {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.boqActions {
+  margin-top: 16px;
+}
+
+/* -------------------------------------------------------- the lead time note */
+.leadTimeRubric {
+  margin-top: 16px;
+  padding: 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+}
+
+.leadTimeRubric p {
+  max-width: 76ch;
+  margin: 0 0 14px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.leadTimeRubric ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 6px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leadTimeRubric li {
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.leadTimeRubric li b {
+  min-width: 34px;
+  text-align: right;
+  color: var(--cyan);
+}
+
+/* ------------------------------------------------------------------ alerts */
+.procurementTotals {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.procurementTotals .is-over {
+  color: var(--coral);
+}
+
+.procurementControls {
+  margin-bottom: 18px;
+}
+
+.procurementAlerts {
+  margin-top: 20px;
+}
+
+.procurementAlerts h3 {
+  margin: 0 0 12px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: #7f95a8;
+}
+
+.procurementAlerts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.procurementAlerts li {
+  position: relative;
+  margin-bottom: 8px;
+  padding: 12px 16px;
+  background: var(--panel);
+  border-left: 3px solid var(--line);
+}
+
+.procurementAlerts li.is-critical {
+  border-left-color: var(--coral);
+}
+
+.procurementAlerts li.is-warning {
+  border-left-color: var(--amber);
+}
+
+.procurementAlerts li.is-note {
+  border-left-color: #4a6478;
+}
+
+.procurementAlerts li b {
+  display: block;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.procurementAlerts li em {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+}
+
+.procurementAlerts li small {
+  display: block;
+  margin-top: 5px;
+  max-width: 88ch;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+@media (max-width: 900px) {
+  .boqDates {
+    gap: 16px;
+  }
+
+  .procurementAlerts li em {
+    position: static;
+    display: block;
+    margin-top: 6px;
+  }
+}
+
+/* A date computed from a planning allowance rather than a quoted lead time is
+   still a date worth acting on, but it must not read as a fact a vendor gave. */
+.boqPlanning {
+  color: var(--muted);
+}
+
+.boqPlanning small {
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--muted-2);
+}
+
+.boqInstall small {
+  display: block;
+  margin-top: 4px;
+  max-width: 150px;
+  font-size: 9px;
+  line-height: 1.4;
+  color: var(--muted-2);
 }

@@ -16,7 +16,7 @@ description: |
 
   <example>
   Context: pre-deploy check.
-  user: "About to push to Pages"
+  user: "About to merge to main"
   assistant: "Running ui-verifier first — the test suite never exercises the download path in a real
   browser."
   </example>

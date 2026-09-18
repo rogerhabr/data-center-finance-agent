@@ -205,13 +205,11 @@ under `api/`; see [DEPLOYMENT.md](DEPLOYMENT.md) for the Entra ID and environmen
 any other branch produces a Vercel *preview* at its own URL, not the production site — work on a
 branch never reaches the live URL until it is merged.
 
-`.github/workflows/ci.yml` runs typecheck, tests and build on every push.
-
-`.github/workflows/deploy.yml` is the abandoned GitHub Pages path. It ran once, failed at
-`configure-pages` because Pages had never been enabled on the repository, and was **disabled
-manually** the same day. It has not run since and merging to `main` does not trigger it. Either
-enable Pages under **Settings → Pages → Source → GitHub Actions** and re-enable the workflow, or
-delete the file — leaving a disabled workflow in the tree reads as a deployment path that works.
+`.github/workflows/ci.yml` runs typecheck, tests and build on every push, and is the only
+workflow. There was a second one — a GitHub Pages deploy that ran once, failed at `configure-pages`
+because Pages had never been enabled, and sat disabled from that day. It was deleted rather than
+repaired: Vercel is the deployment path, and a disabled workflow left in the tree reads as a second
+one that works.
 
 ## Stack
 

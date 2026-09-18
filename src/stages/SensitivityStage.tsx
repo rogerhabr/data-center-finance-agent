@@ -8,6 +8,7 @@ import {
   type SensitivityAxis,
   type SensitivityMetric,
 } from '../engine/sensitivity';
+import { pairIsIncoherent } from '../engine/sensitivityPack';
 import type { ModelInputs } from '../engine/types';
 import { ratio } from '../format';
 
@@ -212,10 +213,18 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
                   // Changing the axis hands it back to auto; the old ladder
                   // belonged to a different quantity.
                   setColumnDraft(null);
-                  update({ columnAxis: event.target.value as SensitivityAxis, columns: null });
+                  const columnAxis = event.target.value as SensitivityAxis;
+                  // Choosing an axis that cancels the other one leaves a grid
+                  // that is perfectly flat along one side and reads as a
+                  // finding. Move the other axis instead of showing that.
+                  const rowAxis = pairIsIncoherent(columnAxis, state.rowAxis)
+                    ? (AXES.find((a) => !pairIsIncoherent(columnAxis, a)) ?? state.rowAxis)
+                    : state.rowAxis;
+                  if (rowAxis !== state.rowAxis) setRowDraft(null);
+                  update({ columnAxis, columns: null, rowAxis, rows: rowAxis === state.rowAxis ? state.rows : null });
                 }}
               >
-                {AXES.map((axis) => (
+                {AXES.filter((axis) => !pairIsIncoherent(axis, state.rowAxis) || axis === state.columnAxis).map((axis) => (
                   <option key={axis} value={axis}>
                     {AXIS_LABELS[axis]}
                   </option>
@@ -231,10 +240,15 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
                 value={state.rowAxis}
                 onChange={(event) => {
                   setRowDraft(null);
-                  update({ rowAxis: event.target.value as SensitivityAxis, rows: null });
+                  const rowAxis = event.target.value as SensitivityAxis;
+                  const columnAxis = pairIsIncoherent(rowAxis, state.columnAxis)
+                    ? (AXES.find((a) => !pairIsIncoherent(rowAxis, a)) ?? state.columnAxis)
+                    : state.columnAxis;
+                  if (columnAxis !== state.columnAxis) setColumnDraft(null);
+                  update({ rowAxis, rows: null, columnAxis, columns: columnAxis === state.columnAxis ? state.columns : null });
                 }}
               >
-                {AXES.map((axis) => (
+                {AXES.filter((axis) => !pairIsIncoherent(axis, state.columnAxis) || axis === state.rowAxis).map((axis) => (
                   <option key={axis} value={axis}>
                     {AXIS_LABELS[axis]}
                   </option>

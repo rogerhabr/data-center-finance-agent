@@ -2,11 +2,11 @@ import type { Worksheet } from 'exceljs';
 import {
   AXIS_LABELS,
   METRIC_FORMATS,
-  runSensitivity,
+  METRIC_LABELS,
   type SensitivityAxis,
   type SensitivityMetric,
-  type SensitivityRequest,
 } from '../engine/sensitivity';
+import type { ResolvedPack } from '../engine/sensitivityPack';
 import type { ModelInputs } from '../engine/types';
 import { OVERRIDE_ROW, colLetter, overrideCell, type OverrideAxis } from './cells';
 import type { DataTableSpec } from './dataTable';
@@ -51,7 +51,7 @@ export interface SensitivitySheetResult {
 export function buildSensitivitySheet(
   ws: Worksheet,
   inputs: ModelInputs,
-  requests: readonly SensitivityRequest[],
+  pack: ResolvedPack,
   metricRows: MetricRows,
 ): SensitivitySheetResult {
   ws.getColumn(1).width = 34;
@@ -62,9 +62,11 @@ export function buildSensitivitySheet(
   title.value = 'SENSITIVITY — live two-way grids';
   title.font = { bold: true, size: 14, color: { argb: INK } };
   const sub = ws.getCell('A2');
+  const cells = pack.grids.reduce((a, g) => a + g.columns.length * g.rows.length, 0);
   sub.value =
-    'Each cell is a full re-run of the model at the two axis values, as an Excel data table. ' +
-    'Change any assumption on Inputs and every grid recalculates with it.';
+    `${pack.grids.length} grids, ${cells} cells. Each cell is a full re-run of the model at the two ` +
+    'axis values, as an Excel data table. Calculation is set to "Automatic except data tables" so ' +
+    'the file opens at once — change an assumption on Inputs, then press F9 to refresh every grid.';
   sub.font = { italic: true, size: 10, color: { argb: 'FF5B6B7D' } };
   ws.mergeCells('A2:J2');
 
@@ -95,12 +97,44 @@ export function buildSensitivitySheet(
   }
 
   const dataTables: DataTableSpec[] = [];
-  let row = Math.max(...Object.values(OVERRIDE_ROW)) + 3;
+  let row = Math.max(...Object.values(OVERRIDE_ROW)) + 2;
 
-  for (const request of requests) {
-    const grid = runSensitivity(inputs, request);
-    const fmt = METRIC_FORMATS[request.metric as SensitivityMetric];
-    const metricRow = metricRows[request.metric as SensitivityMetric];
+  // What is not here, and why. A pair missing from the pack is a finding in its
+  // own right — that one of the two simply does not reach the metric — and a
+  // reader who does not find the grid they expected should not have to work out
+  // for themselves whether it was an oversight.
+  if (pack.dropped.length > 0) {
+    const head = ws.getCell(`A${row}`);
+    head.value = `LEFT OUT — ${pack.dropped.length} pairs that carry no information`;
+    head.font = { bold: true, size: 9, color: { argb: INK } };
+    row += 1;
+    for (const d of pack.dropped) {
+      const line = ws.getCell(`A${row}`);
+      line.value =
+        `${METRIC_LABELS[d.metric]}: ${AXIS_LABELS[d.rowAxis]} x ${AXIS_LABELS[d.columnAxis]} — ${d.why}`;
+      line.font = { size: 9, italic: true, color: { argb: NOTE } };
+      row += 1;
+    }
+    row += 1;
+  }
+
+  // Contents. With this many grids, a reader who wants one pair should not have
+  // to scroll the sheet to find out whether it is here.
+  const contents = ws.getCell(`A${row}`);
+  contents.value = 'CONTENTS';
+  contents.font = { bold: true, size: 9, color: { argb: INK } };
+  row += 1;
+  const indexRow = row;
+  pack.grids.forEach((g, i) => {
+    const line = ws.getCell(`A${indexRow + i}`);
+    line.value = `${i + 1}. ${g.metricLabel}: ${g.rowLabel} x ${g.columnLabel}`;
+    line.font = { size: 9, color: { argb: NOTE } };
+  });
+  row = indexRow + pack.grids.length + 2;
+
+  for (const grid of pack.grids) {
+    const fmt = METRIC_FORMATS[grid.metric];
+    const metricRow = metricRows[grid.metric];
 
     const head = ws.getCell(`A${row}`);
     head.value = grid.metricLabel;
@@ -170,8 +204,8 @@ export function buildSensitivitySheet(
       // Values along the top row drive the column axis; values down the left
       // column drive the row axis. Swapping these transposes the whole grid,
       // which is exactly what the check below is for.
-      rowInput: overrideCell(request.columnAxis as OverrideAxis),
-      colInput: overrideCell(request.rowAxis as OverrideAxis),
+      rowInput: overrideCell(grid.columnAxis as OverrideAxis),
+      colInput: overrideCell(grid.rowAxis as OverrideAxis),
     });
 
     row = lastBodyRow + 1;
@@ -186,10 +220,10 @@ export function buildSensitivitySheet(
         0,
       );
     const actualOf = (axis: SensitivityAxis): number => currentAxisValue(inputs, axis);
-    const ci = nearest(grid.columns, actualOf(request.columnAxis));
+    const ci = nearest(grid.columns, actualOf(grid.columnAxis));
     const ri = nearest(
       grid.rows.map((r) => r.value),
-      actualOf(request.rowAxis),
+      actualOf(grid.rowAxis),
     );
     const probe = `${colLetter(CORNER_COL + 1 + ci)}${firstBodyRow + ri}`;
     const interior = `${firstCol}${firstBodyRow}:${lastCol}${lastBodyRow}`;

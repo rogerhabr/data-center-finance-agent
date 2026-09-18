@@ -19,6 +19,7 @@ import { registerDataTables, workbookToBuffer } from './dataTable';
 // built the workbook, and none of them can accidentally bypass the injection.
 export { workbookToBuffer } from './dataTable';
 import type { SensitivityRequest } from '../engine/sensitivity';
+import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
 
 const HEADER_ROW = 4;
@@ -1424,7 +1425,14 @@ export function buildWorkbook(
   // The grids are the one part of this workbook that cannot be an ordinary
   // formula — every cell is a whole model re-run — so they are Excel data
   // tables, injected into the file once ExcelJS has written it.
-  const { dataTables } = buildSensitivitySheet(sheets.Sensitivity, inputs, sensitivities, {
+  //
+  // The app exports whichever single grid the user last had on screen. A
+  // workbook that leaves the room has to answer the questions nobody thought to
+  // ask before it left, so that grid is expanded into the full pack: every
+  // coherent pair of axes against both the equity measure and the lender's,
+  // with the ones that turn out to say nothing left out and listed.
+  const pack = resolvePack(inputs, sensitivities[0]);
+  const { dataTables } = buildSensitivitySheet(sheets.Sensitivity, inputs, pack, {
     'unlevered-no-tv': rowMetricUnleveredNoTv,
     'unlevered-with-tv': rowMetricUnleveredTv,
     'levered-no-tv': rowMetricLeveredNoTv,

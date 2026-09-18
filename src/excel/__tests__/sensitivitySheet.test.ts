@@ -18,6 +18,7 @@ const request: SensitivityRequest = {
 };
 
 let sheetXml: string;
+let bookXml: string;
 
 beforeAll(async () => {
   const wb = buildWorkbook(inputs, results, [], undefined, [request]);
@@ -28,15 +29,58 @@ beforeAll(async () => {
   const rid = /<sheet[^>]*name="Sensitivity"[^>]*r:id="([^"]+)"/.exec(book)![1];
   const target = new RegExp(`Id="${rid}"[^>]*Target="([^"]+)"`).exec(rels)![1];
   sheetXml = await zip.file(`xl/${target.replace(/^\/?xl\//, '')}`)!.async('string');
+  bookXml = book;
 });
 
 describe('the sensitivity grid is a live data table', () => {
-  it('writes exactly one data table element, on the interior anchor', () => {
-    expect(sheetXml.match(/t="dataTable"/g)).toHaveLength(1);
-    const f = /<f t="dataTable"[^>]*\/>/.exec(sheetXml);
-    expect(f).not.toBeNull();
-    expect(f![0]).toContain('dt2D="1"');
-    expect(f![0]).toContain('dtr="0"');
+  it('writes a well-formed data table for every grid in the pack', () => {
+    const all = [...sheetXml.matchAll(/<f t="dataTable"[^>]*\/>/g)].map((m) => m[0]);
+    // The workbook now carries the whole pack, not the one grid the user had on
+    // screen, so "exactly one" is no longer the invariant. What still has to
+    // hold is that each one is a proper two-variable table.
+    expect(all.length).toBeGreaterThan(1);
+    for (const f of all) {
+      expect(f).toContain('dt2D="1"');
+      expect(f).toContain('dtr="0"');
+      expect(f).toMatch(/ref="[A-Z]+\d+:[A-Z]+\d+"/);
+      // Two different input cells. The same cell twice would substitute one
+      // axis into both and produce a grid that varies along its diagonal only.
+      const [, r1, r2] = /r1="(\$[A-Z]+\$\d+)" r2="(\$[A-Z]+\$\d+)"/.exec(f)!;
+      expect(r1).not.toBe(r2);
+    }
+  });
+
+  it('gives every grid its own region, with none overlapping another', () => {
+    // Two tables sharing a cell is a file Excel will refuse to open, and with
+    // this many grids stacked on one sheet an off-by-one in the row advance
+    // would do it.
+    const refs = [...sheetXml.matchAll(/<f t="dataTable" ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g)].map(
+      (m) => ({
+        c1: m[1].charCodeAt(0),
+        r1: Number(m[2]),
+        c2: m[3].charCodeAt(0),
+        r2: Number(m[4]),
+      }),
+    );
+    expect(refs.length).toBeGreaterThan(1);
+    expect(new Set(refs.map((r) => `${r.c1}:${r.r1}`)).size).toBe(refs.length);
+    for (let i = 0; i < refs.length; i += 1) {
+      for (let j = i + 1; j < refs.length; j += 1) {
+        const a = refs[i];
+        const b = refs[j];
+        const overlap = a.c1 <= b.c2 && b.c1 <= a.c2 && a.r1 <= b.r2 && b.r1 <= a.r2;
+        expect(overlap, `grid ${i} overlaps grid ${j}`).toBe(false);
+      }
+    }
+  });
+
+  it('holds the tables until F9 so the file does not appear to hang on opening', () => {
+    // Every cell of every grid is a whole model re-run. On plain automatic
+    // calculation Excel would run all of them before showing anything.
+    expect(bookXml).toMatch(/<calcPr[^>]*calcMode="autoNoTable"/);
+    // The rest of the book still recalculates on load, or the model would open
+    // stale as well as held.
+    expect(bookXml).toMatch(/<calcPr[^>]*fullCalcOnLoad="1"/);
   });
 
   it('substitutes the column axis across the top and the row axis down the side', () => {

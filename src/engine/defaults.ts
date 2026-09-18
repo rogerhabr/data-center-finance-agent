@@ -398,16 +398,38 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
 }
 
 /**
+ * Everything the engine derives rather than stores, in one place.
+ *
  * Critical IT load is the DLC and air totals added together, so it is derived
  * here rather than stored. Every entry point into the engine normalises through
  * this, which stops the stored field drifting away from the split that defines
  * it.
+ *
+ * The phasing grid is rounded here for a harder reason: the model is built on a
+ * monthly grid, and the drawdown profile allocates an array one entry per month.
+ * A fractional duration is not a slower build — it is an array of length 18.5,
+ * which throws. Rounding at the single point every reader passes through means
+ * the engine, the workbook and a saved model all count the same months, instead
+ * of each truncating a fraction its own way.
  */
-export function withDerivedLoad(inputs: ModelInputs): ModelInputs {
-  const itLoadMw =
-    (Math.max(0, inputs.technical.dlcLoadKw) + Math.max(0, inputs.technical.airLoadKw)) / 1000;
-  if (inputs.technical.itLoadMw === itLoadMw) return inputs;
-  return { ...inputs, technical: { ...inputs.technical, itLoadMw } };
+export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
+  const t = inputs.technical;
+  const itLoadMw = (Math.max(0, t.dlcLoadKw) + Math.max(0, t.airLoadKw)) / 1000;
+  const phases = Math.max(1, Math.round(t.phases));
+  const constructionMonths = Math.max(0, Math.round(t.constructionMonths));
+  const phaseSpacingMonths = Math.max(0, Math.round(t.phaseSpacingMonths));
+  if (
+    t.itLoadMw === itLoadMw &&
+    t.phases === phases &&
+    t.constructionMonths === constructionMonths &&
+    t.phaseSpacingMonths === phaseSpacingMonths
+  ) {
+    return inputs;
+  }
+  return {
+    ...inputs,
+    technical: { ...t, itLoadMw, phases, constructionMonths, phaseSpacingMonths },
+  };
 }
 
 /** True when the case has nothing in it yet. */

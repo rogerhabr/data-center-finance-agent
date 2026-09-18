@@ -2,7 +2,7 @@ import {
   defaultInputs,
   defaultProcurement,
   derivedCostBasis,
-  withDerivedLoad,
+  withDerivedInputs,
 } from './engine/defaults';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
@@ -159,7 +159,7 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...saved.procurement,
     packages: saved.procurement?.packages ?? [],
   };
-  return withDerivedLoad({
+  return withDerivedInputs({
     technical,
     procurement,
     programme: saved.programme ?? null,
@@ -202,7 +202,7 @@ export function saveModel(name: string, inputs: ModelInputs): SaveOutcome {
     savedAt: new Date().toISOString(),
     // Derive on the way out too, so the stored payload stops being wrong rather
     // than being corrected on every read for the rest of its life.
-    inputs: structuredClone(withDerivedLoad(inputs)),
+    inputs: structuredClone(withDerivedInputs(inputs)),
   };
   const next = [model, ...models.filter((m) => m.id !== model.id)];
   if (!write(next)) {

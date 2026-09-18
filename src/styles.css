@@ -2604,6 +2604,8 @@ i {
 .agentCard.is-electrical { border-top-color: #e8a84c; }
 .agentCard.is-mechanical { border-top-color: var(--cyan); }
 .agentCard.is-financial { border-top-color: var(--mint); }
+.agentCard.is-pmo { border-top-color: #9b8cff; }
+.agentCard.is-procurement { border-top-color: #ff9d6e; }
 
 .agentDiscipline {
   font-size: 9px;
@@ -2756,6 +2758,8 @@ i {
 .agentFindings li.is-fail { border-left-color: #ef6a68; }
 .agentFindings li.is-warn { border-left-color: #e8a84c; }
 .agentFindings li.is-pass { border-left-color: var(--mint); }
+/* Informational: reported, not judged. */
+.agentFindings li.is-note { border-left-color: #4a6478; }
 .agentFindings li > b { display: block; font-size: 10px; color: #c2d4e0; }
 .agentFindings li > em { font-size: 10px; font-style: normal; color: var(--cyan); }
 .agentFindings li > small { display: block; font-size: 9px; color: #657b8e; }
@@ -2822,6 +2826,8 @@ i {
 .agentNode.is-electrical.is-done > rect { stroke: #e8a84c; }
 .agentNode.is-mechanical.is-done > rect { stroke: var(--cyan); }
 .agentNode.is-financial.is-done > rect { stroke: var(--mint); }
+.agentNode.is-pmo.is-done > rect { stroke: #9b8cff; }
+.agentNode.is-procurement.is-done > rect { stroke: #ff9d6e; }
 .agentNode.is-idle > rect { opacity: 0.4; }
 .agentNode.is-working > rect {
   fill: #16334c;

@@ -784,3 +784,63 @@ describe('the switches the schedules have to be able to see', () => {
     expect(f).toContain(IN.priceUsdPerKwMonth);
   });
 });
+/**
+ * B15 is read by every COD, drawdown and interest formula on the sheet. Writing
+ * a fractional duration into it while the engine had already rounded to a whole
+ * month put the workbook and the app on different programmes.
+ *
+ * The sharp edge is `avgOutstandingYears`, which weights the drawdown by the
+ * months it stays outstanding: its loop steps `m < constructionMonths` in whole
+ * months, so at 18.5 it added nineteen instalments of a sum it had divided by
+ * 18.5. That inflated the average outstanding by roughly the same 2.7%, and the
+ * funded-cost formula is struck on it — so the file recalculated to a different
+ * funded cost than the screen it came from, silently.
+ */
+describe('a fractional duration reaches the sheet as the month the engine used', () => {
+  const fractional: ModelInputs = {
+    ...inputs,
+    technical: { ...inputs.technical, constructionMonths: 18.5 },
+  };
+
+  const fractionalResults = runModel(fractional);
+  let sheet: ExcelJS.Workbook;
+
+  beforeAll(async () => {
+    const wb = buildWorkbook(fractional, fractionalResults, runChecks(fractional, fractionalResults));
+    const buffer = await workbookToBuffer(wb);
+    sheet = new ExcelJS.Workbook();
+    await sheet.xlsx.load(buffer);
+  });
+
+  it('writes the rounded duration, not the fraction that was typed', () => {
+    expect(sheet.getWorksheet('Inputs')?.getCell('B15').value).toBe(19);
+  });
+
+  it('weights the drawdown over the months the engine actually used', async () => {
+    const whole: ModelInputs = {
+      ...inputs,
+      technical: { ...inputs.technical, constructionMonths: 19 },
+    };
+    const wholeResults = runModel(whole);
+    const wb = buildWorkbook(whole, wholeResults, runChecks(whole, wholeResults));
+    const reloadedWhole = new ExcelJS.Workbook();
+    await reloadedWhole.xlsx.load(await workbookToBuffer(wb));
+
+    const avgYears = (book: ExcelJS.Workbook): unknown => {
+      const capex = book.getWorksheet('CAPEX');
+      let row = 0;
+      capex?.eachRow((r, n) => {
+        if (String(r.getCell('A').value ?? '') === 'Average drawdown outstanding to final COD') {
+          row = n;
+        }
+      });
+      expect(row).toBeGreaterThan(0);
+      return capex?.getCell(`C${row}`).value;
+    };
+
+    // Identical, because 18.5 months is 19 months as far as the grid is
+    // concerned. Off the fraction this cell ran ~2.7% high and took the funded
+    // cost formula struck on it with it.
+    expect(avgYears(sheet)).toEqual(avgYears(reloadedWhole));
+  });
+});

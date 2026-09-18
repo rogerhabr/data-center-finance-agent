@@ -123,7 +123,8 @@ function AgentCard({ agent, narrative }: { agent: AgentReport; narrative?: strin
       <div className="agentVerdict">
         <b>{VERDICT_LABEL[agent.verdict]}</b>
         <span>
-          {agent.findings.length} checks · {fails} failing · {warns} to confirm
+          {agent.findings.length} {agent.findings.length === 1 ? 'check' : 'checks'} · {fails}{' '}
+          failing · {warns} to confirm
         </span>
       </div>
 
@@ -172,7 +173,10 @@ function AgentCard({ agent, narrative }: { agent: AgentReport; narrative?: strin
       </div>
 
       <details className="agentFindings">
-        <summary>{agent.findings.length} checks this discipline owns</summary>
+        <summary>
+          {agent.findings.length} {agent.findings.length === 1 ? 'check' : 'checks'} this discipline
+          owns
+        </summary>
         <ul>
           {agent.findings.map((f) => (
             <li key={f.id} className={`is-${f.status}`}>

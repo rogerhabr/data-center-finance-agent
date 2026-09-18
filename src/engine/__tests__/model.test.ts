@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, isBlank, withDerivedLoad } from '../defaults';
+import { blankInputs, defaultInputs, isBlank, withDerivedInputs } from '../defaults';
 import { runChecks } from '../checks';
 import { buildCapex, runModel } from '../model';
 import { reviewArchitecture } from '../architecture';
@@ -511,13 +511,13 @@ describe('empty case', () => {
   });
 
   it('derives critical IT load from the two totals', () => {
-    const withLoad = withDerivedLoad({
+    const withLoad = withDerivedInputs({
       ...blank,
       technical: { ...blank.technical, dlcLoadKw: 40_000, airLoadKw: 10_000 },
     });
     expect(withLoad.technical.itLoadMw).toBe(50);
     // And it overrides whatever was stored, so the two can never disagree.
-    const stale = withDerivedLoad({
+    const stale = withDerivedInputs({
       ...blank,
       technical: { ...blank.technical, itLoadMw: 999, dlcLoadKw: 8_000, airLoadKw: 1_000 },
     });
@@ -586,7 +586,10 @@ describe('empty case', () => {
 
 describe('drawdown identity holds at every construction duration', () => {
   it('draws every funded dollar, including at a zero duration', () => {
-    for (const months of [0, 1, 2, 10, 22, 36]) {
+    // Including fractions: the grid rounds them, but the identity has to hold
+    // on whatever it rounds to rather than the profile being built on one
+    // duration and divided by another.
+    for (const months of [0, 1, 2, 10, 18.5, 22, 22.25, 36]) {
       const r = runModel(clone((i) => (i.technical.constructionMonths = months)));
       const drawn = r.periods.reduce((a, p) => a + p.capex, 0);
       expect.soft(drawn, `${months} months`).toBeCloseTo(r.capex.total, 0);

@@ -3,7 +3,7 @@ import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
-import { blankInputs, isBlank, loopDefaults, withDerivedLoad } from './engine/defaults';
+import { blankInputs, isBlank, loopDefaults, withDerivedInputs } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
@@ -53,7 +53,7 @@ export default function App() {
   const [stage, setStage] = useState<Stage>('architecture');
   // An empty case on boot. A saved model is only loaded when the user opens one
   // by name, and no example figures are ever put in front of them.
-  const [inputs, setStoredInputs] = useState<ModelInputs>(() => withDerivedLoad(blankInputs()));
+  const [inputs, setStoredInputs] = useState<ModelInputs>(() => withDerivedInputs(blankInputs()));
 
   // Critical IT load is defined by the DLC and air totals, not entered. The
   // engine derives it on the way in, but the UI reads it straight off state, so
@@ -62,7 +62,7 @@ export default function App() {
   // built on. Deriving inside the setter makes a stale value unrepresentable.
   const setInputs = useCallback<Dispatch<SetStateAction<ModelInputs>>>((update) => {
     setStoredInputs((current) =>
-      withDerivedLoad(
+      withDerivedInputs(
         typeof update === 'function' ? (update as (prev: ModelInputs) => ModelInputs)(current) : update,
       ),
     );

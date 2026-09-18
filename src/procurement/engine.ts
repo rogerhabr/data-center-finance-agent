@@ -152,11 +152,20 @@ export function runProcurement(
   programme: ProgrammeSnapshot | null,
   today: string = iso(new Date()),
 ): ProcurementPosition {
-  const proc = inputs.procurement;
+  // Never trust the caller to have hydrated. A model restored from the account
+  // carries whatever JSON was written the day it was saved, and one saved before
+  // this section existed has no `procurement` key at all — reading `.packages`
+  // off it threw, React unmounted, and the user got a black screen with nothing
+  // on it. An unentered BOQ is an empty one, not an exception.
+  const proc: ProcurementInputs = inputs.procurement ?? {
+    packages: [],
+    bufferWeeks: 0,
+    contingencyTolerancePct: 0,
+  };
   const live = phaseLiveDates(inputs, programme);
   const alerts: ProcurementAlert[] = [];
 
-  const positions: PackagePosition[] = proc.packages.map((pkg) => {
+  const positions: PackagePosition[] = (proc.packages ?? []).map((pkg) => {
     const budget = packageBudget(pkg);
     const award = awarded(pkg);
     const best = cheapest(pkg);

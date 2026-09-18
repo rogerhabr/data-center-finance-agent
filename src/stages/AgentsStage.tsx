@@ -75,7 +75,12 @@ export function AgentsStage({ inputs, results }: Props) {
 
       <div className="actionBar agentBar">
         <div>
-          <span>Three disciplines, one case</span>
+          {/* Counted, not written. This said "Three disciplines" over a row of
+              five for as long as there were five, because a hand-typed number
+              beside a derived list only has to be right once. */}
+          <span>
+            {report.agents.length} disciplines, one case
+          </span>
           <b>
             {report.agents.map((a) => a.name.split(' ')[0]).join(' · ')} ·{' '}
             {report.handoffs.length} hand-offs

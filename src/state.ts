@@ -69,8 +69,15 @@ export function listSavedModels(): SavedModel[] {
 /**
  * Fill any key a saved payload predates from the current defaults, so a model
  * saved by an older build can never produce a partial set of inputs.
+ *
+ * Exported because a model does not only arrive from `localStorage`. One saved
+ * against the account comes back from `/api/models` as whatever JSON was written
+ * the day it was saved, and it used to reach the app without passing through
+ * here at all — so a case saved before the delivery section existed arrived with
+ * no `procurement` key, and the first thing to read `procurement.packages`
+ * threw and took the whole page to black. Every load path runs through this.
  */
-function hydrate(saved: Partial<ModelInputs>): ModelInputs {
+export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   const fallback = defaultInputs();
   // Models saved before electrical and mechanical redundancy were separated
   // carry a single `redundancy` key. Carry it across to both sides rather than

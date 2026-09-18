@@ -1,5 +1,5 @@
 import { deleteRemoteModel, listRemoteModels, remoteEnabled } from './remote';
-import { deleteModel, listSavedModels, type SavedModel } from './state';
+import { deleteModel, hydrate, listSavedModels, type SavedModel } from './state';
 
 /**
  * Where a saved model can be read from.
@@ -45,7 +45,13 @@ export async function listAllModels(): Promise<ModelList> {
   }
 
   const byId = new Map<string, MergedModel>();
-  for (const m of remote.data ?? []) byId.set(m.id, { ...m, origin: 'account' });
+  // Hydrated on the way in, exactly as the local ones are. An account model is
+  // whatever JSON was written the day it was saved, and a case saved before a
+  // section existed comes back missing that section's whole key — which the
+  // engine then reads straight through and throws on, blanking the page.
+  for (const m of remote.data ?? []) {
+    byId.set(m.id, { ...m, inputs: hydrate(m.inputs), origin: 'account' });
+  }
   for (const m of local) {
     const existing = byId.get(m.id);
     byId.set(m.id, { ...m, origin: existing ? 'both' : 'device' });

@@ -200,7 +200,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       : `${money(capex.total)} funded · ${results.equityIrrWithTvPct === null ? 'n/a' : `${results.equityIrrWithTvPct.toFixed(1)}%`} levered IRR · ${
           results.minDscr === null ? 'no debt' : `${results.minDscr.toFixed(2)}× min DSCR`
         }`,
-    why: 'What the three disciplines together produce.',
+    why: 'What the disciplines together produce.',
   };
 
   const handoffs: Handoff[] = [
@@ -473,12 +473,12 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     verdict,
     summary:
       verdict === 'pending'
-        ? 'Enter a load, a PUE and a cost basis, and all three specialists report.'
+        ? 'Enter a load, a PUE and a cost basis, and every specialist reports.'
         : verdict === 'blocked'
           ? `${blocked.join(' and ')} cannot sign this off as configured.`
           : verdict === 'conditional'
             ? `${conditional.join(' and ')} would sign with conditions.`
-            : 'All three disciplines clear the case as configured.',
+            : 'Every discipline clears the case as configured.',
   };
 }
 

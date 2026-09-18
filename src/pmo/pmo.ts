@@ -90,9 +90,11 @@ export function readProgramme(
       value: 'none',
       detail:
         'The case is running on its assumed phasing: ' +
-        `${inputs.technical.phases} phases, ${inputs.technical.constructionMonths} months each, ` +
-        `${inputs.technical.phaseSpacingMonths} months apart. Import a P6 export and every date ` +
-        'in the delivery section — including every procurement order-by date — moves to the real one.',
+        `${inputs.technical.phases} phase${inputs.technical.phases === 1 ? '' : 's'} of ` +
+        `${inputs.technical.constructionMonths} month${inputs.technical.constructionMonths === 1 ? '' : 's'}` +
+        `${inputs.technical.phases > 1 ? `, ${inputs.technical.phaseSpacingMonths} months apart` : ''}. ` +
+        'Import a P6 export and every date in the delivery section — including every procurement ' +
+        'order-by date — moves to the real one.',
     });
     return {
       programme: null,

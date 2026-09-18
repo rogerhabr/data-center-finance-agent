@@ -13,6 +13,7 @@ export type Stage =
   | 'architecture'
   | 'cost'
   | 'assumptions'
+  | 'delivery'
   | 'sensitivity'
   | 'review'
   | 'panel'
@@ -22,12 +23,18 @@ export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
   { key: 'architecture', index: '01', label: 'Architecture' },
   { key: 'cost', index: '02', label: 'Cost basis' },
   { key: 'assumptions', index: '03', label: 'Assumptions' },
-  { key: 'sensitivity', index: '04', label: 'Sensitivity' },
-  { key: 'review', index: '05', label: 'Review' },
+  // Delivery sits with the inputs rather than the outputs: a programme and a
+  // BOQ are things the case is built on, not things read off it. It comes after
+  // the cost basis because every package reconciles against a capex line, and
+  // before Sensitivity because a slipped programme is one of the things worth
+  // flexing.
+  { key: 'delivery', index: '04', label: 'Delivery' },
+  { key: 'sensitivity', index: '05', label: 'Sensitivity' },
+  { key: 'review', index: '06', label: 'Review' },
   // The panel reads the finished case, so it sits after Review and before the
   // workbook — the last thing anyone looks at before the file leaves the room.
-  { key: 'panel', index: '06', label: 'Expert panel' },
-  { key: 'export', index: '07', label: 'Excel model' },
+  { key: 'panel', index: '07', label: 'Expert panel' },
+  { key: 'export', index: '08', label: 'Excel model' },
 ];
 
 export interface SavedModel {
@@ -157,7 +164,14 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   const procurement = {
     ...defaultProcurement(),
     ...saved.procurement,
-    packages: saved.procurement?.packages ?? [],
+    // A package saved before planning lead times existed carries none, and the
+    // engine would schedule it as orderable the week it is needed. Zero is what
+    // it was saved under, and the alert on the section says so rather than a
+    // number being invented for somebody's committed position.
+    packages: (saved.procurement?.packages ?? []).map((p) => ({
+      ...p,
+      budgetLeadTimeWeeks: p.budgetLeadTimeWeeks ?? 0,
+    })),
   };
   return withDerivedInputs({
     technical,

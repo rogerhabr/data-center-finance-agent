@@ -366,7 +366,12 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     // Blank means blank: no packages, and no control figures either. The
     // buffer and the tolerance are policy, and policy the user has not set is
     // not policy this model should assume on their behalf.
-    procurement: { packages: [], bufferWeeks: 0, contingencyTolerancePct: 0 },
+    // Not zeroed with the rest of the blank case. These two are control
+    // thresholds, not case assumptions: neither reaches a single financial
+    // output, they only decide when the section raises a warning. At zero the
+    // "due soon" band is dead and a package is first heard about on the day it
+    // is already late, which is the one thing this section exists to prevent.
+    procurement: defaultProcurement(),
     programme: null,
     finance: {
       gearingPct: 0,

@@ -44,8 +44,10 @@ export interface PackagePosition {
   /** Cheapest live quote, for comparison against whatever was awarded. */
   bestQuote: VendorQuote | null;
   awardedQuote: VendorQuote | null;
-  /** Lead time in use: the awarded vendor's, else the longest quoted. */
+  /** Lead time in use: the awarded vendor's, else the longest quoted, else the planning figure. */
   leadTimeWeeks: number;
+  /** True when that lead time is a planning allowance, not a figure a vendor stated. */
+  leadTimeIsPlanning: boolean;
   /** When the capacity this serves goes live. */
   phaseLiveOn: string | null;
   /** Latest it can arrive on site and still be installed in time. */
@@ -166,9 +168,17 @@ export function runProcurement(
     const variance = forecast - budget;
 
     // The longest quoted lead time, not the shortest: until a vendor is chosen
-    // the exposure is the worst one still in play.
+    // the exposure is the worst one still in play. With nothing quoted at all it
+    // falls back to the package's planning figure, so a BOQ that has only just
+    // been loaded still schedules against something.
     const quotedLead = pkg.quotes.reduce((m, q) => Math.max(m, q.leadTimeWeeks), 0);
-    const leadTimeWeeks = award ? award.leadTimeWeeks : quotedLead;
+    const leadTimeWeeks = award
+      ? award.leadTimeWeeks
+      : quotedLead > 0
+        ? quotedLead
+        : Math.max(0, pkg.budgetLeadTimeWeeks);
+    /** True when no vendor has stated a lead time, so the date is an allowance. */
+    const leadTimeIsPlanning = !award && quotedLead <= 0 && leadTimeWeeks > 0;
 
     const phaseIndex = Math.min(Math.max(1, Math.round(pkg.phase)), live.length) - 1;
     const phaseLiveOn = live[phaseIndex] ?? null;
@@ -191,6 +201,7 @@ export function runProcurement(
       bestQuote: best,
       awardedQuote: award,
       leadTimeWeeks,
+      leadTimeIsPlanning,
       phaseLiveOn,
       requiredOnSite,
       orderBy,
@@ -311,14 +322,21 @@ function packageAlerts(
     }
   }
 
-  if (!p.ordered && p.quoteCount > 0 && p.leadTimeWeeks <= 0) {
+  if (!p.ordered && p.leadTimeWeeks <= 0 && p.budget > 0) {
     out.push({
       id: `${p.pkg.id}-nolead`,
       level: 'warning',
       kind: 'leadTime',
       packageId: p.pkg.id,
-      headline: `${name} has quotes with no lead time against them`,
-      detail: 'A price without a delivery date cannot be scheduled against, only hoped over.',
+      headline:
+        p.quoteCount > 0
+          ? `${name} has quotes with no lead time against them`
+          : `${name} carries no lead time at all`,
+      detail:
+        p.quoteCount > 0
+          ? 'A price without a delivery date cannot be scheduled against, only hoped over.'
+          : 'With no lead time it schedules as though it could be ordered the week it is needed, ' +
+            'so it will never raise an alert however late it gets. Put the planning allowance in.',
     });
   }
 
@@ -388,10 +406,20 @@ function packageAlerts(
     });
   }
 
-  if (p.pkg.status === 'notStarted' && p.budget > 0 && p.daysToOrderBy !== null && p.daysToOrderBy < 90) {
+  // Only while there is still time. Past the order-by date the lead-time alert
+  // above already says the package is late and says it better; raising this one
+  // too reported every long-lead package twice, in a list whose whole value is
+  // that everything on it is worth reading.
+  if (
+    p.pkg.status === 'notStarted' &&
+    p.budget > 0 &&
+    p.daysToOrderBy !== null &&
+    p.daysToOrderBy >= 0 &&
+    p.daysToOrderBy < 90
+  ) {
     out.push({
       id: `${p.pkg.id}-untendered`,
-      level: p.daysToOrderBy < 0 ? 'critical' : 'warning',
+      level: 'warning',
       kind: 'coverage',
       packageId: p.pkg.id,
       headline: `${name} has not been tendered and is due to order in ${p.daysToOrderBy} days`,

@@ -27,7 +27,7 @@ npm run dev
 
 ## What it models
 
-Seven stages, each feeding the next:
+Eight stages, each feeding the next:
 
 1. **Architecture** — IT load, PUE, electrical redundancy, rack density, cooling topology,
    utilisation and the phased delivery programme. A design review flags combinations that are not
@@ -39,18 +39,30 @@ Seven stages, each feeding the next:
 3. **Assumptions** — pricing and lease-up, the energy and operating cost stack, and the debt
    package: gearing, rate, tenor, fee, DSCR covenant, tax, depreciation lives, discount rate and
    the exit.
-4. **Sensitivity** — any two assumptions against each other on a live grid: lease price, lease
+4. **Delivery and procurement** — the programme and the bill of quantities. Import a Primavera P6
+   `.xer` export and the PMO agent reads the schedule the site is actually building to: data date,
+   scheduled finish against its own baseline and against the modelled phasing, driving path, the
+   share of remaining work already on negative float, and what the gap costs in funded cost —
+   priced by re-running the case on the duration the programme implies, not by a rate per day.
+   Procurement runs the cycle from design freeze: a BOQ that can seed itself from the cost basis
+   and reconciles to it to the dollar, multiple vendors per package, budget/committed/forecast kept
+   distinct, and an order-by date for every package worked back from its phase COD through install
+   and lead time. Alerts fire on both sides of the job — commercial (over budget, above the cost
+   assumption, lapsed quotes, single-source, contingency absorbed) and lead time (past the order-by
+   date, due inside the tender cover, no lead time at all). Every date in the section moves when
+   the phasing moves or a new programme is imported.
+5. **Sensitivity** — any two assumptions against each other on a live grid: lease price, lease
    tenor, capex index, interest rate, gearing, exit multiple. Both axes and their values are set by
    you, and a break-even solver answers "what does this input have to be to clear X?".
-5. **Review** — the four return measures a proposal is expected to quote (levered and unlevered,
+6. **Review** — the four return measures a proposal is expected to quote (levered and unlevered,
    each with and without terminal value), development yield, build multiple, NPV, DSCR, payback,
    MOIC, levelised economics, plus fourteen engineering and credit checks.
-6. **Expert panel** — three specialists over the finished case: electrical
+7. **Expert panel** — five specialists over the finished case: electrical
    engineering (power infrastructure), mechanical engineering (cooling
-   infrastructure) and financial analysis (project finance). Each owns a set of
-   the checks, a set of the headline figures, and a verdict; the panel takes the
-   weakest of the three.
-7. **Excel model** — the workbook.
+   infrastructure), financial analysis (project finance), delivery and PMO, and
+   procurement. Each owns a set of the checks, a set of the headline figures, and
+   a verdict; the panel takes the weakest of the five.
+8. **Excel model** — the workbook.
 
 ### The expert panel
 
@@ -367,7 +379,7 @@ main session already does well.
 | `formula-parity` | the `src/engine` ↔ `src/excel` seam | After any engine or workbook change. The same maths exists twice; cached values hide a wrong formula until a user recalculates. |
 | `benchmark-researcher` | `src/engine/reference.ts` market data | Adding a region, or when the shipped tariffs/indices/pricing are stale. One citation per changed value or the value stands. |
 | `scenario-runner` | sensitivity and stress grids | Downside cases, break-evens, "what breaks this first". Bisects to covenant breach and ranks fragility. |
-| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all seven stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
+| `ui-verifier` | the app in a real browser | After UI changes and before deploy. Walks all eight stages, proves the download path and the ExcelJS code-split, checks responsive overflow. |
 
 Invoke by name (`use model-auditor to …`) or let them trigger from their descriptions. `model-auditor`
 and `formula-parity` are the two that pay for themselves repeatedly — they guard the two places where

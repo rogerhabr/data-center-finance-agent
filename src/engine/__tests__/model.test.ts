@@ -545,6 +545,13 @@ describe('empty case', () => {
         // are impossible rather than unanswered. The bands carry the model; these
         // figures sit behind the `custom` band waiting for a vendor curve.
         if (key.endsWith('PressureDropKpa') || key === 'pumpEfficiencyPct') continue;
+        // The two procurement thresholds are control settings, not case
+        // assumptions: neither reaches a single financial output, and a blank
+        // case has no packages for them to act on at all. They decide only when
+        // the delivery section raises a warning, and at zero the "due soon" band
+        // is dead — a package is first heard about on the day it is already
+        // late, which is the one thing that section exists to prevent.
+        if (group === 'procurement') continue;
         expect(`${group}.${key}=${value}`).toBe(`${group}.${key}=0`);
       }
     }

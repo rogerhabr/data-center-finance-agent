@@ -90,6 +90,16 @@ export interface ProcurementPackage {
   unit: string;
   /** Budget rate per unit at design freeze. */
   budgetRate: number;
+  /**
+   * Planning lead time in weeks, before any vendor has stated one.
+   *
+   * Time walks down from certainty exactly as money does: the awarded vendor's
+   * figure, else the longest still quoted, else this. Without it a package with
+   * no quotes has a lead time of zero, which schedules as though switchgear
+   * could be ordered the week it is needed — so a freshly loaded BOQ, the
+   * moment it is most worth warning about, raises no lead-time alert at all.
+   */
+  budgetLeadTimeWeeks: number;
   status: PackageStatus;
   quotes: VendorQuote[];
   /** The quote actually awarded. Empty until someone awards one. */

@@ -172,8 +172,8 @@ describe('input count', () => {
     const withPackages = defaultInputs();
     withPackages.procurement.packages.push({
       id: 'p1', name: 'Chillers', discipline: 'mechanical', phase: 1,
-      quantity: 4, unit: 'unit', budgetRate: 250_000, status: 'notStarted',
-      quotes: [], awardedQuoteId: '', installWeeks: 6, note: '',
+      quantity: 4, unit: 'unit', budgetRate: 250_000, budgetLeadTimeWeeks: 42,
+      status: 'notStarted', quotes: [], awardedQuoteId: '', installWeeks: 6, note: '',
     });
     expect(inputCount(withPackages)).toBe(inputCount(defaultInputs()));
     expect(procurement.packages).toEqual([]);

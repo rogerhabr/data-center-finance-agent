@@ -85,9 +85,10 @@ describe('the hand-offs are real dependencies, not decoration', () => {
     expect(brief.value).toContain((results.architecture.deployment.totalItKw / 1000).toFixed(2));
   });
 
-  it('runs two edges backwards, because the work is a loop', () => {
+  it('runs three edges backwards, because the work is a loop', () => {
     // The cooling design's own draw landing on the electrical sizing, and the
-    // analyst pricing a design choice. A panel with no feedback edge is a relay.
+    // analyst pricing each engineering choice back to the engineer who made it.
+    // A panel with no feedback edge is a relay.
     const feedback = report.handoffs.filter((h) => h.feedback);
     expect(feedback.map((h) => h.id).sort()).toEqual([
       'financial-to-electrical',

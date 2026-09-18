@@ -10,11 +10,24 @@ interface Props {
   results: ModelResults;
 }
 
-const VERDICT_LABEL: Record<string, string> = {
+export const VERDICT_LABEL: Record<string, string> = {
   clear: 'Clear',
   conditional: 'Clear with conditions',
   blocked: 'Cannot sign off',
   pending: 'Nothing to review yet',
+};
+
+/**
+ * The status banner's modifier classes are the architecture review's, and it
+ * calls a failure `not-aligned`. Passing our own `blocked` through matched no
+ * rule at all, so the banner fell back to its default green and a panel that
+ * could not sign the case off was presented in the colour of one that had.
+ */
+export const VERDICT_CLASS: Record<string, string> = {
+  clear: '',
+  conditional: 'conditional',
+  blocked: 'not-aligned',
+  pending: 'pending',
 };
 
 /**
@@ -52,7 +65,7 @@ export function AgentsStage({ inputs, results }: Props) {
 
   return (
     <>
-      <div className={`architectureStatus ${report.verdict === 'clear' ? '' : report.verdict}`}>
+      <div className={`architectureStatus ${VERDICT_CLASS[report.verdict] ?? ''}`.trim()}>
         <div>
           <span>PANEL VERDICT</span>
           <b>{VERDICT_LABEL[report.verdict]}</b>

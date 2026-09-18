@@ -7,7 +7,7 @@ import type { Discipline, Handoff, PanelReport } from '../agents/types';
  * The resting state is the whole graph, because the dependencies are what the
  * diagram is for. The replay walks the hand-offs in order so the path from an IT
  * load to a levered IRR can be shown to someone rather than described — and
- * because two of those edges run backwards, which is the part that surprises
+ * because three of those edges run backwards, which is the part that surprises
  * people and the part a static list of stages hides.
  */
 

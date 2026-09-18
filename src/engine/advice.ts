@@ -420,11 +420,23 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       basis: 'let up inside the first quarter of the term',
     });
   }
-  if (f.exitYear >= 1 && f.exitEbitdaMultiple <= 0) {
+  // Only the basis actually in use. Asking for a multiple on a case that is
+  // carrying an entered valuation would be asking for a number the model has
+  // been told not to use.
+  if (f.exitYear >= 1 && f.terminalValueBasis === 'multiple' && f.exitEbitdaMultiple <= 0) {
     add({
       section: 'finance', key: 'exitEbitdaMultiple', label: 'Exit EBITDA multiple', level: 'stop',
       message: 'An exit is set but the multiple is zero, so the asset is sold for nothing and every "with TV" return is understated.',
       recommended: 18, basis: 'stabilised colocation trading multiple',
+    });
+  }
+  if (f.exitYear >= 1 && f.terminalValueBasis === 'entered' && f.terminalValueUsd <= 0) {
+    add({
+      section: 'finance', key: 'terminalValueUsd', label: 'Terminal value', level: 'stop',
+      message:
+        'The exit is set to use an entered terminal value, but none has been entered — so the asset ' +
+        'is sold for nothing and every "with TV" return is understated.',
+      basis: 'a terminal value is required when the basis is an entered figure',
     });
   }
 

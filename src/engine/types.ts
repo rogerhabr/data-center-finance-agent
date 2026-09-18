@@ -414,11 +414,26 @@ export interface FinanceInputs {
   discountRatePct: number;
   /** Year in which the asset is assumed sold. 0 disables the exit. */
   exitYear: number;
-  /** Exit value as a multiple of that year's EBITDA. */
+  /**
+   * Where the terminal value comes from.
+   *
+   * `multiple` applies the exit multiple below to the exit year's EBITDA, which
+   * is how a sale is usually underwritten before there is a bid. `entered` takes
+   * the figure as given — a valuation, a signed offer, a price a board has
+   * already agreed — and the multiple that implies is reported back rather than
+   * assumed.
+   */
+  terminalValueBasis: TerminalValueBasis;
+  /** Exit value as a multiple of that year's EBITDA. Used when the basis is `multiple`. */
   exitEbitdaMultiple: number;
+  /** Exit enterprise value in USD, before exit tax. Used when the basis is `entered`. */
+  terminalValueUsd: number;
   /** Tax applied to exit proceeds, %. */
   exitTaxRatePct: number;
 }
+
+/** How the terminal value is arrived at. */
+export type TerminalValueBasis = 'multiple' | 'entered';
 
 export interface ModelInputs {
   technical: TechnicalInputs;
@@ -707,6 +722,15 @@ export interface ModelResults {
   equityMoic: number | null;
   /** EBITDA in the exit year, the base for the terminal value. */
   terminalValueEbitda: number;
+  /**
+   * The multiple the terminal value actually represents.
+   *
+   * The same number the user typed when the basis is `multiple`. When they
+   * entered a value instead, this is what that value implies against the exit
+   * year's EBITDA — the check that says whether an agreed price is a sensible
+   * one. Null when there is no exit, or no EBITDA to strike it against.
+   */
+  impliedExitMultiple: number | null;
   /** Terminal value before exit tax. */
   exitEnterpriseValue: number;
   /** Tax charged on the terminal value. */

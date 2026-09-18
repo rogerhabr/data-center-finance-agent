@@ -19,11 +19,20 @@ export function ReviewStage({ inputs, results, checks }: Props) {
   const summary = checkSummary(checks);
   const stabilised = results.periods[results.stabilisedYear - 1];
 
+  // The multiple the exit actually represents. On an entered terminal value the
+  // `exitEbitdaMultiple` field is stale by definition — the model was told not
+  // to use it — so quoting it here would put a number on screen that no figure
+  // in the case was struck on.
+  const exitMultipleLabel =
+    results.impliedExitMultiple === null
+      ? 'n/a'
+      : ratio(results.impliedExitMultiple);
+
   const outputs: Array<{ label: string; value: string; detail: string }> = [
     {
       label: 'UNLEVERED IRR (WITH TV)',
       value: pct(results.projectIrrWithTvPct),
-      detail: `Exit year ${inputs.finance.exitYear} · ${ratio(inputs.finance.exitEbitdaMultiple)}`,
+      detail: `Exit year ${inputs.finance.exitYear} · ${exitMultipleLabel}`,
     },
     {
       label: 'UNLEVERED IRR (WITHOUT TV)',
@@ -113,7 +122,10 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     {
       label: 'TERMINAL VALUE (POST TAX)',
       value: usd(results.exitEnterpriseValuePostTax),
-      detail: `${ratio(inputs.finance.exitEbitdaMultiple)} × ${usd(results.terminalValueEbitda)} less ${pct(inputs.finance.exitTaxRatePct)} tax`,
+      detail:
+        inputs.finance.terminalValueBasis === 'entered'
+          ? `${usd(results.exitEnterpriseValue)} entered, ${exitMultipleLabel} implied, less ${pct(inputs.finance.exitTaxRatePct)} tax`
+          : `${exitMultipleLabel} on ${usd(results.terminalValueEbitda)} less ${pct(inputs.finance.exitTaxRatePct)} tax`,
     },
     {
       label: 'EXIT EQUITY VALUE',

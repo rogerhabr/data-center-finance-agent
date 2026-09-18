@@ -104,6 +104,9 @@ describe('inputs sheet', () => {
     expect(cachedNumber('Inputs', 'B53')).toBe(inputs.finance.gearingPct);
     expect(cachedNumber('Inputs', 'B63')).toBe(inputs.finance.exitEbitdaMultiple);
     expect(cachedNumber('Inputs', 'B64')).toBe(inputs.finance.exitTaxRatePct);
+    // The terminal value basis and the figure it reads when that basis says to.
+    expect(cell('Inputs', 'B65').value).toBe('Multiple');
+    expect(cachedNumber('Inputs', 'B66')).toBe(inputs.finance.terminalValueUsd);
     expect(cachedNumber('Inputs', 'B67')).toBe(inputs.technical.dlcRackKw);
     expect(cachedNumber('Inputs', 'B68')).toBe(inputs.technical.tcsSupplyTempC);
     expect(cachedNumber('Inputs', 'B70')).toBe(inputs.technical.fwsLiquidSupplyTempC);
@@ -126,7 +129,6 @@ describe('inputs sheet', () => {
       rowOf('Inputs', 'Contract price used'),
     ];
     for (let r = 4; r <= 89; r += 1) {
-      if (r === 65 || r === 66) continue; // blank row and the section band
       const value = ws.getCell(`B${r}`).value;
       const isFormula = typeof value === 'object' && value !== null && 'formula' in value;
       expect(isFormula).toBe(derived.includes(r));
@@ -842,5 +844,77 @@ describe('a fractional duration reaches the sheet as the month the engine used',
     // concerned. Off the fraction this cell ran ~2.7% high and took the funded
     // cost formula struck on it with it.
     expect(avgYears(sheet)).toEqual(avgYears(reloadedWhole));
+  });
+});
+
+/**
+ * The exit is the one number the whole "with TV" return hangs off, and the
+ * workbook computes it from its own formula rather than copying the engine's.
+ * A sheet that always applied the multiple would quietly re-value the exit of
+ * any case priced on a figure somebody had already agreed.
+ */
+describe('an entered terminal value survives the round trip into Excel', () => {
+  const entered: ModelInputs = {
+    ...inputs,
+    finance: {
+      ...inputs.finance,
+      exitYear: 10,
+      terminalValueBasis: 'entered',
+      terminalValueUsd: 900_000_000,
+      // Left at a figure that would give a very different answer if the sheet
+      // reached for it anyway.
+      exitEbitdaMultiple: 18,
+    },
+  };
+
+  let sheet: ExcelJS.Workbook;
+  const enteredResults = runModel(entered);
+
+  beforeAll(async () => {
+    const wb = buildWorkbook(entered, enteredResults, runChecks(entered, enteredResults));
+    sheet = new ExcelJS.Workbook();
+    await sheet.xlsx.load(await workbookToBuffer(wb));
+  });
+
+  const rowOf = (name: string, label: string): number => {
+    const ws = sheet.getWorksheet(name);
+    let found = 0;
+    ws?.eachRow((row, n) => {
+      if (String(row.getCell('A').value ?? '') === label) found = n;
+    });
+    return found;
+  };
+
+  it('writes the basis and the value onto the Inputs sheet', () => {
+    const ws = sheet.getWorksheet('Inputs');
+    expect(ws?.getCell('B65').value).toBe('Entered');
+    expect(ws?.getCell('B66').value).toBe(900_000_000);
+  });
+
+  it('decides the exit value from the basis, not from the multiple', () => {
+    const row = rowOf('Returns', 'Exit enterprise value');
+    expect(row).toBeGreaterThan(0);
+    const cell = sheet.getWorksheet('Returns')?.getCell(`C${row}`).value as {
+      formula?: string;
+      result?: number;
+    };
+    expect(cell.formula).toContain(IN.terminalValueBasis);
+    expect(cell.formula).toContain(IN.terminalValueUsd);
+    // And the cached value is the engine's, to the dollar.
+    expect(cell.result).toBeCloseTo(enteredResults.exitEnterpriseValue, 2);
+    expect(cell.result).toBe(900_000_000);
+  });
+
+  it('reports the implied multiple off its own exit value', () => {
+    const row = rowOf('Returns', 'Exit multiple implied');
+    expect(row).toBeGreaterThan(0);
+    const cell = sheet.getWorksheet('Returns')?.getCell(`C${row}`).value as {
+      formula?: string;
+      result?: number;
+    };
+    expect(cell.result).toBeCloseTo(enteredResults.impliedExitMultiple ?? 0, 4);
+    // Struck on the sheet's own cells, so it follows a recalculation rather
+    // than reporting what was true at generation time.
+    expect(cell.formula).toMatch(/C\d+\/C\d+/);
   });
 });

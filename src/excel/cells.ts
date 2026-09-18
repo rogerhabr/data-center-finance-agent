@@ -134,6 +134,8 @@ export const IN = {
   regionalCostIndexEntered: 'Inputs!$B$26',
   interestRatePctEntered: 'Inputs!$B$54',
   exitEbitdaMultipleEntered: 'Inputs!$B$63',
+  terminalValueBasis: 'Inputs!$B$65',
+  terminalValueUsd: 'Inputs!$B$66',
   gearingPctEntered: 'Inputs!$B$53',
 
   priceUsdPerKwMonth: 'Inputs!$B$101',

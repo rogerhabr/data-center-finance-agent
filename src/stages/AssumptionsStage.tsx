@@ -5,8 +5,9 @@ import type {
   ModelInputs,
   ModelResults,
   PricingMode,
+  TerminalValueBasis,
 } from '../engine/types';
-import { usd } from '../format';
+import { ratio, usd } from '../format';
 import { adviceFor, type Advice } from '../engine/advice';
 import type { FieldEdit } from '../collab';
 import type { Patch } from './types';
@@ -748,16 +749,95 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             step={1}
             onChange={(value) => patch('finance', 'exitYear', Math.round(value))}
           />
-          <AssumptionRow
-            label="Exit EBITDA multiple"
-            hint="On exit-year EBITDA"
-            value={f.exitEbitdaMultiple}
-            unit="×"
-            step={0.5}
-            advice={adviceFor(advice, 'finance', 'exitEbitdaMultiple')}
-            edit={editOn('finance', 'exitEbitdaMultiple')}
-            onChange={(value) => patch('finance', 'exitEbitdaMultiple', value)}
-          />
+          <div className="assumptionRow">
+            <span>
+              <b>
+                Terminal value basis
+                <InfoHint label="Terminal value basis">
+                  A multiple is how a sale is underwritten before there is a bid: the exit year&apos;s
+                  EBITDA times the multiple comparable assets trade at. Enter the value instead when
+                  you already have the figure — a valuation, a signed offer, a price the board has
+                  agreed — and the model reports the multiple it implies rather than assuming one.
+                  Either way the proceeds are taxed, debt is repaid out of them and the reserve is
+                  released.
+                </InfoHint>
+              </b>
+              <small>How the sale price is arrived at</small>
+            </span>
+            <select
+              value={f.terminalValueBasis}
+              aria-label="Terminal value basis"
+              onChange={(event) =>
+                patch('finance', 'terminalValueBasis', event.target.value as TerminalValueBasis)
+              }
+            >
+              {/* Short enough to read in this column without clipping; the
+                  explainer on the label carries the detail. */}
+              <option value="multiple">Multiple on exit EBITDA</option>
+              <option value="entered">Enter the value</option>
+            </select>
+            <em />
+          </div>
+          {f.terminalValueBasis === 'multiple' ? (
+            <>
+              <AssumptionRow
+                label="Exit EBITDA multiple"
+                hint="On exit-year EBITDA"
+                value={f.exitEbitdaMultiple}
+                unit="×"
+                step={0.5}
+                advice={adviceFor(advice, 'finance', 'exitEbitdaMultiple')}
+                edit={editOn('finance', 'exitEbitdaMultiple')}
+                onChange={(value) => patch('finance', 'exitEbitdaMultiple', value)}
+              />
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>Terminal value</b>
+                  <small>
+                    {f.exitYear >= 1
+                      // `ratio` already carries the multiplication sign, so a
+                      // second one here read as "18.0× × $76M".
+                      ? `${ratio(f.exitEbitdaMultiple)} on ${usd(results.terminalValueEbitda)} of year ${f.exitYear} EBITDA`
+                      : 'No exit set — the case is held to the horizon'}
+                  </small>
+                </span>
+                <b>{f.exitYear >= 1 ? usd(results.exitEnterpriseValue) : 'n/a'}</b>
+                <em>before tax</em>
+              </div>
+            </>
+          ) : (
+            <>
+              <AssumptionRow
+                label="Terminal value"
+                hint="Enterprise value at exit, before tax"
+                value={f.terminalValueUsd}
+                unit="USD"
+                step={1_000_000}
+                advice={adviceFor(advice, 'finance', 'terminalValueUsd')}
+                edit={editOn('finance', 'terminalValueUsd')}
+                onChange={(value) => patch('finance', 'terminalValueUsd', value)}
+              />
+              {/* The reciprocal of the row above. Someone entering a price needs
+                  to see what it is paying for the earnings, which is the only
+                  way to tell whether an agreed figure is a sensible one. */}
+              <div className="assumptionRow derivedRow">
+                <span>
+                  <b>Implied multiple</b>
+                  <small>
+                    {f.exitYear >= 1
+                      ? `Against ${usd(results.terminalValueEbitda)} of year ${f.exitYear} EBITDA`
+                      : 'No exit set — the case is held to the horizon'}
+                  </small>
+                </span>
+                <b>
+                  {results.impliedExitMultiple === null
+                    ? 'n/a'
+                    : results.impliedExitMultiple.toFixed(1)}
+                </b>
+                <em>×</em>
+              </div>
+            </>
+          )}
           <AssumptionRow
             label="Tax on exit proceeds"
             hint="Before debt repayment"

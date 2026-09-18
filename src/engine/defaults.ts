@@ -261,7 +261,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       costOfEquityPct: 15,
       discountRatePct: 9.5,
       exitYear: 10,
+      terminalValueBasis: 'multiple',
       exitEbitdaMultiple: 18,
+      terminalValueUsd: 0,
       exitTaxRatePct: r.taxRatePct,
     },
   };
@@ -396,7 +398,9 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       costOfEquityPct: 0,
       discountRatePct: 0,
       exitYear: 0,
+      terminalValueBasis: 'multiple',
       exitEbitdaMultiple: 0,
+      terminalValueUsd: 0,
       exitTaxRatePct: 0,
     },
   };

@@ -15,3 +15,9 @@ dist-artifact/
 
 .vercel
 .env*
+
+# Programme exports. A P6 XER is a live commercial schedule with real dates,
+# costs and resource names in it; it belongs in someone's browser, not in this
+# repository's history.
+*.xer
+*.xml.p6

@@ -526,6 +526,9 @@ describe('empty case', () => {
 
   it('carries no numbers a user did not enter', () => {
     for (const [group, values] of Object.entries(blank)) {
+      // `programme` is an imported file or nothing at all, and a blank case has
+      // nothing. It has no fields to hold a number a user did not enter.
+      if (values === null || typeof values !== 'object') continue;
       for (const [key, value] of Object.entries(values)) {
         if (typeof value !== 'number') continue;
         // Phases and the cost index are structural: a build has at least one

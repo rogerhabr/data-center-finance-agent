@@ -134,6 +134,25 @@ export function loopDefaults(cooling: CoolingKey): Pick<
   };
 }
 
+/**
+ * Opening procurement position.
+ *
+ * Empty of packages on purpose. A BOQ is the one thing in this model nobody can
+ * guess for you — it comes off a design at freeze — and seeding invented
+ * packages would put fictional commitments in front of someone who then has to
+ * notice they are fictional. The two control settings do have defaults, because
+ * they are policy rather than scope.
+ */
+export function defaultProcurement(): ModelInputs['procurement'] {
+  return {
+    packages: [],
+    // Long enough to run a tender and get a board decision, which is what the
+    // alert is really protecting.
+    bufferWeeks: 8,
+    contingencyTolerancePct: 50,
+  };
+}
+
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
@@ -223,6 +242,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       sustainingCapexPctOfCapex: 0.5,
       opexEscalationPct: 3,
     },
+    procurement: defaultProcurement(),
+    programme: null,
     finance: {
       gearingPct: 65,
       interestRatePct: 7.25,
@@ -342,6 +363,11 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       sustainingCapexPctOfCapex: 0,
       opexEscalationPct: 0,
     },
+    // Blank means blank: no packages, and no control figures either. The
+    // buffer and the tolerance are policy, and policy the user has not set is
+    // not policy this model should assume on their behalf.
+    procurement: { packages: [], bufferWeeks: 0, contingencyTolerancePct: 0 },
+    programme: null,
     finance: {
       gearingPct: 0,
       interestRatePct: 0,

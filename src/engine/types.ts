@@ -1,5 +1,7 @@
 import type { DeploymentResult } from './deployment';
 import type { AirHandlingResult, FlowBreakdown, ThermalResult } from './thermal';
+import type { ProcurementInputs } from '../procurement/types';
+import type { ProgrammeSnapshot } from '../pmo/programme';
 
 /** Input and output contracts for the data center project finance engine. */
 
@@ -425,6 +427,20 @@ export interface ModelInputs {
   energy: EnergyInputs;
   opex: OpexInputs;
   finance: FinanceInputs;
+  /**
+   * The BOQ and its vendors. Part of the case rather than a separate document,
+   * so it saves, shares and travels with the model that has to pay for it.
+   */
+  procurement: ProcurementInputs;
+  /**
+   * A delivery programme imported from P6, or null when none has been loaded.
+   *
+   * Not an assumption — nobody types it — but it belongs to the case: it moves
+   * every phase date and therefore every order-by date in procurement, and a
+   * model shared without it would be controlled against a different programme
+   * than the one its author was reading.
+   */
+  programme: ProgrammeSnapshot | null;
 }
 
 export interface Architecture {

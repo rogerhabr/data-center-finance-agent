@@ -1,4 +1,9 @@
-import { defaultInputs, derivedCostBasis, withDerivedLoad } from './engine/defaults';
+import {
+  defaultInputs,
+  defaultProcurement,
+  derivedCostBasis,
+  withDerivedLoad,
+} from './engine/defaults';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 
@@ -146,8 +151,18 @@ function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // A model that deliberately carried no sustaining capex keeps carrying none.
     opex.sustainingCapexPctOfCapex = 0;
   }
+  // A model saved before the delivery section existed has no BOQ and no
+  // programme, and inventing either would put packages in front of someone who
+  // never entered them. Both open empty.
+  const procurement = {
+    ...defaultProcurement(),
+    ...saved.procurement,
+    packages: saved.procurement?.packages ?? [],
+  };
   return withDerivedLoad({
     technical,
+    procurement,
+    programme: saved.programme ?? null,
     cost: { ...fallback.cost, ...saved.cost },
     commercial,
     energy: { ...fallback.energy, ...saved.energy },
@@ -239,5 +254,12 @@ export function reseedFromReference(inputs: ModelInputs): ModelInputs {
 
 /** Total number of editable assumptions, shown in the workspace header. */
 export function inputCount(inputs: ModelInputs): number {
-  return Object.values(inputs).reduce((acc, section) => acc + Object.keys(section).length, 0);
+  // The assumption groups only. A BOQ is a schedule of scope and an imported
+  // programme is somebody else's file — neither is a field a user drove this
+  // case with, and counting them would inflate the figure in the header every
+  // time a package was added.
+  const { procurement, programme, ...assumptions } = inputs;
+  void procurement;
+  void programme;
+  return Object.values(assumptions).reduce((acc, section) => acc + Object.keys(section).length, 0);
 }

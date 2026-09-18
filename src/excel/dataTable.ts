@@ -119,6 +119,7 @@ export async function workbookToBuffer(wb: ExcelJS.Workbook): Promise<ArrayBuffe
       for (const spec of sheetSpecs) xml = injectOne(xml, spec);
       zip.file(path, xml);
     }
+    zip.file('xl/workbook.xml', holdTablesOnLoad(await zip.file('xl/workbook.xml')!.async('string')));
     return await zip.generateAsync({ type: 'arraybuffer' });
   } catch {
     // A grid that is merely not live is a far better outcome than a download
@@ -128,4 +129,36 @@ export async function workbookToBuffer(wb: ExcelJS.Workbook): Promise<ArrayBuffe
     // have, so failing quietly here does not leave anyone misled.
     return buffer;
   }
+}
+
+/**
+ * Sets Excel's calculation to "Automatic except for data tables".
+ *
+ * Every cell of every grid is a complete re-run of the workbook, and the pack
+ * carries hundreds of them. Left on plain automatic with `fullCalcOnLoad`, Excel
+ * would run the entire model once per cell before it would show anyone
+ * anything — the file would appear to hang on opening, which is how a correct
+ * workbook gets thrown away.
+ *
+ * This is the setting Excel itself offers for exactly this case. Everything else
+ * in the book still recalculates on load, so the model is live the moment it
+ * opens; the grids hold the values the engine computed until the reader presses
+ * F9, and the banner on the sheet says so. Without it the choice would be
+ * between a slow file and dead grids, and this is neither.
+ */
+export function holdTablesOnLoad(workbookXml: string): string {
+  const existing = /<calcPr[^>]*\/?>/.exec(workbookXml);
+  if (!existing) {
+    return workbookXml.replace(
+      '</workbook>',
+      '<calcPr calcId="171027" calcMode="autoNoTable" fullCalcOnLoad="1"/></workbook>',
+    );
+  }
+  const tag = existing[0];
+  if (tag.includes('calcMode=')) {
+    return workbookXml.replace(tag, () => tag.replace(/calcMode="[^"]*"/, 'calcMode="autoNoTable"'));
+  }
+  // A replacement function, never a string: the tag can carry attribute values
+  // with `$` in them and a string replacement would read those as backreferences.
+  return workbookXml.replace(tag, () => tag.replace('<calcPr', '<calcPr calcMode="autoNoTable"'));
 }

@@ -1,13 +1,14 @@
 import type { CheckStatus } from '../engine/types';
 
 /**
- * The three disciplines a data centre proposal is actually argued by.
+ * The disciplines a data centre proposal is actually argued by.
  *
- * Not an arbitrary split: these are the three people in the room, they own
- * different numbers, and the interesting failures happen where their work meets
- * rather than inside any one of them. An electrical engineer sizing 2N plant, a
- * mechanical engineer raising a loop temperature and an analyst defending a DSCR
- * are all moving the same case in different directions.
+ * Not an arbitrary split: these are the people in the room, they own different
+ * numbers, and the interesting failures happen where their work meets rather
+ * than inside any one of them. An electrical engineer sizing 2N plant, a
+ * mechanical engineer raising a loop temperature, a planner holding a P6
+ * finish date, a buyer chasing a sixty-week transformer and an analyst
+ * defending a DSCR are all moving the same case in different directions.
  */
 export type Discipline = 'electrical' | 'mechanical' | 'financial' | 'pmo' | 'procurement';
 

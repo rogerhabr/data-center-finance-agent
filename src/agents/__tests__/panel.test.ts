@@ -13,7 +13,7 @@ const build = (mutate: (i: ModelInputs) => void = () => {}) => {
   return { inputs, results, report: runPanel(inputs, results) };
 };
 
-describe('the panel divides the case between three disciplines', () => {
+describe('the panel divides the case between its disciplines', () => {
   const { inputs, results, report } = build();
 
   it('fields all five specialists', () => {

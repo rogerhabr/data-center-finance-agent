@@ -13,6 +13,7 @@ import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
 import { DeliveryStage } from './stages/DeliveryStage';
+import { StageBoundary } from './components/StageBoundary';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
 import { AgentsStage } from './stages/AgentsStage';
@@ -323,51 +324,57 @@ export default function App() {
           </div>
         ) : null}
 
-        {stage === 'architecture' ? (
-          <ArchitectureStage
-            inputs={inputs}
-            architecture={results.architecture}
-            patch={patch}
-            onReseed={() => setInputs((current) => reseedFromReference(current))}
-            onSeedLoops={seedLoops}
-            onPlatformChange={changePlatform}
-            onTargetTierChange={changeTargetTier}
-            advice={advice}
-            editOn={editOn}
-          />
-        ) : null}
-        {stage === 'cost' && !blank ? (
-          <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
-        ) : null}
-        {stage === 'assumptions' && !blank ? (
-          <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
-        ) : null}
-        {stage === 'delivery' && !blank ? (
-          <DeliveryStage
-            inputs={inputs}
-            results={results}
-            patch={patch}
-            onProgramme={(programme) => setInputs((prev) => ({ ...prev, programme }))}
-          />
-        ) : null}
-        {stage === 'sensitivity' && !blank ? (
-          <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
-        ) : null}
-        {stage === 'review' && !blank ? (
-          <ReviewStage inputs={inputs} results={results} checks={checks} />
-        ) : null}
-        {stage === 'panel' && !blank ? (
-          <AgentsStage inputs={inputs} results={results} />
-        ) : null}
-        {stage === 'export' && !blank ? (
-          <ExportStage
-            inputs={inputs}
-            results={results}
-            checks={checks}
-            appVersion={APP_VERSION}
-            sensitivity={resolveSensitivity(inputs, sensitivity)}
-          />
-        ) : null}
+        {/* Wrapped so a stage that throws costs a panel rather than the whole
+            page. React unmounts the entire tree on a render error, and the
+            black screen that produces tells the user nothing at all. */}
+        <StageBoundary stage={STAGE_COPY[stage].title} resetKey={stage}>
+          {stage === 'architecture' ? (
+            <ArchitectureStage
+              inputs={inputs}
+              architecture={results.architecture}
+              patch={patch}
+              onReseed={() => setInputs((current) => reseedFromReference(current))}
+              onSeedLoops={seedLoops}
+              onPlatformChange={changePlatform}
+              onTargetTierChange={changeTargetTier}
+              advice={advice}
+              editOn={editOn}
+            />
+          ) : null}
+          {stage === 'cost' && !blank ? (
+            <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
+          ) : null}
+          {stage === 'assumptions' && !blank ? (
+            <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
+          ) : null}
+          {stage === 'delivery' && !blank ? (
+            <DeliveryStage
+              inputs={inputs}
+              results={results}
+              patch={patch}
+              onProgramme={(programme) => setInputs((prev) => ({ ...prev, programme }))}
+            />
+          ) : null}
+          {stage === 'sensitivity' && !blank ? (
+            <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />
+          ) : null}
+          {stage === 'review' && !blank ? (
+            <ReviewStage inputs={inputs} results={results} checks={checks} />
+          ) : null}
+          {stage === 'panel' && !blank ? (
+            <AgentsStage inputs={inputs} results={results} />
+          ) : null}
+          {stage === 'export' && !blank ? (
+            <ExportStage
+              inputs={inputs}
+              results={results}
+              checks={checks}
+              appVersion={APP_VERSION}
+              sensitivity={resolveSensitivity(inputs, sensitivity)}
+            />
+          ) : null}
+
+        </StageBoundary>
 
         <section className="saveBar">
           <div>

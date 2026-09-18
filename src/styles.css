@@ -3506,3 +3506,44 @@ i {
   line-height: 1.4;
   color: var(--muted-2);
 }
+
+/* ---------------------------------------------- a stage that failed to render
+   Styled to read as a contained fault rather than a dead app: the navigation
+   above it still works, and the message says so. It replaced a black screen. */
+.stageError {
+  padding: 28px 26px;
+  margin-bottom: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--coral);
+}
+
+.stageError h2 {
+  margin: 6px 0 14px;
+  font-size: 18px;
+  color: var(--text);
+}
+
+.stageError p {
+  max-width: 76ch;
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.stageError pre {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #ffd9d8;
+  background: var(--field);
+  border: 1px solid var(--line-soft);
+}
+
+.stageErrorNote {
+  font-size: 11px;
+  color: var(--muted-2);
+}

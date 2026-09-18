@@ -609,7 +609,15 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   if (exitYear >= 1) {
     const p = periods[exitYear - 1];
     terminalValueEbitda = p.ebitda;
-    exitEnterpriseValue = p.ebitda * f.exitEbitdaMultiple;
+    // A terminal value that was entered is a fact about the deal — a valuation,
+    // a bid, a price already agreed — and the model has no business re-deriving
+    // it from a multiple. Everything below is unchanged: the exit is taxed,
+    // debt is repaid out of it and the reserve is released, whichever way the
+    // figure was arrived at.
+    exitEnterpriseValue =
+      f.terminalValueBasis === 'entered'
+        ? Math.max(0, f.terminalValueUsd)
+        : p.ebitda * f.exitEbitdaMultiple;
     exitTaxPaid = Math.max(0, exitEnterpriseValue) * (f.exitTaxRatePct / 100);
     exitEnterpriseValuePostTax = exitEnterpriseValue - exitTaxPaid;
     // The reserve is released on repayment and belongs to equity. Selling out of
@@ -617,6 +625,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     // out understated the exit by the whole balance.
     exitEquityValue = exitEnterpriseValuePostTax - p.debtBalance + p.dsraBalance;
   }
+
+  // What the terminal value works out to as a multiple. Reported rather than
+  // assumed: an entered value has to be checkable against the earnings it is
+  // being paid for, and a negative or zero EBITDA has no meaningful multiple.
+  const impliedExitMultiple =
+    exitYear >= 1 && terminalValueEbitda > 0 ? exitEnterpriseValue / terminalValueEbitda : null;
 
   const equityFlows = buildFlows(periods, 'equityCashFlow', exitYear, exitEquityValue);
   const projectFlows = buildFlows(
@@ -807,6 +821,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     equityPaybackYears: paybackYears(equityFlows),
     equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
     terminalValueEbitda,
+    impliedExitMultiple,
     exitEnterpriseValue,
     exitTaxPaid,
     exitEnterpriseValuePostTax,

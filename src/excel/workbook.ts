@@ -1232,7 +1232,22 @@ export function buildWorkbook(
     exitYear,
     { fmt: FMT.num, note: 'Held to the model horizon if a later year is entered.' },
   );
-  const rowExitMultiple = returns.scalar('Exit EBITDA multiple', 'x', `${IN.exitEbitdaMultiple}`, inputs.finance.exitEbitdaMultiple, { fmt: FMT.ratio });
+  // Noted rather than hidden. On an entered basis this cell is inert, and left
+  // bare it sits on the sheet next to an implied multiple that disagrees with
+  // it, reading as a contradiction rather than as an unused input.
+  const rowExitMultiple = returns.scalar(
+    'Exit EBITDA multiple',
+    'x',
+    `${IN.exitEbitdaMultiple}`,
+    inputs.finance.exitEbitdaMultiple,
+    {
+      fmt: FMT.ratio,
+      note:
+        inputs.finance.terminalValueBasis === 'entered'
+          ? 'Not in use: the terminal value is entered on Inputs. The multiple that value implies is two rows down.'
+          : 'Applied to the exit year EBITDA below.',
+    },
+  );
   const ebitdaRange = `Cashflow!$C$${rowEbitda}:$${last}$${rowEbitda}`;
   const rowExitEbitda = returns.scalar(
     'EBITDA in exit year',
@@ -1240,12 +1255,26 @@ export function buildWorkbook(
     `IF($C$${rowExitYear}<1,0,INDEX(${ebitdaRange},1,$C$${rowExitYear}))`,
     exitYear >= 1 ? P(exitYear).ebitda : 0,
   );
+  // Reads the basis, exactly as the engine does. A workbook that always applied
+  // the multiple would quietly re-value the exit of any case priced on an
+  // entered figure, and it would do it in the one number the whole "with TV"
+  // return hangs off.
   const rowExitEv = returns.scalar(
     'Exit enterprise value',
     'USD',
-    `C${rowExitEbitda}*C${rowExitMultiple}`,
+    `IF(${IN.terminalValueBasis}="Entered",MAX(0,${IN.terminalValueUsd}),C${rowExitEbitda}*C${rowExitMultiple})`,
     results.exitEnterpriseValue,
     { bold: true },
+  );
+  returns.scalar(
+    'Exit multiple implied',
+    'x',
+    `IF(C${rowExitEbitda}<=0,"n/a",C${rowExitEv}/C${rowExitEbitda})`,
+    results.impliedExitMultiple ?? 0,
+    {
+      fmt: FMT.ratio,
+      note: 'What the terminal value works out to against the exit year\'s earnings, whichever way it was arrived at.',
+    },
   );
   const rowExitDebt = returns.scalar(
     'Debt outstanding at exit',
@@ -1827,6 +1856,22 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     { row: 61, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
     { row: 62, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
     { row: 63, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
+    {
+      row: 65,
+      label: 'Terminal value basis',
+      value: f.terminalValueBasis === 'entered' ? 'Entered' : 'Multiple',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Entered takes the terminal value below as given. Anything else applies the multiple above to exit-year EBITDA.',
+    },
+    {
+      row: 66,
+      label: 'Terminal value entered',
+      value: f.terminalValueUsd,
+      unit: 'USD',
+      fmt: FMT.usd,
+      note: 'Enterprise value at exit before tax. Read only when the basis above is Entered.',
+    },
     {
       row: 67,
       label: 'DLC rack density',

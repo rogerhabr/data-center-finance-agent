@@ -138,6 +138,11 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // cash trapped, so inheriting the reference case's six months would move its
     // equity return on the next open without anyone asking.
     dsraMonthsOfDebtService: saved.finance?.dsraMonthsOfDebtService ?? 0,
+    // And the terminal value basis. A model saved before the value could be
+    // entered was struck on the multiple, and defaulting the new basis any other
+    // way would re-value somebody's exit on the next open.
+    terminalValueBasis: saved.finance?.terminalValueBasis ?? ('multiple' as const),
+    terminalValueUsd: saved.finance?.terminalValueUsd ?? 0,
   };
   // The operating cost stack gained four lines that used to be folded into the
   // per-MW staff figure or into nothing at all. A model saved before them was

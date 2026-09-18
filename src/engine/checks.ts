@@ -448,7 +448,14 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       status: carriedByExit ? 'warn' : 'pass',
       value: `${pct(noTv)} vs ${pct(withTv)} with TV`,
       detail: carriedByExit
-        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on selling at ${f.exitEbitdaMultiple.toFixed(1)}x in year ${f.exitYear}.`
+        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on selling in year ${f.exitYear}` +
+          // Quote the multiple the sale actually represents, which is the one
+          // entered on a multiple basis and the one implied on an entered value.
+          // Reading a stale multiple field back at someone who priced the exit
+          // directly would name a figure the model never used.
+          (results.impliedExitMultiple === null
+            ? '.'
+            : ` at ${results.impliedExitMultiple.toFixed(1)}x.`)
         : `Operating cash alone clears the hurdle before any sale proceeds are counted.`,
     });
   }

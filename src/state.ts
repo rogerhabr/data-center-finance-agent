@@ -14,6 +14,7 @@ export type Stage =
   | 'cost'
   | 'assumptions'
   | 'delivery'
+  | 'financing'
   | 'sensitivity'
   | 'review'
   | 'panel'
@@ -29,12 +30,16 @@ export const STAGES: Array<{ key: Stage; index: string; label: string }> = [
   // before Sensitivity because a slipped programme is one of the things worth
   // flexing.
   { key: 'delivery', index: '04', label: 'Delivery' },
-  { key: 'sensitivity', index: '05', label: 'Sensitivity' },
-  { key: 'review', index: '06', label: 'Review' },
+  // The criteria read a finished debt schedule, so they sit after the
+  // assumptions that build one — and before Sensitivity, because the first
+  // question after "does it clear the covenants" is "by how much".
+  { key: 'financing', index: '05', label: 'Financing' },
+  { key: 'sensitivity', index: '06', label: 'Sensitivity' },
+  { key: 'review', index: '07', label: 'Review' },
   // The panel reads the finished case, so it sits after Review and before the
   // workbook — the last thing anyone looks at before the file leaves the room.
-  { key: 'panel', index: '07', label: 'Expert panel' },
-  { key: 'export', index: '08', label: 'Excel model' },
+  { key: 'panel', index: '08', label: 'Expert panel' },
+  { key: 'export', index: '09', label: 'Excel model' },
 ];
 
 export interface SavedModel {
@@ -185,8 +190,13 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
       budgetLeadTimeWeeks: p.budgetLeadTimeWeeks ?? 0,
     })),
   };
+  // Thresholds, not assumptions: a model saved before they existed was never
+  // judged against them, and opening it on the current package is the right
+  // default precisely because none of them can move a number in the case.
+  const criteria = { ...fallback.criteria, ...saved.criteria };
   return withDerivedInputs({
     technical,
+    criteria,
     procurement,
     programme: saved.programme ?? null,
     cost: { ...fallback.cost, ...saved.cost },
@@ -284,8 +294,9 @@ export function inputCount(inputs: ModelInputs): number {
   // programme is somebody else's file — neither is a field a user drove this
   // case with, and counting them would inflate the figure in the header every
   // time a package was added.
-  const { procurement, programme, ...assumptions } = inputs;
+  const { procurement, programme, criteria, ...assumptions } = inputs;
   void procurement;
   void programme;
+  void criteria;
   return Object.values(assumptions).reduce((acc, section) => acc + Object.keys(section).length, 0);
 }

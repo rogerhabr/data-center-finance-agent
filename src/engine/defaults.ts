@@ -5,6 +5,7 @@ import {
   MECHANICAL_REDUNDANCY,
   REGIONS,
 } from './reference';
+import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
 import type {
   CoolingKey,
@@ -243,6 +244,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       opexEscalationPct: 3,
     },
     procurement: defaultProcurement(),
+    criteria: defaultCriteria(),
     programme: null,
     finance: {
       gearingPct: 65,
@@ -374,6 +376,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     // "due soon" band is dead and a package is first heard about on the day it
     // is already late, which is the one thing this section exists to prevent.
     procurement: defaultProcurement(),
+    criteria: defaultCriteria(),
     programme: null,
     finance: {
       gearingPct: 0,

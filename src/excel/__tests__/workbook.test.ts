@@ -368,11 +368,13 @@ describe('exit year beyond the horizon', () => {
     expect(build(20, 25)).not.toThrow();
   });
 
+  // Three full workbooks, and each one now computes the whole sensitivity pack
+  // before it is written. The default five seconds was never generous for that.
   it('still exports on the boundaries', () => {
     expect(build(20, 0)).not.toThrow();
     expect(build(20, 20)).not.toThrow();
     expect(build(20, 1)).not.toThrow();
-  });
+  }, 30_000);
 
   it('caches the clamped exit EBITDA, matching what the engine used', async () => {
     const i = {

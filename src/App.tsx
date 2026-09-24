@@ -13,6 +13,7 @@ import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
 import { DeliveryStage } from './stages/DeliveryStage';
+import { FinancingStage } from './stages/FinancingStage';
 import { StageBoundary } from './components/StageBoundary';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
@@ -45,10 +46,11 @@ const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = {
   cost: { eyebrow: 'STAGE 02', title: 'Cost basis' },
   assumptions: { eyebrow: 'STAGE 03', title: 'Assumptions' },
   delivery: { eyebrow: 'STAGE 04', title: 'Delivery and procurement' },
-  sensitivity: { eyebrow: 'STAGE 05', title: 'Sensitivity' },
-  review: { eyebrow: 'STAGE 06', title: 'Review' },
-  panel: { eyebrow: 'STAGE 07', title: 'Expert panel' },
-  export: { eyebrow: 'STAGE 08', title: 'Excel model' },
+  financing: { eyebrow: 'STAGE 05', title: 'Project financing criteria' },
+  sensitivity: { eyebrow: 'STAGE 06', title: 'Sensitivity' },
+  review: { eyebrow: 'STAGE 07', title: 'Review' },
+  panel: { eyebrow: 'STAGE 08', title: 'Expert panel' },
+  export: { eyebrow: 'STAGE 09', title: 'Excel model' },
 };
 
 export default function App() {
@@ -354,6 +356,9 @@ export default function App() {
               patch={patch}
               onProgramme={(programme) => setInputs((prev) => ({ ...prev, programme }))}
             />
+          ) : null}
+          {stage === 'financing' && !blank ? (
+            <FinancingStage inputs={inputs} results={results} patch={patch} editOn={editOn} />
           ) : null}
           {stage === 'sensitivity' && !blank ? (
             <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />

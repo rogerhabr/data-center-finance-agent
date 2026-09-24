@@ -134,6 +134,18 @@ export const IN = {
   regionalCostIndexEntered: 'Inputs!$B$26',
   interestRatePctEntered: 'Inputs!$B$54',
   exitEbitdaMultipleEntered: 'Inputs!$B$63',
+  // The financing criteria. Thresholds the structure is tested against, so the
+  // covenant sheet reads them from here rather than carrying them itself.
+  lockupDscr: 'Inputs!$B$108',
+  minIcr: 'Inputs!$B$109',
+  minLlcr: 'Inputs!$B$110',
+  minPlcr: 'Inputs!$B$111',
+  maxGearingPct: 'Inputs!$B$112',
+  maxDebtToEbitda: 'Inputs!$B$113',
+  minReserveTailYears: 'Inputs!$B$114',
+  maxWeightedAverageLifeYears: 'Inputs!$B$115',
+  minEquityIrrPct: 'Inputs!$B$116',
+  minDevelopmentYieldPct: 'Inputs!$B$117',
   terminalValueBasis: 'Inputs!$B$65',
   terminalValueUsd: 'Inputs!$B$66',
   gearingPctEntered: 'Inputs!$B$53',

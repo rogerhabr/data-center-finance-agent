@@ -163,11 +163,14 @@ describe('reference re-seed', () => {
 
 describe('input count', () => {
   it('counts every editable assumption, and only those', () => {
-    const { procurement, programme, ...assumptions } = defaultInputs();
+    const { procurement, programme, criteria, ...assumptions } = defaultInputs();
     expect(inputCount(defaultInputs())).toBe(
       Object.values(assumptions).reduce((a, g) => a + Object.keys(g).length, 0),
     );
-    // A BOQ and an imported programme are scope and schedule, not assumptions.
+    // A BOQ, an imported programme and the covenant thresholds are scope,
+    // schedule and policy — none of them is a figure the case is driven by, and
+    // counting them would inflate the header.
+    expect(Object.keys(criteria).length).toBeGreaterThan(0);
     // Adding a package must not move the figure the header reports.
     const withPackages = defaultInputs();
     withPackages.procurement.packages.push({

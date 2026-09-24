@@ -13,6 +13,7 @@ import {
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
+import { buildCovenantSheet } from './covenantSheet';
 import { buildSensitivitySheet } from './sensitivitySheet';
 import { registerDataTables, workbookToBuffer } from './dataTable';
 // Re-exported so every caller reaches the serialiser through the module that
@@ -1450,6 +1451,26 @@ export function buildWorkbook(
     { fmt: FMT.usd2, note: 'NPV of capex and retained opex over NPV of contracted kW-months.' },
   );
 
+  // ---------------------------------------------------------------- Covenants
+  // Every figure computed on the sheet itself, from the schedules above. A
+  // board changes the rate on Inputs and the whole covenant table moves.
+  buildCovenantSheet(new Schedule(sheets.Covenants, horizon), inputs, results, {
+    cfadsRow: rowCfads,
+    debtServiceRow: rowCfService,
+    interestRow: rowInterest,
+    dscrRow: rowDscr,
+    dsraBalanceRow: rowDsraClose,
+    ebitdaRow: rowEbitda,
+    debtOpeningRow: rowOpening,
+    debtClosingRow: rowClosing,
+    debtPrincipalRow: rowPrincipal,
+    equityIrrWithTvRow: rowMetricLeveredTv,
+    developmentYieldRow: rowMetricDevYield,
+    debtFundedRow: rowDebtFunded,
+    totalFundedRow: rowTotal,
+    stabilisedYear: results.stabilisedYear,
+  });
+
   // -------------------------------------------------------------- Sensitivity
   // The grids are the one part of this workbook that cannot be an ordinary
   // formula — every cell is a whole model re-run — so they are Excel data
@@ -1703,6 +1724,7 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults): void {
 }
 
 function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResults): void {
+  const cr = inputs.criteria;
   const { technical: t, cost: c, commercial: k, energy: e, opex: o, finance: f } = inputs;
   const title = ws.getCell('A1');
   title.value = 'INPUTS — every schedule in this workbook reads from column B';
@@ -2058,6 +2080,16 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       fmt: FMT.text,
       note: 'Yield solves the rate from the target below against funded cost. Anything else uses the contract price as entered.',
     },
+    { row: 108, label: 'Lock-up DSCR', value: cr.lockupDscr, unit: 'x', fmt: FMT.ratio, note: 'Cover below which distributions are trapped. Tested on the Covenants sheet.' },
+    { row: 109, label: 'Minimum ICR', value: cr.minIcr, unit: 'x', fmt: FMT.ratio },
+    { row: 110, label: 'Minimum LLCR', value: cr.minLlcr, unit: 'x', fmt: FMT.ratio },
+    { row: 111, label: 'Minimum PLCR', value: cr.minPlcr, unit: 'x', fmt: FMT.ratio },
+    { row: 112, label: 'Maximum gearing', value: cr.maxGearingPct, unit: '%', fmt: FMT.pct1 },
+    { row: 113, label: 'Maximum debt / EBITDA', value: cr.maxDebtToEbitda, unit: 'x', fmt: FMT.ratio },
+    { row: 114, label: 'Minimum reserve tail', value: cr.minReserveTailYears, unit: 'years', fmt: FMT.num2 },
+    { row: 115, label: 'Maximum average debt life', value: cr.maxWeightedAverageLifeYears, unit: 'years', fmt: FMT.num2 },
+    { row: 116, label: 'Minimum equity IRR', value: cr.minEquityIrrPct, unit: '%', fmt: FMT.pct1 },
+    { row: 117, label: 'Minimum development yield', value: cr.minDevelopmentYieldPct, unit: '%', fmt: FMT.pct1 },
     ...RESOLVED_INPUTS.map(({ row, label, unit, fmt, value }) => ({
       row,
       label,

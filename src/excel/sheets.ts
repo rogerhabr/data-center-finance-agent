@@ -15,6 +15,7 @@ export const SHEET_NAMES = [
   'Cashflow',
   'Monthly',
   'Returns',
+  'Covenants',
   'Sensitivity',
 ] as const;
 
@@ -31,5 +32,6 @@ export const SHEET_DESCRIPTIONS: Record<SheetName, string> = {
   Cashflow: 'EBITDA to equity cash flow with tax and DSCR',
   Monthly: 'Dated monthly cash flow, the basis for XIRR',
   Returns: 'Exit, IRR, NPV, cover and levelised cost',
+  Covenants: 'Cover ratios, leverage and every financing criterion, tested',
   Sensitivity: 'Two-way grids over the axes you chose',
 };

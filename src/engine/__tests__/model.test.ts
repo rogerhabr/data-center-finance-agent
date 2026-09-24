@@ -552,6 +552,11 @@ describe('empty case', () => {
         // is dead — a package is first heard about on the day it is already
         // late, which is the one thing that section exists to prevent.
         if (group === 'procurement') continue;
+        // Same for the financing criteria. They are thresholds a structure is
+        // judged against, not figures it is built from: not one of them reaches
+        // a cash flow, and zeroing them would present a blank case as clearing
+        // every covenant there is.
+        if (group === 'criteria') continue;
         expect(`${group}.${key}=${value}`).toBe(`${group}.${key}=0`);
       }
     }

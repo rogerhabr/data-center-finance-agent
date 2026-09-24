@@ -3547,3 +3547,64 @@ i {
   font-size: 11px;
   color: var(--muted-2);
 }
+
+/* ==========================================================================
+   05 Project financing criteria
+
+   A covenant table: every ratio, the threshold it clears or does not, and why.
+   The status colour is the whole point of the page, so it carries.
+   ========================================================================== */
+
+.criteriaTable td { vertical-align: top; padding: 12px 10px; }
+
+.criteriaTable td > b {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.criteriaTable td > small {
+  display: block;
+  margin-top: 5px;
+  max-width: 78ch;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.criteriaValue {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.criteriaBasis {
+  max-width: 34ch;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.criteriaTable tr.is-fail td:first-child { border-left: 3px solid var(--coral); }
+.criteriaTable tr.is-marginal td:first-child { border-left: 3px solid var(--amber); }
+.criteriaTable tr.is-pass td:first-child { border-left: 3px solid var(--mint); }
+.criteriaTable tr.is-na td:first-child { border-left: 3px solid var(--line); }
+
+.criteriaTable tr.is-fail .criteriaValue { color: var(--coral); }
+.criteriaTable tr.is-marginal .criteriaValue { color: var(--amber); }
+.criteriaTable tr.is-pass .criteriaValue { color: var(--mint); }
+.criteriaTable tr.is-na .criteriaValue { color: var(--muted-2); }
+
+.criteriaBadge {
+  display: inline-block;
+  padding: 3px 9px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  border: 1px solid currentColor;
+}
+
+.criteriaBadge.is-fail { color: var(--coral); }
+.criteriaBadge.is-marginal { color: var(--amber); }
+.criteriaBadge.is-pass { color: var(--mint); }
+.criteriaBadge.is-na { color: var(--muted-2); }

@@ -435,6 +435,40 @@ export interface FinanceInputs {
 /** How the terminal value is arrived at. */
 export type TerminalValueBasis = 'multiple' | 'entered';
 
+/**
+ * The thresholds a financing is judged against.
+ *
+ * Policy, not assumption. Nothing here changes a single cash flow — each one
+ * only decides whether a ratio the model already computed is acceptable. They
+ * live apart from the facility terms for that reason: the interest rate makes
+ * the numbers, these decide what the numbers have to be.
+ *
+ * The DSCR covenant is the one exception and it stays with the debt package,
+ * because it is a term of the facility rather than a view about it.
+ */
+export interface CriteriaInputs {
+  /** Cover below which distributions are trapped rather than paid out. */
+  lockupDscr: number;
+  /** Floor on cash available for debt service over interest alone. */
+  minIcr: number;
+  /** Floor on the present value of cash to loan maturity over debt outstanding. */
+  minLlcr: number;
+  /** Floor on the present value of cash to project end over debt outstanding. */
+  minPlcr: number;
+  /** Ceiling on debt drawn as a share of total funded cost, %. */
+  maxGearingPct: number;
+  /** Ceiling on peak gross debt over stabilised contracted EBITDA. */
+  maxDebtToEbitda: number;
+  /** Floor on the years the project runs on after the debt is repaid. */
+  minReserveTailYears: number;
+  /** Ceiling on the principal-weighted average life of the facility, years. */
+  maxWeightedAverageLifeYears: number;
+  /** Floor on the levered return, %. */
+  minEquityIrrPct: number;
+  /** Floor on stabilised EBITDA over funded cost, %. */
+  minDevelopmentYieldPct: number;
+}
+
 export interface ModelInputs {
   technical: TechnicalInputs;
   cost: CostInputs;
@@ -442,6 +476,8 @@ export interface ModelInputs {
   energy: EnergyInputs;
   opex: OpexInputs;
   finance: FinanceInputs;
+  /** Thresholds the financing is tested against. Policy, not assumption. */
+  criteria: CriteriaInputs;
   /**
    * The BOQ and its vendors. Part of the case rather than a separate document,
    * so it saves, shares and travels with the model that has to pay for it.

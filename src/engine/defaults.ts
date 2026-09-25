@@ -267,6 +267,10 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       exitEbitdaMultiple: 18,
       terminalValueUsd: 0,
       exitTaxRatePct: r.taxRatePct,
+      // An 8% preferred return and 20% carry: the terms infrastructure funds
+      // are actually written on.
+      preferredReturnPct: 8,
+      carriedInterestPct: 20,
     },
   };
 }
@@ -405,6 +409,8 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       exitEbitdaMultiple: 0,
       terminalValueUsd: 0,
       exitTaxRatePct: 0,
+      preferredReturnPct: 0,
+      carriedInterestPct: 0,
     },
   };
 }

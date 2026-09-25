@@ -1,4 +1,5 @@
 import { runChecks } from '../engine/checks';
+import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity';
 import { runModel } from '../engine/model';
 import {
   ELECTRICAL_REDUNDANCY,
@@ -12,7 +13,7 @@ import { buildCapex } from '../engine/model';
 import { readProgramme } from '../pmo/pmo';
 import { runProcurement } from '../procurement/engine';
 import { procurementFindings, procurementSummary, procurementVerdict } from '../procurement/agent';
-import type { AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
+import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
 
 /**
  * Three specialists over one model.
@@ -109,6 +110,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const capex = results.capex;
+  const pe = runPrivateEquity(inputs, results);
 
   const owned = (d: Discipline): CheckResult[] =>
     checks.filter((c) => OWNER[c.id] === d);
@@ -382,35 +384,79 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
 
   const financialAgent: AgentReport = {
     discipline: 'financial',
-    name: 'Financial analysis',
-    role: 'Project finance — HEC Paris, MSc International Finance; infrastructure debt and returns',
+    name: 'Private equity',
+    role: 'Infrastructure private equity — sponsor-side underwriting, value creation and exit',
     brief:
-      'Turns both engineering positions into a funded cost, a debt package and a ' +
-      'return, and prices the design choices back to the engineers who made them.',
+      'Underwrites the case as capital rather than as a project: what the equity makes, ' +
+      'where the return comes from, what the promote leaves the fund, and how far the ' +
+      'rate can fall before any of it stops being true.',
     headline: [
-      { label: 'Funded cost', value: money(capex.total), note: `${money(capex.usdPerMwIt)}/MW` },
       {
-        label: 'Levered IRR',
-        value: results.equityIrrWithTvPct === null ? 'n/a' : `${results.equityIrrWithTvPct.toFixed(1)}%`,
-        note: 'with terminal value',
+        label: 'Gross IRR / MOIC',
+        value:
+          pe.grossIrrPct === null
+            ? 'n/a'
+            : `${pe.grossIrrPct.toFixed(1)}% · ${pe.grossMoic?.toFixed(2) ?? 'n/a'}×`,
+        note: `${pe.holdYears}-year hold`,
       },
       {
-        label: 'Minimum DSCR',
-        value: results.minDscr === null ? 'no debt' : `${results.minDscr.toFixed(2)}×`,
-        note: `covenant ${inputs.finance.dscrCovenant.toFixed(2)}×`,
+        label: 'Net to LP',
+        value:
+          pe.netIrrPct === null
+            ? 'n/a'
+            : `${pe.netIrrPct.toFixed(1)}% · ${pe.netMoic?.toFixed(2) ?? 'n/a'}×`,
+        note:
+          pe.carriedInterestPct > 0
+            ? `after ${pe.preferredReturnPct}% pref, ${pe.carriedInterestPct}% carry`
+            : 'no promote set',
       },
-      { label: 'Yield on cost', value: `${results.yieldOnCostPct.toFixed(2)}%`, note: `WACC ${results.waccPct.toFixed(2)}%` },
+      {
+        label: 'Peak capital at risk',
+        value: money(pe.peakEquityAtRisk),
+        note: pe.capitalReturnedYear === null ? 'never fully returned' : `back by year ${pe.capitalReturnedYear}`,
+      },
+      {
+        label: 'Development spread',
+        value:
+          pe.developmentSpreadBps === null
+            ? 'n/a'
+            : `${Math.round(pe.developmentSpreadBps)} bps`,
+        note:
+          pe.exitCapRatePct === null
+            ? 'no exit set'
+            : `${results.yieldOnCostPct.toFixed(1)}% on cost vs ${pe.exitCapRatePct.toFixed(1)}% exit`,
+      },
+      {
+        label: 'Rate fall to covenant',
+        value:
+          pe.priceFallToCovenantPct === null
+            ? 'no covenant risk'
+            : pe.priceFallToCovenantPct <= 0
+              ? 'already breached'
+              : `-${pe.priceFallToCovenantPct.toFixed(0)}%`,
+        note: `equity gone at -${pe.priceFallToZeroEquityPct?.toFixed(0) ?? '—'}%`,
+      },
+      {
+        label: 'Cash-on-cash',
+        value: pe.cashOnCashPct === null ? 'n/a' : `${pe.cashOnCashPct.toFixed(1)}%`,
+        note:
+          pe.firstDistributionYear === null
+            ? 'no distribution in the hold'
+            : `first in year ${pe.firstDistributionYear}`,
+      },
     ],
-    findings: owned('financial'),
+    findings: [...owned('financial'), ...peFindings(pe, results)],
     consumes: inboundTo('financial'),
     produces: outboundFrom('financial'),
-    verdict: verdictOf(owned('financial'), pending),
+    verdict: verdictOf([...owned('financial'), ...peFindings(pe, results)], pending),
     summary: pending
       ? 'Waiting on a cost basis and a load to price.'
-      : `${money(capex.total)} funded at ${money(capex.usdPerMwIt)}/MW, ${inputs.finance.gearingPct}% geared. ` +
-        `Minimum DSCR ${results.minDscr === null ? 'n/a' : `${results.minDscr.toFixed(2)}×`} against a ` +
-        `${inputs.finance.dscrCovenant.toFixed(2)}× covenant, yield on cost ${results.yieldOnCostPct.toFixed(2)}% ` +
-        `against a ${results.waccPct.toFixed(2)}% cost of capital.`,
+      : `${money(pe.equityInvested)} of equity at risk returns ${pe.grossMoic?.toFixed(2) ?? 'n/a'}× gross, ` +
+        `${pe.netMoic?.toFixed(2) ?? 'n/a'}× net of promote, over a ${pe.holdYears}-year hold. ` +
+        `${bridgeLead(pe)} ` +
+        (pe.priceFallToZeroEquityPct === null
+          ? ''
+          : `The rate can fall ${pe.priceFallToZeroEquityPct.toFixed(0)}% before the equity is worth nothing.`),
   };
 
 
@@ -547,4 +593,130 @@ function capexOfRedundancyStep(inputs: ModelInputs): number {
     },
   });
   return Math.max(0, base.capex.total - bare.capex.total);
+}
+
+
+/** One-line lead on where the return came from, for the agent's summary. */
+function bridgeLead(pe: PrivateEquityAnalysis): string {
+  if (pe.valueCreated <= 0 || pe.bridge.length === 0) return 'No value created over the hold.';
+  const top = pe.bridge
+    .filter((b) => b.usd > 0)
+    .sort((a, b) => b.usd - a.usd)[0];
+  if (!top) return 'No value created over the hold.';
+  return `${top.sharePct.toFixed(0)}% of the value created comes from ${top.label.toLowerCase()}.`;
+}
+
+/**
+ * What a sponsor tests that a project financier does not.
+ *
+ * Every one of these is a question asked in an investment committee and none of
+ * them is answerable from an IRR: whether the return survives the promote,
+ * whether it is earned by building or by leverage, how deep the J-curve goes,
+ * and how much has to go wrong before the equity is gone.
+ */
+function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFinding[] {
+  if (pe.pending) return [];
+  const pc = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
+  const out: AgentFinding[] = [];
+
+  out.push({
+    id: 'pe-net-of-promote',
+    label: 'Return survives its own promote',
+    status: pe.netIrrPct === null ? 'warn' : pe.belowPreferred ? 'fail' : 'pass',
+    value: `${pc(pe.netIrrPct)} net vs ${pc(pe.grossIrrPct)} gross`,
+    detail: pe.belowPreferred
+      ? `The case does not clear its ${pe.preferredReturnPct}% preferred return, so the ${pe.carriedInterestPct}% carry never vests and the capital is short of its hurdle by ${moneyOf(pe.preferredReturnDue - Math.max(0, pe.totalProceeds - pe.equityInvested))}.`
+      : `The promote takes ${pe.promoteDragPts === null ? 'n/a' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives.`,
+  });
+
+  const fromBuilding = pe.bridge.find((b) => b.label.startsWith('Building below'));
+  const fromLeverage = pe.bridge.find((b) => b.label.startsWith('Debt repaid'));
+  out.push({
+    id: 'pe-value-bridge',
+    label: 'Where the return is earned',
+    status: 'note',
+    value: `${(fromBuilding?.sharePct ?? 0).toFixed(0)}% building · ${(fromLeverage?.sharePct ?? 0).toFixed(0)}% deleveraging`,
+    detail:
+      `${moneyOf(pe.valueCreated)} of value created over the hold. ` +
+      pe.bridge
+        .filter((b) => Math.abs(b.sharePct) >= 1)
+        .map((b) => `${b.label} ${moneyOf(b.usd)}`)
+        .join('; ') +
+      '. A return earned by building is repeatable; one earned by leverage is a function of the debt market on the day.',
+  });
+
+  out.push({
+    id: 'pe-development-spread',
+    label: 'Development spread over the exit',
+    status:
+      pe.developmentSpreadBps === null
+        ? 'note'
+        : pe.developmentSpreadBps < 0
+          ? 'fail'
+          : pe.developmentSpreadBps < 150
+            ? 'warn'
+            : 'pass',
+    value: pe.developmentSpreadBps === null ? 'no exit set' : `${Math.round(pe.developmentSpreadBps)} bps`,
+    detail:
+      pe.developmentSpreadBps === null
+        ? 'No exit is set, so there is no cap rate to build a spread against.'
+        : pe.developmentSpreadBps < 0
+          ? `Building at ${results.yieldOnCostPct.toFixed(1)}% on cost to sell at ${pe.exitCapRatePct?.toFixed(1)}% destroys value on the day it stabilises. The development risk is being taken for nothing.`
+          : `${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate. This spread is the entire reason to build rather than buy, and it is the first thing to disappear if either the cost or the exit moves.`,
+  });
+
+  out.push({
+    id: 'pe-j-curve',
+    label: 'Depth and length of the J-curve',
+    status: pe.capitalReturnedYear === null ? 'warn' : 'note',
+    value:
+      pe.capitalReturnedYear === null
+        ? `${moneyOf(pe.peakEquityAtRisk)} never returned`
+        : `${moneyOf(pe.peakEquityAtRisk)} out, back by year ${pe.capitalReturnedYear}`,
+    detail:
+      `Deepest underwater in year ${pe.jCurveTroughYear ?? 'n/a'}. ` +
+      (pe.firstDistributionYear === null
+        ? 'Nothing is distributed during the hold, so the whole return depends on the sale.'
+        : `First distribution in year ${pe.firstDistributionYear}, averaging ${pc(pe.cashOnCashPct)} a year on capital.`) +
+      ' Peak capital at risk is what the fund actually commits, and it is never the equity cheque alone.',
+  });
+
+  out.push({
+    id: 'pe-downside',
+    label: 'How far the rate can fall',
+    status:
+      pe.priceFallToZeroEquityPct === null
+        ? 'note'
+        : pe.priceFallToZeroEquityPct < 15
+          ? 'fail'
+          : pe.priceFallToZeroEquityPct < 30
+            ? 'warn'
+            : 'pass',
+    value:
+      pe.priceFallToZeroEquityPct === null
+        ? 'n/a'
+        : `-${pe.priceFallToZeroEquityPct.toFixed(0)}% wipes the equity`,
+    detail:
+      (pe.priceFallToCovenantPct === null
+        ? 'No debt, so no covenant to breach. '
+        : pe.priceFallToCovenantPct <= 0
+          ? 'The covenant is already breached at the entered rate. '
+          : `The covenant breaks first, at a ${pe.priceFallToCovenantPct.toFixed(0)}% fall. `) +
+      (pe.priceFallToPreferredPct === null
+        ? ''
+        : `A ${pe.priceFallToPreferredPct.toFixed(0)}% fall takes the return below the ${pe.preferredReturnPct}% preferred. `) +
+      'Solved by re-running the case at successively lower rates, not by a rule of thumb.',
+  });
+
+  return out;
+}
+
+/** Money, at whatever scale it is. */
+function moneyOf(v: number): string {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '-' : '';
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}bn`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${sign}$${Math.round(abs / 1e3)}k`;
+  return `${sign}$${Math.round(abs)}`;
 }

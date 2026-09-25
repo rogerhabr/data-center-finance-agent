@@ -29,17 +29,36 @@ describe('the panel divides the case between its disciplines', () => {
     const design = report.agents.filter((a) =>
       ['electrical', 'mechanical', 'financial'].includes(a.discipline),
     );
-    const owned = design.flatMap((a) => a.findings.map((f) => f.id));
+    // An agent's own analysis is not a check and is prefixed to say so; what
+    // has to partition exactly is the engine's checks.
+    const owned = design
+      .flatMap((a) => a.findings.map((f) => f.id))
+      .filter((id) => !id.startsWith('pe-'));
     expect(owned.slice().sort()).toEqual(checks.map((c) => c.id).sort());
     expect(new Set(owned).size).toBe(owned.length);
   });
 
   it('never lets a design discipline invent a check the engine did not produce', () => {
+    // A discipline may add analysis of its own — the private equity agent runs
+    // a value bridge, a promote and a set of break-evens that runChecks knows
+    // nothing about — but it may not claim an engine check that does not exist.
+    // The `pe-` prefix is what keeps the two tellable apart.
     const ids = new Set(runChecks(inputs, results).map((c) => c.id));
     for (const agent of report.agents) {
       if (!['electrical', 'mechanical', 'financial'].includes(agent.discipline)) continue;
-      for (const finding of agent.findings) expect(ids.has(finding.id)).toBe(true);
+      for (const finding of agent.findings) {
+        if (finding.id.startsWith('pe-')) continue;
+        expect(ids.has(finding.id), finding.id).toBe(true);
+      }
     }
+  });
+
+  it('marks its own analysis as its own, so it can never be read as a check', () => {
+    const pe = report.agents.find((a) => a.discipline === 'financial');
+    const native = pe?.findings.filter((f) => f.id.startsWith('pe-')) ?? [];
+    expect(native.length).toBeGreaterThan(3);
+    const checkIds = new Set(runChecks(inputs, results).map((c) => c.id));
+    for (const f of native) expect(checkIds.has(f.id), f.id).toBe(false);
   });
 
   it('keeps every finding id unique across the whole panel', () => {

@@ -103,6 +103,16 @@ function buildCases(): Case[] {
 
 const cases = buildCases();
 
+/**
+ * Every panel, once.
+ *
+ * Each `runPanel` now solves three downside break-evens by re-running the whole
+ * model, so a panel costs about thirty model runs. Rebuilding them inside every
+ * assertion turned this suite into thirty thousand of them and it timed out
+ * rather than failed, which is the least useful way for a test to go red.
+ */
+const panels = cases.map((c) => ({ name: c.name, report: runPanel(c.inputs, runModel(c.inputs)) }));
+
 /** Text that should never reach a screen. */
 const BAD = /NaN|Infinity|undefined|null|\[object|%%/;
 
@@ -154,20 +164,23 @@ describe('the detectors themselves', () => {
 
 describe('every agent, over every degenerate case', () => {
   it('runs all of them without throwing', () => {
+    // Building `panels` above already ran every one of them; if any had thrown
+    // this file would not have loaded. This pins the count and the fact.
     expect(cases.length).toBeGreaterThan(40);
-    for (const c of cases) {
-      expect(() => runPanel(c.inputs, runModel(c.inputs)), c.name).not.toThrow();
+    expect(panels).toHaveLength(cases.length);
+    for (const { name, report } of panels) {
+      expect(report.agents, name).toHaveLength(5);
     }
   });
 
   it('never writes a number it could not have measured', () => {
-    for (const c of cases) {
-      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+    for (const { name: caseName, report } of panels) {
+      for (const a of report.agents) {
         for (const [where, text] of visibleText(a)) {
-          expect(BAD.test(text), `${c.name} · ${a.discipline} · ${where}: ${text}`).toBe(false);
+          expect(BAD.test(text), `${caseName} · ${a.discipline} · ${where}: ${text}`).toBe(false);
           expect(
             IMPOSSIBLE.test(text),
-            `${c.name} · ${a.discipline} · ${where}: ${text}`,
+            `${caseName} · ${a.discipline} · ${where}: ${text}`,
           ).toBe(false);
         }
       }
@@ -175,47 +188,46 @@ describe('every agent, over every degenerate case', () => {
   });
 
   it('leaves no agent silent, and no label blank', () => {
-    for (const c of cases) {
-      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
-        expect(a.findings.length, `${c.name} · ${a.discipline} reported nothing`).toBeGreaterThan(0);
-        expect(a.headline.length, `${c.name} · ${a.discipline} has no headline`).toBeGreaterThan(0);
+    for (const { name: caseName, report } of panels) {
+      for (const a of report.agents) {
+        expect(a.findings.length, `${caseName} · ${a.discipline} reported nothing`).toBeGreaterThan(0);
+        expect(a.headline.length, `${caseName} · ${a.discipline} has no headline`).toBeGreaterThan(0);
         for (const [where, text] of visibleText(a)) {
-          expect(text.trim(), `${c.name} · ${a.discipline} · ${where} is blank`).not.toBe('');
+          expect(text.trim(), `${caseName} · ${a.discipline} · ${where} is blank`).not.toBe('');
         }
       }
     }
   });
 
   it('keeps every finding id unique, so the cards can be keyed', () => {
-    for (const c of cases) {
-      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+    for (const { name: caseName, report } of panels) {
+      for (const a of report.agents) {
         const ids = a.findings.map((f) => f.id);
-        expect(new Set(ids).size, `${c.name} · ${a.discipline}: ${ids.join()}`).toBe(ids.length);
+        expect(new Set(ids).size, `${caseName} · ${a.discipline}: ${ids.join()}`).toBe(ids.length);
       }
     }
   });
 
   it('never passes a case one of its own findings failed', () => {
-    for (const c of cases) {
-      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+    for (const { name: caseName, report } of panels) {
+      for (const a of report.agents) {
         const failing = a.findings.some((f) => f.status === 'fail');
-        if (failing) expect(a.verdict, `${c.name} · ${a.discipline}`).not.toBe('clear');
-        if (!failing) expect(a.verdict, `${c.name} · ${a.discipline}`).not.toBe('blocked');
+        if (failing) expect(a.verdict, `${caseName} · ${a.discipline}`).not.toBe('clear');
+        if (!failing) expect(a.verdict, `${caseName} · ${a.discipline}`).not.toBe('blocked');
       }
     }
   });
 
   it('keeps both ends of every hand-off, so the graph cannot lie', () => {
-    for (const c of cases) {
-      const r = runPanel(c.inputs, runModel(c.inputs));
+    for (const { name: caseName, report: r } of panels) {
       for (const h of r.handoffs) {
         if (h.from !== 'brief') {
           const src = r.agents.find((a) => a.discipline === h.from);
-          expect(src?.produces.some((x) => x.id === h.id), `${c.name}: ${h.id}`).toBe(true);
+          expect(src?.produces.some((x) => x.id === h.id), `${caseName}: ${h.id}`).toBe(true);
         }
         if (h.to !== 'result') {
           const dst = r.agents.find((a) => a.discipline === h.to);
-          expect(dst?.consumes.some((x) => x.id === h.id), `${c.name}: ${h.id}`).toBe(true);
+          expect(dst?.consumes.some((x) => x.id === h.id), `${caseName}: ${h.id}`).toBe(true);
         }
       }
     }

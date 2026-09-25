@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { NumberField } from '../components/fields';
 import { InfoHint } from '../components/fields';
+import { ConnectorPanel } from '../components/Connectors';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { programmeFromXer } from '../pmo/programme';
 import type { ProgrammeSnapshot } from '../pmo/programme';
@@ -305,25 +306,8 @@ export function DeliveryStage({ inputs, results, patch, onProgramme }: Props) {
 
         {importError ? <p className="deliveryError">{importError}</p> : null}
 
-        {/* The connectors the user asked for, honest about not being wired yet. */}
-        <div className="connectorRows">
-          <div>
-            <b>Primavera P6 EPPM</b>
-            <small>
-              Reads the live schedule over the EPPM REST API instead of a file, so the section never
-              goes stale. Needs the server URL and a service account.
-            </small>
-            <em>Not connected</em>
-          </div>
-          <div>
-            <b>Procore</b>
-            <small>
-              Pulls committed contracts and change orders against each package, so the committed
-              column is the one the project accountant sees. Needs a company and project ID.
-            </small>
-            <em>Not connected</em>
-          </div>
-        </div>
+        {/* The same programme, over the wire instead of as a file. */}
+        <ConnectorPanel onProgramme={onProgramme} modelCommitted={position.committed} />
 
         <details className="agentFindings deliveryFindings">
           <summary>What the PMO agent reads from this · {reading.findings.length} findings</summary>

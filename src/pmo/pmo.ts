@@ -96,6 +96,11 @@ export function readProgramme(
         'Import a P6 export and every date in the delivery section — including every procurement ' +
         'order-by date — moves to the real one.',
     });
+    // Everything below is true of the phasing the case is running on, with or
+    // without an import. A section that says only "no programme loaded" until
+    // someone exports from P6 has told a board nothing about a delivery plan
+    // that already exists — the model has one, and it is being priced.
+    findings.push(...assumedProgrammeFindings(inputs, results, modelFinish));
     return {
       programme: null,
       modelFinish,
@@ -108,7 +113,11 @@ export function readProgramme(
       worstMilestoneSlipDays: null,
       delayCostUsd: null,
       findings,
-      verdict: pending ? 'pending' : 'conditional',
+      verdict: pending
+        ? 'pending'
+        : findings.some((f) => f.status === 'fail')
+          ? 'blocked'
+          : 'conditional',
       summary: modelFinish
         ? `No baseline loaded. On the model's own phasing the last phase reaches COD on ${modelFinish}.`
         : 'No baseline loaded, and no contract closing date to date the assumed phasing from.',
@@ -260,4 +269,89 @@ function costOfDelay(inputs: ModelInputs, days: number): number | null {
     },
   });
   return Math.max(0, slipped.capex.total - base.capex.total);
+}
+
+
+/**
+ * What can be said about the delivery plan before anybody exports a programme.
+ *
+ * The model already carries one: a number of phases, a duration each, a spacing
+ * between them and a contract closing date to run it from. Those four numbers
+ * decide when revenue starts, how long the equity is out, and what has to be
+ * ordered when. Reporting none of it until a P6 file arrives was the section
+ * declining to read its own inputs.
+ */
+function assumedProgrammeFindings(
+  inputs: ModelInputs,
+  results: ModelResults,
+  modelFinish: string | null,
+): AgentFinding[] {
+  const t = inputs.technical;
+  const phases = Math.max(1, Math.round(t.phases));
+  const out: AgentFinding[] = [];
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  // Duration against what these builds actually run at. A shell-and-core data
+  // centre is eighteen to thirty months; well under that is a programme nobody
+  // has costed the acceleration of.
+  out.push({
+    id: 'pmo-duration',
+    label: 'Construction duration per phase',
+    status: t.constructionMonths <= 0 ? 'fail' : t.constructionMonths < 14 ? 'warn' : t.constructionMonths > 40 ? 'warn' : 'pass',
+    value: plural(t.constructionMonths, 'month'),
+    detail:
+      t.constructionMonths <= 0
+        ? 'No construction duration, so every phase reaches COD on the day the contract closes and the whole revenue profile is a year early.'
+        : t.constructionMonths < 14
+          ? 'Under fourteen months for a shell, fit-out and full commissioning is an acceleration, not a programme. It is achievable, and it is bought with parallel working and premium time that the cost basis has to carry.'
+          : t.constructionMonths > 40
+            ? 'Over forty months a phase, the first capacity earns nothing for three and a half years while interest capitalises against it.'
+            : 'Inside the eighteen to thirty months these builds run at, on a shell, fit-out and full commissioning.',
+  });
+
+  // The gap between phases is what decides whether this is one project or a
+  // rolling programme, and the two are financed completely differently.
+  if (phases > 1) {
+    out.push({
+      id: 'pmo-phase-spacing',
+      label: 'Spacing between phase starts',
+      status: t.phaseSpacingMonths <= 0 ? 'warn' : t.phaseSpacingMonths >= t.constructionMonths ? 'note' : 'pass',
+      value: `${plural(t.phaseSpacingMonths, 'month')} apart, ${plural(phases, 'phase')}`,
+      detail:
+        t.phaseSpacingMonths <= 0
+          ? `All ${phases} phases start together, so this is one build of ${phases}× the size rather than a phased programme — the peak site headcount, the peak drawdown and the peak procurement exposure are all simultaneous.`
+          : t.phaseSpacingMonths >= t.constructionMonths
+            ? 'Each phase finishes before the next begins, so the site never runs two builds at once. Simplest to manage, slowest to fill, and the longest that interest capitalises.'
+            : `Phases overlap by ${plural(t.constructionMonths - t.phaseSpacingMonths, 'month')}. Two live fronts on one site: shared craneage, shared access and a commissioning team that has to be in two places.`,
+    });
+  }
+
+  // When the money starts coming back, which is the question the equity asks.
+  const firstCod = t.constructionMonths;
+  out.push({
+    id: 'pmo-first-revenue',
+    label: 'Contract closing to first capacity online',
+    status: 'note',
+    value: plural(firstCod, 'month'),
+    detail:
+      `The first phase reaches COD ${plural(firstCod, 'month')} after closing; the last reaches it ` +
+      `${plural(firstCod + (phases - 1) * t.phaseSpacingMonths, 'month')} after` +
+      (modelFinish ? `, on ${modelFinish}` : '') +
+      '. Every month of that is interest capitalised against capacity earning nothing, which is why the delay cost below is a funded-cost figure and not a revenue one.',
+  });
+
+  // The ramp, which is what procurement and the lender both plan against.
+  const mwPerPhase = results.architecture.deployment.totalItKw / 1000 / phases;
+  out.push({
+    id: 'pmo-delivery-rate',
+    label: 'Capacity delivered per phase',
+    status: 'note',
+    value: `${mwPerPhase.toFixed(2)} MW × ${phases}`,
+    detail:
+      `${(results.architecture.deployment.totalItKw / 1000).toFixed(2)} MW of critical load split across ` +
+      `${plural(phases, 'phase')}. This is the rate every long-lead order is sized and timed against, and ` +
+      'the rate the lease-up has to keep pace with or the capacity stands idle.',
+  });
+
+  return out;
 }

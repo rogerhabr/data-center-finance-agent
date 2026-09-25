@@ -336,10 +336,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Incoming capacity', value: `${a.transformerCapacityMva.toFixed(1)} MVA`, note: '0.95 pf' },
       { label: 'Tier supported', value: TIER_LABELS[supportedTier], note: `${electrical.label.split(' — ')[0]} electrical` },
     ],
-    findings: owned('electrical'),
+    findings: [...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)],
     consumes: inboundTo('electrical'),
     produces: outboundFrom('electrical'),
-    verdict: verdictOf(owned('electrical'), pending),
+    verdict: verdictOf([...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)], pending),
     summary: pending
       ? 'Waiting on an IT load and a design PUE.'
       : `${electrical.label.split(' — ')[0]} installs ${electrical.factor.toFixed(2)}× critical plant and supports ` +
@@ -467,30 +467,62 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     brief:
       'Reads the delivery programme, holds it against the phasing the case assumes, ' +
       'and prices the gap.',
-    headline: [
-      {
-        label: 'Programme finish',
-        value: pmoReading.programmeFinish ?? 'not imported',
-        note: pmoReading.programme ? `data date ${pmoReading.programme.dataDate}` : 'model phasing in use',
-      },
-      {
-        label: 'Against the model',
-        value: pmoReading.againstModelDays === null ? 'n/a' : `${pmoReading.againstModelDays} days`,
-        note: pmoReading.modelFinish ? `model COD ${pmoReading.modelFinish}` : undefined,
-      },
-      {
-        label: 'Complete',
-        value: pmoReading.programme ? `${pmoReading.programme.percentComplete.toFixed(0)}%` : 'n/a',
-        note: pmoReading.programme
-          ? `${pmoReading.programme.activityCount.toLocaleString('en-US')} activities`
-          : undefined,
-      },
-      {
-        label: 'On negative float',
-        value: pmoReading.negativeFloatPct === null ? 'n/a' : `${pmoReading.negativeFloatPct.toFixed(0)}%`,
-        note: 'of the work still to do',
-      },
-    ],
+    // Two different sets of tiles, because there are two different situations.
+    // With no import the programme-specific ones read n/a, n/a, n/a — three
+    // tiles telling a reader nothing, on a case whose phasing is fully
+    // specified and being priced. The model's own plan is what there is to
+    // report until a real one arrives.
+    headline: pmoReading.programme
+      ? [
+          {
+            label: 'Programme finish',
+            value: pmoReading.programmeFinish ?? 'not imported',
+            note: `data date ${pmoReading.programme.dataDate}`,
+          },
+          {
+            label: 'Against the model',
+            value: pmoReading.againstModelDays === null ? 'n/a' : `${pmoReading.againstModelDays} days`,
+            note: pmoReading.modelFinish ? `model COD ${pmoReading.modelFinish}` : undefined,
+          },
+          {
+            label: 'Complete',
+            value: `${pmoReading.programme.percentComplete.toFixed(0)}%`,
+            note: `${pmoReading.programme.activityCount.toLocaleString('en-US')} activities`,
+          },
+          {
+            label: 'On negative float',
+            value:
+              pmoReading.negativeFloatPct === null
+                ? 'n/a'
+                : `${pmoReading.negativeFloatPct.toFixed(0)}%`,
+            note: `of ${pmoReading.programme.floatedCount.toLocaleString('en-US')} still to do`,
+          },
+        ]
+      : [
+          {
+            label: 'Last phase online',
+            value: pmoReading.modelFinish ?? 'no closing date',
+            note: 'on the phasing the case assumes',
+          },
+          {
+            label: 'Phasing',
+            value: `${Math.max(1, Math.round(t.phases))} × ${t.constructionMonths} months`,
+            note:
+              Math.max(1, Math.round(t.phases)) > 1
+                ? `${t.phaseSpacingMonths} months apart`
+                : 'single phase',
+          },
+          {
+            label: 'First capacity online',
+            value: `month ${t.constructionMonths}`,
+            note: 'after contract closing',
+          },
+          {
+            label: 'Per phase',
+            value: `${(a.deployment.totalItKw / 1000 / Math.max(1, Math.round(t.phases))).toFixed(2)} MW`,
+            note: 'every long-lead order is sized to this',
+          },
+        ],
     findings: pmoReading.findings,
     consumes: inboundTo('pmo'),
     produces: outboundFrom('pmo'),
@@ -719,4 +751,116 @@ function moneyOf(v: number): string {
   if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
   if (abs >= 1e3) return `${sign}$${Math.round(abs / 1e3)}k`;
   return `${sign}$${Math.round(abs)}`;
+}
+
+
+/**
+ * What the electrical engineer actually reads off the design.
+ *
+ * The three engine checks this discipline owns are all about redundancy, so the
+ * agent reported the same three findings for a 100 kW hall and a 2 GW campus —
+ * one distinct pattern across ten scenarios. It was restating a topology, not
+ * examining a design. These are the questions that move with the case.
+ */
+function electricalFindings(
+  a: ModelResults['architecture'],
+  electrical: { label: string; factor: number },
+  itLoadMw: number,
+  coolingDraw: number,
+  pueImpossible: boolean,
+): AgentFinding[] {
+  if (itLoadMw <= 0 || a.facilityLoadMw <= 0) return [];
+  const out: AgentFinding[] = [];
+  const pct1 = (v: number) => `${v.toFixed(1)}%`;
+
+  // How much of the electrical system exists to serve the cooling rather than
+  // the racks. It moves with PUE, which is the mechanical engineer's decision,
+  // and it is the clearest statement of what that decision costs in switchgear.
+  const coolingShare = pueImpossible ? 0 : (coolingDraw / a.facilityLoadMw) * 100;
+  out.push({
+    id: 'elec-cooling-share',
+    label: 'Share of the electrical system serving cooling',
+    status: pueImpossible ? 'fail' : coolingShare > 40 ? 'warn' : 'note',
+    value: pueImpossible ? 'PUE below 1' : pct1(coolingShare),
+    detail: pueImpossible
+      ? 'The design PUE puts facility load below IT load, which cannot be built, so the split is meaningless.'
+      : `${mw(coolingDraw)} of the ${mw(a.facilityLoadMw)} facility load is the cooling plant's own draw. ` +
+        'Every point of PUE the mechanical design gives back is switchgear, generation and intake this ' +
+        'discipline does not have to buy — which is why the two sizings cannot be done separately.',
+  });
+
+  // A genset spends its life at a fraction of its plate rating, and a diesel
+  // run lightly loaded wet-stacks: unburnt fuel in the exhaust, glazed bores,
+  // and a set that will not take its rated load when it is finally asked to.
+  const gensetLoading = a.gensetCapacityMw > 0 ? (a.facilityLoadMw / a.gensetCapacityMw) * 100 : 0;
+  out.push({
+    id: 'elec-genset-loading',
+    label: 'Standby generation loading at full facility load',
+    status: gensetLoading > 0 && gensetLoading < 30 ? 'warn' : 'pass',
+    value: pct1(gensetLoading),
+    detail:
+      `${mw(a.facilityLoadMw)} against ${mw(a.gensetCapacityMw)} installed on ${electrical.label.split(' — ')[0]}. ` +
+      (gensetLoading < 30
+        ? 'Below about 30% a diesel wet-stacks: unburnt fuel in the exhaust, glazed bores, and a set that will not take its rated load when it is finally asked to. Load banks or a smaller frame size.'
+        : 'Inside the band a diesel runs cleanly at. The plant is sized for the fault case, not for this one.'),
+  });
+
+  // The margin that exists after the fault the topology was bought to survive.
+  const singleFaultMargin = electrical.factor > 1 ? (1 - 1 / electrical.factor) * 100 : 0;
+  out.push({
+    id: 'elec-single-fault',
+    label: 'Capacity remaining after the design fault',
+    status: electrical.factor <= 1 ? 'fail' : singleFaultMargin < 15 ? 'warn' : 'pass',
+    value: electrical.factor <= 1 ? 'none' : pct1(singleFaultMargin),
+    detail:
+      electrical.factor <= 1
+        ? 'No redundant capacity at all: any single failure takes load. Nothing can be maintained without a shutdown.'
+        : `${electrical.factor.toFixed(2)}× critical plant installed, so losing the redundant path leaves ` +
+          `${pct1(100 - singleFaultMargin)} of it carrying the whole load. That is the condition the ` +
+          'system runs in during maintenance, which on a live hall is several weeks a year.',
+  });
+
+  // Intake is bought from a utility years ahead and is the hardest thing on the
+  // site to change later.
+  const intakeUtilisation =
+    a.transformerCapacityMva > 0 ? (a.facilityLoadMw / 0.95 / a.transformerCapacityMva) * 100 : 0;
+  out.push({
+    id: 'elec-intake',
+    label: 'Incoming capacity against facility load',
+    status: 'note',
+    value: `${a.transformerCapacityMva.toFixed(1)} MVA · ${pct1(intakeUtilisation)} used`,
+    detail:
+      `${mw(a.facilityLoadMw)} at 0.95 power factor needs ${(a.facilityLoadMw / 0.95).toFixed(1)} MVA of the ` +
+      `${a.transformerCapacityMva.toFixed(1)} MVA installed. Intake is contracted with a utility years ahead ` +
+      'and is the hardest thing on the site to increase later, so the redundancy factor is buying headroom as well as resilience.',
+  });
+
+  out.push({
+    id: 'elec-ups-sizing',
+    label: 'UPS installed against critical load',
+    status: a.upsCapacityMw >= itLoadMw ? 'pass' : 'fail',
+    value: `${mw(a.upsCapacityMw)} for ${mw(itLoadMw)} critical`,
+    detail:
+      a.upsCapacityMw >= itLoadMw
+        ? `${electrical.factor.toFixed(2)}× the critical load. The UPS carries the racks, not the cooling — ` +
+          'a mechanical plant on raw utility rides through a transfer only if the loop has enough thermal mass to.'
+        : 'Installed UPS is below the critical load it is meant to carry. Some racks are on raw utility.',
+  });
+
+  // Density decides how the floor is distributed, not just how big it is.
+  const perRack = a.rackCount > 0 ? (itLoadMw * 1000) / a.rackCount : 0;
+  out.push({
+    id: 'elec-distribution-density',
+    label: 'Average rack density the distribution must carry',
+    status: perRack > 100 ? 'warn' : 'note',
+    value: `${perRack.toFixed(1)} kW/rack · ${a.rackCount.toLocaleString('en-US')} racks`,
+    detail:
+      `${a.powerDensityKwPerSqm.toFixed(1)} kW/m² across the white space. ` +
+      (perRack > 100
+        ? 'Above about 100 kW a rack the final distribution stops being a PDU and a whip: it is busway, ' +
+          'bolted connections and a fault level the switchgear has to be rated for.'
+        : 'Conventional PDU and whip distribution handles this without special measures.'),
+  });
+
+  return out;
 }

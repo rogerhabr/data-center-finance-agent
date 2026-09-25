@@ -13,6 +13,15 @@ const build = (mutate: (i: ModelInputs) => void = () => {}) => {
   return { inputs, results, report: runPanel(inputs, results) };
 };
 
+/**
+ * Prefixes an agent uses for analysis of its own, as opposed to an engine check
+ * it has been given ownership of. The distinction matters: a check is something
+ * the engine tested, and an agent must never be able to present its own opinion
+ * in that costume.
+ */
+const NATIVE_PREFIXES = ['pe-', 'elec-'];
+const isNative = (id: string): boolean => NATIVE_PREFIXES.some((p) => id.startsWith(p));
+
 describe('the panel divides the case between its disciplines', () => {
   const { inputs, results, report } = build();
 
@@ -33,7 +42,7 @@ describe('the panel divides the case between its disciplines', () => {
     // has to partition exactly is the engine's checks.
     const owned = design
       .flatMap((a) => a.findings.map((f) => f.id))
-      .filter((id) => !id.startsWith('pe-'));
+      .filter((id) => !isNative(id));
     expect(owned.slice().sort()).toEqual(checks.map((c) => c.id).sort());
     expect(new Set(owned).size).toBe(owned.length);
   });
@@ -47,18 +56,26 @@ describe('the panel divides the case between its disciplines', () => {
     for (const agent of report.agents) {
       if (!['electrical', 'mechanical', 'financial'].includes(agent.discipline)) continue;
       for (const finding of agent.findings) {
-        if (finding.id.startsWith('pe-')) continue;
+        if (isNative(finding.id)) continue;
         expect(ids.has(finding.id), finding.id).toBe(true);
       }
     }
   });
 
   it('marks its own analysis as its own, so it can never be read as a check', () => {
-    const pe = report.agents.find((a) => a.discipline === 'financial');
-    const native = pe?.findings.filter((f) => f.id.startsWith('pe-')) ?? [];
-    expect(native.length).toBeGreaterThan(3);
+    // Two disciplines now reason beyond the engine's checks: the sponsor runs a
+    // value bridge and a promote, the electrical engineer reads loadings and
+    // fault margins off the design. Neither may borrow a check id.
     const checkIds = new Set(runChecks(inputs, results).map((c) => c.id));
+    const native = report.agents.flatMap((a) => a.findings.filter((f) => isNative(f.id)));
+    expect(native.length).toBeGreaterThan(6);
     for (const f of native) expect(checkIds.has(f.id), f.id).toBe(false);
+    // And every native finding is still a complete finding.
+    for (const f of native) {
+      expect(f.label.trim(), f.id).not.toBe('');
+      expect(f.value.trim(), f.id).not.toBe('');
+      expect(f.detail.length, f.id).toBeGreaterThan(20);
+    }
   });
 
   it('keeps every finding id unique across the whole panel', () => {

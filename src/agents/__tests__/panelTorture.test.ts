@@ -124,7 +124,7 @@ const BAD = /NaN|Infinity|undefined|null|\[object|%%/;
  * is the harder failure of the two: it reads as a measurement.
  */
 const IMPOSSIBLE =
-  /-\s*[\d,]+(?:\.\d+)?\s*(MW|MVA|kW|tons?|MWh|kWh|racks?|sqm|hours?|weeks?|months?|activities|packages)\b/i;
+  /(?<![\d\w])-\s*[\d,]+(?:\.\d+)?\s*(MW|MVA|kW|tons?|MWh|kWh|racks?|sqm|hours?|weeks?|months?|activities|packages)\b/i;
 
 /** Every string an agent would put in front of someone. */
 function visibleText(a: AgentReport): Array<[string, string]> {
@@ -159,6 +159,13 @@ describe('the detectors themselves', () => {
     expect(IMPOSSIBLE.test('of which -49.87 MW is the draw')).toBe(true);
     expect(IMPOSSIBLE.test('-3 tons rejected')).toBe(true);
     expect(IMPOSSIBLE.test('16.00 MW of cooling')).toBe(false);
+    // A hyphenated range is not a negative. "40-60 week leads" fired this and
+    // failed a string that was correct, which is the other way a detector can
+    // be wrong and the harder one to notice.
+    expect(IMPOSSIBLE.test('$299.2M behind 40-60 week leads')).toBe(false);
+    expect(IMPOSSIBLE.test('18-24 months to build')).toBe(false);
+    // Still catches a real one directly after a word boundary.
+    expect(IMPOSSIBLE.test('carries -3 tons')).toBe(true);
   });
 });
 

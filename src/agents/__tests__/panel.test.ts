@@ -19,7 +19,7 @@ const build = (mutate: (i: ModelInputs) => void = () => {}) => {
  * the engine tested, and an agent must never be able to present its own opinion
  * in that costume.
  */
-const NATIVE_PREFIXES = ['pe-', 'elec-'];
+const NATIVE_PREFIXES = ['pe-', 'elec-', 'mech-'];
 const isNative = (id: string): boolean => NATIVE_PREFIXES.some((p) => id.startsWith(p));
 
 describe('the panel divides the case between its disciplines', () => {
@@ -63,9 +63,10 @@ describe('the panel divides the case between its disciplines', () => {
   });
 
   it('marks its own analysis as its own, so it can never be read as a check', () => {
-    // Two disciplines now reason beyond the engine's checks: the sponsor runs a
-    // value bridge and a promote, the electrical engineer reads loadings and
-    // fault margins off the design. Neither may borrow a check id.
+    // Three disciplines now reason beyond the engine's checks: the sponsor runs
+    // a value bridge and a promote, the electrical engineer reads loadings and
+    // fault margins, the mechanical engineer reads free-cooling hours, COP and
+    // flow off the thermal solve. None may borrow a check id.
     const checkIds = new Set(runChecks(inputs, results).map((c) => c.id));
     const native = report.agents.flatMap((a) => a.findings.filter((f) => isNative(f.id)));
     expect(native.length).toBeGreaterThan(6);

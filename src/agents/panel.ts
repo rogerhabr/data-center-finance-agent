@@ -261,7 +261,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     label: 'Schedule against the modelled phasing',
     value:
       pmoReading.againstModelDays === null
-        ? 'no baseline loaded'
+        ? `${t.constructionMonths + Math.max(0, Math.round(t.phases) - 1) * t.phaseSpacingMonths} months to last COD (assumed)`
         : `${pmoReading.againstModelDays} days${pmoReading.delayCostUsd ? ` · ${money(pmoReading.delayCostUsd)} of funded cost` : ''}`,
     why: 'A programme the model does not allow for is capitalised interest the case has not budgeted and revenue it has already counted.',
   };
@@ -272,7 +272,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     to: 'financial',
     label: 'What the scope is actually costing',
     value: position.empty
-      ? 'no BOQ loaded'
+      ? `${money(capex.directTotal)} of allowances, none quoted`
       : `${money(position.committed)} committed · ${money(position.forecast)} forecast`,
     why: 'The cost basis is a rate per MW until somebody quotes it. This is the priced position against that rate.',
   };
@@ -293,7 +293,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     to: 'pmo',
     label: 'Packages the programme cannot wait for',
     value: position.empty
-      ? 'no BOQ loaded'
+      ? `${money(capex.electrical + capex.mechanical)} behind 40-60 week leads`
       : `${position.packages.filter((x) => !x.ordered && (x.daysToOrderBy ?? 1) < 0).length} past order-by`,
     why: 'A long-lead item ordered late does not delay procurement; it delays the building. This is the one that comes back at the programme.',
     feedback: true,
@@ -371,10 +371,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${(a.thermal.overheadSaved * 100).toFixed(0)}% of facility overhead`,
       },
     ],
-    findings: owned('mechanical'),
+    findings: [...owned('mechanical'), ...mechanicalFindings(a, t)],
     consumes: inboundTo('mechanical'),
     produces: outboundFrom('mechanical'),
-    verdict: verdictOf(owned('mechanical'), pending),
+    verdict: verdictOf([...owned('mechanical'), ...mechanicalFindings(a, t)], pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
       : `${num(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
@@ -860,6 +860,118 @@ function electricalFindings(
         ? 'Above about 100 kW a rack the final distribution stops being a PDU and a whip: it is busway, ' +
           'bolted connections and a fault level the switchgear has to be rated for.'
         : 'Conventional PDU and whip distribution handles this without special measures.'),
+  });
+
+  return out;
+}
+
+
+/**
+ * What the mechanical engineer reads off the loops.
+ *
+ * This discipline owned ten engine checks and produced no analysis of its own,
+ * which made it the last agent on the panel that only surfaced other people's
+ * tests. Everything below comes out of the thermal solve the model already
+ * runs — free-cooling hours, chiller COP, approach, flow, installed duty — and
+ * every one of them moves with the climate and the loop temperatures, which is
+ * exactly what a mechanical design is.
+ */
+function mechanicalFindings(
+  a: ModelResults['architecture'],
+  t: ModelInputs['technical'],
+): AgentFinding[] {
+  if (a.coolingLoadTons <= 0) return [];
+  const th = a.thermal;
+  const flows = a.flows;
+  const out: AgentFinding[] = [];
+  const hrs = (v: number) => `${Math.round(v).toLocaleString('en-US')} h/yr`;
+
+  // The hours the compressors are off are the hours the site runs on fan and
+  // pump power alone, and they are bought entirely with loop temperature.
+  // `fullHours` is the compressors off entirely; `effectiveHours` load-weights
+  // the partial economiser band and is the figure the energy line is struck on.
+  // Quoting the second as though it were the first overstates how much of the
+  // year the plant is actually idle.
+  const liquidFree = th.liquidFreeCooling;
+  const airFree = th.airFreeCooling;
+  const freeHours = liquidFree.fullHours + airFree.fullHours;
+  const freeShare = liquidFree.fraction * 100;
+  out.push({
+    id: 'mech-free-cooling',
+    label: 'Hours the compressors can be off',
+    status: freeHours <= 0 ? 'warn' : 'note',
+    value: freeHours <= 0 ? 'none' : hrs(liquidFree.fullHours),
+    detail:
+      freeHours <= 0
+        ? `At ${t.designDryBulbC}°C design dry bulb and a ${t.tcsSupplyTempC}°C supply, the loop never gets above ambient, so the chillers run every hour of the year. Raising the supply temperature is the only lever that changes this, and it costs nothing to buy.`
+        : `${hrs(liquidFree.fullHours)} with the chillers off entirely on the liquid loop and ${hrs(airFree.fullHours)} on the air side, ` +
+          `against a ${t.designDryBulbC}°C design condition. Load-weighting the partial economiser band takes the liquid loop to ` +
+          `${hrs(liquidFree.effectiveHours)} effective — ${freeShare.toFixed(0)}% of the year — and it is bought with the ` +
+          `${t.tcsSupplyTempC}°C supply temperature rather than with plant.`,
+  });
+
+  // COP is what the electricity bill is actually a function of.
+  out.push({
+    id: 'mech-cop',
+    label: 'Effective chiller COP across the year',
+    status: th.liquidEffectiveCop < 3 ? 'warn' : 'pass',
+    value: `${th.liquidEffectiveCop.toFixed(2)} liquid · ${th.airEffectiveCop.toFixed(2)} air`,
+    detail:
+      `Mechanical COP ${th.liquidChillerCop.toFixed(2)} at design, lifted to ${th.liquidEffectiveCop.toFixed(2)} once the ` +
+      'free-cooling hours are counted. This number and the IT load are the whole of the energy line, ' +
+      'so a tenth of a point here is worth more than most of the capex decisions on the sheet.',
+  });
+
+  // The approach decides the size of every heat exchanger on the site.
+  out.push({
+    id: 'mech-approach',
+    label: 'CDU approach temperature',
+    status: th.cduApproachC < 2 ? 'warn' : 'note',
+    value: `${th.cduApproachC.toFixed(1)}°C`,
+    detail:
+      `The gap between the technology loop and the facility loop across the CDU. ` +
+      (th.cduApproachC < 2
+        ? 'Below about 2°C the heat exchanger area goes up steeply for very little gain, and the selection stops being something vendors will quote off a catalogue.'
+        : 'A conventional selection: wide enough that the exchanger is a standard plate pack rather than a special.'),
+  });
+
+  // Flow is what sizes every pipe, pump and valve on the job.
+  out.push({
+    id: 'mech-flow',
+    label: 'Technology loop flow',
+    status: 'note',
+    value: `${flows.totalLitresPerSecond.toFixed(0)} l/s · ${flows.perRackLitresPerMinute.toFixed(0)} l/min per rack`,
+    detail:
+      `${flows.litresPerMinutePerKw.toFixed(2)} litres a minute per kW of liquid load, across ` +
+      `${flows.cduDutyCount} duty CDUs of ${flows.cduInstalledCount} installed. ` +
+      'Flow sizes every pipe, pump and valve on the site, and it falls as the loop delta-T widens — ' +
+      'which is the cheapest pump energy saving available to this design.',
+  });
+
+  // Installed against duty is the redundancy actually bought.
+  const spare = a.coolingLoadTons > 0 ? (a.installedCoolingTons / a.coolingLoadTons - 1) * 100 : 0;
+  out.push({
+    id: 'mech-installed-duty',
+    label: 'Heat rejection installed against duty',
+    status: a.installedCoolingTons < a.coolingLoadTons ? 'fail' : 'pass',
+    value: `${Math.round(a.installedCoolingTons).toLocaleString('en-US')} of ${Math.round(a.coolingLoadTons).toLocaleString('en-US')} tons`,
+    detail:
+      a.installedCoolingTons < a.coolingLoadTons
+        ? 'Less plant installed than the design duty. The hall cannot reject its own heat at full load.'
+        : `${spare.toFixed(0)}% over duty. That margin is the redundancy, and it is also the only headroom the site has ` +
+          'if the racks ever come in denser than this design assumed.',
+  });
+
+  // Water is the constraint that closes sites, and it is invisible in a PUE.
+  out.push({
+    id: 'mech-water',
+    label: 'Water drawn to reject the heat',
+    status: a.wueLitresPerKwh > 1.8 ? 'warn' : 'note',
+    value: `${a.wueLitresPerKwh.toFixed(2)} l/kWh · ${Math.round(a.waterM3PerYear).toLocaleString('en-US')} m³/yr`,
+    detail:
+      a.wueLitresPerKwh > 1.8
+        ? 'A heavily evaporative selection. It buys the PUE but it is the number that stops a project in a water-stressed jurisdiction, and it does not appear in a PUE at all.'
+        : 'Modest draw for the rejection method chosen. Water consent is a separate approval from power, on a separate timetable, and it is the one most often found late.',
   });
 
   return out;

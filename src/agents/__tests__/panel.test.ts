@@ -13,6 +13,15 @@ const build = (mutate: (i: ModelInputs) => void = () => {}) => {
   return { inputs, results, report: runPanel(inputs, results) };
 };
 
+/**
+ * Prefixes an agent uses for analysis of its own, as opposed to an engine check
+ * it has been given ownership of. The distinction matters: a check is something
+ * the engine tested, and an agent must never be able to present its own opinion
+ * in that costume.
+ */
+const NATIVE_PREFIXES = ['pe-', 'elec-', 'mech-'];
+const isNative = (id: string): boolean => NATIVE_PREFIXES.some((p) => id.startsWith(p));
+
 describe('the panel divides the case between its disciplines', () => {
   const { inputs, results, report } = build();
 
@@ -29,16 +38,44 @@ describe('the panel divides the case between its disciplines', () => {
     const design = report.agents.filter((a) =>
       ['electrical', 'mechanical', 'financial'].includes(a.discipline),
     );
-    const owned = design.flatMap((a) => a.findings.map((f) => f.id));
+    // An agent's own analysis is not a check and is prefixed to say so; what
+    // has to partition exactly is the engine's checks.
+    const owned = design
+      .flatMap((a) => a.findings.map((f) => f.id))
+      .filter((id) => !isNative(id));
     expect(owned.slice().sort()).toEqual(checks.map((c) => c.id).sort());
     expect(new Set(owned).size).toBe(owned.length);
   });
 
   it('never lets a design discipline invent a check the engine did not produce', () => {
+    // A discipline may add analysis of its own — the private equity agent runs
+    // a value bridge, a promote and a set of break-evens that runChecks knows
+    // nothing about — but it may not claim an engine check that does not exist.
+    // The `pe-` prefix is what keeps the two tellable apart.
     const ids = new Set(runChecks(inputs, results).map((c) => c.id));
     for (const agent of report.agents) {
       if (!['electrical', 'mechanical', 'financial'].includes(agent.discipline)) continue;
-      for (const finding of agent.findings) expect(ids.has(finding.id)).toBe(true);
+      for (const finding of agent.findings) {
+        if (isNative(finding.id)) continue;
+        expect(ids.has(finding.id), finding.id).toBe(true);
+      }
+    }
+  });
+
+  it('marks its own analysis as its own, so it can never be read as a check', () => {
+    // Three disciplines now reason beyond the engine's checks: the sponsor runs
+    // a value bridge and a promote, the electrical engineer reads loadings and
+    // fault margins, the mechanical engineer reads free-cooling hours, COP and
+    // flow off the thermal solve. None may borrow a check id.
+    const checkIds = new Set(runChecks(inputs, results).map((c) => c.id));
+    const native = report.agents.flatMap((a) => a.findings.filter((f) => isNative(f.id)));
+    expect(native.length).toBeGreaterThan(6);
+    for (const f of native) expect(checkIds.has(f.id), f.id).toBe(false);
+    // And every native finding is still a complete finding.
+    for (const f of native) {
+      expect(f.label.trim(), f.id).not.toBe('');
+      expect(f.value.trim(), f.id).not.toBe('');
+      expect(f.detail.length, f.id).toBeGreaterThan(20);
     }
   });
 

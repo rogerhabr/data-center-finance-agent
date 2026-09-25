@@ -33,6 +33,11 @@ export function procurementFindings(position: ProcurementPosition): AgentFinding
           'Nothing is under control until the BOQ is in. Until then the case is carrying the ' +
           'cost basis from 02 Cost basis as though it were a priced position, which it is not.',
       },
+      // The cost basis is a procurement plan whether or not anyone has written
+      // one out. Reporting only "no BOQ" until someone loads a file left the
+      // longest-lead exposure on the case unstated, on the section whose whole
+      // job is to state it.
+      ...unpricedExposure(position),
     ];
   }
 
@@ -146,4 +151,68 @@ export function procurementSummary(position: ProcurementPosition): string {
     `${packages} packages worth ${money(position.forecast)} forecast against ${money(position.budget)} budgeted — ` +
     `${breakdown}. ${critical > 0 ? `${critical} need attention now.` : 'Nothing is past its order-by date.'}`
   );
+}
+
+
+/**
+ * What the cost basis already says about the buy, before a BOQ exists.
+ *
+ * Every capex line implies scope, and some of that scope has a sixty-week lead
+ * time attached to it. A procurement section that waits for a bill of
+ * quantities before saying anything has stayed silent through exactly the
+ * period when the orders needed placing.
+ */
+function unpricedExposure(position: ProcurementPosition): AgentFinding[] {
+  const out: AgentFinding[] = [];
+  const lines = position.byDiscipline.filter((d) => d.assumption > 0);
+  const total = lines.reduce((a, d) => a + d.assumption, 0);
+  if (total <= 0) return out;
+
+  // Electrical carries the transformers, the switchgear and the generators, and
+  // those are the three things that decide whether a shell stands finished and
+  // empty.
+  const electrical = lines.find((d) => d.discipline === 'electrical');
+  const mechanical = lines.find((d) => d.discipline === 'mechanical');
+  const longLead = (electrical?.assumption ?? 0) + (mechanical?.assumption ?? 0);
+  const longLeadShare = (longLead / total) * 100;
+
+  out.push({
+    id: 'proc-long-lead-exposure',
+    label: 'Cost sitting behind a long lead time',
+    status: longLeadShare > 65 ? 'warn' : 'note',
+    value: `${money(longLead)} · ${longLeadShare.toFixed(0)}% of direct cost`,
+    detail:
+      `Electrical ${money(electrical?.assumption ?? 0)} and mechanical ${money(mechanical?.assumption ?? 0)} ` +
+      'of the direct cost. Transformers, HV switchgear, generators and chillers are the packages that run ' +
+      'forty to sixty weeks, and they are ordered off a design freeze rather than off a finished drawing. ' +
+      'Until this is a priced BOQ with dates against it, that exposure is carried on an allowance.',
+  });
+
+  out.push({
+    id: 'proc-basis-quality',
+    label: 'What the forecast is standing on',
+    status: 'warn',
+    value: `${money(total)} of allowances`,
+    detail:
+      lines
+        .map((d) => `${d.label} ${money(d.assumption)}`)
+        .join('; ') +
+      '. Every one of these is a rate per MW from the cost basis, not a number a vendor has stood behind. ' +
+      'The variance against them cannot be measured until there is something to measure.',
+  });
+
+  if (position.contingency > 0) {
+    out.push({
+      id: 'proc-contingency-cover',
+      label: 'Contingency against the unpriced position',
+      status: position.contingency / total < 0.05 ? 'warn' : 'note',
+      value: `${money(position.contingency)} · ${((position.contingency / total) * 100).toFixed(1)}% of direct cost`,
+      detail:
+        'This is the whole of the cover available for the difference between an allowance and a quote, ' +
+        'across every package on the job. On an unpriced position it is the only thing between the cost ' +
+        'basis and a funding request.',
+    });
+  }
+
+  return out;
 }

@@ -430,6 +430,16 @@ export interface FinanceInputs {
   terminalValueUsd: number;
   /** Tax applied to exit proceeds, %. */
   exitTaxRatePct: number;
+  /**
+   * Preferred return the capital earns before any promote is paid, %/yr.
+   *
+   * The hurdle in the partnership agreement. Gross returns are not what the
+   * capital receives, and a case underwritten on the gross number is a case
+   * whose sponsor has not read their own terms.
+   */
+  preferredReturnPct: number;
+  /** Carried interest above the preferred return, % of the profit. */
+  carriedInterestPct: number;
 }
 
 /** How the terminal value is arrived at. */

@@ -148,6 +148,11 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // way would re-value somebody's exit on the next open.
     terminalValueBasis: saved.finance?.terminalValueBasis ?? ('multiple' as const),
     terminalValueUsd: saved.finance?.terminalValueUsd ?? 0,
+    // A model saved before the promote existed was underwritten on gross
+    // returns, and inheriting an 8-and-20 would cut somebody's reported return
+    // on the next open without anyone asking.
+    preferredReturnPct: saved.finance?.preferredReturnPct ?? 0,
+    carriedInterestPct: saved.finance?.carriedInterestPct ?? 0,
   };
   // The operating cost stack gained four lines that used to be folded into the
   // per-MW staff figure or into nothing at all. A model saved before them was

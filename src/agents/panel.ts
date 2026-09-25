@@ -1,4 +1,5 @@
 import { runChecks } from '../engine/checks';
+import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity';
 import { runModel } from '../engine/model';
 import {
   ELECTRICAL_REDUNDANCY,
@@ -12,7 +13,7 @@ import { buildCapex } from '../engine/model';
 import { readProgramme } from '../pmo/pmo';
 import { runProcurement } from '../procurement/engine';
 import { procurementFindings, procurementSummary, procurementVerdict } from '../procurement/agent';
-import type { AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
+import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
 
 /**
  * Three specialists over one model.
@@ -109,6 +110,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const capex = results.capex;
+  const pe = runPrivateEquity(inputs, results);
 
   const owned = (d: Discipline): CheckResult[] =>
     checks.filter((c) => OWNER[c.id] === d);
@@ -128,13 +130,28 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
 
   // The cooling design's own draw is what turns IT load into facility load, and
   // the electrical system has to carry all of it.
-  const coolingDraw = a.facilityLoadMw - t.itLoadMw;
+  //
+  // Both terms come off the architecture result. `t.itLoadMw` is the *stored*
+  // field, and subtracting it from a derived facility load mixed two numbers
+  // that need not agree: a case whose split had moved without the field being
+  // re-derived reported the draw as facility load less whatever was last
+  // written there. On a 100 kW hall carrying a stale 50 MW that came out as
+  // minus 49.87 MW of cooling, printed in the agent's summary as fact.
+  const itLoadMw = a.deployment.totalItKw / 1000;
+  const coolingDraw = a.facilityLoadMw - itLoadMw;
+  // A PUE below one is facility load beneath the IT load it carries, which no
+  // building does. The agent used to print the arithmetic anyway — "-50.00 MW
+  // at PUE 0.00" — stating an impossibility as a measured fact. It reports the
+  // impossibility instead and leaves the number out.
+  const pueImpossible = itLoadMw > 0 && a.facilityLoadMw < itLoadMw;
   const pueFeedback: Handoff = {
     id: 'mechanical-to-electrical',
     from: 'mechanical',
     to: 'electrical',
     label: 'Cooling and losses to carry',
-    value: `${mw(coolingDraw)} at PUE ${(a.facilityLoadMw / Math.max(1e-9, t.itLoadMw)).toFixed(2)}`,
+    value: pueImpossible
+      ? `PUE ${(a.facilityLoadMw / Math.max(1e-9, itLoadMw)).toFixed(2)} — below 1, so there is no draw to carry`
+      : `${mw(coolingDraw)} at PUE ${(a.facilityLoadMw / Math.max(1e-9, itLoadMw)).toFixed(2)}`,
     why: 'The plant the mechanical design specifies is load the electrical design must supply. Size the switchgear on IT load alone and it is short by this.',
     feedback: true,
   };
@@ -244,7 +261,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     label: 'Schedule against the modelled phasing',
     value:
       pmoReading.againstModelDays === null
-        ? 'no baseline loaded'
+        ? `${t.constructionMonths + Math.max(0, Math.round(t.phases) - 1) * t.phaseSpacingMonths} months to last COD (assumed)`
         : `${pmoReading.againstModelDays} days${pmoReading.delayCostUsd ? ` · ${money(pmoReading.delayCostUsd)} of funded cost` : ''}`,
     why: 'A programme the model does not allow for is capitalised interest the case has not budgeted and revenue it has already counted.',
   };
@@ -255,7 +272,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     to: 'financial',
     label: 'What the scope is actually costing',
     value: position.empty
-      ? 'no BOQ loaded'
+      ? `${money(capex.directTotal)} of allowances, none quoted`
       : `${money(position.committed)} committed · ${money(position.forecast)} forecast`,
     why: 'The cost basis is a rate per MW until somebody quotes it. This is the priced position against that rate.',
   };
@@ -276,7 +293,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     to: 'pmo',
     label: 'Packages the programme cannot wait for',
     value: position.empty
-      ? 'no BOQ loaded'
+      ? `${money(capex.electrical + capex.mechanical)} behind 40-60 week leads`
       : `${position.packages.filter((x) => !x.ordered && (x.daysToOrderBy ?? 1) < 0).length} past order-by`,
     why: 'A long-lead item ordered late does not delay procurement; it delays the building. This is the one that comes back at the programme.',
     feedback: true,
@@ -319,15 +336,18 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Incoming capacity', value: `${a.transformerCapacityMva.toFixed(1)} MVA`, note: '0.95 pf' },
       { label: 'Tier supported', value: TIER_LABELS[supportedTier], note: `${electrical.label.split(' — ')[0]} electrical` },
     ],
-    findings: owned('electrical'),
+    findings: [...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)],
     consumes: inboundTo('electrical'),
     produces: outboundFrom('electrical'),
-    verdict: verdictOf(owned('electrical'), pending),
+    verdict: verdictOf([...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)], pending),
     summary: pending
       ? 'Waiting on an IT load and a design PUE.'
       : `${electrical.label.split(' — ')[0]} installs ${electrical.factor.toFixed(2)}× critical plant and supports ` +
         `${TIER_LABELS[electrical.tierLevel]}. Incoming capacity ${a.transformerCapacityMva.toFixed(1)} MVA carries ` +
-        `${mw(a.facilityLoadMw)} of facility load, of which ${mw(coolingDraw)} is the cooling design's own draw.`,
+        `${mw(a.facilityLoadMw)} of facility load` +
+        (pueImpossible
+          ? ', which is less than the IT load it carries — the design PUE is below 1 and cannot be built.'
+          : `, of which ${mw(coolingDraw)} is the cooling design's own draw.`),
   };
 
   const mechanicalAgent: AgentReport = {
@@ -351,10 +371,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${(a.thermal.overheadSaved * 100).toFixed(0)}% of facility overhead`,
       },
     ],
-    findings: owned('mechanical'),
+    findings: [...owned('mechanical'), ...mechanicalFindings(a, t)],
     consumes: inboundTo('mechanical'),
     produces: outboundFrom('mechanical'),
-    verdict: verdictOf(owned('mechanical'), pending),
+    verdict: verdictOf([...owned('mechanical'), ...mechanicalFindings(a, t)], pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
       : `${num(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
@@ -364,35 +384,79 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
 
   const financialAgent: AgentReport = {
     discipline: 'financial',
-    name: 'Financial analysis',
-    role: 'Project finance — HEC Paris, MSc International Finance; infrastructure debt and returns',
+    name: 'Private equity',
+    role: 'Infrastructure private equity — sponsor-side underwriting, value creation and exit',
     brief:
-      'Turns both engineering positions into a funded cost, a debt package and a ' +
-      'return, and prices the design choices back to the engineers who made them.',
+      'Underwrites the case as capital rather than as a project: what the equity makes, ' +
+      'where the return comes from, what the promote leaves the fund, and how far the ' +
+      'rate can fall before any of it stops being true.',
     headline: [
-      { label: 'Funded cost', value: money(capex.total), note: `${money(capex.usdPerMwIt)}/MW` },
       {
-        label: 'Levered IRR',
-        value: results.equityIrrWithTvPct === null ? 'n/a' : `${results.equityIrrWithTvPct.toFixed(1)}%`,
-        note: 'with terminal value',
+        label: 'Gross IRR / MOIC',
+        value:
+          pe.grossIrrPct === null
+            ? 'n/a'
+            : `${pe.grossIrrPct.toFixed(1)}% · ${pe.grossMoic?.toFixed(2) ?? 'n/a'}×`,
+        note: `${pe.holdYears}-year hold`,
       },
       {
-        label: 'Minimum DSCR',
-        value: results.minDscr === null ? 'no debt' : `${results.minDscr.toFixed(2)}×`,
-        note: `covenant ${inputs.finance.dscrCovenant.toFixed(2)}×`,
+        label: 'Net to LP',
+        value:
+          pe.netIrrPct === null
+            ? 'n/a'
+            : `${pe.netIrrPct.toFixed(1)}% · ${pe.netMoic?.toFixed(2) ?? 'n/a'}×`,
+        note:
+          pe.carriedInterestPct > 0
+            ? `after ${pe.preferredReturnPct}% pref, ${pe.carriedInterestPct}% carry`
+            : 'no promote set',
       },
-      { label: 'Yield on cost', value: `${results.yieldOnCostPct.toFixed(2)}%`, note: `WACC ${results.waccPct.toFixed(2)}%` },
+      {
+        label: 'Peak capital at risk',
+        value: money(pe.peakEquityAtRisk),
+        note: pe.capitalReturnedYear === null ? 'never fully returned' : `back by year ${pe.capitalReturnedYear}`,
+      },
+      {
+        label: 'Development spread',
+        value:
+          pe.developmentSpreadBps === null
+            ? 'n/a'
+            : `${Math.round(pe.developmentSpreadBps)} bps`,
+        note:
+          pe.exitCapRatePct === null
+            ? 'no exit set'
+            : `${results.yieldOnCostPct.toFixed(1)}% on cost vs ${pe.exitCapRatePct.toFixed(1)}% exit`,
+      },
+      {
+        label: 'Rate fall to covenant',
+        value:
+          pe.priceFallToCovenantPct === null
+            ? 'no covenant risk'
+            : pe.priceFallToCovenantPct <= 0
+              ? 'already breached'
+              : `-${pe.priceFallToCovenantPct.toFixed(0)}%`,
+        note: `equity gone at -${pe.priceFallToZeroEquityPct?.toFixed(0) ?? '—'}%`,
+      },
+      {
+        label: 'Cash-on-cash',
+        value: pe.cashOnCashPct === null ? 'n/a' : `${pe.cashOnCashPct.toFixed(1)}%`,
+        note:
+          pe.firstDistributionYear === null
+            ? 'no distribution in the hold'
+            : `first in year ${pe.firstDistributionYear}`,
+      },
     ],
-    findings: owned('financial'),
+    findings: [...owned('financial'), ...peFindings(pe, results)],
     consumes: inboundTo('financial'),
     produces: outboundFrom('financial'),
-    verdict: verdictOf(owned('financial'), pending),
+    verdict: verdictOf([...owned('financial'), ...peFindings(pe, results)], pending),
     summary: pending
       ? 'Waiting on a cost basis and a load to price.'
-      : `${money(capex.total)} funded at ${money(capex.usdPerMwIt)}/MW, ${inputs.finance.gearingPct}% geared. ` +
-        `Minimum DSCR ${results.minDscr === null ? 'n/a' : `${results.minDscr.toFixed(2)}×`} against a ` +
-        `${inputs.finance.dscrCovenant.toFixed(2)}× covenant, yield on cost ${results.yieldOnCostPct.toFixed(2)}% ` +
-        `against a ${results.waccPct.toFixed(2)}% cost of capital.`,
+      : `${money(pe.equityInvested)} of equity at risk returns ${pe.grossMoic?.toFixed(2) ?? 'n/a'}× gross, ` +
+        `${pe.netMoic?.toFixed(2) ?? 'n/a'}× net of promote, over a ${pe.holdYears}-year hold. ` +
+        `${bridgeLead(pe)} ` +
+        (pe.priceFallToZeroEquityPct === null
+          ? ''
+          : `The rate can fall ${pe.priceFallToZeroEquityPct.toFixed(0)}% before the equity is worth nothing.`),
   };
 
 
@@ -403,30 +467,62 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     brief:
       'Reads the delivery programme, holds it against the phasing the case assumes, ' +
       'and prices the gap.',
-    headline: [
-      {
-        label: 'Programme finish',
-        value: pmoReading.programmeFinish ?? 'not imported',
-        note: pmoReading.programme ? `data date ${pmoReading.programme.dataDate}` : 'model phasing in use',
-      },
-      {
-        label: 'Against the model',
-        value: pmoReading.againstModelDays === null ? 'n/a' : `${pmoReading.againstModelDays} days`,
-        note: pmoReading.modelFinish ? `model COD ${pmoReading.modelFinish}` : undefined,
-      },
-      {
-        label: 'Complete',
-        value: pmoReading.programme ? `${pmoReading.programme.percentComplete.toFixed(0)}%` : 'n/a',
-        note: pmoReading.programme
-          ? `${pmoReading.programme.activityCount.toLocaleString('en-US')} activities`
-          : undefined,
-      },
-      {
-        label: 'On negative float',
-        value: pmoReading.negativeFloatPct === null ? 'n/a' : `${pmoReading.negativeFloatPct.toFixed(0)}%`,
-        note: 'of the work still to do',
-      },
-    ],
+    // Two different sets of tiles, because there are two different situations.
+    // With no import the programme-specific ones read n/a, n/a, n/a — three
+    // tiles telling a reader nothing, on a case whose phasing is fully
+    // specified and being priced. The model's own plan is what there is to
+    // report until a real one arrives.
+    headline: pmoReading.programme
+      ? [
+          {
+            label: 'Programme finish',
+            value: pmoReading.programmeFinish ?? 'not imported',
+            note: `data date ${pmoReading.programme.dataDate}`,
+          },
+          {
+            label: 'Against the model',
+            value: pmoReading.againstModelDays === null ? 'n/a' : `${pmoReading.againstModelDays} days`,
+            note: pmoReading.modelFinish ? `model COD ${pmoReading.modelFinish}` : undefined,
+          },
+          {
+            label: 'Complete',
+            value: `${pmoReading.programme.percentComplete.toFixed(0)}%`,
+            note: `${pmoReading.programme.activityCount.toLocaleString('en-US')} activities`,
+          },
+          {
+            label: 'On negative float',
+            value:
+              pmoReading.negativeFloatPct === null
+                ? 'n/a'
+                : `${pmoReading.negativeFloatPct.toFixed(0)}%`,
+            note: `of ${pmoReading.programme.floatedCount.toLocaleString('en-US')} still to do`,
+          },
+        ]
+      : [
+          {
+            label: 'Last phase online',
+            value: pmoReading.modelFinish ?? 'no closing date',
+            note: 'on the phasing the case assumes',
+          },
+          {
+            label: 'Phasing',
+            value: `${Math.max(1, Math.round(t.phases))} × ${t.constructionMonths} months`,
+            note:
+              Math.max(1, Math.round(t.phases)) > 1
+                ? `${t.phaseSpacingMonths} months apart`
+                : 'single phase',
+          },
+          {
+            label: 'First capacity online',
+            value: `month ${t.constructionMonths}`,
+            note: 'after contract closing',
+          },
+          {
+            label: 'Per phase',
+            value: `${(a.deployment.totalItKw / 1000 / Math.max(1, Math.round(t.phases))).toFixed(2)} MW`,
+            note: 'every long-lead order is sized to this',
+          },
+        ],
     findings: pmoReading.findings,
     consumes: inboundTo('pmo'),
     produces: outboundFrom('pmo'),
@@ -529,4 +625,354 @@ function capexOfRedundancyStep(inputs: ModelInputs): number {
     },
   });
   return Math.max(0, base.capex.total - bare.capex.total);
+}
+
+
+/** One-line lead on where the return came from, for the agent's summary. */
+function bridgeLead(pe: PrivateEquityAnalysis): string {
+  if (pe.valueCreated <= 0 || pe.bridge.length === 0) return 'No value created over the hold.';
+  const top = pe.bridge
+    .filter((b) => b.usd > 0)
+    .sort((a, b) => b.usd - a.usd)[0];
+  if (!top) return 'No value created over the hold.';
+  return `${top.sharePct.toFixed(0)}% of the value created comes from ${top.label.toLowerCase()}.`;
+}
+
+/**
+ * What a sponsor tests that a project financier does not.
+ *
+ * Every one of these is a question asked in an investment committee and none of
+ * them is answerable from an IRR: whether the return survives the promote,
+ * whether it is earned by building or by leverage, how deep the J-curve goes,
+ * and how much has to go wrong before the equity is gone.
+ */
+function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFinding[] {
+  if (pe.pending) return [];
+  const pc = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
+  const out: AgentFinding[] = [];
+
+  out.push({
+    id: 'pe-net-of-promote',
+    label: 'Return survives its own promote',
+    status: pe.netIrrPct === null ? 'warn' : pe.belowPreferred ? 'fail' : 'pass',
+    value: `${pc(pe.netIrrPct)} net vs ${pc(pe.grossIrrPct)} gross`,
+    detail: pe.belowPreferred
+      ? `The case does not clear its ${pe.preferredReturnPct}% preferred return, so the ${pe.carriedInterestPct}% carry never vests and the capital is short of its hurdle by ${moneyOf(pe.preferredReturnDue - Math.max(0, pe.totalProceeds - pe.equityInvested))}.`
+      : `The promote takes ${pe.promoteDragPts === null ? 'n/a' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives.`,
+  });
+
+  const fromBuilding = pe.bridge.find((b) => b.label.startsWith('Building below'));
+  const fromLeverage = pe.bridge.find((b) => b.label.startsWith('Debt repaid'));
+  out.push({
+    id: 'pe-value-bridge',
+    label: 'Where the return is earned',
+    status: 'note',
+    value: `${(fromBuilding?.sharePct ?? 0).toFixed(0)}% building · ${(fromLeverage?.sharePct ?? 0).toFixed(0)}% deleveraging`,
+    detail:
+      `${moneyOf(pe.valueCreated)} of value created over the hold. ` +
+      pe.bridge
+        .filter((b) => Math.abs(b.sharePct) >= 1)
+        .map((b) => `${b.label} ${moneyOf(b.usd)}`)
+        .join('; ') +
+      '. A return earned by building is repeatable; one earned by leverage is a function of the debt market on the day.',
+  });
+
+  out.push({
+    id: 'pe-development-spread',
+    label: 'Development spread over the exit',
+    status:
+      pe.developmentSpreadBps === null
+        ? 'note'
+        : pe.developmentSpreadBps < 0
+          ? 'fail'
+          : pe.developmentSpreadBps < 150
+            ? 'warn'
+            : 'pass',
+    value: pe.developmentSpreadBps === null ? 'no exit set' : `${Math.round(pe.developmentSpreadBps)} bps`,
+    detail:
+      pe.developmentSpreadBps === null
+        ? 'No exit is set, so there is no cap rate to build a spread against.'
+        : pe.developmentSpreadBps < 0
+          ? `Building at ${results.yieldOnCostPct.toFixed(1)}% on cost to sell at ${pe.exitCapRatePct?.toFixed(1)}% destroys value on the day it stabilises. The development risk is being taken for nothing.`
+          : `${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate. This spread is the entire reason to build rather than buy, and it is the first thing to disappear if either the cost or the exit moves.`,
+  });
+
+  out.push({
+    id: 'pe-j-curve',
+    label: 'Depth and length of the J-curve',
+    status: pe.capitalReturnedYear === null ? 'warn' : 'note',
+    value:
+      pe.capitalReturnedYear === null
+        ? `${moneyOf(pe.peakEquityAtRisk)} never returned`
+        : `${moneyOf(pe.peakEquityAtRisk)} out, back by year ${pe.capitalReturnedYear}`,
+    detail:
+      `Deepest underwater in year ${pe.jCurveTroughYear ?? 'n/a'}. ` +
+      (pe.firstDistributionYear === null
+        ? 'Nothing is distributed during the hold, so the whole return depends on the sale.'
+        : `First distribution in year ${pe.firstDistributionYear}, averaging ${pc(pe.cashOnCashPct)} a year on capital.`) +
+      ' Peak capital at risk is what the fund actually commits, and it is never the equity cheque alone.',
+  });
+
+  out.push({
+    id: 'pe-downside',
+    label: 'How far the rate can fall',
+    status:
+      pe.priceFallToZeroEquityPct === null
+        ? 'note'
+        : pe.priceFallToZeroEquityPct < 15
+          ? 'fail'
+          : pe.priceFallToZeroEquityPct < 30
+            ? 'warn'
+            : 'pass',
+    value:
+      pe.priceFallToZeroEquityPct === null
+        ? 'n/a'
+        : `-${pe.priceFallToZeroEquityPct.toFixed(0)}% wipes the equity`,
+    detail:
+      (pe.priceFallToCovenantPct === null
+        ? 'No debt, so no covenant to breach. '
+        : pe.priceFallToCovenantPct <= 0
+          ? 'The covenant is already breached at the entered rate. '
+          : `The covenant breaks first, at a ${pe.priceFallToCovenantPct.toFixed(0)}% fall. `) +
+      (pe.priceFallToPreferredPct === null
+        ? ''
+        : `A ${pe.priceFallToPreferredPct.toFixed(0)}% fall takes the return below the ${pe.preferredReturnPct}% preferred. `) +
+      'Solved by re-running the case at successively lower rates, not by a rule of thumb.',
+  });
+
+  return out;
+}
+
+/** Money, at whatever scale it is. */
+function moneyOf(v: number): string {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '-' : '';
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}bn`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${sign}$${Math.round(abs / 1e3)}k`;
+  return `${sign}$${Math.round(abs)}`;
+}
+
+
+/**
+ * What the electrical engineer actually reads off the design.
+ *
+ * The three engine checks this discipline owns are all about redundancy, so the
+ * agent reported the same three findings for a 100 kW hall and a 2 GW campus —
+ * one distinct pattern across ten scenarios. It was restating a topology, not
+ * examining a design. These are the questions that move with the case.
+ */
+function electricalFindings(
+  a: ModelResults['architecture'],
+  electrical: { label: string; factor: number },
+  itLoadMw: number,
+  coolingDraw: number,
+  pueImpossible: boolean,
+): AgentFinding[] {
+  if (itLoadMw <= 0 || a.facilityLoadMw <= 0) return [];
+  const out: AgentFinding[] = [];
+  const pct1 = (v: number) => `${v.toFixed(1)}%`;
+
+  // How much of the electrical system exists to serve the cooling rather than
+  // the racks. It moves with PUE, which is the mechanical engineer's decision,
+  // and it is the clearest statement of what that decision costs in switchgear.
+  const coolingShare = pueImpossible ? 0 : (coolingDraw / a.facilityLoadMw) * 100;
+  out.push({
+    id: 'elec-cooling-share',
+    label: 'Share of the electrical system serving cooling',
+    status: pueImpossible ? 'fail' : coolingShare > 40 ? 'warn' : 'note',
+    value: pueImpossible ? 'PUE below 1' : pct1(coolingShare),
+    detail: pueImpossible
+      ? 'The design PUE puts facility load below IT load, which cannot be built, so the split is meaningless.'
+      : `${mw(coolingDraw)} of the ${mw(a.facilityLoadMw)} facility load is the cooling plant's own draw. ` +
+        'Every point of PUE the mechanical design gives back is switchgear, generation and intake this ' +
+        'discipline does not have to buy — which is why the two sizings cannot be done separately.',
+  });
+
+  // A genset spends its life at a fraction of its plate rating, and a diesel
+  // run lightly loaded wet-stacks: unburnt fuel in the exhaust, glazed bores,
+  // and a set that will not take its rated load when it is finally asked to.
+  const gensetLoading = a.gensetCapacityMw > 0 ? (a.facilityLoadMw / a.gensetCapacityMw) * 100 : 0;
+  out.push({
+    id: 'elec-genset-loading',
+    label: 'Standby generation loading at full facility load',
+    status: gensetLoading > 0 && gensetLoading < 30 ? 'warn' : 'pass',
+    value: pct1(gensetLoading),
+    detail:
+      `${mw(a.facilityLoadMw)} against ${mw(a.gensetCapacityMw)} installed on ${electrical.label.split(' — ')[0]}. ` +
+      (gensetLoading < 30
+        ? 'Below about 30% a diesel wet-stacks: unburnt fuel in the exhaust, glazed bores, and a set that will not take its rated load when it is finally asked to. Load banks or a smaller frame size.'
+        : 'Inside the band a diesel runs cleanly at. The plant is sized for the fault case, not for this one.'),
+  });
+
+  // The margin that exists after the fault the topology was bought to survive.
+  const singleFaultMargin = electrical.factor > 1 ? (1 - 1 / electrical.factor) * 100 : 0;
+  out.push({
+    id: 'elec-single-fault',
+    label: 'Capacity remaining after the design fault',
+    status: electrical.factor <= 1 ? 'fail' : singleFaultMargin < 15 ? 'warn' : 'pass',
+    value: electrical.factor <= 1 ? 'none' : pct1(singleFaultMargin),
+    detail:
+      electrical.factor <= 1
+        ? 'No redundant capacity at all: any single failure takes load. Nothing can be maintained without a shutdown.'
+        : `${electrical.factor.toFixed(2)}× critical plant installed, so losing the redundant path leaves ` +
+          `${pct1(100 - singleFaultMargin)} of it carrying the whole load. That is the condition the ` +
+          'system runs in during maintenance, which on a live hall is several weeks a year.',
+  });
+
+  // Intake is bought from a utility years ahead and is the hardest thing on the
+  // site to change later.
+  const intakeUtilisation =
+    a.transformerCapacityMva > 0 ? (a.facilityLoadMw / 0.95 / a.transformerCapacityMva) * 100 : 0;
+  out.push({
+    id: 'elec-intake',
+    label: 'Incoming capacity against facility load',
+    status: 'note',
+    value: `${a.transformerCapacityMva.toFixed(1)} MVA · ${pct1(intakeUtilisation)} used`,
+    detail:
+      `${mw(a.facilityLoadMw)} at 0.95 power factor needs ${(a.facilityLoadMw / 0.95).toFixed(1)} MVA of the ` +
+      `${a.transformerCapacityMva.toFixed(1)} MVA installed. Intake is contracted with a utility years ahead ` +
+      'and is the hardest thing on the site to increase later, so the redundancy factor is buying headroom as well as resilience.',
+  });
+
+  out.push({
+    id: 'elec-ups-sizing',
+    label: 'UPS installed against critical load',
+    status: a.upsCapacityMw >= itLoadMw ? 'pass' : 'fail',
+    value: `${mw(a.upsCapacityMw)} for ${mw(itLoadMw)} critical`,
+    detail:
+      a.upsCapacityMw >= itLoadMw
+        ? `${electrical.factor.toFixed(2)}× the critical load. The UPS carries the racks, not the cooling — ` +
+          'a mechanical plant on raw utility rides through a transfer only if the loop has enough thermal mass to.'
+        : 'Installed UPS is below the critical load it is meant to carry. Some racks are on raw utility.',
+  });
+
+  // Density decides how the floor is distributed, not just how big it is.
+  const perRack = a.rackCount > 0 ? (itLoadMw * 1000) / a.rackCount : 0;
+  out.push({
+    id: 'elec-distribution-density',
+    label: 'Average rack density the distribution must carry',
+    status: perRack > 100 ? 'warn' : 'note',
+    value: `${perRack.toFixed(1)} kW/rack · ${a.rackCount.toLocaleString('en-US')} racks`,
+    detail:
+      `${a.powerDensityKwPerSqm.toFixed(1)} kW/m² across the white space. ` +
+      (perRack > 100
+        ? 'Above about 100 kW a rack the final distribution stops being a PDU and a whip: it is busway, ' +
+          'bolted connections and a fault level the switchgear has to be rated for.'
+        : 'Conventional PDU and whip distribution handles this without special measures.'),
+  });
+
+  return out;
+}
+
+
+/**
+ * What the mechanical engineer reads off the loops.
+ *
+ * This discipline owned ten engine checks and produced no analysis of its own,
+ * which made it the last agent on the panel that only surfaced other people's
+ * tests. Everything below comes out of the thermal solve the model already
+ * runs — free-cooling hours, chiller COP, approach, flow, installed duty — and
+ * every one of them moves with the climate and the loop temperatures, which is
+ * exactly what a mechanical design is.
+ */
+function mechanicalFindings(
+  a: ModelResults['architecture'],
+  t: ModelInputs['technical'],
+): AgentFinding[] {
+  if (a.coolingLoadTons <= 0) return [];
+  const th = a.thermal;
+  const flows = a.flows;
+  const out: AgentFinding[] = [];
+  const hrs = (v: number) => `${Math.round(v).toLocaleString('en-US')} h/yr`;
+
+  // The hours the compressors are off are the hours the site runs on fan and
+  // pump power alone, and they are bought entirely with loop temperature.
+  // `fullHours` is the compressors off entirely; `effectiveHours` load-weights
+  // the partial economiser band and is the figure the energy line is struck on.
+  // Quoting the second as though it were the first overstates how much of the
+  // year the plant is actually idle.
+  const liquidFree = th.liquidFreeCooling;
+  const airFree = th.airFreeCooling;
+  const freeHours = liquidFree.fullHours + airFree.fullHours;
+  const freeShare = liquidFree.fraction * 100;
+  out.push({
+    id: 'mech-free-cooling',
+    label: 'Hours the compressors can be off',
+    status: freeHours <= 0 ? 'warn' : 'note',
+    value: freeHours <= 0 ? 'none' : hrs(liquidFree.fullHours),
+    detail:
+      freeHours <= 0
+        ? `At ${t.designDryBulbC}°C design dry bulb and a ${t.tcsSupplyTempC}°C supply, the loop never gets above ambient, so the chillers run every hour of the year. Raising the supply temperature is the only lever that changes this, and it costs nothing to buy.`
+        : `${hrs(liquidFree.fullHours)} with the chillers off entirely on the liquid loop and ${hrs(airFree.fullHours)} on the air side, ` +
+          `against a ${t.designDryBulbC}°C design condition. Load-weighting the partial economiser band takes the liquid loop to ` +
+          `${hrs(liquidFree.effectiveHours)} effective — ${freeShare.toFixed(0)}% of the year — and it is bought with the ` +
+          `${t.tcsSupplyTempC}°C supply temperature rather than with plant.`,
+  });
+
+  // COP is what the electricity bill is actually a function of.
+  out.push({
+    id: 'mech-cop',
+    label: 'Effective chiller COP across the year',
+    status: th.liquidEffectiveCop < 3 ? 'warn' : 'pass',
+    value: `${th.liquidEffectiveCop.toFixed(2)} liquid · ${th.airEffectiveCop.toFixed(2)} air`,
+    detail:
+      `Mechanical COP ${th.liquidChillerCop.toFixed(2)} at design, lifted to ${th.liquidEffectiveCop.toFixed(2)} once the ` +
+      'free-cooling hours are counted. This number and the IT load are the whole of the energy line, ' +
+      'so a tenth of a point here is worth more than most of the capex decisions on the sheet.',
+  });
+
+  // The approach decides the size of every heat exchanger on the site.
+  out.push({
+    id: 'mech-approach',
+    label: 'CDU approach temperature',
+    status: th.cduApproachC < 2 ? 'warn' : 'note',
+    value: `${th.cduApproachC.toFixed(1)}°C`,
+    detail:
+      `The gap between the technology loop and the facility loop across the CDU. ` +
+      (th.cduApproachC < 2
+        ? 'Below about 2°C the heat exchanger area goes up steeply for very little gain, and the selection stops being something vendors will quote off a catalogue.'
+        : 'A conventional selection: wide enough that the exchanger is a standard plate pack rather than a special.'),
+  });
+
+  // Flow is what sizes every pipe, pump and valve on the job.
+  out.push({
+    id: 'mech-flow',
+    label: 'Technology loop flow',
+    status: 'note',
+    value: `${flows.totalLitresPerSecond.toFixed(0)} l/s · ${flows.perRackLitresPerMinute.toFixed(0)} l/min per rack`,
+    detail:
+      `${flows.litresPerMinutePerKw.toFixed(2)} litres a minute per kW of liquid load, across ` +
+      `${flows.cduDutyCount} duty CDUs of ${flows.cduInstalledCount} installed. ` +
+      'Flow sizes every pipe, pump and valve on the site, and it falls as the loop delta-T widens — ' +
+      'which is the cheapest pump energy saving available to this design.',
+  });
+
+  // Installed against duty is the redundancy actually bought.
+  const spare = a.coolingLoadTons > 0 ? (a.installedCoolingTons / a.coolingLoadTons - 1) * 100 : 0;
+  out.push({
+    id: 'mech-installed-duty',
+    label: 'Heat rejection installed against duty',
+    status: a.installedCoolingTons < a.coolingLoadTons ? 'fail' : 'pass',
+    value: `${Math.round(a.installedCoolingTons).toLocaleString('en-US')} of ${Math.round(a.coolingLoadTons).toLocaleString('en-US')} tons`,
+    detail:
+      a.installedCoolingTons < a.coolingLoadTons
+        ? 'Less plant installed than the design duty. The hall cannot reject its own heat at full load.'
+        : `${spare.toFixed(0)}% over duty. That margin is the redundancy, and it is also the only headroom the site has ` +
+          'if the racks ever come in denser than this design assumed.',
+  });
+
+  // Water is the constraint that closes sites, and it is invisible in a PUE.
+  out.push({
+    id: 'mech-water',
+    label: 'Water drawn to reject the heat',
+    status: a.wueLitresPerKwh > 1.8 ? 'warn' : 'note',
+    value: `${a.wueLitresPerKwh.toFixed(2)} l/kWh · ${Math.round(a.waterM3PerYear).toLocaleString('en-US')} m³/yr`,
+    detail:
+      a.wueLitresPerKwh > 1.8
+        ? 'A heavily evaporative selection. It buys the PUE but it is the number that stops a project in a water-stressed jurisdiction, and it does not appear in a PUE at all.'
+        : 'Modest draw for the rejection method chosen. Water consent is a separate approval from power, on a separate timetable, and it is the one most often found late.',
+  });
+
+  return out;
 }

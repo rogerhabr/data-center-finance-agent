@@ -106,6 +106,65 @@ behind a `VITE_` prefix.
 
 ---
 
+## 3a. Delivery connectors — Primavera P6 and Procore (optional)
+
+Both are optional. With none of these set the app runs exactly as before and the
+two connector rows on **Delivery** say they are not configured and name the
+variables they want; the `.xer` file import is unaffected.
+
+Note what is **not** on this list: a `VITE_` prefix. A P6 service account can
+read every project in an enterprise, and a Procore access token *is* the
+application. Neither may reach the browser, so both connectors read through
+`/api/connectors/*`, which requires a signed-in caller — meaning **the
+connectors need section 1 configured**, even though the `.xer` import does not.
+
+| Variable | Value |
+| --- | --- |
+| `P6_BASE_URL` | `https://p6.example.com/p6ws/restapi` |
+| `P6_USERNAME` | a service account with read access to the projects wanted |
+| `P6_PASSWORD` | its password |
+| `P6_DATABASE` | EPPM database id; optional, defaults to `1` |
+| `PROCORE_CLIENT_ID` | from the Procore developer portal app |
+| `PROCORE_CLIENT_SECRET` | same |
+| `PROCORE_COMPANY_ID` | the company the app is installed on |
+| `PROCORE_BASE_URL` | optional; defaults to `https://api.procore.com`. Set it for the EU region or the developer sandbox, which are different hostnames |
+
+```sh
+npx vercel env add P6_BASE_URL production
+npx vercel env add P6_USERNAME production
+npx vercel env add P6_PASSWORD production
+npx vercel env add PROCORE_CLIENT_ID production
+npx vercel env add PROCORE_CLIENT_SECRET production
+npx vercel env add PROCORE_COMPANY_ID production
+```
+
+The P6 service account should be **read-only** and scoped to the projects this
+model needs. Nothing in this application writes to P6 or Procore; the routes
+issue `GET` only.
+
+Procore uses the OAuth 2.0 client credentials grant, so the app acts as itself
+rather than as a user. Install it on the company in Procore's developer portal
+before the first call, or the token request returns 401.
+
+### When a first connection returns an empty programme
+
+The P6 field names in `src/pmo/p6Api.ts` come from Oracle's published API
+documentation and have not been run against a live server. They are read
+tolerantly — every spelling the REST, SOAP and XER generations use — but if a
+project imports with activities and no dates, the mapping missed. `rawFieldNames`
+in that module reports the field names the server actually sent, which is what
+tells an empty programme apart from a failed mapping. Add the real spelling to
+the `pick(...)` call for that field; the tests in
+`src/pmo/__tests__/connectors.test.ts` cover both the documented and the older
+spellings and will catch a regression.
+
+A Procore schedule carries no total float, so a snapshot built from one reports
+`worstFloatDays: null` rather than `0`, and the PMO agent stays silent on
+negative float instead of reporting a clean sheet. That is deliberate: a
+programme with no float data is not a programme with no float problems.
+
+---
+
 ## 4. Access model
 
 | Caller | `/api/models` | `/api/admin/corpus` |

@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+import { blankInputs, defaultInputs } from '../../engine/defaults';
+import { runModel } from '../../engine/model';
+import { runPanel } from '../panel';
+import { programmeFromXer } from '../../pmo/programme';
+import { xerFixture } from '../../pmo/__tests__/fixture';
+import { standardBoq } from '../../procurement/boq';
+import type { ModelInputs } from '../../engine/types';
+import type { AgentReport } from '../types';
+
+/**
+ * The panel, driven to failure.
+ *
+ * Five agents write text that reads as fact, and a wrong number in a sentence is
+ * worse than a crash: nobody investigates a sentence. So every agent is run over
+ * a matrix of degenerate, extreme and contradictory cases, and every string any
+ * of them would put on screen is inspected.
+ *
+ * Two real defects came out of it and both are pinned below. Neither was a
+ * throw, which is why none of the existing tests had caught them.
+ */
+
+type Case = { name: string; inputs: ModelInputs };
+
+function buildCases(): Case[] {
+  const cases: Case[] = [];
+  const add = (
+    name: string,
+    mutate: (i: ModelInputs) => void,
+    from: () => ModelInputs = () => defaultInputs('dubai'),
+  ) => {
+    const i = structuredClone(from());
+    mutate(i);
+    cases.push({ name, inputs: i });
+  };
+  cases.push({ name: 'reference', inputs: defaultInputs('dubai') });
+  cases.push({ name: 'blank', inputs: blankInputs('dubai') });
+
+  // --- load and topology
+  add('zero load', i => { i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 0; });
+  add('air only', i => { i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 50000; i.technical.coolingType = 'none'; });
+  add('liquid only', i => { i.technical.airLoadKw = 0; });
+  add('tiny 100kW', i => { i.technical.dlcLoadKw = 80; i.technical.airLoadKw = 20; });
+  add('giant 2GW', i => { i.technical.dlcLoadKw = 1_600_000; i.technical.airLoadKw = 400_000; });
+  add('negative load', i => { i.technical.dlcLoadKw = -5000; i.technical.airLoadKw = -1000; });
+  add('rack density 0', i => { i.technical.dlcRackKw = 0; i.technical.airRackKw = 0; });
+  add('PUE 1.0', i => { i.technical.pue = 1; });
+  add('PUE 0', i => { i.technical.pue = 0; });
+  add('PUE 5', i => { i.technical.pue = 5; });
+
+  // --- phasing / horizon
+  add('1 phase', i => { i.technical.phases = 1; });
+  add('20 phases', i => { i.technical.phases = 20; });
+  add('horizon 1yr', i => { i.technical.horizonYears = 1; });
+  add('construction 0', i => { i.technical.constructionMonths = 0; });
+  add('construction 120', i => { i.technical.constructionMonths = 120; });
+  add('fractional months', i => { i.technical.constructionMonths = 18.5; i.technical.phaseSpacingMonths = 4.3; });
+
+  // --- commercial
+  add('price 0', i => { i.commercial.priceUsdPerKwMonth = 0; });
+  add('price huge', i => { i.commercial.priceUsdPerKwMonth = 100000; });
+  add('yield mode 0 target', i => { i.commercial.pricingMode = 'yield'; i.commercial.targetYieldOnCostPct = 0; });
+  add('occupancy 0', i => { i.commercial.targetOccupancyPct = 0; });
+  add('churn 100', i => { i.commercial.churnPct = 100; });
+  add('lease term 1', i => { i.commercial.leaseTermYears = 1; });
+
+  // --- cost
+  add('zero cost basis', i => { i.cost.shellUsdPerMw = 0; i.cost.electricalUsdPerMw = 0; i.cost.mechanicalUsdPerMw = 0; i.cost.fitOutUsdPerMw = 0; i.cost.landUsd = 0; });
+  add('cost index 0', i => { i.cost.regionalCostIndex = 0; });
+  add('contingency 100pct', i => { i.cost.contingencyPct = 100; });
+
+  // --- finance
+  add('ungeared', i => { i.finance.gearingPct = 0; i.finance.debtTenorYears = 0; });
+  add('100pct geared', i => { i.finance.gearingPct = 100; });
+  add('interest 0', i => { i.finance.interestRatePct = 0; });
+  add('interest 50', i => { i.finance.interestRatePct = 50; });
+  add('tenor 0', i => { i.finance.debtTenorYears = 0; });
+  add('exit year 0', i => { i.finance.exitYear = 0; });
+  add('exit year 1', i => { i.finance.exitYear = 1; });
+  add('exit past horizon', i => { i.finance.exitYear = 99; });
+  add('TV entered 0', i => { i.finance.terminalValueBasis = 'entered'; i.finance.terminalValueUsd = 0; });
+  add('TV entered huge', i => { i.finance.terminalValueBasis = 'entered'; i.finance.terminalValueUsd = 1e12; });
+  add('tax 100', i => { i.finance.taxRatePct = 100; });
+
+  // --- delivery / procurement
+  add('programme loaded', i => { i.programme = programmeFromXer(xerFixture()); });
+  add('programme very late', i => { i.programme = programmeFromXer(xerFixture({ scheduledEnd: '2040-01-01', planEnd: '2040-01-01' })); });
+  add('BOQ seeded', i => { const r = runModel(i); i.procurement.packages = standardBoq(i, r.capex, r.architecture); });
+  add('BOQ + programme', i => { i.programme = programmeFromXer(xerFixture()); const r = runModel(i); i.procurement.packages = standardBoq(i, r.capex, r.architecture); });
+  add('BOQ on blank', i => { const r = runModel(i); i.procurement.packages = standardBoq(i, r.capex, r.architecture); }, () => blankInputs('dubai'));
+
+  // --- combined nasties
+  add('everything zero', i => {
+    i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 0; i.technical.pue = 0;
+    i.commercial.priceUsdPerKwMonth = 0; i.finance.gearingPct = 0; i.finance.exitYear = 0;
+  });
+  add('negative everything', i => {
+    i.commercial.priceUsdPerKwMonth = -50; i.cost.shellUsdPerMw = -1e6;
+    i.finance.interestRatePct = -5; i.finance.gearingPct = -10;
+  });
+  return cases;
+}
+
+const cases = buildCases();
+
+/** Text that should never reach a screen. */
+const BAD = /NaN|Infinity|undefined|null|\[object|%%/;
+
+/**
+ * Quantities that cannot be negative in the physical world.
+ *
+ * The plain text checks walked straight past "-49.87 MW is the cooling design's
+ * own draw", because a minus sign is not a NaN. A negative megawatt of cooling
+ * is the harder failure of the two: it reads as a measurement.
+ */
+const IMPOSSIBLE =
+  /-\s*[\d,]+(?:\.\d+)?\s*(MW|MVA|kW|tons?|MWh|kWh|racks?|sqm|hours?|weeks?|months?|activities|packages)\b/i;
+
+/** Every string an agent would put in front of someone. */
+function visibleText(a: AgentReport): Array<[string, string]> {
+  const out: Array<[string, string]> = [
+    ['summary', a.summary],
+    ['brief', a.brief],
+    ['role', a.role],
+    ['name', a.name],
+  ];
+  a.headline.forEach((h, n) => {
+    out.push([`headline[${n}].label`, h.label], [`headline[${n}].value`, h.value]);
+    if (h.note) out.push([`headline[${n}].note`, h.note]);
+  });
+  a.findings.forEach((f) => {
+    out.push(
+      [`finding(${f.id}).label`, f.label],
+      [`finding(${f.id}).value`, f.value],
+      [`finding(${f.id}).detail`, f.detail],
+    );
+  });
+  [...a.consumes, ...a.produces].forEach((h) => {
+    out.push([`edge(${h.id}).label`, h.label], [`edge(${h.id}).value`, h.value], [`edge(${h.id}).why`, h.why]);
+  });
+  return out;
+}
+
+describe('the detectors themselves', () => {
+  it('catch the strings they exist to catch', () => {
+    // A test suite whose detector does not fire proves only that it ran.
+    expect(BAD.test('$NaN/yr')).toBe(true);
+    expect(BAD.test('covers undefined MW')).toBe(true);
+    expect(IMPOSSIBLE.test('of which -49.87 MW is the draw')).toBe(true);
+    expect(IMPOSSIBLE.test('-3 tons rejected')).toBe(true);
+    expect(IMPOSSIBLE.test('16.00 MW of cooling')).toBe(false);
+  });
+});
+
+describe('every agent, over every degenerate case', () => {
+  it('runs all of them without throwing', () => {
+    expect(cases.length).toBeGreaterThan(40);
+    for (const c of cases) {
+      expect(() => runPanel(c.inputs, runModel(c.inputs)), c.name).not.toThrow();
+    }
+  });
+
+  it('never writes a number it could not have measured', () => {
+    for (const c of cases) {
+      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+        for (const [where, text] of visibleText(a)) {
+          expect(BAD.test(text), `${c.name} · ${a.discipline} · ${where}: ${text}`).toBe(false);
+          expect(
+            IMPOSSIBLE.test(text),
+            `${c.name} · ${a.discipline} · ${where}: ${text}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('leaves no agent silent, and no label blank', () => {
+    for (const c of cases) {
+      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+        expect(a.findings.length, `${c.name} · ${a.discipline} reported nothing`).toBeGreaterThan(0);
+        expect(a.headline.length, `${c.name} · ${a.discipline} has no headline`).toBeGreaterThan(0);
+        for (const [where, text] of visibleText(a)) {
+          expect(text.trim(), `${c.name} · ${a.discipline} · ${where} is blank`).not.toBe('');
+        }
+      }
+    }
+  });
+
+  it('keeps every finding id unique, so the cards can be keyed', () => {
+    for (const c of cases) {
+      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+        const ids = a.findings.map((f) => f.id);
+        expect(new Set(ids).size, `${c.name} · ${a.discipline}: ${ids.join()}`).toBe(ids.length);
+      }
+    }
+  });
+
+  it('never passes a case one of its own findings failed', () => {
+    for (const c of cases) {
+      for (const a of runPanel(c.inputs, runModel(c.inputs)).agents) {
+        const failing = a.findings.some((f) => f.status === 'fail');
+        if (failing) expect(a.verdict, `${c.name} · ${a.discipline}`).not.toBe('clear');
+        if (!failing) expect(a.verdict, `${c.name} · ${a.discipline}`).not.toBe('blocked');
+      }
+    }
+  });
+
+  it('keeps both ends of every hand-off, so the graph cannot lie', () => {
+    for (const c of cases) {
+      const r = runPanel(c.inputs, runModel(c.inputs));
+      for (const h of r.handoffs) {
+        if (h.from !== 'brief') {
+          const src = r.agents.find((a) => a.discipline === h.from);
+          expect(src?.produces.some((x) => x.id === h.id), `${c.name}: ${h.id}`).toBe(true);
+        }
+        if (h.to !== 'result') {
+          const dst = r.agents.find((a) => a.discipline === h.to);
+          expect(dst?.consumes.some((x) => x.id === h.id), `${c.name}: ${h.id}`).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+/**
+ * The two defects the matrix found. Both are arithmetic that reads as fact, and
+ * both survived every existing test because neither throws.
+ */
+describe('the defects it caught', () => {
+  it('reads IT load from the same place the facility load came from', () => {
+    // The panel subtracted the *stored* itLoadMw from a *derived* facility
+    // load. A 100 kW hall carrying a stale 50 MW in that field reported the
+    // cooling draw as minus 49.87 MW, in the agent's summary, as a fact.
+    const i = structuredClone(defaultInputs('dubai'));
+    i.technical.dlcLoadKw = 80;
+    i.technical.airLoadKw = 20;
+    // Deliberately left stale, which is exactly the state that broke it.
+    i.technical.itLoadMw = 50;
+    const panel = runPanel(i, runModel(i));
+    const electrical = panel.agents.find((a) => a.discipline === 'electrical');
+    expect(electrical?.summary).not.toMatch(IMPOSSIBLE);
+    const edge = panel.handoffs.find((h) => h.id === 'mechanical-to-electrical');
+    expect(edge?.value).not.toMatch(IMPOSSIBLE);
+  });
+
+  it('says a PUE below one cannot be built, rather than printing its arithmetic', () => {
+    // Facility load beneath the IT load it carries is not a small cooling
+    // draw, it is an impossible building. The edge used to read
+    // "-50.00 MW at PUE 0.00".
+    const i = structuredClone(defaultInputs('dubai'));
+    // Below one but not zero: a PUE of exactly zero reads as an unanswered
+    // field and the panel correctly reports the case as pending instead, which
+    // is a different branch and not the one under test.
+    i.technical.pue = 0.5;
+    const panel = runPanel(i, runModel(i));
+    const edge = panel.handoffs.find((h) => h.id === 'mechanical-to-electrical');
+    expect(edge?.value).not.toMatch(IMPOSSIBLE);
+    expect(edge?.value).toContain('below 1');
+    expect(panel.agents.find((a) => a.discipline === 'electrical')?.summary).toContain(
+      'cannot be built',
+    );
+  });
+});

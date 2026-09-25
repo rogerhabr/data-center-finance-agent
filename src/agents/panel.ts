@@ -128,13 +128,28 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
 
   // The cooling design's own draw is what turns IT load into facility load, and
   // the electrical system has to carry all of it.
-  const coolingDraw = a.facilityLoadMw - t.itLoadMw;
+  //
+  // Both terms come off the architecture result. `t.itLoadMw` is the *stored*
+  // field, and subtracting it from a derived facility load mixed two numbers
+  // that need not agree: a case whose split had moved without the field being
+  // re-derived reported the draw as facility load less whatever was last
+  // written there. On a 100 kW hall carrying a stale 50 MW that came out as
+  // minus 49.87 MW of cooling, printed in the agent's summary as fact.
+  const itLoadMw = a.deployment.totalItKw / 1000;
+  const coolingDraw = a.facilityLoadMw - itLoadMw;
+  // A PUE below one is facility load beneath the IT load it carries, which no
+  // building does. The agent used to print the arithmetic anyway — "-50.00 MW
+  // at PUE 0.00" — stating an impossibility as a measured fact. It reports the
+  // impossibility instead and leaves the number out.
+  const pueImpossible = itLoadMw > 0 && a.facilityLoadMw < itLoadMw;
   const pueFeedback: Handoff = {
     id: 'mechanical-to-electrical',
     from: 'mechanical',
     to: 'electrical',
     label: 'Cooling and losses to carry',
-    value: `${mw(coolingDraw)} at PUE ${(a.facilityLoadMw / Math.max(1e-9, t.itLoadMw)).toFixed(2)}`,
+    value: pueImpossible
+      ? `PUE ${(a.facilityLoadMw / Math.max(1e-9, itLoadMw)).toFixed(2)} — below 1, so there is no draw to carry`
+      : `${mw(coolingDraw)} at PUE ${(a.facilityLoadMw / Math.max(1e-9, itLoadMw)).toFixed(2)}`,
     why: 'The plant the mechanical design specifies is load the electrical design must supply. Size the switchgear on IT load alone and it is short by this.',
     feedback: true,
   };
@@ -327,7 +342,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       ? 'Waiting on an IT load and a design PUE.'
       : `${electrical.label.split(' — ')[0]} installs ${electrical.factor.toFixed(2)}× critical plant and supports ` +
         `${TIER_LABELS[electrical.tierLevel]}. Incoming capacity ${a.transformerCapacityMva.toFixed(1)} MVA carries ` +
-        `${mw(a.facilityLoadMw)} of facility load, of which ${mw(coolingDraw)} is the cooling design's own draw.`,
+        `${mw(a.facilityLoadMw)} of facility load` +
+        (pueImpossible
+          ? ', which is less than the IT load it carries — the design PUE is below 1 and cannot be built.'
+          : `, of which ${mw(coolingDraw)} is the cooling design's own draw.`),
   };
 
   const mechanicalAgent: AgentReport = {

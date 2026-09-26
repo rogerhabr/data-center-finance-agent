@@ -77,7 +77,18 @@ export function SharePanel({ modelId, onChanged }: Props) {
           : `Shared with you by ${state.ownerEmail}. You can change this model; your edits are attributed to you.`}
       </p>
 
-      {state.shares.length ? (
+      {/*
+        Three states, not two. An empty list and a withheld one look identical
+        in the data and must not read identically on the page: telling a
+        collaborator that a model they are demonstrably on is "not shared with
+        anyone" is a false statement, and the one place it would be made is the
+        page about who it is shared with.
+      */}
+      {!state.sharesVisible ? (
+        <p className="shareEmpty">
+          Who else this model is shared with is only visible to its owner.
+        </p>
+      ) : state.shares.length ? (
         <ul className="shareList">
           {state.shares.map((s) => (
             <li key={s.email}>

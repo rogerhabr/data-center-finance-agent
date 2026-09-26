@@ -7,8 +7,16 @@ import { handler, json, methodNotAllowed, readJsonBody } from '../../_lib/http.j
 /**
  * Who a model is shared with.
  *
- * Anyone with access can see the list — knowing who else is in a model you are
- * working on is part of collaborating in it. Only the owner can change it.
+ * **The list belongs to the owner.** Reading it, not only changing it: a
+ * collaborator learns that they have access and who owns the model, and nothing
+ * about who else was invited. On a live deal the invitee list is itself
+ * commercially sensitive — one counterparty being able to enumerate the others
+ * you are talking to is a disclosure nobody agreed to — and the convenience of
+ * seeing your fellow collaborators does not pay for it.
+ *
+ * A collaborator is still told the list exists and is withheld, rather than
+ * being shown an empty one. "Not shared with anyone yet" would be a false
+ * statement made to somebody who is themselves a share.
  */
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const principal = await authenticate(req.headers.authorization);
@@ -18,7 +26,24 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   if (!id) throw new AuthError(400, 'A model id is required.');
 
   if (req.method === 'GET') {
+    // Still resolved for everyone with access: a caller who is neither owner nor
+    // collaborator must get the same 404 as before, because answering anything
+    // else confirms the model exists.
     const access = await accessToModel(principal, id);
+
+    if (access.role !== 'owner') {
+      json(res, 200, {
+        role: access.role,
+        ownerEmail: access.ownerEmail,
+        shares: [],
+        // Says the list is withheld rather than empty. The client shows the
+        // difference; conflating them would tell a collaborator that a model
+        // they are demonstrably on is shared with nobody.
+        sharesVisible: false,
+      });
+      return;
+    }
+
     const { rows } = await db().query(
       `SELECT invited_email, invited_by, invited_at
          FROM model_shares WHERE model_id = $1 ORDER BY invited_at`,
@@ -32,6 +57,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         invitedBy: r.invited_by as string,
         invitedAt: (r.invited_at as Date).toISOString(),
       })),
+      sharesVisible: true,
     });
     return;
   }

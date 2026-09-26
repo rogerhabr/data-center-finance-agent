@@ -16,7 +16,18 @@ export interface Share {
 export interface ShareState {
   role: 'owner' | 'collaborator';
   ownerEmail: string;
+  /** Empty for a collaborator: the list is the owner's to see. */
   shares: Share[];
+  /**
+   * Whether `shares` is the whole truth.
+   *
+   * False means the server withheld the list, not that the model is shared with
+   * nobody. The two have to be distinguishable or a collaborator is told a
+   * model they are demonstrably on has no collaborators. Older responses did
+   * not carry the field, so it is optional and read as withheld unless the
+   * caller is the owner.
+   */
+  sharesVisible?: boolean;
 }
 
 export interface FieldEdit {

@@ -1,5 +1,6 @@
 import { runChecks } from '../engine/checks';
 import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity';
+import { withDerivedInputs } from '../engine/defaults';
 import { runModel } from '../engine/model';
 import {
   ELECTRICAL_REDUNDANCY,
@@ -106,7 +107,15 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const checks = runChecks(inputs, results);
   const pending = isPending(inputs, results);
   const a = results.architecture;
-  const t = inputs.technical;
+  // The derived inputs, not the raw ones.
+  //
+  // runModel normalises at its own entry -- phases and month counts are rounded
+  // to whole things, because half a phase and 18.5 months are not buildable --
+  // so every number in `results` came from the rounded values. Reading
+  // `inputs.technical` here meant the agent printed what was typed while the
+  // model used something else: a case entered as 18.5 months reported
+  // "2 x 18.5 months" over an engine that had built it in 18.
+  const t = withDerivedInputs(inputs).technical;
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
@@ -297,14 +306,31 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     feedback: true,
   };
 
+  // One quantity in both states.
+  //
+  // This edge used to report money when no BOQ was loaded and a bare count of
+  // late packages once one was, under the same label — two different
+  // measurements the PMO agent had no way to tell apart. Worse, the count is
+  // zero for any programme whose first COD is more than a lead time away, so on
+  // a real case it read "0 past order-by" no matter what the lead times were,
+  // including when every package in the book was on a 120-week lead.
+  //
+  // It now always answers the same question: how much money is sitting behind
+  // how long a lead, and how much of it is already late.
+  const unordered = position.packages.filter((x) => !x.ordered);
+  const atRiskUsd = unordered.reduce((sum, x) => sum + x.budget, 0);
+  const longestLeadWeeks = unordered.reduce((w, x) => Math.max(w, x.leadTimeWeeks), 0);
+  const lateCount = unordered.filter((x) => (x.daysToOrderBy ?? 1) < 0).length;
   const leadTimeToProgramme: Handoff = {
     id: 'procurement-to-pmo',
     from: 'procurement',
     to: 'pmo',
     label: 'Packages the programme cannot wait for',
     value: position.empty
-      ? `${money(capex.electrical + capex.mechanical)} behind 40-60 week leads`
-      : `${position.packages.filter((x) => !x.ordered && (x.daysToOrderBy ?? 1) < 0).length} past order-by`,
+      ? `${money(capex.electrical + capex.mechanical)} behind 40-60 week leads (indicative)`
+      : unordered.length === 0
+        ? 'every package ordered'
+        : `${money(atRiskUsd)} behind ${longestLeadWeeks}-week leads · ${lateCount} past order-by`,
     why: 'A long-lead item ordered late does not delay procurement; it delays the building. This is the one that comes back at the programme.',
     feedback: true,
   };
@@ -1003,6 +1029,41 @@ function mechanicalFindings(
   // the partial economiser band and is the figure the energy line is struck on.
   // Quoting the second as though it were the first overstates how much of the
   // year the plant is actually idle.
+  /**
+   * The design day against the region it is supposed to describe.
+   *
+   * These are two separate inputs and the design dry-bulb does not follow the
+   * region: choosing a site on Architecture changes the tariff, the cost index
+   * and the tax rate, but leaves the design day at whatever the last site set.
+   * The whole ASHRAE curve is then translated so its 0.4% point lands on that
+   * stale figure, which is exactly what the engine documents -- and it silently
+   * reverses the answer. A Dublin case left on Dubai's 46 degC day models a
+   * 9.8 degC mean site as a 30.7 degC one and reports *less* free cooling than
+   * Dubai, not more: PUE 1.27 where the site's own day gives 1.16.
+   *
+   * Mechanical owns PUE and free cooling, so mechanical is answerable for the
+   * number the hours were counted against.
+   */
+  const reference = REGIONS[t.region];
+  const dayGap = t.designDryBulbC - reference.designDryBulbC;
+  if (t.designDryBulbC > 0 && Math.abs(dayGap) >= 3) {
+    out.push({
+      id: 'mech-design-day',
+      label: 'Design day matches the site',
+      // Five degrees moves the economiser hours enough to change the energy
+      // line; three is where it stops being a rounding difference.
+      status: Math.abs(dayGap) >= 8 ? 'fail' : 'warn',
+      value: `${t.designDryBulbC.toFixed(0)}°C against ${reference.label}'s ${reference.designDryBulbC.toFixed(0)}°C`,
+      detail:
+        `Every free-cooling hour below is counted against a ${t.designDryBulbC.toFixed(0)}°C design day, ` +
+        `which is ${Math.abs(dayGap).toFixed(0)}°C ${dayGap > 0 ? 'hotter' : 'colder'} than the ASHRAE reference for ${reference.label}. ` +
+        'The whole annual curve is shifted to meet it, so the economiser is being sized against a climate this site does not have. ' +
+        (dayGap > 0
+          ? 'Nothing here is wrong if the plot genuinely runs hotter than the station — but if the region was changed without re-seeding, this is the previous site\u2019s weather and the PUE below is too high.'
+          : 'If the region was changed without re-seeding, this is the previous site\u2019s weather and the PUE below is too low.'),
+    });
+  }
+
   const liquidFree = th.liquidFreeCooling;
   const airFree = th.airFreeCooling;
   const freeHours = liquidFree.fullHours + airFree.fullHours;

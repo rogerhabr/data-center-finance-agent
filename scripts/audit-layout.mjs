@@ -125,6 +125,49 @@ if (process.env.SELFTEST) {
   process.exit(0);
 }
 
+/**
+ * Every stage starts at its own top.
+ *
+ * The window's scroll offset belongs to the window, not to the stage, so
+ * without an explicit reset React swaps the content underneath and the browser
+ * keeps the old offset — leaving a long page by the Continue button at its foot
+ * dropped the reader into the middle of the next one, below its heading and
+ * below its first section.
+ */
+const scrollFindings = [];
+{
+  const yNow = () => page.evaluate(() => Math.round(window.scrollY));
+  const toBottom = async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(220);
+  };
+  await page.setViewportSize({ width: 1400, height: 800 });
+
+  // Both ways in: the rail at the top and the Continue button at the foot.
+  for (const name of ['Sensitivity', 'Review', 'Architecture', 'Expert panel']) {
+    await toBottom();
+    const from = await yNow();
+    for (const t of await page.locator('.railStage').all()) {
+      if (new RegExp(name, 'i').test((await t.textContent()) ?? '')) { await t.click(); break; }
+    }
+    await page.waitForTimeout(350);
+    const landed = await yNow();
+    if (landed > 2) scrollFindings.push(`rail -> ${name}: left at ${from}, landed at ${landed}`);
+  }
+
+  for (let n = 0; n < 4; n += 1) {
+    await toBottom();
+    const from = await yNow();
+    const next = page.locator('button', { hasText: /^Continue to/ }).first();
+    if (await next.count() === 0) break;
+    const label = ((await next.textContent()) ?? '').trim();
+    await next.click();
+    await page.waitForTimeout(350);
+    const landed = await yNow();
+    if (landed > 2) scrollFindings.push(`${label}: left at ${from}, landed at ${landed}`);
+  }
+}
+
 const findings = [];
 for (const w of WIDTHS) {
   await page.setViewportSize({ width: w, height: 1000 });
@@ -145,7 +188,10 @@ for (const f of findings) {
   if (!byKind.has(k)) byKind.set(k, []);
   byKind.get(k).push(f);
 }
-console.log(`total findings: ${findings.length}`);
+console.log(`\nstage landings not at the top: ${scrollFindings.length}`);
+for (const f of scrollFindings) console.log('   ', f);
+
+console.log(`\ntotal layout findings: ${findings.length}`);
 for (const [kind, list] of byKind) {
   console.log(`\n=== ${kind}: ${list.length}`);
   const uniq = new Map();

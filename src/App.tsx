@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
@@ -193,6 +193,28 @@ export default function App() {
    * if live figures arrive they replace them in place. A benchmark service that
    * is down, unconfigured or unreachable costs a label on a chip, never a model.
    */
+  /**
+   * Every stage starts at its own top.
+   *
+   * The window's scroll offset belongs to the window, not to the stage: React
+   * swaps the content underneath and the browser keeps whatever offset it had,
+   * clamped to the new page's height. So leaving a long Architecture page by
+   * the Continue button at its foot dropped the reader 931px into Cost basis,
+   * below the heading, below the first section, into the middle of a form they
+   * had not seen the top of.
+   *
+   * Instant rather than smooth: this is a page change, and animating a
+   * four-thousand-pixel journey to get to it is a wait, not a flourish.
+   */
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    // preventScroll, because focusing an element is itself a scroll instruction
+    // and would undo the line above on any layout where the heading is not
+    // already at the top.
+    stageHeading.current?.focus({ preventScroll: true });
+  }, [stage]);
+
   const [live, setLive] = useState<LiveBenchmarkSet>(EMPTY_LIVE);
   useEffect(() => {
     const abort = new AbortController();
@@ -383,7 +405,12 @@ export default function App() {
         <div className="workspaceTitle">
           <div>
             <p>{copy.eyebrow}</p>
-            <h1>{copy.title}</h1>
+            {/* Focused on every stage change, so somebody using a screen
+                reader is told which stage they have arrived at rather than
+                being left on a button that now describes a different one. */}
+            <h1 ref={stageHeading} tabIndex={-1}>
+              {copy.title}
+            </h1>
           </div>
           <div className="inputCount">
             <b>{inputCount(inputs)}</b>

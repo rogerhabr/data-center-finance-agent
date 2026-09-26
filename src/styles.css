@@ -4496,3 +4496,16 @@ i {
     width: 100%;
   }
 }
+
+/*
+ * A heading focused by code, not by the keyboard.
+ *
+ * The stage heading takes focus on every stage change so the change is
+ * announced. It is not an interactive control and drawing a focus ring on it
+ * would tell a sighted reader they had tabbed somewhere they had not — so the
+ * ring is suppressed only for programmatic focus. :focus-visible still applies
+ * if anyone ever reaches it from the keyboard.
+ */
+.workspaceTitle h1[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}

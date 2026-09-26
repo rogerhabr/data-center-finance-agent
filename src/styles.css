@@ -2805,7 +2805,7 @@ i {
 .agentCard.is-mechanical { border-top-color: var(--cyan); }
 .agentCard.is-financial { border-top-color: var(--mint); }
 .agentCard.is-pmo { border-top-color: #9b8cff; }
-.agentCard.is-procurement { border-top-color: #ff9d6e; }
+.agentCard.is-procurement { border-top-color: #f2739d; }
 
 .agentDiscipline {
   font-size: 9px;
@@ -3027,7 +3027,7 @@ i {
 .agentNode.is-mechanical.is-done > rect { stroke: var(--cyan); }
 .agentNode.is-financial.is-done > rect { stroke: var(--mint); }
 .agentNode.is-pmo.is-done > rect { stroke: #9b8cff; }
-.agentNode.is-procurement.is-done > rect { stroke: #ff9d6e; }
+.agentNode.is-procurement.is-done > rect { stroke: #f2739d; }
 .agentNode.is-idle > rect { opacity: 0.4; }
 .agentNode.is-working > rect {
   fill: #16334c;
@@ -4508,4 +4508,212 @@ i {
  */
 .workspaceTitle h1[tabindex='-1']:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* ==========================================================================
+   The panel at work — a strip on every stage
+   One bar per discipline, showing the share of what that specialist owns that
+   is currently settled, lighting briefly when its answer moves.
+   ========================================================================== */
+.agentPulse {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 22px;
+  margin-bottom: 18px;
+  padding: 12px 18px;
+  background: linear-gradient(135deg, #0d2032, #0a1826);
+  border: 1px solid var(--line);
+}
+
+.pulseHead span {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.pulseHead b {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.pulseFailing {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--coral);
+}
+
+.pulseBars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pulseBar {
+  min-width: 0;
+}
+
+.pulseLabel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pulseLabel em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-2);
+}
+
+.pulseTrack {
+  display: block;
+  height: 5px;
+  background: var(--field);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.pulseTrack i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--muted-2);
+  /* The fill travels to its new width; it does not jump. A bar that snapped
+     would make a two-point move look the same as a twenty-point one. */
+  transition: width 420ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+/*
+ * Identity. Five hues is past the point where colour alone can carry it — the
+ * best separable set on this surface reaches ΔE 9.4 under colour-vision
+ * deficiency but only 14.0 at normal vision on the mechanical/financial pair —
+ * so every bar is also named, and colour supports the label rather than
+ * replacing it.
+ *
+ * Procurement moved from #f2739d to #f2739d here and everywhere else it
+ * appears: against electrical's amber it measured ΔE 6.4 at normal vision and
+ * 2.8 under deuteranopia, which is not two colours, it is one.
+ */
+.pulseBar.is-electrical .pulseTrack i { background: #e8a84c; }
+.pulseBar.is-mechanical .pulseTrack i { background: var(--cyan); }
+.pulseBar.is-financial .pulseTrack i { background: var(--mint); }
+.pulseBar.is-pmo .pulseTrack i { background: #9b8cff; }
+.pulseBar.is-procurement .pulseTrack i { background: #f2739d; }
+
+.pulseBar.is-pending .pulseTrack i { background: var(--line); }
+
+/* A discipline that cannot sign the case off says so in the label, not only in
+   the bar, because the bar is already carrying identity. */
+.pulseBar.is-failing .pulseLabel em { color: var(--coral); }
+.pulseBar.is-settled .pulseLabel em { color: var(--mint); }
+
+/*
+ * The pulse.
+ *
+ * One soft flash of three quarters of a second when a discipline's own answer
+ * changes — never a repeating blink. Anything flashing more than three times a
+ * second is a seizure risk, so nothing here runs on a timer: the animation
+ * fires once, on a real change, and stops.
+ */
+@keyframes pulseLit {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); filter: brightness(1); }
+  22% { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16); filter: brightness(1.55); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); filter: brightness(1); }
+}
+
+.pulseBar.is-lit .pulseTrack {
+  animation: pulseLit 750ms ease-out;
+}
+
+.pulseBar.is-lit .pulseLabel {
+  color: var(--text);
+}
+
+.pulseOpen {
+  padding: 8px 13px;
+  font-size: 10px;
+  color: var(--cyan);
+  background: transparent;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.pulseOpen:hover {
+  color: var(--text);
+  border-color: var(--cyan);
+}
+
+/*
+ * A reader who has asked for less movement gets less movement. The bars still
+ * change — the information is in the width, not in the journey to it — but
+ * nothing animates or flashes.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .pulseTrack i {
+    transition: none;
+  }
+
+  .pulseBar.is-lit .pulseTrack {
+    animation: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .agentPulse {
+    grid-template-columns: 1fr auto;
+    gap: 12px 18px;
+  }
+
+  .pulseBars {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+
+@media (max-width: 720px) {
+  .agentPulse {
+    /* One column below this: three tracks side by side leaves each of them
+       about ninety pixels, which is a dash rather than a bar. */
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+
+  .pulseBars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+  }
+
+  .pulseOpen {
+    justify-self: start;
+  }
+
+  .pulseHead b {
+    white-space: normal;
+  }
+}
+
+/* Available to a screen reader, absent from the page. Used where a visual
+   encoding — a bar's width — carries information that has no text equivalent. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

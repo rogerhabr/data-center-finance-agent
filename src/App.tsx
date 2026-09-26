@@ -20,6 +20,8 @@ import { StageBoundary } from './components/StageBoundary';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
 import { AgentsStage } from './stages/AgentsStage';
+import { AgentPulse } from './components/AgentPulse';
+import { runPanel } from './agents/panel';
 import {
   SensitivityStage,
   defaultSensitivityState,
@@ -225,6 +227,15 @@ export default function App() {
   // How far every entered value sits from the reference for this case. Computed
   // alongside the advice because it answers the neighbouring question: advice
   // says a value is implausible, a gap says how far from the market it is.
+  /**
+   * The panel, run once for the whole app rather than once per stage.
+   *
+   * The strip needs it on every stage and the Expert panel needs it on its own,
+   * and running it twice would do a dozen model re-runs for a second copy of
+   * the same answer.
+   */
+  const panel = useMemo(() => runPanel(inputs, results), [inputs, results]);
+
   const gaps = useMemo(() => {
     const region = inputs.technical.region;
     const marks = applyLive(benchmarksFor(inputs), region, (metric) => {
@@ -430,6 +441,11 @@ export default function App() {
             </span>
           </div>
         ) : null}
+
+        {/* The panel's own state, on every stage. The specialists read the
+            same case wherever the reader happens to be standing, so what they
+            have settled is worth showing there too. */}
+        <AgentPulse report={panel} onOpen={() => setStage('panel')} />
 
         {/* Wrapped so a stage that throws costs a panel rather than the whole
             page. React unmounts the entire tree on a render error, and the

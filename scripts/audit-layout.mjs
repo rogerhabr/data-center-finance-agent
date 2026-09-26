@@ -31,6 +31,11 @@ const AUDIT = `(() => {
     if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
+    // Screen-reader-only content is clipped on purpose: a 1x1 box with
+    // clip-path is how text is kept in the accessibility tree and off the
+    // screen. Nothing readable fits in three pixels, so a box that small is
+    // hidden by intent rather than by accident.
+    if (r.width < 3 || r.height < 3) continue;
 
     // 1. Clipped content: the box hides more than it shows.
     const hiddenX = el.scrollWidth - el.clientWidth;

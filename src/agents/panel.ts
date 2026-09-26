@@ -54,6 +54,9 @@ const OWNER: Record<string, Discipline> = {
   'price-vs-levelised-cost': 'financial',
   'ebitda-margin': 'financial',
   'tenor-vs-horizon': 'financial',
+  // The programme sets the COD; the analyst sets the horizon. When they do not
+  // overlap it is the horizon that is wrong, so it is the analyst's to answer.
+  'build-inside-horizon': 'financial',
   'dsra-funded': 'financial',
   'irr-vs-hurdle': 'financial',
   'discount-vs-wacc': 'financial',

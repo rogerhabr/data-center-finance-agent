@@ -775,9 +775,29 @@ i {
   min-width: 0;
 }
 
+/*
+ * The chip sits on its own line here, rather than trailing the label.
+ *
+ * Clipping it to the column was the wrong answer to the same problem: it kept
+ * the layout honest and made the chip itself unreadable, cutting "$42,000/MW/yr"
+ * down to "$42,00" at any width below about 1300px. A benchmark nobody can read
+ * is worse than no benchmark, so the chip drops below the hint and keeps all of
+ * itself.
+ */
 .assumptionRow > span .benchGap {
+  display: inline-flex;
+  /*
+   * Wraps inside itself rather than growing out of the column.
+   *
+   * Clipping it hid the reference figure; letting it size to content pushed it
+   * over the input beside it. Wrapping keeps every character and keeps the
+   * chip inside its own cell, which is the only option that does both.
+   */
+  flex-wrap: wrap;
   max-width: 100%;
-  overflow: hidden;
+  margin-left: 0;
+  margin-top: 6px;
+  align-self: flex-start;
 }
 
 .assumptionRow span b {
@@ -4418,4 +4438,61 @@ i {
 
 .benchGap.from-live {
   background: rgba(98, 201, 255, 0.1);
+}
+
+/*
+ * Assumption rows stack at phone width.
+ *
+ * As a three-column grid the label column falls to about 145px on a 390px
+ * screen, which is narrower than "Discount rate basis" plus its info marker —
+ * so the label drew straight out through the side of its own cell. A label, its
+ * input and its unit are one thing being edited; below this width they read
+ * better stacked than squeezed.
+ */
+@media (max-width: 600px) {
+  .assumptionRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label label'
+      'input unit';
+    gap: 8px 10px;
+  }
+
+  .assumptionRow > span {
+    grid-area: label;
+  }
+
+  .assumptionRow > input {
+    grid-area: input;
+    width: 100%;
+  }
+
+  .assumptionRow > em {
+    grid-area: unit;
+    align-self: center;
+  }
+}
+
+/*
+ * A control has to be able to show its own value.
+ *
+ * Two of these. A number input in a fixed-width field scrolled its value out of
+ * sight at phone width, and a select carrying "Set the yield on cost" has an
+ * intrinsic minimum wider than the column it was placed in — so it drew through
+ * the side of its own row.
+ */
+@media (max-width: 600px) {
+  .engField input,
+  .engField select,
+  .axisField input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .assumptionRow > select,
+  .assumptionRow select {
+    grid-column: 1 / -1;
+    min-width: 0;
+    width: 100%;
+  }
 }

@@ -2878,6 +2878,13 @@ i {
   to { stroke-dashoffset: -22; }
 }
 
+/* A plate under the label, so the edge does not run through its own caption. */
+.agentEdgePlate {
+  fill: var(--panel);
+  stroke: var(--line-soft);
+  stroke-width: 1;
+}
+
 .agentEdgeLabel { fill: #dce8ed; font-size: 11px; font-weight: 600; }
 .agentEdgeValue { fill: var(--mint); font-size: 11px; }
 
@@ -3689,3 +3696,384 @@ i {
 .criteriaBadge.is-marginal { color: var(--amber); }
 .criteriaBadge.is-pass { color: var(--mint); }
 .criteriaBadge.is-na { color: var(--muted-2); }
+
+/* ==========================================================================
+   Where the disciplines disagree — the contest chart
+   A dumbbell per contested quantity. Emphasis encoding: the incumbent position
+   in the de-emphasis grey, the challenge in the accent. Severity is a chip with
+   a word in it, never colour alone. Each row carries its own scale because the
+   units differ; the money column is the one axis they share.
+   ========================================================================== */
+.contestPanel {
+  margin-bottom: 22px;
+  padding: 20px 22px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--cyan);
+}
+
+.contestPanel.is-empty {
+  border-left-color: var(--line);
+}
+
+.contestPanel > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.contestPanel header span {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.contestPanel h2 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+
+.contestPanel.is-empty h2 {
+  margin-bottom: 8px;
+}
+
+.contestPanel.is-empty p {
+  margin: 0;
+  max-width: 78ch;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* -------------------------------------------------------------- the legend */
+.contestLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.contestLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.contestLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.contestLegend .is-held i {
+  background: var(--muted-2);
+}
+
+.contestLegend .is-challenged i {
+  background: var(--cyan);
+}
+
+.contestLegend em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 9px;
+  color: var(--muted-2);
+}
+
+/* ---------------------------------------------------------------- the rows */
+.contestRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contestRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  grid-template-areas:
+    'head cost'
+    'track cost'
+    'why why';
+  gap: 0 20px;
+  padding: 16px 0 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.contestRow:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+/*
+ * A consequence of the row above it, indented so the cause reads first — on the
+ * head and the track only. Indenting the whole grid would push the money column
+ * out of line with the row above, and a column that does not line up is not a
+ * column.
+ */
+.contestRow.is-derived .contestRowHead,
+.contestRow.is-derived .contestTrack,
+.contestRow.is-derived .contestSoWhat {
+  padding-left: 18px;
+}
+
+.contestRowHead {
+  grid-area: head;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.contestRowHead b {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.contestDerived {
+  display: inline-block;
+  width: 10px;
+  height: 6px;
+  margin-right: 8px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transform: translateY(-2px);
+}
+
+.contestChip {
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.contestChip.is-material {
+  color: var(--coral);
+  background: rgba(239, 106, 104, 0.12);
+  border: 1px solid rgba(239, 106, 104, 0.4);
+}
+
+.contestChip.is-watch {
+  color: var(--amber);
+  background: rgba(232, 168, 76, 0.12);
+  border: 1px solid rgba(232, 168, 76, 0.4);
+}
+
+.contestChip.is-aligned {
+  color: var(--mint);
+  background: rgba(83, 224, 182, 0.12);
+  border: 1px solid rgba(83, 224, 182, 0.4);
+}
+
+/* --------------------------------------------------------------- the track */
+.contestTrack {
+  grid-area: track;
+  position: relative;
+  height: 46px;
+  margin-bottom: 8px;
+}
+
+/* A hairline, solid — a dashed rule reads as a threshold it is not. */
+.contestAxis {
+  position: absolute;
+  top: 9px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+
+/* The distance is the story, so it is the only thing drawn between the marks. */
+.contestGap {
+  position: absolute;
+  top: 8px;
+  height: 3px;
+  background: linear-gradient(90deg, var(--muted-2), var(--cyan));
+  opacity: 0.55;
+}
+
+.contestMark {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* The hit target is the label block, not the 10px dot. */
+  min-width: 56px;
+  cursor: help;
+}
+
+.contestMark::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  /* A surface ring, not a border: it separates the dot from the track where the
+     two marks are close enough to touch. */
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+.contestMark.is-held::before {
+  background: var(--muted-2);
+}
+
+.contestMark.is-challenged::before {
+  background: var(--cyan);
+}
+
+.contestMark em {
+  margin-top: 6px;
+  font-style: normal;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.contestMark.is-held em {
+  color: var(--muted);
+}
+
+.contestMark.is-challenged em {
+  color: var(--text);
+}
+
+.contestMark small {
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------- the shared money axis */
+.contestCost {
+  grid-area: cost;
+  align-self: start;
+  padding-top: 2px;
+  text-align: right;
+}
+
+.contestCost > span {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+}
+
+.contestCostBar {
+  height: 4px;
+  margin-bottom: 7px;
+  background: var(--field);
+}
+
+.contestCostBar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  margin-left: auto;
+  background: var(--cyan);
+  border-radius: 2px 0 0 2px;
+}
+
+.contestCost b {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
+}
+
+/* Said plainly, and in the muted ink, so it is not mistaken for a figure. */
+.contestCost b.is-unpriced {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-2);
+}
+
+.contestCost small {
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--muted-2);
+}
+
+.contestSoWhat {
+  grid-area: why;
+  margin: 4px 0 0;
+  max-width: 96ch;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------ the table twin */
+.contestTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 11px;
+}
+
+.contestTable th,
+.contestTable td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.contestTable thead th {
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.contestTable tbody th {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.contestTable td {
+  color: var(--muted);
+}
+
+.contestTable .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .contestRow {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'head'
+      'track'
+      'cost'
+      'why';
+    gap: 0;
+  }
+
+  .contestCost {
+    margin: 4px 0 8px;
+    text-align: left;
+  }
+
+  .contestCostBar i {
+    margin-left: 0;
+    border-radius: 0 2px 2px 0;
+  }
+
+  .contestLegend em {
+    margin-left: 0;
+  }
+}

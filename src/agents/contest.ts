@@ -1,0 +1,391 @@
+import { buildCapex, runModel } from '../engine/model';
+import { ELECTRICAL_REDUNDANCY } from '../engine/reference';
+import type { ModelInputs, ModelResults } from '../engine/types';
+import { readProgramme } from '../pmo/pmo';
+import { runProcurement } from '../procurement/engine';
+import type { Discipline } from './types';
+
+/**
+ * Where the disciplines disagree.
+ *
+ * The panel's weakness was never the arithmetic — it was that five specialists
+ * each reported their own silo and none of them ever contradicted another. An
+ * electrical engineer would sign off "clear" on switchgear sized at PUE 1.25
+ * while, two cards along, the mechanical engineer said the loops imply 1.50.
+ * Both statements were true. Nobody put them next to each other, which is the
+ * only place the insight lives.
+ *
+ * A contest is one quantity two disciplines both have a defensible number for,
+ * where the numbers differ. It records what the case is currently built on, what
+ * the challenging discipline computes instead, and — this is the part that makes
+ * it an argument rather than an observation — **what the difference costs if the
+ * challenger is right**, in dollars, computed by re-running the model rather
+ * than by a rule of thumb.
+ *
+ * Nothing here invents a disagreement. A contest is only emitted when both sides
+ * genuinely exist: no imported programme means no programme contest, no bill of
+ * quantities means no scope contest. Silence is the honest output when one side
+ * of an argument has not been filled in.
+ */
+
+export type ContestUnit = 'pue' | 'mva' | 'usd' | 'months' | 'pct';
+
+export interface Position {
+  discipline: Discipline;
+  value: number;
+  /** How this discipline arrived at its number. */
+  basis: string;
+}
+
+export type ContestSeverity = 'material' | 'watch' | 'aligned';
+
+export interface Contest {
+  id: string;
+  /** The quantity in dispute. */
+  quantity: string;
+  unit: ContestUnit;
+  /** What the case is currently built on. */
+  held: Position;
+  /** What the challenging discipline computes instead. */
+  challenged: Position;
+  /** Challenged less held, in the quantity's own unit. Signed. */
+  gap: number;
+  /** The gap as a share of the held value. Null when that means nothing. */
+  gapPct: number | null;
+  /**
+   * What the gap costs if the challenger is right, in USD. Null when it cannot
+   * be derived honestly — which is different from zero, and shown differently.
+   */
+  consequenceUsd: number | null;
+  /** Whether the consequence is a one-off (capex, funded cost) or annual. */
+  consequenceBasis: 'one-off' | 'per year' | null;
+  severity: ContestSeverity;
+  /** One line: what it means for the case if the challenger is right. */
+  soWhat: string;
+  /**
+   * The contest this one is a consequence of, when it is one.
+   *
+   * Incoming capacity is not a second argument about the switchgear — it is the
+   * PUE argument restated as the plant somebody has to buy. Ranking it on its
+   * own dollar figure floats the effect above the cause, and a reader who starts
+   * at the effect has to work backwards to find out why. A derived contest is
+   * kept directly behind its parent instead.
+   */
+  derivedFrom?: string;
+}
+
+/** Formats a contested value with its unit, for a label or an axis. */
+export function formatContestValue(value: number, unit: ContestUnit): string {
+  switch (unit) {
+    case 'pue':
+      return value.toFixed(3).replace(/0$/, '');
+    case 'mva':
+      return `${value.toFixed(1)} MVA`;
+    case 'months':
+      return `${value.toFixed(1)} mo`;
+    case 'pct':
+      return `${value.toFixed(1)}%`;
+    case 'usd':
+      return money(value);
+  }
+}
+
+function money(v: number): string {
+  if (!Number.isFinite(v)) return 'n/a';
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '-' : '';
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}bn`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${sign}$${Math.round(abs / 1e3).toLocaleString('en-US')}k`;
+  return `${sign}$${Math.round(abs)}`;
+}
+
+/**
+ * Severity from the size of the gap relative to the thing it is a gap in.
+ *
+ * Thresholds are deliberately blunt and the same for every contest, because a
+ * per-quantity threshold is a judgement smuggled in as a constant. Five per cent
+ * is roughly where a number stops being a rounding difference and starts being a
+ * different answer; fifteen is where it changes a decision.
+ */
+function severityOf(gapPct: number | null, gap: number): ContestSeverity {
+  if (gapPct === null) return Math.abs(gap) > 0 ? 'watch' : 'aligned';
+  const m = Math.abs(gapPct);
+  if (m < 1) return 'aligned';
+  if (m < 15) return 'watch';
+  return 'material';
+}
+
+const pct = (gap: number, held: number): number | null =>
+  Math.abs(held) > 1e-9 ? (gap / held) * 100 : null;
+
+/**
+ * The annual energy bill at a given PUE.
+ *
+ * Re-runs the model rather than scaling the energy line, so the answer carries
+ * whatever the case actually does with energy — the tariff escalation, the
+ * utilisation ramp, the stabilised year — instead of a proportion taken on the
+ * assumption that all of it is linear.
+ */
+function energyCostAtPue(inputs: ModelInputs, pue: number): number | null {
+  if (!(pue > 0)) return null;
+  const run = runModel({
+    ...inputs,
+    technical: { ...inputs.technical, pue, energyBasis: 'entered' },
+  });
+  // The stabilised year, because a year still leasing up understates the bill
+  // and the construction years have no bill at all.
+  const index = Math.max(1, run.stabilisedYear) - 1;
+  const period = run.periods[index] ?? run.periods[run.periods.length - 1];
+  return period ? period.energyCost : null;
+}
+
+/**
+ * Every disagreement this case actually contains, worst first.
+ *
+ * Re-runs the model a handful of times to price the gaps. That is the expense of
+ * answering "so what" with a number instead of an adjective, and it is the whole
+ * reason this module exists.
+ */
+export function runContests(inputs: ModelInputs, results: ModelResults): Contest[] {
+  const out: Contest[] = [];
+  const t = inputs.technical;
+  const a = results.architecture;
+  const itLoadMw = a.deployment.totalItKw / 1000;
+
+  // ------------------------------------------------------------------- PUE
+  //
+  // The flagship disagreement, and the one that propagates furthest: the design
+  // PUE the electrical system is sized against, versus the PUE the mechanical
+  // design's own loop temperatures imply. Every megawatt of difference is
+  // switchgear that was never bought and a power bill nobody budgeted.
+  const enteredPue = t.pue;
+  const loopPue = a.thermal.indicativePue;
+  const usingLoops = t.energyBasis === 'loops';
+  if (enteredPue > 0 && loopPue > 0 && itLoadMw > 0) {
+    // Held is whatever the case is actually built on; challenged is the other
+    // discipline's number. Which is which flips with the energy basis, and
+    // getting that backwards would credit the wrong discipline with the
+    // challenge.
+    const held: Position = usingLoops
+      ? { discipline: 'mechanical', value: loopPue, basis: 'loop temperatures and free-cooling hours' }
+      : { discipline: 'electrical', value: enteredPue, basis: 'the design PUE the plant is sized against' };
+    const challenged: Position = usingLoops
+      ? { discipline: 'electrical', value: enteredPue, basis: 'the design PUE entered on Architecture' }
+      : { discipline: 'mechanical', value: loopPue, basis: 'what the loops actually imply at this site' };
+
+    const gap = challenged.value - held.value;
+    const gapPct = pct(gap, held.value);
+
+    const heldCost = energyCostAtPue(inputs, held.value);
+    const challengedCost = energyCostAtPue(inputs, challenged.value);
+    // A gap that cannot be priced is not a gap that costs nothing. With no
+    // tariff entered both runs come back at zero energy cost, and reporting
+    // their difference as $0 tells the reader this argument is free — which is
+    // the opposite of true, and is exactly the mistake of treating a missing
+    // measurement as a measurement of zero.
+    const priceable =
+      heldCost !== null &&
+      challengedCost !== null &&
+      (Math.abs(heldCost) > 0 || Math.abs(challengedCost) > 0);
+    const consequenceUsd = priceable ? challengedCost! - heldCost! : null;
+    const costText = consequenceUsd === null ? null : money(Math.abs(consequenceUsd));
+
+    out.push({
+      id: 'contest-pue',
+      quantity: 'Design PUE',
+      unit: 'pue',
+      held,
+      challenged,
+      gap,
+      gapPct,
+      consequenceUsd,
+      consequenceBasis: consequenceUsd === null ? null : 'per year',
+      severity: severityOf(gapPct, gap),
+      soWhat:
+        Math.abs(gap) < 0.005
+          ? 'The loops and the design basis agree. Nothing to reconcile.'
+          : gap > 0
+            ? `The loops run ${Math.abs(gap).toFixed(2)} hotter than the design basis. ` +
+              (costText === null
+                ? 'What that costs cannot be priced until a delivered tariff is entered on Assumptions.'
+                : `Every year of operation carries ${costText} of power nobody budgeted, and the electrical plant below was sized on the lower figure.`)
+            : `The loops run ${Math.abs(gap).toFixed(2)} better than the design basis. ` +
+              (costText === null
+                ? 'What that is worth cannot be priced until a delivered tariff is entered on Assumptions.'
+                : `The case is carrying ${costText} a year of energy it will not spend — and paying for electrical plant it does not need.`),
+    });
+
+    // ------------------------------------------------------- incoming capacity
+    //
+    // The same disagreement expressed as the thing somebody has to buy.
+    // Transformer capacity is exactly linear in facility load, which is exactly
+    // linear in PUE, so this is a scaling and not a second model run.
+    if (Math.abs(gap) >= 0.005) {
+      const factor = ELECTRICAL_REDUNDANCY[t.electricalRedundancy].costFactor;
+      const heldMva = a.transformerCapacityMva;
+      const challengedMva = heldMva * (challenged.value / held.value);
+      const mvaGap = challengedMva - heldMva;
+      // Electrical capex moves with installed capacity on the same ratio, so
+      // the cost of the shortfall is the capex line scaled by it.
+      // Same rule: with no electrical cost basis entered there is no capex line
+      // to scale, so the shortfall is unpriced rather than free.
+      const capexGap =
+        heldMva > 0 && results.capex.electrical > 0
+          ? results.capex.electrical * (mvaGap / heldMva)
+          : null;
+      const capexText = capexGap === null ? null : money(Math.abs(capexGap));
+
+      out.push({
+        id: 'contest-incoming-capacity',
+        derivedFrom: 'contest-pue',
+        quantity: 'Incoming capacity',
+        unit: 'mva',
+        held: {
+          discipline: 'electrical',
+          value: heldMva,
+          basis: `sized at PUE ${held.value.toFixed(2)}, ${factor.toFixed(2)}× for ${t.electricalRedundancy}`,
+        },
+        challenged: {
+          discipline: 'mechanical',
+          value: challengedMva,
+          basis: `what PUE ${challenged.value.toFixed(2)} actually draws`,
+        },
+        gap: mvaGap,
+        gapPct: pct(mvaGap, heldMva),
+        consequenceUsd: capexGap,
+        consequenceBasis: capexGap === null ? null : 'one-off',
+        severity: severityOf(pct(mvaGap, heldMva), mvaGap),
+        soWhat:
+          mvaGap > 0
+            ? `The incoming supply is ${Math.abs(mvaGap).toFixed(1)} MVA short of what the cooling design actually draws` +
+              (capexText === null
+                ? ', and the utility application has to be re-made. What the extra plant costs needs a cost basis on Cost basis.'
+                : `. That is ${capexText} of transformer and switchgear missing from the capex, and a utility application that has to be re-made.`)
+            : `The incoming supply is ${Math.abs(mvaGap).toFixed(1)} MVA larger than the cooling design needs` +
+              (capexText === null
+                ? ', so the case is buying plant against a PUE the loops do not support.'
+                : ` — ${capexText} of plant bought against a PUE the loops do not support.`),
+      });
+    }
+  }
+
+  // ------------------------------------------------------------- the programme
+  //
+  // Only when a programme has been imported. The model's own phasing is an
+  // assumption; a P6 or Procore schedule is somebody's commitment, and the gap
+  // between them is priced in funded cost by the PMO module already.
+  const pmo = readProgramme(inputs, results);
+  if (pmo.programme && pmo.againstModelDays !== null && pmo.modelFinish && pmo.programmeFinish) {
+    const heldMonths = 0;
+    const gapMonths = pmo.againstModelDays / 30.44;
+    out.push({
+      id: 'contest-programme',
+      quantity: 'Final COD',
+      unit: 'months',
+      held: {
+        discipline: 'financial',
+        value: heldMonths,
+        basis: `the case assumes ${pmo.modelFinish}`,
+      },
+      challenged: {
+        discipline: 'pmo',
+        value: gapMonths,
+        basis: `the programme forecasts ${pmo.programmeFinish}`,
+      },
+      gap: gapMonths,
+      // A slip against a date is not a percentage of anything meaningful; the
+      // months are the number, and forcing a ratio would invent a denominator.
+      gapPct: null,
+      consequenceUsd: pmo.delayCostUsd,
+      consequenceBasis: pmo.delayCostUsd === null ? null : 'one-off',
+      severity: Math.abs(gapMonths) < 0.5 ? 'aligned' : Math.abs(gapMonths) < 3 ? 'watch' : 'material',
+      soWhat:
+        gapMonths > 0
+          ? `The imported programme lands ${gapMonths.toFixed(1)} months later than the case assumes. ${pmo.delayCostUsd === null ? 'The cost of that has not been priced.' : `${money(pmo.delayCostUsd)} of it is interest capitalised against capacity earning nothing.`}`
+          : `The programme lands ${Math.abs(gapMonths).toFixed(1)} months earlier than the case assumes, so the revenue date in the model is conservative.`,
+    });
+  }
+
+  // ------------------------------------------------------------- the scope cost
+  //
+  // Only when a bill of quantities exists. The cost basis is an allowance per
+  // megawatt; the BOQ is what the packages actually add up to, and procurement
+  // is the discipline that owns the difference.
+  const position = runProcurement(inputs, buildCapex(inputs), inputs.programme);
+  if (!position.empty && position.budget > 0) {
+    const gap = position.forecast - position.budget;
+    out.push({
+      id: 'contest-scope-cost',
+      quantity: 'Delivered scope cost',
+      unit: 'usd',
+      held: {
+        discipline: 'financial',
+        value: position.budget,
+        basis: 'the capex allowances the case is funded on',
+      },
+      challenged: {
+        discipline: 'procurement',
+        value: position.forecast,
+        basis: 'the bill of quantities, at quoted and awarded rates',
+      },
+      gap,
+      gapPct: pct(gap, position.budget),
+      consequenceUsd: gap,
+      consequenceBasis: 'one-off',
+      severity: severityOf(pct(gap, position.budget), gap),
+      soWhat:
+        gap > 0
+          ? `The packages price ${money(gap)} above the allowances the case is funded on. ${position.contingency > 0 ? `Contingency carries ${money(position.contingency)}, so ${gap > position.contingency ? 'it does not cover this' : 'it covers this and no more'}.` : 'No contingency is carried against it.'}`
+          : `The packages price ${money(Math.abs(gap))} below the allowances, so the funded cost has room the case is not claiming.`,
+    });
+  }
+
+  return orderContests(out);
+}
+
+/**
+ * Worst first, by what it costs — an argument about $20M outranks a tidier one
+ * about $200k however large its percentage looks — with each derived contest
+ * pulled in directly behind the one it follows from.
+ */
+export function orderContests(contests: Contest[]): Contest[] {
+  const rank = { material: 0, watch: 1, aligned: 2 } as const;
+  const weight = (c: Contest) => Math.abs(c.consequenceUsd ?? 0);
+
+  // A parent is ranked on the strongest case in its own family, so a cause with
+  // a small direct cost is not buried beneath an unrelated argument when its own
+  // consequence is the expensive one.
+  const familyOf = (c: Contest) => c.derivedFrom ?? c.id;
+  const best = new Map<string, { severity: number; weight: number }>();
+  for (const c of contests) {
+    const key = familyOf(c);
+    const current = best.get(key);
+    const candidate = { severity: rank[c.severity], weight: weight(c) };
+    if (!current || candidate.severity < current.severity || (candidate.severity === current.severity && candidate.weight > current.weight)) {
+      best.set(key, candidate);
+    }
+  }
+
+  const roots = contests
+    .filter((c) => !c.derivedFrom)
+    .sort((x, y) => {
+      const bx = best.get(x.id)!;
+      const by = best.get(y.id)!;
+      if (bx.severity !== by.severity) return bx.severity - by.severity;
+      return by.weight - bx.weight;
+    });
+
+  const out: Contest[] = [];
+  for (const root of roots) {
+    out.push(root);
+    for (const child of contests.filter((c) => c.derivedFrom === root.id)) out.push(child);
+  }
+  // Anything whose parent is not present still has to appear.
+  for (const c of contests) if (!out.includes(c)) out.push(c);
+  return out;
+}
+
+/** Contests that actually move a decision — what the panel leads with. */
+export const liveContests = (contests: Contest[]): Contest[] =>
+  contests.filter((c) => c.severity !== 'aligned');

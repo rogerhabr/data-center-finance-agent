@@ -1,3 +1,4 @@
+import type { Contest } from './contest';
 import type { CheckStatus } from '../engine/types';
 
 /**
@@ -101,6 +102,14 @@ export interface AgentReport {
 export interface PanelReport {
   agents: AgentReport[];
   handoffs: Handoff[];
+  /**
+   * Quantities two disciplines both have a number for, and disagree about.
+   *
+   * The reason the panel is a panel. Five specialists each reporting their own
+   * silo is five reports; the value is in the places where their numbers do not
+   * reconcile, and in what that difference costs.
+   */
+  contests: Contest[];
   /** The weakest of the three, because a case is only as good as its worst leg. */
   verdict: Verdict;
   summary: string;

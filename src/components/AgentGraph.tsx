@@ -81,7 +81,7 @@ function onBoundary(
  * feedback edges between a pair never sit on top of one another, and clipped at
  * both ends so it runs between the boxes rather than under them.
  */
-function edgeGeometry(from: NodeKey, to: NodeKey, feedback: boolean) {
+function edgeGeometry(from: NodeKey, to: NodeKey, feedback: boolean, fan = 0) {
   const a = centre(from);
   const b = centre(to);
   const dx = b.x - a.x;
@@ -94,17 +94,34 @@ function edgeGeometry(from: NodeKey, to: NodeKey, feedback: boolean) {
   // Each end is trimmed along its own approach — the control point, not the far
   // node — so a bowed edge leaves and arrives pointing the way it is curving.
   const start = onBoundary(a.x, a.y, mx, my);
-  const end = onBoundary(b.x, b.y, mx, my);
+  // Arrivals are spread along the normal so several edges landing on one node
+  // from similar directions do not stack their arrowheads on the same pixel,
+  // which made it impossible to tell which head belonged to which edge.
+  const spread = fan * 11;
+  const end = onBoundary(b.x + (-dy / len) * spread, b.y + (dx / len) * spread, mx, my);
   return { start, end, mx, my };
 }
 
-function edgePath(from: NodeKey, to: NodeKey, feedback: boolean): string {
-  const g = edgeGeometry(from, to, feedback);
+/**
+ * How far along a node's edge each arrival is nudged.
+ *
+ * Counted per target so the fan is symmetric: one edge arrives dead centre, two
+ * straddle it, three sit at -1, 0, +1.
+ */
+function fanOf(steps: readonly Handoff[], h: Handoff): number {
+  const siblings = steps.filter((x) => x.to === h.to);
+  if (siblings.length < 2) return 0;
+  const index = siblings.findIndex((x) => x.id === h.id);
+  return index - (siblings.length - 1) / 2;
+}
+
+function edgePath(from: NodeKey, to: NodeKey, feedback: boolean, fan = 0): string {
+  const g = edgeGeometry(from, to, feedback, fan);
   return `M ${g.start.x} ${g.start.y} Q ${g.mx} ${g.my} ${g.end.x} ${g.end.y}`;
 }
 
-function midpoint(from: NodeKey, to: NodeKey, feedback: boolean) {
-  const g = edgeGeometry(from, to, feedback);
+function midpoint(from: NodeKey, to: NodeKey, feedback: boolean, fan = 0) {
+  const g = edgeGeometry(from, to, feedback, fan);
   // Quadratic midpoint, not the control point.
   return { x: (g.start.x + 2 * g.mx + g.end.x) / 4, y: (g.start.y + 2 * g.my + g.end.y) / 4 };
 }
@@ -190,15 +207,31 @@ export function AgentGraph({ report, onClose }: Props) {
             const cls = `agentEdge${h.feedback ? ' is-feedback' : ''}${
               isActive ? ' is-active' : step < 0 || isDone ? ' is-done' : ' is-idle'
             }`;
-            const m = midpoint(h.from, h.to, Boolean(h.feedback));
+            const fan = fanOf(steps, h);
+            const m = midpoint(h.from, h.to, Boolean(h.feedback), fan);
+            // The label needs a plate under it or the edge runs through the text.
+            // SVG cannot measure a string before it is laid out, so the plate is
+            // sized from the longer of the two lines at the ~5.6px per character
+            // this weight and size actually sets at.
+            const plateW = Math.max(h.label.length, h.value.length) * 5.6 + 18;
             return (
               <g key={h.id} className={cls}>
-                <path d={edgePath(h.from, h.to, Boolean(h.feedback))} markerEnd="url(#arw)" />
+                <path d={edgePath(h.from, h.to, Boolean(h.feedback), fan)} markerEnd="url(#arw)" />
                 {isActive ? (
-                  <text x={m.x} y={m.y - 6} textAnchor="middle" className="agentEdgeLabel">
-                    <tspan x={m.x} dy="0">{h.label}</tspan>
-                    <tspan x={m.x} dy="14" className="agentEdgeValue">{h.value}</tspan>
-                  </text>
+                  <>
+                    <rect
+                      className="agentEdgePlate"
+                      x={m.x - plateW / 2}
+                      y={m.y - 20}
+                      width={plateW}
+                      height={34}
+                      rx="4"
+                    />
+                    <text x={m.x} y={m.y - 6} textAnchor="middle" className="agentEdgeLabel">
+                      <tspan x={m.x} dy="0">{h.label}</tspan>
+                      <tspan x={m.x} dy="14" className="agentEdgeValue">{h.value}</tspan>
+                    </text>
+                  </>
                 ) : null}
               </g>
             );

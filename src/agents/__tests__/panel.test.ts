@@ -19,7 +19,7 @@ const build = (mutate: (i: ModelInputs) => void = () => {}) => {
  * the engine tested, and an agent must never be able to present its own opinion
  * in that costume.
  */
-const NATIVE_PREFIXES = ['pe-', 'elec-', 'mech-'];
+const NATIVE_PREFIXES = ['pe-', 'elec-', 'mech-', 'contest-'];
 const isNative = (id: string): boolean => NATIVE_PREFIXES.some((p) => id.startsWith(p));
 
 describe('the panel divides the case between its disciplines', () => {

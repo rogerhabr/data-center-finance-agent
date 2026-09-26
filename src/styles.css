@@ -356,6 +356,16 @@ i {
   -webkit-backdrop-filter: blur(14px);
 }
 
+/*
+ * The rail is the wide thing in this header; the identity block is not allowed
+ * to be squeezed into a four-line column to make room for it.
+ */
+.appHeader > div:first-child {
+  flex: 0 0 auto;
+  min-width: 168px;
+  max-width: 260px;
+}
+
 .appHeader > div {
   display: flex;
   flex-direction: column;
@@ -367,13 +377,77 @@ i {
   color: var(--muted);
 }
 
+/* ==========================================================================
+   The rail — the four movements of a case
+   Nine equal boxes is a menu; this is a method. Colour carries progress, not
+   identity: the stages are an ordered sequence, so they take an ordinal
+   treatment (behind / current / ahead) rather than nine competing hues. Amber
+   is never used here for position, only for a stage with an open question,
+   because amber already means "look at this" everywhere else in the app.
+   ========================================================================== */
 .stageNav {
   display: flex;
-  gap: 6px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  /*
+   * Wraps at every width rather than only at a breakpoint. A rail that is one
+   * chip too wide for the window should take a second line, not push the page
+   * sideways — and which width that happens at depends on the labels, the
+   * flags and the font, none of which a hard-coded breakpoint knows about.
+   */
+  gap: 14px 18px;
+  min-width: 0;
 }
 
-.stageNav button {
-  padding: 12px 15px;
+.railPhase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* The hairline that joins one movement to the next, so the four read as one
+   run rather than four separate menus. */
+.railPhase:not(:last-of-type)::after {
+  content: '';
+  position: absolute;
+  right: -16px;
+  bottom: 21px;
+  width: 10px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--line), #2c4258);
+}
+
+.railPhaseLabel {
+  padding-left: 2px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #445d73;
+  cursor: help;
+  transition: color 0.18s;
+}
+
+.railPhase.is-current .railPhaseLabel {
+  color: var(--mint);
+}
+
+.railStages {
+  display: flex;
+  gap: 4px;
+}
+
+.railStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  height: 42px;
+  /* A wrapping label makes one chip taller than its neighbours and the whole
+     rail stops reading as a line. */
+  white-space: nowrap;
   font-size: 12px;
   color: #7f93a6;
   background: var(--field);
@@ -381,28 +455,88 @@ i {
   transition:
     color 0.15s,
     border-color 0.15s,
-    background 0.15s;
+    background 0.15s,
+    transform 0.15s;
 }
 
-.stageNav button b {
-  margin-right: 7px;
-  color: #536f87;
+.railStage b {
+  font-size: 11px;
+  color: #43607a;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s;
 }
 
-.stageNav button:hover {
+.railStage:hover {
   color: #d7e5eb;
   border-color: var(--cyan);
+  transform: translateY(-1px);
 }
 
-.stageNav button.active {
+.railStage:hover b {
+  color: var(--cyan);
+}
+
+/* Behind: visited ground. Legible, but it is not where you are. */
+.railStage.is-behind {
+  color: #93a8ba;
+  background: #0b1e2e;
+  border-color: #1f3348;
+}
+
+.railStage.is-behind b {
+  color: var(--cyan);
+}
+
+/* Ahead: reachable, deliberately recessive. */
+.railStage.is-ahead {
+  opacity: 0.72;
+}
+
+.railStage.is-current {
   color: #fff;
   background: #10283a;
   border-color: var(--mint);
   box-shadow: inset 0 -2px 0 var(--mint);
 }
 
-.stageNav button.active b {
+.railStage.is-current b {
   color: var(--mint);
+}
+
+/* A stage with something on it worth a second look. Amber, because that is
+   what amber means everywhere else here — never used for position. */
+.railFlag {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--amber);
+}
+
+@media (max-width: 1320px) {
+  .stageNav {
+    flex-wrap: wrap;
+    gap: 12px 18px;
+  }
+
+  .railPhase:not(:last-of-type)::after {
+    display: none;
+  }
+
+  .railStage span {
+    display: none;
+  }
+
+  .railStage {
+    padding: 9px 11px;
+  }
 }
 
 .workspace {
@@ -625,11 +759,25 @@ i {
 
 .assumptionRow {
   display: grid;
-  grid-template-columns: 1fr 95px 70px;
+  grid-template-columns: minmax(0, 1fr) 95px 70px;
   gap: 10px;
   align-items: center;
   padding: 11px 14px;
   border-bottom: 1px solid var(--line-soft);
+}
+
+/*
+ * The label column must be allowed to be narrower than its widest child. The
+ * benchmark chip is nowrap, so without this its full width became the column's
+ * minimum and the whole row pushed the page sideways at narrow viewports.
+ */
+.assumptionRow > span {
+  min-width: 0;
+}
+
+.assumptionRow > span .benchGap {
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .assumptionRow span b {
@@ -1018,7 +1166,17 @@ i {
   border: 1px solid var(--line);
 }
 
-.actionBar > div span {
+/*
+ * Direct children only.
+ *
+ * As a descendant selector this reached inside any component placed in an
+ * action bar and forced every span it contained to `display: block` — which
+ * beat `.infoBubble { display: none }` on specificity and left the info
+ * tooltip on the financing criteria bar permanently open, 320px wide, hanging
+ * past the right edge of the viewport and giving the page a horizontal
+ * scrollbar that nobody was hovering anything to get.
+ */
+.actionBar > div > span {
   display: block;
   font-size: 10px;
   letter-spacing: 0.1em;
@@ -1026,7 +1184,7 @@ i {
   color: #8da1b3;
 }
 
-.actionBar > div b {
+.actionBar > div > b {
   display: block;
   margin-top: 4px;
   font-size: 26px;
@@ -2517,8 +2675,10 @@ i {
   top: calc(100% + 8px);
   left: 50%;
   z-index: 40;
-  /* Anchored to the marker but clamped to the viewport, so a bubble on a field
-     at the right-hand edge of a three-column layout does not open off-screen. */
+  /* Width is clamped here; which side it opens on is decided by InfoHint, which
+     can measure where the marker actually sits. Clamping the width alone still
+     let a bubble near either edge hang past it and give the page a horizontal
+     scrollbar on hover. */
   width: min(320px, calc(100vw - 32px));
   transform: translateX(-50%);
   padding: 12px 14px;
@@ -2532,15 +2692,35 @@ i {
   border: 1px solid rgba(98, 201, 255, 0.35);
   border-radius: 4px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 120ms ease;
+  /*
+   * Out of layout entirely when closed, not merely invisible.
+   *
+   * `visibility: hidden` keeps the box: a 320px bubble anchored past the right
+   * edge of the viewport still extended the document's scroll width, so every
+   * info hint on a narrow window gave the page a horizontal scrollbar with
+   * nobody hovering anything. The fade is kept as an animation on open, which
+   * costs nothing and does not need a layout box to sit in while closed.
+   */
+  display: none;
+}
+
+.infoHint .infoBubble:not(:where(.is-open)) {
+  display: none;
 }
 
 .infoHint:hover .infoBubble,
 .infoHint:focus-within .infoBubble {
-  opacity: 1;
-  visibility: visible;
+  display: block;
+  animation: infoBubbleIn 120ms ease both;
+}
+
+@keyframes infoBubbleIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .infoBubble > b {
@@ -4076,4 +4256,149 @@ i {
   .contestLegend em {
     margin-left: 0;
   }
+}
+
+/* ==========================================================================
+   Benchmark gaps — how far each entered value sits from the reference
+   Always present where a benchmark exists, not only when something is wrong.
+   The chip is quiet on reference and only earns colour as it departs, so a
+   screen of on-reference fields reads as calm rather than as a wall of badges.
+   ========================================================================== */
+.benchGap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 1px 6px 1px 5px;
+  border-radius: 9px;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: help;
+  background: rgba(111, 132, 151, 0.12);
+  border: 1px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.benchGap i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  transform: translateY(-1px);
+}
+
+.benchGap em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.benchGap small {
+  font-size: 8px;
+  color: var(--muted-2);
+}
+
+/* On the reference, or inside a published band: the quiet states. */
+.benchGap.is-at i,
+.benchGap.is-inside i {
+  background: var(--mint);
+}
+
+.benchGap.is-at em,
+.benchGap.is-inside em {
+  color: var(--mint);
+}
+
+/*
+ * Above and below are not good and bad. A tariff below the reference helps a
+ * case and a price below it hurts one, and the chip does not know which field
+ * it is on — so both directions wear the same neutral amber, and the arrow
+ * carries the direction instead of a colour implying a verdict.
+ */
+.benchGap.is-above,
+.benchGap.is-below {
+  background: rgba(232, 168, 76, 0.1);
+  border-color: rgba(232, 168, 76, 0.28);
+}
+
+.benchGap.is-above i,
+.benchGap.is-below i {
+  background: var(--amber);
+}
+
+.benchGap.is-above em,
+.benchGap.is-below em {
+  color: var(--amber);
+}
+
+.engField:hover .benchGap,
+.assumptionRow:hover .benchGap {
+  background: rgba(98, 201, 255, 0.12);
+}
+
+/* The field itself picks up the faintest possible hint of its standing, so a
+   form can be scanned for departures without reading a single chip. */
+.engField.gap-above,
+.engField.gap-below {
+  border-left: 2px solid rgba(232, 168, 76, 0.35);
+  padding-left: 10px;
+}
+
+.engField.gap-at,
+.engField.gap-inside {
+  border-left: 2px solid rgba(83, 224, 182, 0.22);
+  padding-left: 10px;
+}
+
+.assumptionRow.gap-above > span,
+.assumptionRow.gap-below > span {
+  box-shadow: inset 2px 0 0 rgba(232, 168, 76, 0.35);
+  padding-left: 10px;
+}
+
+.assumptionRow.gap-at > span,
+.assumptionRow.gap-inside > span {
+  box-shadow: inset 2px 0 0 rgba(83, 224, 182, 0.22);
+  padding-left: 10px;
+}
+
+@media (max-width: 720px) {
+  /*
+   * The chip drops under its label rather than extending the row. Keeping it
+   * inline at phone width pushed the widest fields past the viewport and gave
+   * the whole page a horizontal scroll for the sake of a badge.
+   */
+  .engField > span,
+  .assumptionRow > span {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+
+  .benchGap {
+    margin-left: 0;
+    margin-top: 5px;
+    flex-basis: 100%;
+    width: fit-content;
+  }
+
+  .benchGap small {
+    display: none;
+  }
+}
+
+/* Which way an info bubble opens, decided by InfoHint from the marker's own
+   position. Centre is the default and the common case. */
+.infoHint.is-left .infoBubble {
+  left: 0;
+  transform: none;
+}
+
+.infoHint.is-right .infoBubble {
+  left: auto;
+  right: 0;
+  transform: none;
 }

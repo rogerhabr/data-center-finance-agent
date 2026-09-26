@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultInputs } from '../engine/defaults';
 import {
+  PHASES,
+  STAGES,
   deleteModel,
   findSavedModel,
   inputCount,
@@ -181,5 +183,44 @@ describe('input count', () => {
     expect(inputCount(withPackages)).toBe(inputCount(defaultInputs()));
     expect(procurement.packages).toEqual([]);
     expect(programme).toBeNull();
+  });
+});
+
+describe('the stages group into the four movements of a case', () => {
+  it('gives every stage exactly one phase', () => {
+    for (const s of STAGES) {
+      expect(PHASES.map((p) => p.key), s.key).toContain(s.phase);
+    }
+  });
+
+  /**
+   * The rail draws one group per phase in order. If a phase's stages were
+   * interleaved with another's the groups would still render, but the numbers
+   * inside them would jump — 01, 02, 05 under one heading.
+   */
+  it('keeps each phase contiguous, so the numbering never jumps', () => {
+    const order = STAGES.map((s) => s.phase);
+    const seen: string[] = [];
+    for (const phase of order) {
+      if (seen[seen.length - 1] !== phase) {
+        expect(seen, `${phase} appears in two separate runs`).not.toContain(phase);
+        seen.push(phase);
+      }
+    }
+    // And every declared phase is actually used.
+    expect(seen.sort()).toEqual(PHASES.map((p) => p.key).sort());
+  });
+
+  it('numbers the stages in the order they are declared', () => {
+    STAGES.forEach((s, i) => {
+      expect(s.index).toBe(String(i + 1).padStart(2, '0'));
+    });
+  });
+
+  it('gives every phase a label and a blurb the rail can show', () => {
+    for (const p of PHASES) {
+      expect(p.label.trim().length, p.key).toBeGreaterThan(2);
+      expect(p.blurb.trim().length, p.key).toBeGreaterThan(20);
+    }
   });
 });

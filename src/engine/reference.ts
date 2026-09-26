@@ -6,6 +6,16 @@ import type {
   RegionKey,
 } from './types';
 
+/**
+ * When the tables in this file were last re-sourced.
+ *
+ * Carried as a constant because the benchmark gaps shown against every entered
+ * value quote it: a figure six months stale should be visibly six months stale
+ * rather than quietly authoritative. The benchmark-researcher agent updates this
+ * alongside the values it changes.
+ */
+export const REFERENCE_CHECKED_ON = '2026-08-04';
+
 export interface RegionProfile {
   key: RegionKey;
   /** City. Shown in the picker. */

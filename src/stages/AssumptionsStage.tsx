@@ -9,6 +9,7 @@ import type {
 } from '../engine/types';
 import { ratio, usd } from '../format';
 import { adviceFor, type Advice } from '../engine/advice';
+import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import type { Patch } from './types';
 
@@ -17,11 +18,13 @@ interface Props {
   results: ModelResults;
   patch: Patch;
   advice: Advice[];
+  /** How far each entered value sits from the reference for this case. */
+  gaps: BenchmarkGap[];
   /** Who last changed a field, on a shared model. */
   editOn: (section: string, key: string) => FieldEdit | undefined;
 }
 
-export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Props) {
+export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn }: Props) {
   const { commercial: k, energy: e, opex: o, finance: f } = inputs;
   const stabilised = results.periods[results.stabilisedYear - 1];
   // `results` is built from the resolved inputs, so in yield mode this is the
@@ -94,6 +97,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
                 step={1}
                 advice={adviceFor(advice, 'commercial', 'priceUsdPerKwMonth')}
                 edit={editOn('commercial', 'priceUsdPerKwMonth')}
+                gap={gapFor(gaps, 'commercial', 'priceUsdPerKwMonth')}
                 onChange={(value) => patch('commercial', 'priceUsdPerKwMonth', value)}
               />
               {/* The mirror of the yield mode's implied price. Setting a rate
@@ -321,6 +325,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             step={0.005}
             advice={adviceFor(advice, 'energy', 'tariffUsdPerKwh')}
             edit={editOn('energy', 'tariffUsdPerKwh')}
+            gap={gapFor(gaps, 'energy', 'tariffUsdPerKwh')}
             onChange={(value) => patch('energy', 'tariffUsdPerKwh', value)}
           />
           <AssumptionRow
@@ -338,6 +343,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             unit="kg/kWh"
             step={0.01}
             edit={editOn('energy', 'gridIntensityKgPerKwh')}
+            gap={gapFor(gaps, 'energy', 'gridIntensityKgPerKwh')}
             onChange={(value) => patch('energy', 'gridIntensityKgPerKwh', value)}
           />
           <AssumptionRow
@@ -356,6 +362,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             unit="USD"
             step={1000}
             edit={editOn('energy', 'waterUsdPerMwYear')}
+            gap={gapFor(gaps, 'energy', 'waterUsdPerMwYear')}
             onChange={(value) => patch('energy', 'waterUsdPerMwYear', value)}
           />
           <AssumptionRow
@@ -630,6 +637,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, editOn }: Pr
             unit="%"
             step={0.5}
             edit={editOn('finance', 'taxRatePct')}
+            gap={gapFor(gaps, 'finance', 'taxRatePct')}
             onChange={(value) => patch('finance', 'taxRatePct', value)}
           />
           <AssumptionRow

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { readNumberInput } from './numberInput';
 import type { Advice } from '../engine/advice';
+import { formatBenchmark, type BenchmarkGap } from '../engine/benchmark';
 import { initials, since, type FieldEdit } from '../collab';
 
 /**
@@ -54,8 +55,38 @@ export function AdviceBubble({ advice, onApply }: { advice: Advice; onApply: () 
  * the lexicon for belongs here instead.
  */
 export function InfoHint({ label, children }: { label: string; children: ReactNode }) {
+  const host = useRef<HTMLSpanElement>(null);
+  const [align, setAlign] = useState<'centre' | 'left' | 'right'>('centre');
+
+  /**
+   * Which way the bubble opens.
+   *
+   * The stylesheet clamps the bubble's *width* to the viewport but not its
+   * *position*: anchored at `left: 50%` and pulled back by half its own width, a
+   * bubble on a field near either edge still hangs past it, and an absolutely
+   * positioned child past the edge extends the document's scroll width — so
+   * hovering a hint on the right-hand column gave the whole page a horizontal
+   * scrollbar. Which side has room is a question about layout, and layout is not
+   * knowable in CSS, so it is measured here on open.
+   */
+  const place = () => {
+    const el = host.current;
+    if (!el) return;
+    const centre = el.getBoundingClientRect().left + el.offsetWidth / 2;
+    const half = Math.min(320, window.innerWidth - 32) / 2;
+    const margin = 16;
+    if (centre + half > window.innerWidth - margin) setAlign('right');
+    else if (centre - half < margin) setAlign('left');
+    else setAlign('centre');
+  };
+
   return (
-    <span className="infoHint">
+    <span
+      className={`infoHint is-${align}`}
+      ref={host}
+      onPointerEnter={place}
+      onFocusCapture={place}
+    >
       <button type="button" aria-label={`What is ${label}?`} tabIndex={0}>
         ?
       </button>
@@ -73,6 +104,59 @@ function formatRecommended(value: number): string {
   return String(value);
 }
 
+/**
+ * How far this value sits from the reference, shown on the field itself.
+ *
+ * Always present when a benchmark exists, not only when something is wrong. A
+ * value on the reference says so; a value off it says by how much and against
+ * what. The source and the date it was last checked are on the chip's title,
+ * because a benchmark nobody can date is a benchmark nobody can argue with —
+ * and these are versioned tables carried in the repository, not a live feed.
+ */
+export function BenchmarkChip({ gap }: { gap: BenchmarkGap }) {
+  const b = gap.benchmark;
+  const reference = formatBenchmark(b.value, b.unit);
+  const band = b.band
+    ? `${formatBenchmark(b.band[0], b.unit)}–${formatBenchmark(b.band[1], b.unit)}`
+    : null;
+
+  const headline =
+    gap.standing === 'at'
+      ? 'on reference'
+      : gap.standing === 'inside'
+        ? 'in band'
+        : gap.deltaPct === null
+          ? gap.standing
+          : `${gap.deltaPct > 0 ? '+' : '\u2212'}${Math.abs(gap.deltaPct).toFixed(Math.abs(gap.deltaPct) >= 10 ? 0 : 1)}%`;
+
+  // A live figure and a bundled one age completely differently, so the chip says
+  // which it is rather than presenting both as "the reference".
+  const provenance =
+    b.provenance === 'live'
+      ? `Live from ${b.source}, data as at ${b.checkedOn}.`
+      : `${b.source}, reference table checked ${b.checkedOn}.`;
+  const superseded = b.supersededBy
+    ? ` A wider ${b.supersededBy.source} figure of ${formatBenchmark(b.supersededBy.value, b.unit)} (${b.supersededBy.asOf}) is not used here: ${b.supersededBy.why}`
+    : '';
+
+  return (
+    <span
+      className={`benchGap is-${gap.standing} from-${b.provenance}`}
+      title={`${b.label}: ${reference}${band ? ` (band ${band})` : ''} — ${provenance} ${gap.note}${superseded}`}
+    >
+      <i aria-hidden="true" />
+      {b.provenance === 'live' ? <b className="benchLive">LIVE</b> : null}
+      <em>{headline}</em>
+      {/* "+25% 0.92" reads as two unrelated numbers; the reference needs saying
+          it is the thing being departed from. */}
+      <small>
+        {gap.standing === 'at' || gap.standing === 'inside' ? '' : 'vs '}
+        {band ?? reference}
+      </small>
+    </span>
+  );
+}
+
 interface NumberFieldProps {
   label: string;
   value: number;
@@ -82,6 +166,8 @@ interface NumberFieldProps {
   max?: number;
   note?: ReactNode;
   advice?: Advice;
+  /** How far the entered value sits from the reference for this case. */
+  gap?: BenchmarkGap;
   /** Who last changed this input, on a shared model. */
   edit?: FieldEdit;
   onApplyAdvice?: (value: number) => void;
@@ -97,15 +183,25 @@ export function NumberField({
   max,
   note,
   advice,
+  gap,
   edit,
   onApplyAdvice,
   onChange,
 }: NumberFieldProps) {
   return (
-    <label className={advice ? `engField has-advice is-${advice.level}` : 'engField'}>
+    <label
+      className={[
+        'engField',
+        advice ? `has-advice is-${advice.level}` : '',
+        gap ? `has-gap gap-${gap.standing}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <span>
         {label}
         {edit ? <EditMarker edit={edit} /> : null}
+        {gap ? <BenchmarkChip gap={gap} /> : null}
       </span>
       <div>
         <input
@@ -228,6 +324,8 @@ interface AssumptionRowProps {
   unit: string;
   step?: number;
   advice?: Advice;
+  /** How far the entered value sits from the reference for this case. */
+  gap?: BenchmarkGap;
   edit?: FieldEdit;
   /** An explainer for a field whose name does not give it away. */
   info?: ReactNode;
@@ -241,12 +339,21 @@ export function AssumptionRow({
   unit,
   step = 0.1,
   advice,
+  gap,
   edit,
   info,
   onChange,
 }: AssumptionRowProps) {
   return (
-    <div className={advice ? `assumptionRow has-advice is-${advice.level}` : 'assumptionRow'}>
+    <div
+      className={[
+        'assumptionRow',
+        advice ? `has-advice is-${advice.level}` : '',
+        gap ? `has-gap gap-${gap.standing}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <span>
         <b>
           {label}
@@ -254,6 +361,7 @@ export function AssumptionRow({
           {edit ? <EditMarker edit={edit} /> : null}
         </b>
         <small>{hint}</small>
+        {gap ? <BenchmarkChip gap={gap} /> : null}
       </span>
       <input
         type="number"

@@ -1,5 +1,6 @@
 import { runChecks } from '../engine/checks';
 import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity';
+import { withDerivedInputs } from '../engine/defaults';
 import { runModel } from '../engine/model';
 import {
   ELECTRICAL_REDUNDANCY,
@@ -12,6 +13,7 @@ import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
 import { buildCapex } from '../engine/model';
 import { readProgramme } from '../pmo/pmo';
 import { runProcurement } from '../procurement/engine';
+import { formatContestValue, runContests, type Contest } from './contest';
 import { procurementFindings, procurementSummary, procurementVerdict } from '../procurement/agent';
 import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
 
@@ -52,6 +54,9 @@ const OWNER: Record<string, Discipline> = {
   'price-vs-levelised-cost': 'financial',
   'ebitda-margin': 'financial',
   'tenor-vs-horizon': 'financial',
+  // The programme sets the COD; the analyst sets the horizon. When they do not
+  // overlap it is the horizon that is wrong, so it is the analyst's to answer.
+  'build-inside-horizon': 'financial',
   'dsra-funded': 'financial',
   'irr-vs-hurdle': 'financial',
   'discount-vs-wacc': 'financial',
@@ -105,12 +110,25 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const checks = runChecks(inputs, results);
   const pending = isPending(inputs, results);
   const a = results.architecture;
-  const t = inputs.technical;
+  // The derived inputs, not the raw ones.
+  //
+  // runModel normalises at its own entry -- phases and month counts are rounded
+  // to whole things, because half a phase and 18.5 months are not buildable --
+  // so every number in `results` came from the rounded values. Reading
+  // `inputs.technical` here meant the agent printed what was typed while the
+  // model used something else: a case entered as 18.5 months reported
+  // "2 x 18.5 months" over an engine that had built it in 18.
+  const t = withDerivedInputs(inputs).technical;
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const capex = results.capex;
   const pe = runPrivateEquity(inputs, results);
+  // Where the disciplines disagree. Computed once and handed to both sides of
+  // each argument, so a discipline whose number is being challenged cannot go on
+  // reporting "clear" as though nothing had been said.
+  const contests = pending ? [] : runContests(inputs, results);
+  const contested = (d: Discipline): AgentFinding[] => contestFindings(contests, d);
 
   const owned = (d: Discipline): CheckResult[] =>
     checks.filter((c) => OWNER[c.id] === d);
@@ -185,13 +203,17 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
 
   // What a point of PUE is worth, priced by re-running the model. This is the
   // number that turns a loop temperature into a commercial argument.
-  const pueCost = pending ? 0 : annualCostOfPuePoint(inputs);
+  const pueCost = pending ? null : annualCostOfPuePoint(inputs);
   const pueValue: Handoff = {
     id: 'financial-to-mechanical',
     from: 'financial',
     to: 'mechanical',
     label: 'What a point of PUE is worth',
-    value: pending ? 'not yet' : `${money(pueCost)}/yr per 0.01 PUE`,
+    value: pending
+      ? 'not yet'
+      : pueCost === null
+        ? 'needs a delivered tariff to price'
+        : `${money(pueCost)}/yr per 0.01 PUE`,
     why: 'Raising the facility water loop costs nothing and buys this every year. It is the cheapest lever on the sheet.',
     feedback: true,
   };
@@ -214,7 +236,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     label: 'The case',
     value: pending
       ? 'not yet'
-      : `${money(capex.total)} funded · ${results.equityIrrWithTvPct === null ? 'n/a' : `${results.equityIrrWithTvPct.toFixed(1)}%`} levered IRR · ${
+      : `${money(capex.total)} funded · ${results.equityIrrWithTvPct === null ? 'no' : `${results.equityIrrWithTvPct.toFixed(1)}%`} levered IRR · ${
           results.minDscr === null ? 'no debt' : `${results.minDscr.toFixed(2)}× min DSCR`
         }`,
     why: 'What the disciplines together produce.',
@@ -287,14 +309,31 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     feedback: true,
   };
 
+  // One quantity in both states.
+  //
+  // This edge used to report money when no BOQ was loaded and a bare count of
+  // late packages once one was, under the same label — two different
+  // measurements the PMO agent had no way to tell apart. Worse, the count is
+  // zero for any programme whose first COD is more than a lead time away, so on
+  // a real case it read "0 past order-by" no matter what the lead times were,
+  // including when every package in the book was on a 120-week lead.
+  //
+  // It now always answers the same question: how much money is sitting behind
+  // how long a lead, and how much of it is already late.
+  const unordered = position.packages.filter((x) => !x.ordered);
+  const atRiskUsd = unordered.reduce((sum, x) => sum + x.budget, 0);
+  const longestLeadWeeks = unordered.reduce((w, x) => Math.max(w, x.leadTimeWeeks), 0);
+  const lateCount = unordered.filter((x) => (x.daysToOrderBy ?? 1) < 0).length;
   const leadTimeToProgramme: Handoff = {
     id: 'procurement-to-pmo',
     from: 'procurement',
     to: 'pmo',
     label: 'Packages the programme cannot wait for',
     value: position.empty
-      ? `${money(capex.electrical + capex.mechanical)} behind 40-60 week leads`
-      : `${position.packages.filter((x) => !x.ordered && (x.daysToOrderBy ?? 1) < 0).length} past order-by`,
+      ? `${money(capex.electrical + capex.mechanical)} behind 40-60 week leads (indicative)`
+      : unordered.length === 0
+        ? 'every package ordered'
+        : `${money(atRiskUsd)} behind ${longestLeadWeeks}-week leads · ${lateCount} past order-by`,
     why: 'A long-lead item ordered late does not delay procurement; it delays the building. This is the one that comes back at the programme.',
     feedback: true,
   };
@@ -336,10 +375,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Incoming capacity', value: `${a.transformerCapacityMva.toFixed(1)} MVA`, note: '0.95 pf' },
       { label: 'Tier supported', value: TIER_LABELS[supportedTier], note: `${electrical.label.split(' — ')[0]} electrical` },
     ],
-    findings: [...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)],
+    findings: [...contested('electrical'), ...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)],
     consumes: inboundTo('electrical'),
     produces: outboundFrom('electrical'),
-    verdict: verdictOf([...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)], pending),
+    verdict: verdictOf([...contested('electrical'), ...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)], pending),
     summary: pending
       ? 'Waiting on an IT load and a design PUE.'
       : `${electrical.label.split(' — ')[0]} installs ${electrical.factor.toFixed(2)}× critical plant and supports ` +
@@ -371,10 +410,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${(a.thermal.overheadSaved * 100).toFixed(0)}% of facility overhead`,
       },
     ],
-    findings: [...owned('mechanical'), ...mechanicalFindings(a, t)],
+    findings: [...contested('mechanical'), ...owned('mechanical'), ...mechanicalFindings(a, t)],
     consumes: inboundTo('mechanical'),
     produces: outboundFrom('mechanical'),
-    verdict: verdictOf([...owned('mechanical'), ...mechanicalFindings(a, t)], pending),
+    verdict: verdictOf([...contested('mechanical'), ...owned('mechanical'), ...mechanicalFindings(a, t)], pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
       : `${num(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
@@ -395,20 +434,25 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         label: 'Gross IRR / MOIC',
         value:
           pe.grossIrrPct === null
-            ? 'n/a'
-            : `${pe.grossIrrPct.toFixed(1)}% · ${pe.grossMoic?.toFixed(2) ?? 'n/a'}×`,
-        note: `${pe.holdYears}-year hold`,
+            ? 'needs an exit'
+            : `${pe.grossIrrPct.toFixed(1)}% · ${pe.grossMoic?.toFixed(2) ?? '—'}×`,
+        note:
+          pe.grossIrrPct === null
+            ? 'set an exit year and basis on Assumptions'
+            : `${pe.holdYears}-year hold`,
       },
       {
         label: 'Net to LP',
         value:
           pe.netIrrPct === null
-            ? 'n/a'
-            : `${pe.netIrrPct.toFixed(1)}% · ${pe.netMoic?.toFixed(2) ?? 'n/a'}×`,
+            ? 'needs an exit'
+            : `${pe.netIrrPct.toFixed(1)}% · ${pe.netMoic?.toFixed(2) ?? '—'}×`,
         note:
-          pe.carriedInterestPct > 0
-            ? `after ${pe.preferredReturnPct}% pref, ${pe.carriedInterestPct}% carry`
-            : 'no promote set',
+          pe.netIrrPct === null
+            ? 'gross of promote until there is a return to split'
+            : pe.carriedInterestPct > 0
+              ? `after ${pe.preferredReturnPct}% pref, ${pe.carriedInterestPct}% carry`
+              : 'no promote set — this is the gross figure',
       },
       {
         label: 'Peak capital at risk',
@@ -419,36 +463,39 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         label: 'Development spread',
         value:
           pe.developmentSpreadBps === null
-            ? 'n/a'
+            ? 'needs an exit cap rate'
             : `${Math.round(pe.developmentSpreadBps)} bps`,
         note:
           pe.exitCapRatePct === null
-            ? 'no exit set'
+            ? `${results.yieldOnCostPct.toFixed(1)}% on cost, with nothing to compare it to`
             : `${results.yieldOnCostPct.toFixed(1)}% on cost vs ${pe.exitCapRatePct.toFixed(1)}% exit`,
       },
       {
         label: 'Rate fall to covenant',
         value:
           pe.priceFallToCovenantPct === null
-            ? 'no covenant risk'
+            ? 'no debt to breach'
             : pe.priceFallToCovenantPct <= 0
               ? 'already breached'
               : `-${pe.priceFallToCovenantPct.toFixed(0)}%`,
-        note: `equity gone at -${pe.priceFallToZeroEquityPct?.toFixed(0) ?? '—'}%`,
+        note:
+          pe.priceFallToZeroEquityPct === null || !(pe.priceFallToZeroEquityPct > 0)
+            ? 'the rate this case can lose has not been solved'
+            : `equity gone at -${pe.priceFallToZeroEquityPct.toFixed(0)}%`,
       },
       {
         label: 'Cash-on-cash',
-        value: pe.cashOnCashPct === null ? 'n/a' : `${pe.cashOnCashPct.toFixed(1)}%`,
+        value: pe.cashOnCashPct === null ? 'no distribution' : `${pe.cashOnCashPct.toFixed(1)}%`,
         note:
           pe.firstDistributionYear === null
-            ? 'no distribution in the hold'
+            ? 'nothing reaches the equity inside the hold'
             : `first in year ${pe.firstDistributionYear}`,
       },
     ],
-    findings: [...owned('financial'), ...peFindings(pe, results)],
+    findings: [...contested('financial'), ...owned('financial'), ...peFindings(pe, results)],
     consumes: inboundTo('financial'),
     produces: outboundFrom('financial'),
-    verdict: verdictOf([...owned('financial'), ...peFindings(pe, results)], pending),
+    verdict: verdictOf([...contested('financial'), ...owned('financial'), ...peFindings(pe, results)], pending),
     summary: pending
       ? 'Waiting on a cost basis and a load to price.'
       : `${money(pe.equityInvested)} of equity at risk returns ${pe.grossMoic?.toFixed(2) ?? 'n/a'}× gross, ` +
@@ -523,10 +570,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             note: 'every long-lead order is sized to this',
           },
         ],
-    findings: pmoReading.findings,
+    findings: [...contested('pmo'), ...pmoReading.findings],
     consumes: inboundTo('pmo'),
     produces: outboundFrom('pmo'),
-    verdict: pmoReading.verdict,
+    verdict: weakest([verdictOf(contested('pmo'), pending), pmoReading.verdict]),
     summary: pmoReading.summary,
   };
 
@@ -538,8 +585,22 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       'Runs the BOQ from design freeze to delivered on site, and holds every package ' +
       'against both its budget and the date it has to be ordered by.',
     headline: [
-      { label: 'Forecast', value: position.empty ? 'no BOQ' : money(position.forecast), note: position.empty ? undefined : `budget ${money(position.budget)}` },
-      { label: 'Committed', value: position.empty ? 'n/a' : money(position.committed), note: `${position.committedPct.toFixed(0)}% of packages` },
+      {
+        label: 'Forecast',
+        value: position.empty ? 'no BOQ loaded' : money(position.forecast),
+        note: position.empty
+          ? 'seed one on Delivery and every package gets a rate'
+          : `budget ${money(position.budget)}`,
+      },
+      {
+        label: 'Committed',
+        value: position.empty ? 'nothing to commit yet' : money(position.committed),
+        // With no BOQ there are no packages, so "0% of packages" is a share of
+        // nothing dressed up as a position.
+        note: position.empty
+          ? 'no packages to award'
+          : `${position.committedPct.toFixed(0)}% of packages`,
+      },
       {
         label: 'Contingency used',
         value: position.contingency > 0 ? `${position.contingencyUsedPct.toFixed(0)}%` : 'none carried',
@@ -551,10 +612,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${position.alerts.filter((a) => a.level === 'critical').length} critical`,
       },
     ],
-    findings: procurementFindings(position),
+    findings: [...contested('procurement'), ...procurementFindings(position)],
     consumes: inboundTo('procurement'),
     produces: outboundFrom('procurement'),
-    verdict: procurementVerdict(position, pending),
+    verdict: weakest([verdictOf(contested('procurement'), pending), procurementVerdict(position, pending)]),
     summary: procurementSummary(position),
   };
 
@@ -563,19 +624,81 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const blocked = agents.filter((x) => x.verdict === 'blocked').map((x) => x.name);
   const conditional = agents.filter((x) => x.verdict === 'conditional').map((x) => x.name);
 
+  // A live disagreement is the most useful thing the panel can say, so it leads
+  // the summary when there is one. "Three specialists would sign with
+  // conditions" tells a board nothing; "the loops imply 1.41 against the 1.25
+  // the switchgear was sized on, and that is $2.1M a year" tells them what to
+  // ask about.
+  const live = contests.filter((c) => c.severity !== 'aligned');
+  const lead = live[0];
+
   return {
     agents,
     handoffs,
+    contests,
     verdict,
     summary:
       verdict === 'pending'
         ? 'Enter a load, a PUE and a cost basis, and every specialist reports.'
-        : verdict === 'blocked'
-          ? `${blocked.join(' and ')} cannot sign this off as configured.`
-          : verdict === 'conditional'
-            ? `${conditional.join(' and ')} would sign with conditions.`
-            : 'Every discipline clears the case as configured.',
+        : lead
+          ? `${DISCIPLINE_NAME[lead.challenged.discipline]} and ${DISCIPLINE_NAME[lead.held.discipline]} do not agree on ${lead.quantity}: ` +
+            `${formatContestValue(lead.challenged.value, lead.unit)} against ${formatContestValue(lead.held.value, lead.unit)}` +
+            (lead.consequenceUsd === null
+              ? '.'
+              : `, worth ${money(Math.abs(lead.consequenceUsd))}${lead.consequenceBasis === 'per year' ? ' a year' : ''}.`) +
+            (live.length > 1 ? ` ${live.length - 1} further ${live.length === 2 ? 'disagreement' : 'disagreements'} below.` : '')
+          : verdict === 'blocked'
+            ? `${blocked.join(' and ')} cannot sign this off as configured.`
+            : verdict === 'conditional'
+              ? `${conditional.join(' and ')} would sign with conditions.`
+              : 'Every discipline clears the case as configured, and no two of them disagree about a number.',
   };
+}
+
+/** How a discipline is named when another one is arguing with it. */
+const DISCIPLINE_NAME: Record<Discipline, string> = {
+  electrical: 'Electrical',
+  mechanical: 'Mechanical',
+  financial: 'Private equity',
+  pmo: 'Delivery',
+  procurement: 'Procurement',
+};
+
+/**
+ * A contest, as a finding on each of the two cards it concerns.
+ *
+ * Both sides get it, and both sides get the same number — the point is that the
+ * reader can start from either card and find the argument. The status is what
+ * makes it bite: a material disagreement fails the discipline holding the
+ * contested number, because a case built on a figure another discipline has
+ * computed differently is not one anybody should sign.
+ */
+function contestFindings(contests: Contest[], discipline: Discipline): AgentFinding[] {
+  const out: AgentFinding[] = [];
+  for (const c of contests) {
+    if (c.severity === 'aligned') continue;
+    const isHolder = c.held.discipline === discipline;
+    const isChallenger = c.challenged.discipline === discipline;
+    if (!isHolder && !isChallenger) continue;
+
+    const other = isHolder ? c.challenged : c.held;
+    out.push({
+      id: `${c.id}-${discipline}`,
+      label: isHolder
+        ? `${c.quantity} — challenged by ${DISCIPLINE_NAME[other.discipline]}`
+        : `${c.quantity} — this discipline disputes ${DISCIPLINE_NAME[other.discipline]}`,
+      // The holder is the one who has to answer for it, so the holder fails and
+      // the challenger is told to press. Failing both would stop the case twice
+      // for one argument.
+      status: c.severity === 'material' ? (isHolder ? 'fail' : 'warn') : 'warn',
+      value: `${formatContestValue(c.challenged.value, c.unit)} vs ${formatContestValue(c.held.value, c.unit)}`,
+      detail:
+        `${DISCIPLINE_NAME[c.held.discipline]} holds ${formatContestValue(c.held.value, c.unit)} on ${c.held.basis}; ` +
+        `${DISCIPLINE_NAME[c.challenged.discipline]} computes ${formatContestValue(c.challenged.value, c.unit)} from ${c.challenged.basis}. ` +
+        c.soWhat,
+    });
+  }
+  return out;
 }
 
 /**
@@ -585,16 +708,28 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
  * the number that lets the analyst answer a loop temperature with a figure
  * rather than an opinion.
  */
-function annualCostOfPuePoint(inputs: ModelInputs): number {
-  const base = runModel(inputs);
+function annualCostOfPuePoint(inputs: ModelInputs): number | null {
+  // Both runs on the entered basis, so the step really is 0.01 of PUE. Leaving
+  // the base run on whatever basis the case uses compared a loop-derived PUE
+  // against an entered one plus a hundredth, which is not a step of 0.01 and on
+  // a 'loops' case was not a step at all.
+  const from = inputs.technical.pue;
+  const base = runModel({
+    ...inputs,
+    technical: { ...inputs.technical, pue: from, energyBasis: 'entered' },
+  });
   const worse = runModel({
     ...inputs,
-    technical: { ...inputs.technical, pue: inputs.technical.pue + 0.01, energyBasis: 'entered' },
+    technical: { ...inputs.technical, pue: from + 0.01, energyBasis: 'entered' },
   });
   const year = Math.max(1, base.stabilisedYear) - 1;
   const a = base.periods[year];
   const b = worse.periods[year];
-  if (!a || !b) return 0;
+  if (!a || !b) return null;
+  // No tariff means no bill, and a difference of nothing between two bills of
+  // nothing is not "a point of PUE is free". It is a number this case cannot
+  // produce yet, and it says so rather than printing $0/yr.
+  if (a.energyCost === 0 && b.energyCost === 0) return null;
   return Math.abs(b.energyCost - a.energyCost);
 }
 
@@ -655,10 +790,13 @@ function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFind
     id: 'pe-net-of-promote',
     label: 'Return survives its own promote',
     status: pe.netIrrPct === null ? 'warn' : pe.belowPreferred ? 'fail' : 'pass',
-    value: `${pc(pe.netIrrPct)} net vs ${pc(pe.grossIrrPct)} gross`,
+    value:
+      pe.netIrrPct === null && pe.grossIrrPct === null
+        ? 'no return to split'
+        : `${pc(pe.netIrrPct)} net vs ${pc(pe.grossIrrPct)} gross`,
     detail: pe.belowPreferred
       ? `The case does not clear its ${pe.preferredReturnPct}% preferred return, so the ${pe.carriedInterestPct}% carry never vests and the capital is short of its hurdle by ${moneyOf(pe.preferredReturnDue - Math.max(0, pe.totalProceeds - pe.equityInvested))}.`
-      : `The promote takes ${pe.promoteDragPts === null ? 'n/a' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives.`,
+      : `The promote takes ${pe.promoteDragPts === null ? 'nothing it can measure' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives.`,
   });
 
   const fromBuilding = pe.bridge.find((b) => b.label.startsWith('Building below'));
@@ -726,8 +864,10 @@ function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFind
             : 'pass',
     value:
       pe.priceFallToZeroEquityPct === null
-        ? 'n/a'
-        : `-${pe.priceFallToZeroEquityPct.toFixed(0)}% wipes the equity`,
+        ? 'no solvable break-even'
+        : pe.priceFallToZeroEquityPct <= 0
+          ? 'the equity is already worth nothing at the entered rate'
+          : `-${pe.priceFallToZeroEquityPct.toFixed(0)}% wipes the equity`,
     detail:
       (pe.priceFallToCovenantPct === null
         ? 'No debt, so no covenant to breach. '
@@ -892,6 +1032,41 @@ function mechanicalFindings(
   // the partial economiser band and is the figure the energy line is struck on.
   // Quoting the second as though it were the first overstates how much of the
   // year the plant is actually idle.
+  /**
+   * The design day against the region it is supposed to describe.
+   *
+   * These are two separate inputs and the design dry-bulb does not follow the
+   * region: choosing a site on Architecture changes the tariff, the cost index
+   * and the tax rate, but leaves the design day at whatever the last site set.
+   * The whole ASHRAE curve is then translated so its 0.4% point lands on that
+   * stale figure, which is exactly what the engine documents -- and it silently
+   * reverses the answer. A Dublin case left on Dubai's 46 degC day models a
+   * 9.8 degC mean site as a 30.7 degC one and reports *less* free cooling than
+   * Dubai, not more: PUE 1.27 where the site's own day gives 1.16.
+   *
+   * Mechanical owns PUE and free cooling, so mechanical is answerable for the
+   * number the hours were counted against.
+   */
+  const reference = REGIONS[t.region];
+  const dayGap = t.designDryBulbC - reference.designDryBulbC;
+  if (t.designDryBulbC > 0 && Math.abs(dayGap) >= 3) {
+    out.push({
+      id: 'mech-design-day',
+      label: 'Design day matches the site',
+      // Five degrees moves the economiser hours enough to change the energy
+      // line; three is where it stops being a rounding difference.
+      status: Math.abs(dayGap) >= 8 ? 'fail' : 'warn',
+      value: `${t.designDryBulbC.toFixed(0)}°C against ${reference.label}'s ${reference.designDryBulbC.toFixed(0)}°C`,
+      detail:
+        `Every free-cooling hour below is counted against a ${t.designDryBulbC.toFixed(0)}°C design day, ` +
+        `which is ${Math.abs(dayGap).toFixed(0)}°C ${dayGap > 0 ? 'hotter' : 'colder'} than the ASHRAE reference for ${reference.label}. ` +
+        'The whole annual curve is shifted to meet it, so the economiser is being sized against a climate this site does not have. ' +
+        (dayGap > 0
+          ? 'Nothing here is wrong if the plot genuinely runs hotter than the station — but if the region was changed without re-seeding, this is the previous site\u2019s weather and the PUE below is too high.'
+          : 'If the region was changed without re-seeding, this is the previous site\u2019s weather and the PUE below is too low.'),
+    });
+  }
+
   const liquidFree = th.liquidFreeCooling;
   const airFree = th.airFreeCooling;
   const freeHours = liquidFree.fullHours + airFree.fullHours;

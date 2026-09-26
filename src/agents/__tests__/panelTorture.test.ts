@@ -194,6 +194,52 @@ describe('every agent, over every degenerate case', () => {
     }
   });
 
+  /**
+   * A headline tile is a claim, and a claim of zero is a measurement. With no
+   * tariff entered there is no bill, so the difference between two bills of
+   * nothing is not "$0/yr" — it is a figure the case cannot produce yet, and
+   * printing it as zero told the reader the question was settled and the answer
+   * was "free". The same for a "-0%" fall and an "n/a" tile: they report a gap
+   * in the case as a gap in the tool, and none of them tells anyone what to do.
+   *
+   * This is the defect class the panel was criticised for, so it is pinned
+   * across every degenerate case rather than fixed once where it was spotted.
+   */
+  const DEAD_OUTPUT = [
+    { pattern: /\$0(?:\.0+)?\s*(?:\/yr|a year|per\b)/i, why: 'a money figure of zero presented as a rate' },
+    { pattern: /(?<![\d.])-0(?:\.0+)?%/, why: 'a signed zero percentage' },
+    { pattern: /\bn\/a\b/i, why: 'an "n/a" that names neither the missing input nor where to enter it' },
+  ];
+
+  it('never presents an unmeasurable quantity as a measurement of zero', () => {
+    for (const { name: caseName, report } of panels) {
+      for (const a of report.agents) {
+        for (const [where, text] of visibleText(a)) {
+          for (const { pattern, why } of DEAD_OUTPUT) {
+            expect(
+              pattern.test(text),
+              `${caseName} · ${a.discipline} · ${where}: ${why} — "${text}"`,
+            ).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  /** The detectors above have to be able to fail, or they prove nothing. */
+  it('has detectors that catch the strings they are named for', () => {
+    expect(DEAD_OUTPUT[0].pattern.test('$0/yr per 0.01 PUE')).toBe(true);
+    expect(DEAD_OUTPUT[0].pattern.test('$0 a year')).toBe(true);
+    expect(DEAD_OUTPUT[1].pattern.test('equity gone at -0%')).toBe(true);
+    expect(DEAD_OUTPUT[2].pattern.test('n/a')).toBe(true);
+    // And not to fire on the legitimate neighbours.
+    expect(DEAD_OUTPUT[0].pattern.test('$12k/yr per 0.01 PUE')).toBe(false);
+    expect(DEAD_OUTPUT[1].pattern.test('equity gone at -56%')).toBe(false);
+    expect(DEAD_OUTPUT[1].pattern.test('0% of the year')).toBe(false);
+    expect(DEAD_OUTPUT[1].pattern.test('down 10%')).toBe(false);
+    expect(DEAD_OUTPUT[2].pattern.test('needs an exit')).toBe(false);
+  });
+
   it('leaves no agent silent, and no label blank', () => {
     for (const { name: caseName, report } of panels) {
       for (const a of report.agents) {

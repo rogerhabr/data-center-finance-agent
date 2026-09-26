@@ -20,7 +20,15 @@ const scaledMoney = (v: number) =>
     : Math.abs(v) >= 1e9
       ? `$${(v / 1e9).toFixed(1)}bn`
       : money(v);
-const pct = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
+/**
+ * An IRR, or the fact that there isn't one.
+ *
+ * Every use of this is an internal rate of return, and a null one is not a
+ * missing reading — it means no rate solves the cash flows, because the capital
+ * never comes back. "n/a" reports that as a hole in the tool; "no IRR" reports
+ * the result, which is what it is.
+ */
+const pct = (v: number | null) => (v === null ? 'no IRR' : `${v.toFixed(1)}%`);
 
 /**
  * Engineering and credit checks run against the built model. Every check states
@@ -367,6 +375,32 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   });
 
   const codYear = Math.ceil(results.architecture.finalCodMonth / 12);
+
+  /**
+   * The horizon has to outlast the building.
+   *
+   * A model whose last year ends before the final phase opens reports a funded
+   * cost for the whole build and funds only the part that fell inside the
+   * window — the two are internally consistent and both are printed, so the
+   * Cover sheet shows a $578M build with $103M of funding and nothing explains
+   * the difference. There is no return to speak of either: the case is a
+   * construction site that never earns.
+   *
+   * Everything downstream of this is arithmetic on a building that does not
+   * exist yet, so it fails rather than warns.
+   */
+  const buildFitsHorizon = t.horizonYears * 12 >= results.architecture.finalCodMonth;
+  checks.push({
+    id: 'build-inside-horizon',
+    label: 'Last phase opens inside the horizon',
+    status: results.architecture.finalCodMonth <= 0 || buildFitsHorizon ? 'pass' : 'fail',
+    value: `COD month ${Math.round(results.architecture.finalCodMonth)} vs ${t.horizonYears * 12}-month horizon`,
+    detail: buildFitsHorizon
+      ? `The last phase reaches COD in month ${Math.round(results.architecture.finalCodMonth)}, inside the ${t.horizonYears}-year horizon.`
+      : `The horizon ends in month ${t.horizonYears * 12}, before the last phase reaches COD in month ${Math.round(results.architecture.finalCodMonth)}. ` +
+        'Only the capex that falls inside the window is funded, so the funded cost and the sources of funds describe different buildings, and the case never earns a full year of revenue. Extend the horizon or shorten the programme.',
+  });
+
   const tenorFits = f.debtTenorYears + codYear <= t.horizonYears;
   checks.push({
     id: 'tenor-vs-horizon',
@@ -411,7 +445,13 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         : results.projectIrrWithTvPct >= irrHurdle
           ? 'pass'
           : 'fail',
-    value: `${pct(results.projectIrrWithTvPct)} vs ${irrHurdle.toFixed(1)}%`,
+    // "n/a vs 0.0%" states the failure as a missing value and leaves the reader
+    // to work out which side is missing and why. No IRR exists is the result,
+    // and it is what the check says.
+    value:
+      results.projectIrrWithTvPct === null
+        ? `no IRR exists · hurdle ${irrHurdle.toFixed(1)}%`
+        : `${pct(results.projectIrrWithTvPct)} vs ${irrHurdle.toFixed(1)}%`,
     detail:
       results.projectIrrWithTvPct === null
         ? 'No IRR exists in a real range — the project never returns its capital.'
@@ -446,7 +486,12 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       id: 'return-without-terminal-value',
       label: 'Return stands up without the terminal value',
       status: carriedByExit ? 'warn' : 'pass',
-      value: `${pct(noTv)} vs ${pct(withTv)} with TV`,
+      // With no IRR on either basis, "n/a vs n/a with TV" is the comparison
+      // with both sides deleted. The absence is the result.
+      value:
+        noTv === null && withTv === null
+          ? 'no IRR on either basis'
+          : `${pct(noTv)} vs ${pct(withTv)} with TV`,
       detail: carriedByExit
         ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on selling in year ${f.exitYear}` +
           // Quote the multiple the sale actually represents, which is the one

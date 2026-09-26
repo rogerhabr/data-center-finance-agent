@@ -20,6 +20,7 @@ import type {
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms';
 import { CDU_APPROACH_C } from '../engine/thermal';
 import { adviceFor, type Advice } from '../engine/advice';
+import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
 import { HydraulicsRubric } from '../components/HydraulicsRubric';
@@ -37,6 +38,8 @@ interface Props {
   /** Fills the loop fields with typical values for the chosen topology, on request. */
   onSeedLoops: () => void;
   advice: Advice[];
+  /** How far each entered value sits from the reference for this case. */
+  gaps: BenchmarkGap[];
   /** Who last changed a field, on a shared model. */
   editOn: (section: string, key: string) => FieldEdit | undefined;
 }
@@ -49,7 +52,7 @@ export function ArchitectureStage({
   onSeedLoops,
   onPlatformChange,
   onTargetTierChange,
-  advice, editOn }: Props) {
+  advice, gaps, editOn }: Props) {
   const t = inputs.technical;
   const cooling = COOLING[t.coolingType];
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
@@ -155,6 +158,7 @@ export function ArchitectureStage({
           }
           advice={adviceFor(advice, 'technical', 'dlcRackKw')}
             edit={editOn('technical', 'dlcRackKw')}
+            gap={gapFor(gaps, 'technical', 'dlcRackKw')}
             onChange={(value) => patch('technical', 'dlcRackKw', value)}
         />
         <NumberField
@@ -243,6 +247,7 @@ export function ArchitectureStage({
           note={`${region.label} band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`}
           advice={adviceFor(advice, 'technical', 'pue')}
             edit={editOn('technical', 'pue')}
+            gap={gapFor(gaps, 'technical', 'pue')}
             onChange={(value) => patch('technical', 'pue', value)}
         />
         <NumberField
@@ -269,6 +274,7 @@ export function ArchitectureStage({
           note={`${region.label} reference ${region.designDryBulbC}°C`}
           advice={adviceFor(advice, 'technical', 'designDryBulbC')}
             edit={editOn('technical', 'designDryBulbC')}
+            gap={gapFor(gaps, 'technical', 'designDryBulbC')}
             onChange={(value) => patch('technical', 'designDryBulbC', value)}
         />
         <NumberField

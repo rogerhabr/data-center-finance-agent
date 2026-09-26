@@ -4,6 +4,7 @@ import { CAPEX_BENCHMARK_USD_PER_MW } from '../engine/reference';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { num, usd, usdExact } from '../format';
 import { adviceFor, type Advice } from '../engine/advice';
+import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import type { Patch } from './types';
 
@@ -12,13 +13,15 @@ interface Props {
   results: ModelResults;
   patch: Patch;
   advice: Advice[];
+  /** How far each entered value sits from the reference for this case. */
+  gaps: BenchmarkGap[];
   /** Who last changed a field, on a shared model. */
   editOn: (section: string, key: string) => FieldEdit | undefined;
 }
 
 const line = (label: string, value: number, perMw: number) => ({ label, value, perMw });
 
-export function CostBasisStage({ inputs, results, patch , advice, editOn }: Props) {
+export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }: Props) {
   const c = inputs.cost;
   const mw = inputs.technical.itLoadMw;
   const capex = results.capex;
@@ -72,6 +75,7 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           step={50_000}
           advice={adviceFor(advice, 'cost', 'shellUsdPerMw')}
             edit={editOn('cost', 'shellUsdPerMw')}
+            gap={gapFor(gaps, 'cost', 'shellUsdPerMw')}
             onChange={(value) => patch('cost', 'shellUsdPerMw', value)}
         />
         <NumberField
@@ -81,6 +85,7 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           step={50_000}
           advice={adviceFor(advice, 'cost', 'electricalUsdPerMw')}
             edit={editOn('cost', 'electricalUsdPerMw')}
+            gap={gapFor(gaps, 'cost', 'electricalUsdPerMw')}
             onChange={(value) => patch('cost', 'electricalUsdPerMw', value)}
         />
         <NumberField
@@ -90,6 +95,7 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           step={50_000}
           advice={adviceFor(advice, 'cost', 'mechanicalUsdPerMw')}
             edit={editOn('cost', 'mechanicalUsdPerMw')}
+            gap={gapFor(gaps, 'cost', 'mechanicalUsdPerMw')}
             onChange={(value) => patch('cost', 'mechanicalUsdPerMw', value)}
         />
         <NumberField
@@ -99,6 +105,7 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           step={25_000}
           advice={adviceFor(advice, 'cost', 'fitOutUsdPerMw')}
             edit={editOn('cost', 'fitOutUsdPerMw')}
+            gap={gapFor(gaps, 'cost', 'fitOutUsdPerMw')}
             onChange={(value) => patch('cost', 'fitOutUsdPerMw', value)}
         />
       </FormSection>
@@ -132,6 +139,7 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           min={0}
           note={`${usd(mw > 0 ? c.landUsd / mw : 0, 2)}/MW`}
           edit={editOn('cost', 'landUsd')}
+            gap={gapFor(gaps, 'cost', 'landUsd')}
             onChange={(value) => patch('cost', 'landUsd', value)}
         />
         <NumberField
@@ -143,6 +151,7 @@ export function CostBasisStage({ inputs, results, patch , advice, editOn }: Prop
           note={`Reference ${basis.regionalCostIndex.toFixed(2)}`}
           advice={adviceFor(advice, 'cost', 'regionalCostIndex')}
             edit={editOn('cost', 'regionalCostIndex')}
+            gap={gapFor(gaps, 'cost', 'regionalCostIndex')}
             onChange={(value) => patch('cost', 'regionalCostIndex', value)}
         />
         <label className="engField">

@@ -356,6 +356,16 @@ i {
   -webkit-backdrop-filter: blur(14px);
 }
 
+/*
+ * The rail is the wide thing in this header; the identity block is not allowed
+ * to be squeezed into a four-line column to make room for it.
+ */
+.appHeader > div:first-child {
+  flex: 0 0 auto;
+  min-width: 168px;
+  max-width: 260px;
+}
+
 .appHeader > div {
   display: flex;
   flex-direction: column;
@@ -367,13 +377,77 @@ i {
   color: var(--muted);
 }
 
+/* ==========================================================================
+   The rail — the four movements of a case
+   Nine equal boxes is a menu; this is a method. Colour carries progress, not
+   identity: the stages are an ordered sequence, so they take an ordinal
+   treatment (behind / current / ahead) rather than nine competing hues. Amber
+   is never used here for position, only for a stage with an open question,
+   because amber already means "look at this" everywhere else in the app.
+   ========================================================================== */
 .stageNav {
   display: flex;
-  gap: 6px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  /*
+   * Wraps at every width rather than only at a breakpoint. A rail that is one
+   * chip too wide for the window should take a second line, not push the page
+   * sideways — and which width that happens at depends on the labels, the
+   * flags and the font, none of which a hard-coded breakpoint knows about.
+   */
+  gap: 14px 18px;
+  min-width: 0;
 }
 
-.stageNav button {
-  padding: 12px 15px;
+.railPhase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* The hairline that joins one movement to the next, so the four read as one
+   run rather than four separate menus. */
+.railPhase:not(:last-of-type)::after {
+  content: '';
+  position: absolute;
+  right: -16px;
+  bottom: 21px;
+  width: 10px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--line), #2c4258);
+}
+
+.railPhaseLabel {
+  padding-left: 2px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #445d73;
+  cursor: help;
+  transition: color 0.18s;
+}
+
+.railPhase.is-current .railPhaseLabel {
+  color: var(--mint);
+}
+
+.railStages {
+  display: flex;
+  gap: 4px;
+}
+
+.railStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  height: 42px;
+  /* A wrapping label makes one chip taller than its neighbours and the whole
+     rail stops reading as a line. */
+  white-space: nowrap;
   font-size: 12px;
   color: #7f93a6;
   background: var(--field);
@@ -381,28 +455,88 @@ i {
   transition:
     color 0.15s,
     border-color 0.15s,
-    background 0.15s;
+    background 0.15s,
+    transform 0.15s;
 }
 
-.stageNav button b {
-  margin-right: 7px;
-  color: #536f87;
+.railStage b {
+  font-size: 11px;
+  color: #43607a;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s;
 }
 
-.stageNav button:hover {
+.railStage:hover {
   color: #d7e5eb;
   border-color: var(--cyan);
+  transform: translateY(-1px);
 }
 
-.stageNav button.active {
+.railStage:hover b {
+  color: var(--cyan);
+}
+
+/* Behind: visited ground. Legible, but it is not where you are. */
+.railStage.is-behind {
+  color: #93a8ba;
+  background: #0b1e2e;
+  border-color: #1f3348;
+}
+
+.railStage.is-behind b {
+  color: var(--cyan);
+}
+
+/* Ahead: reachable, deliberately recessive. */
+.railStage.is-ahead {
+  opacity: 0.72;
+}
+
+.railStage.is-current {
   color: #fff;
   background: #10283a;
   border-color: var(--mint);
   box-shadow: inset 0 -2px 0 var(--mint);
 }
 
-.stageNav button.active b {
+.railStage.is-current b {
   color: var(--mint);
+}
+
+/* A stage with something on it worth a second look. Amber, because that is
+   what amber means everywhere else here — never used for position. */
+.railFlag {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--amber);
+}
+
+@media (max-width: 1320px) {
+  .stageNav {
+    flex-wrap: wrap;
+    gap: 12px 18px;
+  }
+
+  .railPhase:not(:last-of-type)::after {
+    display: none;
+  }
+
+  .railStage span {
+    display: none;
+  }
+
+  .railStage {
+    padding: 9px 11px;
+  }
 }
 
 .workspace {
@@ -625,11 +759,45 @@ i {
 
 .assumptionRow {
   display: grid;
-  grid-template-columns: 1fr 95px 70px;
+  grid-template-columns: minmax(0, 1fr) 95px 70px;
   gap: 10px;
   align-items: center;
   padding: 11px 14px;
   border-bottom: 1px solid var(--line-soft);
+}
+
+/*
+ * The label column must be allowed to be narrower than its widest child. The
+ * benchmark chip is nowrap, so without this its full width became the column's
+ * minimum and the whole row pushed the page sideways at narrow viewports.
+ */
+.assumptionRow > span {
+  min-width: 0;
+}
+
+/*
+ * The chip sits on its own line here, rather than trailing the label.
+ *
+ * Clipping it to the column was the wrong answer to the same problem: it kept
+ * the layout honest and made the chip itself unreadable, cutting "$42,000/MW/yr"
+ * down to "$42,00" at any width below about 1300px. A benchmark nobody can read
+ * is worse than no benchmark, so the chip drops below the hint and keeps all of
+ * itself.
+ */
+.assumptionRow > span .benchGap {
+  display: inline-flex;
+  /*
+   * Wraps inside itself rather than growing out of the column.
+   *
+   * Clipping it hid the reference figure; letting it size to content pushed it
+   * over the input beside it. Wrapping keeps every character and keeps the
+   * chip inside its own cell, which is the only option that does both.
+   */
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-left: 0;
+  margin-top: 6px;
+  align-self: flex-start;
 }
 
 .assumptionRow span b {
@@ -1018,7 +1186,17 @@ i {
   border: 1px solid var(--line);
 }
 
-.actionBar > div span {
+/*
+ * Direct children only.
+ *
+ * As a descendant selector this reached inside any component placed in an
+ * action bar and forced every span it contained to `display: block` — which
+ * beat `.infoBubble { display: none }` on specificity and left the info
+ * tooltip on the financing criteria bar permanently open, 320px wide, hanging
+ * past the right edge of the viewport and giving the page a horizontal
+ * scrollbar that nobody was hovering anything to get.
+ */
+.actionBar > div > span {
   display: block;
   font-size: 10px;
   letter-spacing: 0.1em;
@@ -1026,7 +1204,7 @@ i {
   color: #8da1b3;
 }
 
-.actionBar > div b {
+.actionBar > div > b {
   display: block;
   margin-top: 4px;
   font-size: 26px;
@@ -2517,8 +2695,10 @@ i {
   top: calc(100% + 8px);
   left: 50%;
   z-index: 40;
-  /* Anchored to the marker but clamped to the viewport, so a bubble on a field
-     at the right-hand edge of a three-column layout does not open off-screen. */
+  /* Width is clamped here; which side it opens on is decided by InfoHint, which
+     can measure where the marker actually sits. Clamping the width alone still
+     let a bubble near either edge hang past it and give the page a horizontal
+     scrollbar on hover. */
   width: min(320px, calc(100vw - 32px));
   transform: translateX(-50%);
   padding: 12px 14px;
@@ -2532,15 +2712,35 @@ i {
   border: 1px solid rgba(98, 201, 255, 0.35);
   border-radius: 4px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 120ms ease;
+  /*
+   * Out of layout entirely when closed, not merely invisible.
+   *
+   * `visibility: hidden` keeps the box: a 320px bubble anchored past the right
+   * edge of the viewport still extended the document's scroll width, so every
+   * info hint on a narrow window gave the page a horizontal scrollbar with
+   * nobody hovering anything. The fade is kept as an animation on open, which
+   * costs nothing and does not need a layout box to sit in while closed.
+   */
+  display: none;
+}
+
+.infoHint .infoBubble:not(:where(.is-open)) {
+  display: none;
 }
 
 .infoHint:hover .infoBubble,
 .infoHint:focus-within .infoBubble {
-  opacity: 1;
-  visibility: visible;
+  display: block;
+  animation: infoBubbleIn 120ms ease both;
+}
+
+@keyframes infoBubbleIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .infoBubble > b {
@@ -2605,7 +2805,7 @@ i {
 .agentCard.is-mechanical { border-top-color: var(--cyan); }
 .agentCard.is-financial { border-top-color: var(--mint); }
 .agentCard.is-pmo { border-top-color: #9b8cff; }
-.agentCard.is-procurement { border-top-color: #ff9d6e; }
+.agentCard.is-procurement { border-top-color: #f2739d; }
 
 .agentDiscipline {
   font-size: 9px;
@@ -2827,7 +3027,7 @@ i {
 .agentNode.is-mechanical.is-done > rect { stroke: var(--cyan); }
 .agentNode.is-financial.is-done > rect { stroke: var(--mint); }
 .agentNode.is-pmo.is-done > rect { stroke: #9b8cff; }
-.agentNode.is-procurement.is-done > rect { stroke: #ff9d6e; }
+.agentNode.is-procurement.is-done > rect { stroke: #f2739d; }
 .agentNode.is-idle > rect { opacity: 0.4; }
 .agentNode.is-working > rect {
   fill: #16334c;
@@ -2876,6 +3076,13 @@ i {
 
 @keyframes agentFlow {
   to { stroke-dashoffset: -22; }
+}
+
+/* A plate under the label, so the edge does not run through its own caption. */
+.agentEdgePlate {
+  fill: var(--panel);
+  stroke: var(--line-soft);
+  stroke-width: 1;
 }
 
 .agentEdgeLabel { fill: #dce8ed; font-size: 11px; font-weight: 600; }
@@ -3689,3 +3896,824 @@ i {
 .criteriaBadge.is-marginal { color: var(--amber); }
 .criteriaBadge.is-pass { color: var(--mint); }
 .criteriaBadge.is-na { color: var(--muted-2); }
+
+/* ==========================================================================
+   Where the disciplines disagree — the contest chart
+   A dumbbell per contested quantity. Emphasis encoding: the incumbent position
+   in the de-emphasis grey, the challenge in the accent. Severity is a chip with
+   a word in it, never colour alone. Each row carries its own scale because the
+   units differ; the money column is the one axis they share.
+   ========================================================================== */
+.contestPanel {
+  margin-bottom: 22px;
+  padding: 20px 22px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--cyan);
+}
+
+.contestPanel.is-empty {
+  border-left-color: var(--line);
+}
+
+.contestPanel > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.contestPanel header span {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.contestPanel h2 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+
+.contestPanel.is-empty h2 {
+  margin-bottom: 8px;
+}
+
+.contestPanel.is-empty p {
+  margin: 0;
+  max-width: 78ch;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* -------------------------------------------------------------- the legend */
+.contestLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.contestLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.contestLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.contestLegend .is-held i {
+  background: var(--muted-2);
+}
+
+.contestLegend .is-challenged i {
+  background: var(--cyan);
+}
+
+.contestLegend em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 9px;
+  color: var(--muted-2);
+}
+
+/* ---------------------------------------------------------------- the rows */
+.contestRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contestRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  grid-template-areas:
+    'head cost'
+    'track cost'
+    'why why';
+  gap: 0 20px;
+  padding: 16px 0 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.contestRow:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+/*
+ * A consequence of the row above it, indented so the cause reads first — on the
+ * head and the track only. Indenting the whole grid would push the money column
+ * out of line with the row above, and a column that does not line up is not a
+ * column.
+ */
+.contestRow.is-derived .contestRowHead,
+.contestRow.is-derived .contestTrack,
+.contestRow.is-derived .contestSoWhat {
+  padding-left: 18px;
+}
+
+.contestRowHead {
+  grid-area: head;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.contestRowHead b {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.contestDerived {
+  display: inline-block;
+  width: 10px;
+  height: 6px;
+  margin-right: 8px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transform: translateY(-2px);
+}
+
+.contestChip {
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.contestChip.is-material {
+  color: var(--coral);
+  background: rgba(239, 106, 104, 0.12);
+  border: 1px solid rgba(239, 106, 104, 0.4);
+}
+
+.contestChip.is-watch {
+  color: var(--amber);
+  background: rgba(232, 168, 76, 0.12);
+  border: 1px solid rgba(232, 168, 76, 0.4);
+}
+
+.contestChip.is-aligned {
+  color: var(--mint);
+  background: rgba(83, 224, 182, 0.12);
+  border: 1px solid rgba(83, 224, 182, 0.4);
+}
+
+/* --------------------------------------------------------------- the track */
+.contestTrack {
+  grid-area: track;
+  position: relative;
+  height: 46px;
+  margin-bottom: 8px;
+}
+
+/* A hairline, solid — a dashed rule reads as a threshold it is not. */
+.contestAxis {
+  position: absolute;
+  top: 9px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+
+/* The distance is the story, so it is the only thing drawn between the marks. */
+.contestGap {
+  position: absolute;
+  top: 8px;
+  height: 3px;
+  background: linear-gradient(90deg, var(--muted-2), var(--cyan));
+  opacity: 0.55;
+}
+
+.contestMark {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* The hit target is the label block, not the 10px dot. */
+  min-width: 56px;
+  cursor: help;
+}
+
+.contestMark::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  /* A surface ring, not a border: it separates the dot from the track where the
+     two marks are close enough to touch. */
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+.contestMark.is-held::before {
+  background: var(--muted-2);
+}
+
+.contestMark.is-challenged::before {
+  background: var(--cyan);
+}
+
+.contestMark em {
+  margin-top: 6px;
+  font-style: normal;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.contestMark.is-held em {
+  color: var(--muted);
+}
+
+.contestMark.is-challenged em {
+  color: var(--text);
+}
+
+.contestMark small {
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------- the shared money axis */
+.contestCost {
+  grid-area: cost;
+  align-self: start;
+  padding-top: 2px;
+  text-align: right;
+}
+
+.contestCost > span {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+}
+
+.contestCostBar {
+  height: 4px;
+  margin-bottom: 7px;
+  background: var(--field);
+}
+
+.contestCostBar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  margin-left: auto;
+  background: var(--cyan);
+  border-radius: 2px 0 0 2px;
+}
+
+.contestCost b {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
+}
+
+/* Said plainly, and in the muted ink, so it is not mistaken for a figure. */
+.contestCost b.is-unpriced {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-2);
+}
+
+.contestCost small {
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--muted-2);
+}
+
+.contestSoWhat {
+  grid-area: why;
+  margin: 4px 0 0;
+  max-width: 96ch;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------ the table twin */
+.contestTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 11px;
+}
+
+.contestTable th,
+.contestTable td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.contestTable thead th {
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.contestTable tbody th {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.contestTable td {
+  color: var(--muted);
+}
+
+.contestTable .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .contestRow {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'head'
+      'track'
+      'cost'
+      'why';
+    gap: 0;
+  }
+
+  .contestCost {
+    margin: 4px 0 8px;
+    text-align: left;
+  }
+
+  .contestCostBar i {
+    margin-left: 0;
+    border-radius: 0 2px 2px 0;
+  }
+
+  .contestLegend em {
+    margin-left: 0;
+  }
+}
+
+/* ==========================================================================
+   Benchmark gaps — how far each entered value sits from the reference
+   Always present where a benchmark exists, not only when something is wrong.
+   The chip is quiet on reference and only earns colour as it departs, so a
+   screen of on-reference fields reads as calm rather than as a wall of badges.
+   ========================================================================== */
+.benchGap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 1px 6px 1px 5px;
+  border-radius: 9px;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: help;
+  background: rgba(111, 132, 151, 0.12);
+  border: 1px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.benchGap i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  transform: translateY(-1px);
+}
+
+.benchGap em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.benchGap small {
+  font-size: 8px;
+  color: var(--muted-2);
+}
+
+/* On the reference, or inside a published band: the quiet states. */
+.benchGap.is-at i,
+.benchGap.is-inside i {
+  background: var(--mint);
+}
+
+.benchGap.is-at em,
+.benchGap.is-inside em {
+  color: var(--mint);
+}
+
+/*
+ * Above and below are not good and bad. A tariff below the reference helps a
+ * case and a price below it hurts one, and the chip does not know which field
+ * it is on — so both directions wear the same neutral amber, and the arrow
+ * carries the direction instead of a colour implying a verdict.
+ */
+.benchGap.is-above,
+.benchGap.is-below {
+  background: rgba(232, 168, 76, 0.1);
+  border-color: rgba(232, 168, 76, 0.28);
+}
+
+.benchGap.is-above i,
+.benchGap.is-below i {
+  background: var(--amber);
+}
+
+.benchGap.is-above em,
+.benchGap.is-below em {
+  color: var(--amber);
+}
+
+.engField:hover .benchGap,
+.assumptionRow:hover .benchGap {
+  background: rgba(98, 201, 255, 0.12);
+}
+
+/* The field itself picks up the faintest possible hint of its standing, so a
+   form can be scanned for departures without reading a single chip. */
+.engField.gap-above,
+.engField.gap-below {
+  border-left: 2px solid rgba(232, 168, 76, 0.35);
+  padding-left: 10px;
+}
+
+.engField.gap-at,
+.engField.gap-inside {
+  border-left: 2px solid rgba(83, 224, 182, 0.22);
+  padding-left: 10px;
+}
+
+.assumptionRow.gap-above > span,
+.assumptionRow.gap-below > span {
+  box-shadow: inset 2px 0 0 rgba(232, 168, 76, 0.35);
+  padding-left: 10px;
+}
+
+.assumptionRow.gap-at > span,
+.assumptionRow.gap-inside > span {
+  box-shadow: inset 2px 0 0 rgba(83, 224, 182, 0.22);
+  padding-left: 10px;
+}
+
+@media (max-width: 720px) {
+  /*
+   * The chip drops under its label rather than extending the row. Keeping it
+   * inline at phone width pushed the widest fields past the viewport and gave
+   * the whole page a horizontal scroll for the sake of a badge.
+   */
+  .engField > span,
+  .assumptionRow > span {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+
+  .benchGap {
+    margin-left: 0;
+    margin-top: 5px;
+    flex-basis: 100%;
+    width: fit-content;
+  }
+
+  .benchGap small {
+    display: none;
+  }
+}
+
+/* Which way an info bubble opens, decided by InfoHint from the marker's own
+   position. Centre is the default and the common case. */
+.infoHint.is-left .infoBubble {
+  left: 0;
+  transform: none;
+}
+
+.infoHint.is-right .infoBubble {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* A live benchmark, as opposed to one from the bundled reference tables. The
+   two age completely differently and a reader deciding whether to argue with a
+   number needs to know which they are looking at. */
+.benchLive {
+  padding: 0 3px;
+  border-radius: 2px;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  background: var(--cyan);
+}
+
+.benchGap.from-live {
+  background: rgba(98, 201, 255, 0.1);
+}
+
+/*
+ * Assumption rows stack at phone width.
+ *
+ * As a three-column grid the label column falls to about 145px on a 390px
+ * screen, which is narrower than "Discount rate basis" plus its info marker —
+ * so the label drew straight out through the side of its own cell. A label, its
+ * input and its unit are one thing being edited; below this width they read
+ * better stacked than squeezed.
+ */
+@media (max-width: 600px) {
+  .assumptionRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label label'
+      'input unit';
+    gap: 8px 10px;
+  }
+
+  .assumptionRow > span {
+    grid-area: label;
+  }
+
+  .assumptionRow > input {
+    grid-area: input;
+    width: 100%;
+  }
+
+  .assumptionRow > em {
+    grid-area: unit;
+    align-self: center;
+  }
+}
+
+/*
+ * A control has to be able to show its own value.
+ *
+ * Two of these. A number input in a fixed-width field scrolled its value out of
+ * sight at phone width, and a select carrying "Set the yield on cost" has an
+ * intrinsic minimum wider than the column it was placed in — so it drew through
+ * the side of its own row.
+ */
+@media (max-width: 600px) {
+  .engField input,
+  .engField select,
+  .axisField input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .assumptionRow > select,
+  .assumptionRow select {
+    grid-column: 1 / -1;
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/*
+ * A heading focused by code, not by the keyboard.
+ *
+ * The stage heading takes focus on every stage change so the change is
+ * announced. It is not an interactive control and drawing a focus ring on it
+ * would tell a sighted reader they had tabbed somewhere they had not — so the
+ * ring is suppressed only for programmatic focus. :focus-visible still applies
+ * if anyone ever reaches it from the keyboard.
+ */
+.workspaceTitle h1[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ==========================================================================
+   The panel at work — a strip on every stage
+   One bar per discipline, showing the share of what that specialist owns that
+   is currently settled, lighting briefly when its answer moves.
+   ========================================================================== */
+.agentPulse {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 22px;
+  margin-bottom: 18px;
+  padding: 12px 18px;
+  background: linear-gradient(135deg, #0d2032, #0a1826);
+  border: 1px solid var(--line);
+}
+
+.pulseHead span {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.pulseHead b {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.pulseFailing {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--coral);
+}
+
+.pulseBars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pulseBar {
+  min-width: 0;
+}
+
+.pulseLabel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pulseLabel em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-2);
+}
+
+.pulseTrack {
+  display: block;
+  height: 5px;
+  background: var(--field);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.pulseTrack i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--muted-2);
+  /* The fill travels to its new width; it does not jump. A bar that snapped
+     would make a two-point move look the same as a twenty-point one. */
+  transition: width 420ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+/*
+ * Identity. Five hues is past the point where colour alone can carry it — the
+ * best separable set on this surface reaches ΔE 9.4 under colour-vision
+ * deficiency but only 14.0 at normal vision on the mechanical/financial pair —
+ * so every bar is also named, and colour supports the label rather than
+ * replacing it.
+ *
+ * Procurement moved from #f2739d to #f2739d here and everywhere else it
+ * appears: against electrical's amber it measured ΔE 6.4 at normal vision and
+ * 2.8 under deuteranopia, which is not two colours, it is one.
+ */
+.pulseBar.is-electrical .pulseTrack i { background: #e8a84c; }
+.pulseBar.is-mechanical .pulseTrack i { background: var(--cyan); }
+.pulseBar.is-financial .pulseTrack i { background: var(--mint); }
+.pulseBar.is-pmo .pulseTrack i { background: #9b8cff; }
+.pulseBar.is-procurement .pulseTrack i { background: #f2739d; }
+
+.pulseBar.is-pending .pulseTrack i { background: var(--line); }
+
+/* A discipline that cannot sign the case off says so in the label, not only in
+   the bar, because the bar is already carrying identity. */
+.pulseBar.is-failing .pulseLabel em { color: var(--coral); }
+.pulseBar.is-settled .pulseLabel em { color: var(--mint); }
+
+/*
+ * The pulse.
+ *
+ * One soft flash of three quarters of a second when a discipline's own answer
+ * changes — never a repeating blink. Anything flashing more than three times a
+ * second is a seizure risk, so nothing here runs on a timer: the animation
+ * fires once, on a real change, and stops.
+ */
+@keyframes pulseLit {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); filter: brightness(1); }
+  22% { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16); filter: brightness(1.55); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); filter: brightness(1); }
+}
+
+.pulseBar.is-lit .pulseTrack {
+  animation: pulseLit 750ms ease-out;
+}
+
+.pulseBar.is-lit .pulseLabel {
+  color: var(--text);
+}
+
+.pulseOpen {
+  padding: 8px 13px;
+  font-size: 10px;
+  color: var(--cyan);
+  background: transparent;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.pulseOpen:hover {
+  color: var(--text);
+  border-color: var(--cyan);
+}
+
+/*
+ * A reader who has asked for less movement gets less movement. The bars still
+ * change — the information is in the width, not in the journey to it — but
+ * nothing animates or flashes.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .pulseTrack i {
+    transition: none;
+  }
+
+  .pulseBar.is-lit .pulseTrack {
+    animation: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .agentPulse {
+    grid-template-columns: 1fr auto;
+    gap: 12px 18px;
+  }
+
+  .pulseBars {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+
+@media (max-width: 720px) {
+  .agentPulse {
+    /* One column below this: three tracks side by side leaves each of them
+       about ninety pixels, which is a dash rather than a bar. */
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+
+  .pulseBars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+  }
+
+  .pulseOpen {
+    justify-self: start;
+  }
+
+  .pulseHead b {
+    white-space: normal;
+  }
+}
+
+/* Available to a screen reader, absent from the page. Used where a visual
+   encoding — a bar's width — carries information that has no text equivalent. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

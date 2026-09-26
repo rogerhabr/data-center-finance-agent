@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { runPanel } from '../agents/panel';
 import type { AgentReport, Discipline } from '../agents/types';
 import { AgentGraph } from '../components/AgentGraph';
+import { ContestChart } from '../components/ContestChart';
 import { requestNarrative, narrativeAvailability } from '../agents/narrative';
 import type { ModelInputs, ModelResults } from '../engine/types';
 
@@ -100,6 +101,10 @@ export function AgentsStage({ inputs, results }: Props) {
           Every number below is computed. {narrativeAvailability()}
         </p>
       ) : null}
+
+      {/* The lead. Five specialists each reporting their own silo is five
+          reports; the value is where their numbers do not reconcile. */}
+      <ContestChart contests={report.contests} pending={report.verdict === 'pending'} />
 
       <div className="agentGrid">
         {report.agents.map((agent) => (

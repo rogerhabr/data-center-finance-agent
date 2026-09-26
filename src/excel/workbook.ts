@@ -1500,10 +1500,140 @@ export function buildWorkbook(
     rowExitEquity,
   });
 
+  // Last, over every sheet: widen what is too narrow and wrap what cannot be
+  // widened. Doing it here rather than per sheet means a row added anywhere
+  // cannot reintroduce a clipped label.
+  fitEverySheet(wb);
+
   return wb;
 }
 
 // --------------------------------------------------------------------- helpers
+
+/**
+ * How wide a formatted value renders, in Excel's column-width unit.
+ *
+ * Excel measures a column in characters of the default font's zero glyph. This
+ * approximates that with the rendered string's length, which is exact for
+ * digits and separators and close enough for everything else. It is
+ * deliberately conservative in the only direction that matters: it never
+ * reports a value as narrower than it is.
+ */
+export function renderedWidth(value: unknown, numFmt: string | undefined): number {
+  if (value === null || value === undefined) return 0;
+  if (value instanceof Date) return 10;
+  if (typeof value === 'string') return value.length;
+  if (typeof value === 'boolean') return 5;
+  if (typeof value !== 'number') return 0;
+  if (!Number.isFinite(value)) return 7;
+
+  const fmt = numFmt ?? '';
+  const abs = Math.abs(value);
+  const decimals = /\.(0+)/.exec(fmt)?.[1].length ?? 0;
+  const whole = Math.floor(abs).toFixed(0).length;
+  const groups = fmt.includes('#,##') ? Math.floor((whole - 1) / 3) : 0;
+  const suffix = /"([^"]*)"/.exec(fmt)?.[1]?.length ?? 0;
+  const sign = value < 0 ? (fmt.includes('(') ? 2 : 1) : 0;
+  return whole + groups + (decimals > 0 ? decimals + 1 : 0) + suffix + sign;
+}
+
+/** Beyond this a column stops being a column and starts being a paragraph. */
+const MAX_COLUMN_WIDTH = 62;
+
+/** Roughly one line of text at the default font size. */
+const LINE_HEIGHT = 14;
+
+/**
+ * Makes every written value readable in the file that actually opens.
+ *
+ * Column widths here were fixed constants, which is a defensible choice for a
+ * generated file — but a constant is an assumption about the longest thing the
+ * model can produce, and assumptions of that kind are wrong eventually. A
+ * number too wide for its column renders as `########`: the formula is right,
+ * the cached value is right, and the reader sees hashes where the funded cost
+ * should be. A label too wide is silently cut off at the next occupied cell.
+ *
+ * Two passes, in the order that keeps a schedule looking like a schedule:
+ *
+ * 1. **Widen.** Any column carrying a value wider than itself grows to fit, up
+ *    to a ceiling. This is what saves the numbers, and numbers cannot wrap.
+ * 2. **Wrap what is still too long.** Prose — a note, a grid title, an
+ *    explanation — is left to wrap onto a second line with the row height to
+ *    show it, rather than pushing a column out to 258 characters.
+ */
+export function fitEverySheet(wb: ExcelJS.Workbook): void {
+  wb.eachSheet((ws) => {
+    const lastCol = ws.columnCount || 1;
+    const needed = new Map<number, number>();
+    const prose: Array<{ row: number; col: number; need: number }> = [];
+
+    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      row.eachCell({ includeEmpty: false }, (cell, colNumber) => {
+        // A merged range is drawn by its top-left across every column it spans,
+        // so widening any one of them is neither necessary nor meaningful.
+        if (cell.isMerged) {
+          if (cell.master?.address === cell.address) {
+            const value = cachedValue(cell);
+            let span = 0;
+            for (let c = colNumber; c <= lastCol; c += 1) {
+              const at = ws.getRow(rowNumber).getCell(c);
+              if (!at.isMerged || at.master?.address !== cell.address) break;
+              span += ws.getColumn(c).width ?? 0;
+            }
+            const need = renderedWidth(value, cell.numFmt);
+            if (need > span) prose.push({ row: rowNumber, col: colNumber, need: Math.ceil(need / Math.max(1, span)) });
+          }
+          return;
+        }
+
+        const value = cachedValue(cell);
+        const need = renderedWidth(value, cell.numFmt);
+        if (need === 0) return;
+
+        if (typeof value === 'string') {
+          // Text spills across every empty neighbour, so it only needs room of
+          // its own up to the next occupied cell.
+          let room = ws.getColumn(colNumber).width ?? 0;
+          for (let c = colNumber + 1; c <= lastCol; c += 1) {
+            const next = ws.getRow(rowNumber).getCell(c);
+            if (next.value !== null && next.value !== undefined && next.value !== '') break;
+            room += ws.getColumn(c).width ?? 0;
+          }
+          if (need <= room) return;
+          // Widening past the ceiling would turn a schedule into a wall of
+          // text, so anything longer wraps instead.
+          if (need > MAX_COLUMN_WIDTH) {
+            prose.push({ row: rowNumber, col: colNumber, need: Math.ceil(need / Math.max(1, room)) });
+            return;
+          }
+        }
+
+        needed.set(colNumber, Math.max(needed.get(colNumber) ?? 0, need));
+      });
+    });
+
+    for (const [col, need] of needed) {
+      const current = ws.getColumn(col).width ?? 0;
+      if (need > current) ws.getColumn(col).width = Math.min(MAX_COLUMN_WIDTH, need + 1);
+    }
+
+    for (const p of prose) {
+      const cell = ws.getRow(p.row).getCell(p.col);
+      cell.alignment = { ...(cell.alignment ?? {}), wrapText: true, vertical: 'top' };
+      const lines = Math.min(6, Math.max(2, p.need));
+      const row = ws.getRow(p.row);
+      row.height = Math.max(row.height ?? 0, lines * LINE_HEIGHT);
+    }
+  });
+}
+
+/** The value Excel actually draws: a formula's cached result, or the literal. */
+function cachedValue(cell: ExcelJS.Cell): unknown {
+  const v = cell.value;
+  return v !== null && typeof v === 'object' && 'result' in v
+    ? (v as { result?: unknown }).result
+    : v;
+}
 
 function sumRows(rows: readonly number[], year: number): string {
   return rows.map((r) => `${yearCol(year)}${r}`).join('+');

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
+import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
+import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks';
 import { blankInputs, isBlank, loopDefaults, withDerivedInputs } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
@@ -18,6 +20,8 @@ import { StageBoundary } from './components/StageBoundary';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
 import { AgentsStage } from './stages/AgentsStage';
+import { AgentPulse } from './components/AgentPulse';
+import { runPanel } from './agents/panel';
 import {
   SensitivityStage,
   defaultSensitivityState,
@@ -30,6 +34,7 @@ import { deleteEverywhere, listAllModels, type MergedModel } from './models';
 import { SharePanel } from './components/SharePanel';
 import { editFor, loadEdits, type EditsByField } from './collab';
 import {
+  PHASES,
   STAGES,
   inputCount,
   listSavedModels,
@@ -182,6 +187,71 @@ export default function App() {
   // Input-level advice, recomputed with the inputs. Never blocks: it flags the
   // value and offers one, and overriding it is a design decision.
   const advice = useMemo(() => adviseInputs(inputs), [inputs]);
+  /**
+   * Live benchmark values, fetched once per session.
+   *
+   * Deliberately not awaited before the first render and deliberately incapable
+   * of failing: the page draws immediately on the bundled reference tables, and
+   * if live figures arrive they replace them in place. A benchmark service that
+   * is down, unconfigured or unreachable costs a label on a chip, never a model.
+   */
+  /**
+   * Every stage starts at its own top.
+   *
+   * The window's scroll offset belongs to the window, not to the stage: React
+   * swaps the content underneath and the browser keeps whatever offset it had,
+   * clamped to the new page's height. So leaving a long Architecture page by
+   * the Continue button at its foot dropped the reader 931px into Cost basis,
+   * below the heading, below the first section, into the middle of a form they
+   * had not seen the top of.
+   *
+   * Instant rather than smooth: this is a page change, and animating a
+   * four-thousand-pixel journey to get to it is a wait, not a flourish.
+   */
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    // preventScroll, because focusing an element is itself a scroll instruction
+    // and would undo the line above on any layout where the heading is not
+    // already at the top.
+    stageHeading.current?.focus({ preventScroll: true });
+  }, [stage]);
+
+  const [live, setLive] = useState<LiveBenchmarkSet>(EMPTY_LIVE);
+  useEffect(() => {
+    const abort = new AbortController();
+    void loadLiveBenchmarks(abort.signal).then(setLive);
+    return () => abort.abort();
+  }, []);
+
+  // How far every entered value sits from the reference for this case. Computed
+  // alongside the advice because it answers the neighbouring question: advice
+  // says a value is implausible, a gap says how far from the market it is.
+  /**
+   * The panel, run once for the whole app rather than once per stage.
+   *
+   * The strip needs it on every stage and the Expert panel needs it on its own,
+   * and running it twice would do a dozen model re-runs for a second copy of
+   * the same answer.
+   */
+  const panel = useMemo(() => runPanel(inputs, results), [inputs, results]);
+
+  const gaps = useMemo(() => {
+    const region = inputs.technical.region;
+    const marks = applyLive(benchmarksFor(inputs), region, (metric) => {
+      const found = liveValueFor(live, metric, region);
+      return found
+        ? {
+            value: found.value,
+            asOf: found.asOf,
+            source: found.source,
+            sourceUrl: found.sourceUrl,
+            scope: found.scope,
+          }
+        : undefined;
+    });
+    return gapsFor(inputs, marks);
+  }, [inputs, live]);
   // Only what belongs to the stage in front of the user. A flag on Assumptions
   // is not a reason to stop someone leaving Architecture.
   const stageAdvice = advice.filter((a) => SECTION_STAGE[a.section] === stage);
@@ -280,18 +350,59 @@ export default function App() {
             {openModel ? ` · saved as "${openModel.name}"` : ' · unsaved'}
           </small>
         </div>
-        <nav className="stageNav">
-          {STAGES.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={item.key === stage ? 'active' : undefined}
-              onClick={() => setStage(item.key)}
-            >
-              <b>{item.index}</b>
-              {item.label}
-            </button>
-          ))}
+        {/*
+          The rail, not a row of tabs.
+          
+          Grouped into the four movements of a case so the numbers mean
+          something, and carrying two real signals rather than decoration: how
+          far through the work you are, and which stages still have an
+          unanswered question on them. A stage nobody has raised anything about
+          stays quiet.
+        */}
+        <nav className="stageNav" aria-label="Case stages">
+          {PHASES.map((phase) => {
+            const stages = STAGES.filter((x) => x.phase === phase.key);
+            const currentIndex = STAGES.findIndex((x) => x.key === stage);
+            const phaseIsCurrent = stages.some((x) => x.key === stage);
+            return (
+              <div
+                key={phase.key}
+                className={`railPhase${phaseIsCurrent ? ' is-current' : ''}`}
+              >
+                <span className="railPhaseLabel" title={phase.blurb}>
+                  {phase.label}
+                </span>
+                <div className="railStages">
+                  {stages.map((item) => {
+                    const at = STAGES.findIndex((x) => x.key === item.key);
+                    const open = advice.filter(
+                      (a) => SECTION_STAGE[a.section] === item.key,
+                    ).length;
+                    const state =
+                      item.key === stage ? 'current' : at < currentIndex ? 'behind' : 'ahead';
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`railStage is-${state}${open > 0 ? ' has-open' : ''}`}
+                        aria-current={item.key === stage ? 'step' : undefined}
+                        onClick={() => setStage(item.key)}
+                        title={
+                          open > 0
+                            ? `${open} value${open === 1 ? '' : 's'} on this stage worth a second look`
+                            : undefined
+                        }
+                      >
+                        <b>{item.index}</b>
+                        <span>{item.label}</span>
+                        {open > 0 ? <i className="railFlag">{open}</i> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
           {/* Deliberately outside the numbered sequence: help is needed while
               filling a field, not as a step you pass through once. */}
           <button type="button" className="helpButton" onClick={() => setHelpOpen(true)}>
@@ -305,7 +416,12 @@ export default function App() {
         <div className="workspaceTitle">
           <div>
             <p>{copy.eyebrow}</p>
-            <h1>{copy.title}</h1>
+            {/* Focused on every stage change, so somebody using a screen
+                reader is told which stage they have arrived at rather than
+                being left on a button that now describes a different one. */}
+            <h1 ref={stageHeading} tabIndex={-1}>
+              {copy.title}
+            </h1>
           </div>
           <div className="inputCount">
             <b>{inputCount(inputs)}</b>
@@ -326,6 +442,11 @@ export default function App() {
           </div>
         ) : null}
 
+        {/* The panel's own state, on every stage. The specialists read the
+            same case wherever the reader happens to be standing, so what they
+            have settled is worth showing there too. */}
+        <AgentPulse report={panel} onOpen={() => setStage('panel')} />
+
         {/* Wrapped so a stage that throws costs a panel rather than the whole
             page. React unmounts the entire tree on a render error, and the
             black screen that produces tells the user nothing at all. */}
@@ -340,14 +461,15 @@ export default function App() {
               onPlatformChange={changePlatform}
               onTargetTierChange={changeTargetTier}
               advice={advice}
+              gaps={gaps}
               editOn={editOn}
             />
           ) : null}
           {stage === 'cost' && !blank ? (
-            <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
+            <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} gaps={gaps} editOn={editOn} />
           ) : null}
           {stage === 'assumptions' && !blank ? (
-            <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} editOn={editOn} />
+            <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} gaps={gaps} editOn={editOn} />
           ) : null}
           {stage === 'delivery' && !blank ? (
             <DeliveryStage

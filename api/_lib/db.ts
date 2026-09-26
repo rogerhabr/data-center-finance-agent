@@ -71,6 +71,42 @@ CREATE TABLE IF NOT EXISTS model_shares (
 );
 
 CREATE INDEX IF NOT EXISTS shares_email_idx ON model_shares (invited_email);
+
+-- Live benchmark values, fetched from the bodies that publish them.
+--
+-- One row per metric per geography per source, replaced on each refresh. The
+-- table is a cache with provenance, never a source of truth: every row records
+-- the period the data describes, the publisher and the moment it was pulled, and
+-- anything missing here falls back to the reference tables compiled into the
+-- build. A read never fails a model.
+CREATE TABLE IF NOT EXISTS benchmark_values (
+  metric      TEXT NOT NULL,
+  scope       TEXT NOT NULL,
+  scope_id    TEXT NOT NULL,
+  value       DOUBLE PRECISION NOT NULL,
+  unit        TEXT NOT NULL,
+  as_of       TEXT NOT NULL,
+  source_id   TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  source_url  TEXT NOT NULL,
+  fetched_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (metric, scope, scope_id, source_id)
+);
+
+CREATE INDEX IF NOT EXISTS benchmark_metric_idx ON benchmark_values (metric, scope_id);
+
+-- What each refresh did, so a source that has been quietly failing for a month
+-- is visible as a run of failures rather than as a value that stopped moving.
+CREATE TABLE IF NOT EXISTS benchmark_refreshes (
+  id         BIGSERIAL PRIMARY KEY,
+  source_id  TEXT NOT NULL,
+  ok         BOOLEAN NOT NULL,
+  values_in  INTEGER NOT NULL DEFAULT 0,
+  error      TEXT,
+  ran_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS benchmark_refresh_idx ON benchmark_refreshes (source_id, ran_at DESC);
 CREATE INDEX IF NOT EXISTS versions_owner_idx ON model_versions (owner_email, saved_at DESC);
 CREATE INDEX IF NOT EXISTS versions_saved_idx ON model_versions (saved_at DESC);
 `;

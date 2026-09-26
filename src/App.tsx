@@ -3,7 +3,8 @@ import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
-import { gapsFor } from './engine/benchmark';
+import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
+import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks';
 import { blankInputs, isBlank, loopDefaults, withDerivedInputs } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
@@ -184,10 +185,40 @@ export default function App() {
   // Input-level advice, recomputed with the inputs. Never blocks: it flags the
   // value and offers one, and overriding it is a design decision.
   const advice = useMemo(() => adviseInputs(inputs), [inputs]);
+  /**
+   * Live benchmark values, fetched once per session.
+   *
+   * Deliberately not awaited before the first render and deliberately incapable
+   * of failing: the page draws immediately on the bundled reference tables, and
+   * if live figures arrive they replace them in place. A benchmark service that
+   * is down, unconfigured or unreachable costs a label on a chip, never a model.
+   */
+  const [live, setLive] = useState<LiveBenchmarkSet>(EMPTY_LIVE);
+  useEffect(() => {
+    const abort = new AbortController();
+    void loadLiveBenchmarks(abort.signal).then(setLive);
+    return () => abort.abort();
+  }, []);
+
   // How far every entered value sits from the reference for this case. Computed
   // alongside the advice because it answers the neighbouring question: advice
   // says a value is implausible, a gap says how far from the market it is.
-  const gaps = useMemo(() => gapsFor(inputs), [inputs]);
+  const gaps = useMemo(() => {
+    const region = inputs.technical.region;
+    const marks = applyLive(benchmarksFor(inputs), region, (metric) => {
+      const found = liveValueFor(live, metric, region);
+      return found
+        ? {
+            value: found.value,
+            asOf: found.asOf,
+            source: found.source,
+            sourceUrl: found.sourceUrl,
+            scope: found.scope,
+          }
+        : undefined;
+    });
+    return gapsFor(inputs, marks);
+  }, [inputs, live]);
   // Only what belongs to the stage in front of the user. A flag on Assumptions
   // is not a reason to stop someone leaving Architecture.
   const stageAdvice = advice.filter((a) => SECTION_STAGE[a.section] === stage);

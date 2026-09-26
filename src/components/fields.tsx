@@ -129,12 +129,23 @@ export function BenchmarkChip({ gap }: { gap: BenchmarkGap }) {
           ? gap.standing
           : `${gap.deltaPct > 0 ? '+' : '\u2212'}${Math.abs(gap.deltaPct).toFixed(Math.abs(gap.deltaPct) >= 10 ? 0 : 1)}%`;
 
+  // A live figure and a bundled one age completely differently, so the chip says
+  // which it is rather than presenting both as "the reference".
+  const provenance =
+    b.provenance === 'live'
+      ? `Live from ${b.source}, data as at ${b.checkedOn}.`
+      : `${b.source}, reference table checked ${b.checkedOn}.`;
+  const superseded = b.supersededBy
+    ? ` A wider ${b.supersededBy.source} figure of ${formatBenchmark(b.supersededBy.value, b.unit)} (${b.supersededBy.asOf}) is not used here: ${b.supersededBy.why}`
+    : '';
+
   return (
     <span
-      className={`benchGap is-${gap.standing}`}
-      title={`${b.label}: ${reference}${band ? ` (band ${band})` : ''} — ${b.source}, checked ${b.checkedOn}. ${gap.note}`}
+      className={`benchGap is-${gap.standing} from-${b.provenance}`}
+      title={`${b.label}: ${reference}${band ? ` (band ${band})` : ''} — ${provenance} ${gap.note}${superseded}`}
     >
       <i aria-hidden="true" />
+      {b.provenance === 'live' ? <b className="benchLive">LIVE</b> : null}
       <em>{headline}</em>
       {/* "+25% 0.92" reads as two unrelated numbers; the reference needs saying
           it is the thing being departed from. */}

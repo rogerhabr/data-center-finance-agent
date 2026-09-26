@@ -42,6 +42,17 @@ export type BenchmarkUnit =
 /** Which way "more" points, so a gap can be coloured without lying. */
 export type Direction = 'higherCostsMore' | 'higherEarnsMore' | 'neither';
 
+/**
+ * Where a benchmark's number came from.
+ *
+ * `bundled` is the reference table compiled into the build. `live` is a figure
+ * pulled from the body that publishes it and cached by the deployment. The
+ * distinction is on every chip because the two age completely differently, and
+ * a reader deciding whether to argue with a number needs to know which they are
+ * looking at.
+ */
+export type Provenance = 'bundled' | 'live';
+
 export interface Benchmark {
   section: keyof ModelInputs;
   key: string;
@@ -57,7 +68,53 @@ export interface Benchmark {
   /** When that source was last checked, ISO day. */
   checkedOn: string;
   direction: Direction;
+  provenance: Provenance;
+  /** Where to read the source, when it publishes one. */
+  sourceUrl?: string;
+  /**
+   * The live figure this case is *not* using, and why.
+   *
+   * Set when a region's bundled value is deliberately kept over a live one
+   * because the live measurement is coarser — a country grid average against an
+   * emirate that runs a nuclear plant. Overwriting knowledge with a broader
+   * number is not an update, so the local value stays and the wider one is shown
+   * beside it.
+   */
+  supersededBy?: { value: number; source: string; asOf: string; why: string };
 }
+
+/** Which reference fields a live source can replace. */
+export type Metric =
+  | 'gridIntensityKgPerKwh'
+  | 'tariffUsdPerKwh'
+  | 'taxRatePct'
+  | 'priceUsdPerKwMonth';
+
+/** The input key each live metric lands on. */
+const METRIC_FIELD: Record<Metric, { section: keyof ModelInputs; key: string }> = {
+  gridIntensityKgPerKwh: { section: 'energy', key: 'gridIntensityKgPerKwh' },
+  tariffUsdPerKwh: { section: 'energy', key: 'tariffUsdPerKwh' },
+  taxRatePct: { section: 'finance', key: 'taxRatePct' },
+  priceUsdPerKwMonth: { section: 'commercial', key: 'priceUsdPerKwMonth' },
+};
+
+/**
+ * Regions whose bundled figure encodes something a country-level source does
+ * not, and the reason.
+ *
+ * Abu Dhabi's grid carries Barakah; the UAE's national average does not reflect
+ * that, so an Ember country figure is a coarser measurement rather than a newer
+ * one. The local value stays the benchmark and the country figure is shown
+ * beside it. This list is deliberately short and deliberately explicit: silently
+ * ignoring a live value needs a stated reason, every time.
+ */
+const LOCAL_OVERRIDES: Array<{ region: string; metric: Metric; why: string }> = [
+  {
+    region: 'abu-dhabi',
+    metric: 'gridIntensityKgPerKwh',
+    why: 'Barakah nuclear and large solar sit on this grid, which the UAE national average does not reflect.',
+  },
+];
 
 export type Standing = 'at' | 'inside' | 'above' | 'below';
 
@@ -109,6 +166,7 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
       direction,
       source: `${r.label} reference profile`,
       checkedOn: REFERENCE_CHECKED_ON,
+      provenance: 'bundled',
     });
 
   // ----------------------------------------------------------------- climate
@@ -124,23 +182,25 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
     {
       section: 'cost', key: 'shellUsdPerMw', label: 'Shell and civils',
       value: basis.shellUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
-      source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON,
+      source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON, provenance: 'bundled',
     },
     {
       section: 'cost', key: 'electricalUsdPerMw', label: 'Electrical',
       value: basis.electricalUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
       source: `Baseline direct cost at ${t.electricalRedundancy}`, checkedOn: REFERENCE_CHECKED_ON,
+      provenance: 'bundled',
     },
     {
       section: 'cost', key: 'mechanicalUsdPerMw', label: 'Mechanical',
       value: basis.mechanicalUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
       source: `Baseline direct cost, ${cooling.label} at ${t.mechanicalRedundancy}`,
       checkedOn: REFERENCE_CHECKED_ON,
+      provenance: 'bundled',
     },
     {
       section: 'cost', key: 'fitOutUsdPerMw', label: 'Fit-out',
       value: basis.fitOutUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
-      source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON,
+      source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON, provenance: 'bundled',
     },
   );
   region('cost', 'regionalCostIndex', 'Regional cost index', r.costIndex, 'index', 'higherCostsMore');
@@ -170,7 +230,7 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
       section: 'technical', key: 'dlcRackKw', label: 'DLC rack density',
       value: platform.rackKw, unit: 'kw', direction: 'neither',
       source: `${platform.vendor} ${platform.label}, published`,
-      checkedOn: PLATFORMS_CHECKED_ON,
+      checkedOn: PLATFORMS_CHECKED_ON, provenance: 'bundled',
     });
   }
 
@@ -197,10 +257,56 @@ function standingOf(entered: number, b: Benchmark, deltaPct: number | null): Sta
 
 const pctText = (v: number): string => `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(v >= 10 || v <= -10 ? 0 : 1)}%`;
 
+/**
+ * One live value, laid over the bundled benchmark it replaces.
+ *
+ * Returns a new benchmark rather than mutating: the bundled figure is still
+ * wanted for the chip's tooltip, and a function that quietly rewrote its input
+ * would make the two impossible to show side by side.
+ */
+export function applyLive(
+  bundled: Benchmark[],
+  regionKey: string,
+  lookup: (metric: Metric) => { value: number; asOf: string; source: string; sourceUrl: string; scope: 'country' | 'region' } | undefined,
+): Benchmark[] {
+  return bundled.map((b) => {
+    const metric = (Object.keys(METRIC_FIELD) as Metric[]).find(
+      (m) => METRIC_FIELD[m].section === b.section && METRIC_FIELD[m].key === b.key,
+    );
+    if (!metric) return b;
+    const live = lookup(metric);
+    if (!live || !Number.isFinite(live.value) || live.value <= 0) return b;
+
+    const override = LOCAL_OVERRIDES.find(
+      (o) => o.region === regionKey && o.metric === metric,
+    );
+    // A country figure never displaces a local one that exists for a stated
+    // reason. A region-scoped live value is not coarser, so it always applies.
+    if (override && live.scope === 'country') {
+      return {
+        ...b,
+        supersededBy: { value: live.value, source: live.source, asOf: live.asOf, why: override.why },
+      };
+    }
+
+    return {
+      ...b,
+      value: live.value,
+      source: live.source,
+      sourceUrl: live.sourceUrl,
+      checkedOn: live.asOf,
+      provenance: 'live' as const,
+      // A live figure is a point measurement; the bundled band described the
+      // bundled value and does not travel with it.
+      band: undefined,
+    };
+  });
+}
+
 /** Every gap this case carries, in the order the benchmarks were declared. */
-export function gapsFor(inputs: ModelInputs): BenchmarkGap[] {
+export function gapsFor(inputs: ModelInputs, marks?: Benchmark[]): BenchmarkGap[] {
   const out: BenchmarkGap[] = [];
-  for (const b of benchmarksFor(inputs)) {
+  for (const b of marks ?? benchmarksFor(inputs)) {
     const entered = enteredValue(inputs, b);
     if (entered === null) continue;
     const delta = entered - b.value;
@@ -208,14 +314,18 @@ export function gapsFor(inputs: ModelInputs): BenchmarkGap[] {
     const standing = standingOf(entered, b, deltaPct);
 
     const band = b.band ? `${b.band[0]} to ${b.band[1]}` : null;
-    // The source is a proper noun ("Dubai reference profile"), so it is never
-    // case-folded into the sentence around it.
+    // What the value is being compared against, named the way it reads in a
+    // sentence. A bundled source is a proper noun ("the Dubai reference
+    // profile") and is never case-folded; a live publisher's full title is too
+    // long to sit mid-sentence, and the tooltip above already names it, so the
+    // note calls it what it is.
+    const against = b.provenance === 'live' ? 'the published figure' : `the ${b.source}`;
     const note =
       standing === 'at'
-        ? `On the ${b.source}.`
+        ? `On ${against}.`
         : standing === 'inside'
           ? `Inside the published band of ${band}.`
-          : `${deltaPct === null ? '' : `${pctText(deltaPct)} `}${standing === 'above' ? 'above' : 'below'} ${band ? `the published band of ${band}` : `the ${b.source}`}.`;
+          : `${deltaPct === null ? '' : `${pctText(deltaPct)} `}${standing === 'above' ? 'above' : 'below'} ${band ? `the published band of ${band}` : against}.`;
 
     out.push({ benchmark: b, entered, delta, deltaPct, standing, note });
   }

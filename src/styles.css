@@ -4402,3 +4402,20 @@ i {
   right: 0;
   transform: none;
 }
+
+/* A live benchmark, as opposed to one from the bundled reference tables. The
+   two age completely differently and a reader deciding whether to argue with a
+   number needs to know which they are looking at. */
+.benchLive {
+  padding: 0 3px;
+  border-radius: 2px;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  background: var(--cyan);
+}
+
+.benchGap.from-live {
+  background: rgba(98, 201, 255, 0.1);
+}

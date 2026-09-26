@@ -165,6 +165,78 @@ programme with no float data is not a programme with no float problems.
 
 ---
 
+## 3b. Live benchmarks (optional)
+
+Every entered value is held against a reference figure. By default those come
+from the tables compiled into the build (`src/engine/reference.ts`, stamped
+`REFERENCE_CHECKED_ON`). With this section configured they are refreshed from
+the bodies that publish them, and each gap then shows `LIVE` with the
+publisher and the period the data describes.
+
+**Nothing here is load-bearing.** No database, no key, no network, a source
+having a bad afternoon — every one of them falls back to the bundled figure and
+labels it as bundled. Seven failure modes are tested in a browser, and in all
+seven the app renders every stage with no application errors. A benchmark
+service that is down costs a label on a chip, never a model.
+
+### Sources
+
+| Source | Publishes | Needs | Verified |
+| --- | --- | --- | --- |
+| Ember, via Our World in Data | Grid carbon intensity for all 21 regions' countries | nothing | **yes — fetched live and parsed** |
+| Eurostat `nrg_pc_205` | Industrial electricity price, Dublin and Frankfurt | nothing | parser only, against a recorded cube |
+| US EIA Electric Power Monthly | Industrial electricity price, Northern Virginia | `EIA_API_KEY` | parser only, against a recorded response |
+
+The Ember source needs no key and is the one that covers every region, so a
+deployment gets live carbon intensity with no configuration at all. The two
+price sources were written from published API documentation and have not been
+run against their live endpoints — the sandbox this was built in denies
+outbound traffic to everything but a short allowlist. Their first real call
+reports what it actually received.
+
+### Variables
+
+| Variable | Value |
+| --- | --- |
+| `CRON_SECRET` | set by Vercel when a cron is configured; the scheduled refresh requires it |
+| `EIA_API_KEY` | optional; free from eia.gov. Without it the US tariff stays bundled |
+| `EUR_USD_RATE` | optional; defaults to 1.08. A currency assumption, so it is stated rather than buried |
+| `BENCHMARK_REFRESH_SECRET` | optional alternative to `CRON_SECRET` for refreshing from outside Vercel |
+
+`POSTGRES_URL` is already required by section 2; the same database holds the
+cache.
+
+### Refreshing
+
+```sh
+# scheduled: weekly, Mondays 04:17 UTC, configured in vercel.json
+GET /api/cron/benchmarks      Authorization: Bearer $CRON_SECRET
+
+# on demand, as an admin
+POST /api/benchmarks
+POST /api/benchmarks?source=ember-carbon-intensity
+
+# what every source is doing, and every cached value
+GET  /api/benchmarks
+```
+
+Weekly is deliberate: Ember publishes yearly, Eurostat twice a year and the EIA
+monthly. Anything more frequent is load on somebody else's server for data that
+has not changed. `GET /api/benchmarks` reports each source's last successful
+run, so a publisher that has been quietly failing shows as a run of failures
+rather than as a value that stopped moving.
+
+### What a live figure may not do
+
+A country measurement never displaces a local one that exists for a stated
+reason. Abu Dhabi's grid carries Barakah and runs cleaner than the UAE average,
+so the local figure stays the benchmark and the country figure is shown beside
+it with the reason. That list is in `LOCAL_OVERRIDES` in
+`src/engine/benchmark.ts`, deliberately short and deliberately explicit:
+ignoring a live value needs a stated reason, every time.
+
+---
+
 ## 4. Access model
 
 | Caller | `/api/models` | `/api/admin/corpus` |

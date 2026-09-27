@@ -1,12 +1,24 @@
+import type { ReactNode } from 'react';
 import type { MergedModel } from '../models';
+import { STARTER_CASES, type StarterCase } from '../engine/cases';
 
 interface LandingProps {
   savedModels: readonly MergedModel[];
   /** Why the list may be incomplete, when the account could not be reached. */
   listNote?: string | null;
   onStartNew: () => void;
+  /** Opens a case that ships with the model, as an unsaved working copy. */
+  onStartCase: (starter: StarterCase) => void;
   onOpen: (model: MergedModel) => void;
   onDelete: (model: MergedModel) => void;
+  /**
+   * The corpus browser, or nothing.
+   *
+   * Passed in rather than decided here: whether it renders is the server's
+   * answer about the caller, and a landing page is not the place to hold an
+   * opinion about who may read what.
+   */
+  corpus?: ReactNode;
 }
 
 /**
@@ -40,7 +52,15 @@ const when = (iso: string): string => {
       });
 };
 
-export function Landing({ savedModels, listNote, onStartNew, onOpen, onDelete }: LandingProps) {
+export function Landing({
+  savedModels,
+  listNote,
+  onStartNew,
+  onStartCase,
+  onOpen,
+  onDelete,
+  corpus,
+}: LandingProps) {
   return (
     <main className="loginGate">
       <nav className="loginNav">
@@ -86,6 +106,25 @@ export function Landing({ savedModels, listNote, onStartNew, onOpen, onDelete }:
             <em>→</em>
           </button>
 
+          {/* Cases that ship with the model. They open unsaved: nothing is
+              written to the account or this device until the reader saves,
+              so opening one cannot disturb anything already there. */}
+          {STARTER_CASES.map((starter) => (
+            <button
+              key={starter.id}
+              type="button"
+              className="loginChoice caseChoice"
+              onClick={() => onStartCase(starter)}
+            >
+              <span className="providerIcon">CASE</span>
+              <span>
+                <b>{starter.name}</b>
+                <small>{starter.summary}</small>
+              </span>
+              <em>→</em>
+            </button>
+          ))}
+
           {savedModels.length > 0 ? (
             <div className="savedList">
               <p className="savedHeading">Saved models</p>
@@ -121,6 +160,8 @@ export function Landing({ savedModels, listNote, onStartNew, onOpen, onDelete }:
           <p className="loginNote">Runs in this browser. Saved models are held locally.</p>
         </div>
       </section>
+
+      {corpus}
 
       <div className="loginFooter">
         {RAIL.map((item) => (

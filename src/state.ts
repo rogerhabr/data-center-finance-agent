@@ -4,6 +4,7 @@ import {
   derivedCostBasis,
   withDerivedInputs,
 } from './engine/defaults';
+import { designDayC } from './engine/climate';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 
@@ -294,7 +295,7 @@ export function reseedFromReference(inputs: ModelInputs): ModelInputs {
   );
   return {
     ...inputs,
-    technical: { ...inputs.technical, designDryBulbC: r.designDryBulbC },
+    technical: { ...inputs.technical, designDryBulbC: designDayC(r.climate) },
     cost: {
       ...inputs.cost,
       ...basis,

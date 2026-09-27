@@ -5,12 +5,12 @@ import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
 import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks';
-import { blankInputs, isBlank, loopDefaults, withDerivedInputs } from './engine/defaults';
+import { blankInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
 import { REGIONS } from './engine/reference';
-import type { ModelInputs } from './engine/types';
+import type { ModelInputs, RegionKey } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
@@ -21,6 +21,9 @@ import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
 import { AgentsStage } from './stages/AgentsStage';
 import { AgentPulse } from './components/AgentPulse';
+import { CorpusBrowser } from './components/CorpusBrowser';
+import { whoAmI, type CorpusVersion, type Identity } from './corpus';
+import type { StarterCase } from './engine/cases';
 import { runPanel } from './agents/panel';
 import {
   SensitivityStage,
@@ -124,6 +127,17 @@ export default function App() {
       ...current,
       [section]: { ...current[section], [key]: value },
     }));
+    setSaveNote(null);
+  }, []);
+
+  /**
+   * Changing the site carries the design day with it — unless it was set by hand.
+   *
+   * The rule itself is `withRegion` in the engine, where it can be tested without
+   * a browser; this is only the wiring.
+   */
+  const changeRegion = useCallback((next: RegionKey) => {
+    setInputs((current) => withRegion(current, next));
     setSaveNote(null);
   }, []);
 
@@ -269,6 +283,58 @@ export default function App() {
     setEdits(null);
   };
 
+  /**
+   * A case that ships with the model.
+   *
+   * It opens unsaved and with no model identity, exactly like `startNew`: the
+   * name is offered in the save box but nothing is written anywhere until the
+   * reader saves, so opening a starter case cannot overwrite a model of theirs
+   * that happens to share its name.
+   */
+  const startCase = (starter: StarterCase) => {
+    const seeded = starter.build();
+    setInputs(seeded);
+    setSensitivity(defaultSensitivityState(seeded));
+    setOpenModel(null);
+    setSaveName(starter.name);
+    setSaveNote(
+      `${starter.name} opened from the cases that ship with the model. The load and the cooling split are the specification; every rate behind them is a regional benchmark, not a priced position.`,
+    );
+    setStage('architecture');
+    setEntered(true);
+    setEdits(null);
+  };
+
+  /**
+   * Who the server says we are. Null until it answers, and on a build with no
+   * sign-in it never does — which is the same as not being an admin, and is
+   * handled the same way.
+   */
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  useEffect(() => {
+    void whoAmI().then(setIdentity);
+  }, []);
+
+  /**
+   * Somebody else's model, opened as our own copy.
+   *
+   * Deliberately not `open`: that keeps the model's identity so a save writes
+   * back to it. A case read from the corpus has no such connection, because the
+   * alternative puts one keystroke between reading a colleague's work and
+   * overwriting it.
+   */
+  const openFromCorpus = (version: CorpusVersion) => {
+    setInputs(version.inputs);
+    setSensitivity(defaultSensitivityState(version.inputs));
+    setOpenModel(null);
+    setSaveName(`${version.name} (copy)`);
+    setSaveNote(
+      `Opened from ${version.ownerName || version.ownerEmail}'s model, saved ${version.savedAt.slice(0, 10)}. Saving creates your own copy.`,
+    );
+    setStage('architecture');
+    setEntered(true);
+  };
+
   const open = (model: SavedModel) => {
     setInputs(model.inputs);
     setSensitivity(defaultSensitivityState(model.inputs));
@@ -327,8 +393,10 @@ export default function App() {
         savedModels={savedModels}
         listNote={listNote}
         onStartNew={startNew}
+        onStartCase={startCase}
         onOpen={open}
         onDelete={remove}
+        corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}
       />
     );
   }
@@ -456,6 +524,7 @@ export default function App() {
               inputs={inputs}
               architecture={results.architecture}
               patch={patch}
+              onRegionChange={changeRegion}
               onReseed={() => setInputs((current) => reseedFromReference(current))}
               onSeedLoops={seedLoops}
               onPlatformChange={changePlatform}

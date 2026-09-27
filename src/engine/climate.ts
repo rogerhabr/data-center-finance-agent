@@ -21,12 +21,48 @@
  * The TCS loop sets the floor on how warm the FWS can run — the CDU needs its
  * approach — so a warmer technology loop is what buys the FWS headroom that turns
  * into hours here.
+ *
+ * ---
+ *
+ * **Provenance, stated plainly, because these numbers move an energy bill.**
+ *
+ * The per-region profiles in `reference.ts` are *representative* design
+ * conditions for each city, carried in this repository as versioned defaults.
+ * They have not been reconciled line by line against the ASHRAE Handbook of
+ * Fundamentals climatic design tables or the Standard 169 station data, and they
+ * do not name the station, its WMO number or its elevation — all of which a real
+ * design basis would. Treat them as a starting point that produces the right
+ * shape of answer, and replace them with the station data for the actual site
+ * before any number here leaves the room. `REFERENCE_CHECKED_ON` dates them.
+ *
+ * **What this model does not represent.** Heat rejection here is dry — dry
+ * coolers and air-cooled chillers, rejecting to ambient *dry-bulb*. There is no
+ * wet-bulb in the profile and no cooling tower, evaporative or adiabatic assist
+ * anywhere in the calculation, so a site that intends to spray will see free
+ * cooling and a COP understated by this model, and its water draw is a flat WUE
+ * assumption rather than anything derived. That is a deliberate scope boundary
+ * for a dry Gulf-weighted portfolio and not an oversight, but it is the first
+ * thing to fix if evaporative heat rejection is on the table.
  */
 
 export const HOURS_PER_YEAR = 8760;
 
 /** Approach a dry cooler needs over ambient to reject heat into air. */
 export const DRY_COOLER_APPROACH_C = 5;
+
+/**
+ * What the model treats as a site's design day.
+ *
+ * The 0.4% cooling dry-bulb, and nothing else. This exists as a named function
+ * because the design day used to be carried twice — once here inside the station
+ * profile and once as a separate `designDryBulbC` field on the region — and the
+ * two disagreed for 17 of 21 regions, by as much as 4.5°C at Rabat. Both claimed
+ * to be the same physical quantity. A single accessor is what stops that
+ * happening again: there is now one number and one way to reach it.
+ */
+export function designDayC(climate: ClimateProfile): number {
+  return climate.cooling04C;
+}
 
 /**
  * ASHRAE annual design conditions for a station, degC. Each field is the dry-bulb
@@ -95,6 +131,68 @@ export function hoursBelow(climate: ClimateProfile, tempC: number): number {
     }
   }
   return HOURS_PER_YEAR;
+}
+
+/**
+ * Mean ambient dry-bulb across the hours warmer than `thresholdC`.
+ *
+ * A chiller's COP depends on what it is rejecting heat into, and the honest
+ * ambient for an annual energy figure is neither the design day nor the annual
+ * mean. The design day is about 35 hours a year; using it prices every
+ * compressor hour at the worst hour of the year. The annual mean includes
+ * thousands of hours when the economiser has the compressors switched off
+ * entirely, so it prices them at weather they never see.
+ *
+ * What belongs in the calculation is the mean over the hours a compressor
+ * actually runs, which is the hours above the economiser threshold. That is what
+ * this returns.
+ *
+ * The published percentiles define a piecewise-linear CDF, so temperature as a
+ * function of cumulative frequency — the quantile function — is piecewise linear
+ * too. The conditional mean is then the integral of that quantile function over
+ * the upper tail, divided by the width of the tail, which is exact for the curve
+ * rather than an approximation of it.
+ *
+ * **This can return more than the site's design day, and that is correct.** The
+ * 0.4% cooling dry-bulb is a percentile, not an annual maximum: about 35 hours a
+ * year are hotter than it by definition. On a cool site whose economiser
+ * threshold sits near or above that percentile — Dublin, where a 30°C loop frees
+ * the compressors below 25°C — the handful of hours left are drawn from the top
+ * of the distribution, so their mean is above the design day. Clamping it to the
+ * design day would understate the condition those hours actually present.
+ */
+export function meanAmbientAbove(climate: ClimateProfile, thresholdC: number): number {
+  const points = curve(climate);
+  const top = points[points.length - 1];
+  const from = hoursBelow(climate, thresholdC) / HOURS_PER_YEAR;
+
+  // No hours above the threshold. The warmest the year gets is the only honest
+  // answer, and the caller has no compressor hours to price anyway.
+  if (from >= 1) return top.tempC;
+
+  let area = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const lower = points[i - 1];
+    const upper = points[i];
+    if (upper.cumulative <= from) continue;
+
+    // Clip the segment to the tail being averaged.
+    const a = Math.max(lower.cumulative, from);
+    const b = upper.cumulative;
+    if (b <= a) continue;
+
+    const span = upper.cumulative - lower.cumulative;
+    const at = (p: number) =>
+      span > 0
+        ? lower.tempC + ((p - lower.cumulative) / span) * (upper.tempC - lower.tempC)
+        : upper.tempC;
+
+    // Trapezoid: the quantile function is linear across the segment, so this is
+    // the exact integral of it, not an estimate.
+    area += ((at(a) + at(b)) / 2) * (b - a);
+  }
+
+  return area / (1 - from);
 }
 
 export interface FreeCoolingHours {

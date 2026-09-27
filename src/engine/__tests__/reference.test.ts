@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { designDayC } from '../climate';
 import {
   REGIONS,
   REGION_GROUPS,
@@ -62,8 +63,8 @@ describe('region table', () => {
       expect.soft(r.landUsdPerMw, `${where} land`).toBeGreaterThan(0);
       expect.soft(r.priceUsdPerKwMonth, `${where} price`).toBeGreaterThan(50);
       expect.soft(r.priceUsdPerKwMonth, `${where} price`).toBeLessThan(600);
-      expect.soft(r.designDryBulbC, `${where} dry bulb`).toBeGreaterThan(15);
-      expect.soft(r.designDryBulbC, `${where} dry bulb`).toBeLessThan(55);
+      expect.soft(designDayC(r.climate), `${where} dry bulb`).toBeGreaterThan(15);
+      expect.soft(designDayC(r.climate), `${where} dry bulb`).toBeLessThan(55);
       expect.soft(r.waterUsdPerMwYear, `${where} water`).toBeGreaterThan(0);
     }
   });

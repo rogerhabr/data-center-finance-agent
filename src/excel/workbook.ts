@@ -2379,8 +2379,25 @@ function buildCoverSheet(
   line('TCS flow', null, th.tcs.flowM3PerHour, FMT.num, 'm3/h to the cold plates');
   line('FWS flow, liquid side', null, th.fwsLiquid.flowM3PerHour, FMT.num, 'm3/h through the CDUs');
   line('FWS flow, air side', null, th.fwsAir.flowM3PerHour, FMT.num, 'm3/h through the CRAHs');
-  line('Chiller COP, liquid side', null, th.liquidChillerCop, FMT.num2);
-  line('Chiller COP, air side', null, th.airChillerCop, FMT.num2);
+  // The ambient each COP is struck at, stated rather than implied: a COP cannot
+  // be checked without the condition it was computed at, and it is not the design
+  // day — it is the mean over the hours that loop's compressors actually run.
+  line(
+    'Compressor ambient, liquid side',
+    null,
+    th.liquidCompressorAmbientC,
+    FMT.num2,
+    `degC mean above the ${th.liquidFreeCooling.fullThresholdC.toFixed(0)} degC economiser threshold`,
+  );
+  line(
+    'Compressor ambient, air side',
+    null,
+    th.airCompressorAmbientC,
+    FMT.num2,
+    `degC mean above the ${th.airFreeCooling.fullThresholdC.toFixed(0)} degC economiser threshold`,
+  );
+  line('Chiller COP, liquid side', null, th.liquidChillerCop, FMT.num2, 'at the ambient above');
+  line('Chiller COP, air side', null, th.airChillerCop, FMT.num2, 'at the ambient above');
   line('Free cooling, DLC bank', null, th.liquidFreeCooling.effectiveHours, FMT.num, 'effective hours per year');
   line('  of which chillers fully off', null, th.liquidFreeCooling.fullHours, FMT.num, `below ${th.liquidFreeCooling.fullThresholdC.toFixed(0)} degC ambient`);
   line('  integrated economiser', null, th.liquidFreeCooling.partialHours, FMT.num, `to ${th.liquidFreeCooling.partialThresholdC.toFixed(0)} degC ambient`);

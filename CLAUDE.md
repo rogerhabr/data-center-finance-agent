@@ -1,0 +1,204 @@
+# Working rules for this repository
+
+This is an engineering-led data centre project finance model. Its outputs go in
+front of data centre engineers and lenders, who will check them. A number that
+cannot be defended is worse than no number, because it will be believed.
+
+These rules are not style preferences. They exist because each one was bought by
+a specific defect found in this repository.
+
+---
+
+## 1. No invented numbers. Ever.
+
+Every quantity in this codebase must be one of exactly three things, and which
+one it is must be stated where it lives:
+
+| Basis | Means | Must carry |
+|---|---|---|
+| `published` | Read from a public source | Publication, URL, date read, and the exact figure quoted |
+| `derived` | Computed from published values or first-principles physics | The derivation, in a comment, checkable by hand |
+| `estimated` | Neither of the above | An explicit label, a visible warning, and a plan to replace it |
+
+There is no fourth category. "Typical", "industry standard", "roughly", "about",
+"commonly used" and "reasonable" are not bases. If a figure arrived because it
+felt plausible, it is `estimated` and must say so in the code, in the UI and in
+the workbook — not only in a commit message.
+
+**A round number is a confession.** `0.1`, `12`, `5`, `1.5%` and `20` are
+suspiciously often somebody's guess. If a constant is round, either cite it or
+label it.
+
+**Never fabricate a citation.** Citing a source you have not read is worse than
+admitting the value is an estimate, because it is unfalsifiable-looking. If you
+believe a public source carries the figure but you could not reach it, record
+`basis: 'estimated'`, `verified: false` and `verifyAt: <url>` — that is honest and
+it makes the remaining work mechanical. Do not write `basis: 'published'` for a
+value you have not actually seen published.
+
+**Two numbers for one quantity is a defect, not a redundancy.** They will
+diverge. The design day was carried both as `designDryBulbC` and as
+`climate.cooling04C` and they disagreed for 17 of 21 regions, by up to 4.5°C at
+Rabat — overstating free cooling there by 668 h/yr. The guard that was supposed
+to catch it compared one copy against itself. Delete the duplicate and let the
+compiler find the call sites.
+
+---
+
+## 2. Where to look, by discipline
+
+Try these in order. Stop at the first that publishes the actual figure.
+
+### Climate and psychrometrics
+1. ASHRAE Handbook of Fundamentals, Ch. 14 *Climatic Design Information* — the
+   authority. Station-keyed by WMO number.
+2. ANSI/ASHRAE Standard 169 *Climatic Data for Building Design Standards* —
+   free addenda PDFs on ashrae.org carry station tables.
+3. `ashrae-meteo.info` — mirrors the 2009/2013/2017/2021 design conditions,
+   queryable by WMO/lat/long, free.
+4. EnergyPlus `.stat` and `.ddy` files — every EPW ships a `.stat` containing
+   the ASHRAE design condition block, WMO id, elevation. Free from
+   `climate.onebuilding.org` (organised by WMO region) and `energyplus.net/weather`.
+5. NOAA NCEI / national met office station normals — for means and extremes when
+   design percentiles are unavailable.
+6. Vendor psychrometric and selection tools — Trane, Carrier, Daikin Applied,
+   Johnson Controls all publish design-condition data and selection software
+   free, and vendor application manuals are a legitimate public source.
+7. Mechanical engineering references and practitioner forums — Engineering
+   ToolBox, CIBSE guides, eng-tips — usable for method and for sanity bands,
+   **not** as the citation for a station's design day.
+
+Record the station, its WMO number and its elevation. A design condition without
+a station is not a design condition.
+
+### Equipment performance
+1. Manufacturer catalogues and selection software — the primary source for
+   chiller, CDU, CRAH, UPS and generator performance. Trane, Carrier, Daikin,
+   Vertiv, Schneider, Stulz, Munters, Motivair, CoolIT.
+2. Rating standards for the calibration anchor — AHRI 550/590 (water chillers),
+   AHRI 551/591 (SI), Eurovent, ISO, IEC. **Always calibrate a performance curve
+   to a published rating point**, so the model reproduces a figure a reviewer can
+   look up.
+3. ASHRAE 90.1 minimum efficiency tables — a floor, not a design value.
+4. Uptime Institute / Open Compute / ASHRAE TC 9.9 — for envelopes and tiering.
+
+### Platforms and IT load
+Vendor datasheets and published rack specifications only — NVIDIA, AMD, Google.
+Rack power moves faster than anything else in this model; a stale figure
+misprices a whole hall. See the `platform-researcher` agent.
+
+### Power, water, carbon
+1. The national regulator or utility tariff schedule — DEWA, ADDC/AADC, SEC,
+   Kahramaa, MEW Kuwait, EWA, ESB, etc. Regulated tariffs are published.
+2. IEA, EIA, Ember — Ember's grid intensity is already wired in live via
+   `api/_lib/sources/ember.ts`; extend that pattern rather than hardcoding.
+3. National water authority tariffs for water cost.
+
+### Cost, finance and market
+1. Turner & Townsend *International Construction Market Survey*, Arcadis,
+   RLB, Linesight — published construction cost indices by city, free annually.
+2. Cushman & Wakefield *Global Data Center Market Comparison*, CBRE, JLL,
+   Synergy Research, datacenterHawk — colocation pricing and vacancy, free reports.
+3. Damodaran (NYU Stern) — free betas, equity risk premia, country risk premia,
+   WACC by industry. The standard public reference for a discount rate.
+4. US Treasury / national central banks — risk-free rates.
+5. PwC / KPMG / Deloitte / EY worldwide tax summaries — statutory tax rates.
+6. Lender term sheets and published project finance precedent for gearing, DSCR
+   covenants and tenor.
+
+### When the primary source is unreachable
+The sandbox's egress policy blocks most of the above. Work the ladder:
+
+1. Try the vendor or mirror rather than the standards body — vendors publish the
+   same design data free to sell equipment.
+2. Try a GitHub-hosted copy. `raw.githubusercontent.com` is reachable here, and
+   weather files, standards tables and reference datasets are widely mirrored.
+3. Try `WebSearch`, which runs server-side and can surface figures in result text
+   even when `WebFetch` to the host is denied.
+4. **Ask the user to widen network access.** Name the blocked host. They change
+   Network access in the environment's settings — the cloud environment menu in
+   the session title bar, then Edit — choosing a broader access level or adding
+   the host to the allowed domains. Access levels are documented at
+   https://code.claude.com/docs/en/claude-code-on-the-web
+5. Only then fall back to `estimated`, labelled, with `verifyAt` set.
+
+Never let a blocked source become a silent assumption. Report it.
+
+---
+
+## 3. Enforcement, not intention
+
+Run `npm run audit:provenance`. It enumerates every reference value and fails on
+any that is undeclared. A value with no provenance entry cannot reach `main`.
+
+When adding a reference value, add its provenance entry in the same change. When
+you cannot source it, the entry says `estimated` and the audit counts it. The
+count is meant to fall over time; watch it rather than trusting memory.
+
+---
+
+## 4. Measure, do not assert
+
+- **A zero-failure result is not evidence until it has been mutation-tested.**
+  Break the source deliberately, one change at a time, and confirm each test
+  catches its own mutation. Every clean suite in this repository that was taken
+  on trust later turned out to contain a vacuous assertion. A fixture whose field
+  is `undefined` cannot detect that field leaking, because `JSON.stringify` drops
+  undefined keys — that mistake shipped twice.
+- **Test the wiring, not only the pieces.** A mutation that priced compressors at
+  the design day instead of the mean over compressor hours passed twenty tests of
+  `chillerCop` and `meanAmbientAbove` in isolation.
+- **A missing measurement is not a measurement of zero.** No tariff means the
+  energy cost is *unknown*, not `$0`. No BOQ means the cost is *unpriced*, not
+  free. Report `null` and say why; never let an absent input print as a number.
+- For anything on screen, measure it in a browser. `npm run audit:layout` and
+  `npm run audit:landing` both carry `SELFTEST=1` modes — run them, because a
+  detector that has stopped matching reports zero findings just like a clean page.
+
+---
+
+## 5. Physics before correlation
+
+Prefer a first-principles relation with one calibrated parameter over a fitted
+rule of thumb. But check the model in the regime it will actually run in: a pure
+Carnot-fraction COP curve looked rigorous and returned 13 at the small lifts a
+32°C liquid loop operates at, so the ceiling clamped 20 of 21 regions to
+identical values and the model could no longer tell Kuwait from Dublin. The fix
+was the physical term that was missing — parasitic input that does not scale with
+lift — not a tighter clamp.
+
+State every approach, efficiency and loss as a named constant with its basis. If
+a constant has no basis, it is `estimated`.
+
+---
+
+## 6. Commercial and safety constraints
+
+- **Never commit the user's `.xer` or P6 export.** `*.xer` and `*.xml.p6` are
+  gitignored. A real programme file is live commercial data.
+- **Credentials never reach the browser.** Connector secrets stay in serverless
+  functions and environment variables.
+- Do not create pull requests unless asked.
+- Develop on the branch named in the session instructions; never push elsewhere.
+- Do not put a model identifier in commits, PRs, code comments or anything else
+  pushed to the repository.
+
+---
+
+## 7. Reporting
+
+Say what you did, what you measured, and what you could not verify — in that
+order, without softening the third. The user is submitting this work for external
+review, so an unstated limitation becomes their problem in the room. State
+limitations plainly and give the remedy.
+
+Verification checklist before reporting a change complete:
+
+```
+npm run typecheck
+npx vitest run
+npm run audit:provenance
+npm run audit:layout          # and SELFTEST=1 to prove the detectors fire
+npm run audit:landing
+npm run build
+```

@@ -124,10 +124,29 @@ describe('a live value replaces the bundled one', () => {
   });
 
   it('measures the gap against the live figure, not the bundled one', () => {
-    // Dubai's bundled grid intensity is 0.42; the live UAE figure is 0.4675.
+    /**
+     * The benchmark is the live figure. That is what this asserts, and it needs the
+     * entered value to sit visibly away from it.
+     *
+     * The entered value here is Dubai's bundled figure, which used to be 0.42 —
+     * comfortably below the live 0.4675 — because it was a judgement number near
+     * the published one. It is now 0.468, read off the OWID dataset the live source
+     * also draws on, so the two agree to within the 1% tolerance and the standing
+     * is correctly 'at'. Asserting 'below' would now be asserting that the bundled
+     * table is wrong, which is the opposite of what anybody wants.
+     */
     const gap = gapFor(gapsFor(inputs, marks), 'energy', 'gridIntensityKgPerKwh')!;
     expect(gap.benchmark.value).toBeCloseTo(0.4675, 6);
-    expect(gap.standing).toBe('below');
+    expect(gap.standing).toBe('at');
+
+    // And the property the test is really for, shown where it cannot be confused
+    // with agreement: an entered value away from the live figure is measured
+    // against the live figure rather than against the bundled one.
+    const hotter = { ...inputs, energy: { ...inputs.energy, gridIntensityKgPerKwh: 0.7 } };
+    const away = gapFor(gapsFor(hotter, marks), 'energy', 'gridIntensityKgPerKwh')!;
+    expect(away.benchmark.value).toBeCloseTo(0.4675, 6);
+    expect(away.standing).toBe('above');
+    expect(away.delta).toBeCloseTo(0.7 - 0.4675, 6);
   });
 
   it('leaves every other benchmark bundled', () => {

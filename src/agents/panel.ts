@@ -1,4 +1,5 @@
 import { runChecks } from '../engine/checks';
+import { designDayC } from '../engine/climate';
 import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity';
 import { withDerivedInputs } from '../engine/defaults';
 import { runModel } from '../engine/model';
@@ -1048,22 +1049,33 @@ function mechanicalFindings(
    * number the hours were counted against.
    */
   const reference = REGIONS[t.region];
-  const dayGap = t.designDryBulbC - reference.designDryBulbC;
+  const stationDayC = designDayC(reference.climate);
+  const dayGap = t.designDryBulbC - stationDayC;
   if (t.designDryBulbC > 0 && Math.abs(dayGap) >= 3) {
+    // Beyond about five degrees a rigid translation stops describing a climate.
+    // Shifting Dublin's curve up 24.5 degC to meet a 48 degC day also moves its
+    // 99.6% winter point from -3 degC to 21.5 degC: a year with no winter, which
+    // is not a conservative assumption nor an aggressive one -- it is a place
+    // that does not exist. Inside a few degrees the shift is doing the job it
+    // was built for, correcting a station to a plot that runs hotter or cooler.
+    const implausible = Math.abs(dayGap) >= 5;
+    const shiftedWinterC = reference.climate.heating996C + dayGap;
     out.push({
       id: 'mech-design-day',
       label: 'Design day matches the site',
-      // Five degrees moves the economiser hours enough to change the energy
-      // line; three is where it stops being a rounding difference.
-      status: Math.abs(dayGap) >= 8 ? 'fail' : 'warn',
-      value: `${t.designDryBulbC.toFixed(0)}°C against ${reference.label}'s ${reference.designDryBulbC.toFixed(0)}°C`,
+      status: implausible ? 'fail' : 'warn',
+      value: `${t.designDryBulbC.toFixed(0)}\u00b0C against ${reference.label}'s ${stationDayC.toFixed(1)}\u00b0C`,
       detail:
-        `Every free-cooling hour below is counted against a ${t.designDryBulbC.toFixed(0)}°C design day, ` +
-        `which is ${Math.abs(dayGap).toFixed(0)}°C ${dayGap > 0 ? 'hotter' : 'colder'} than the ASHRAE reference for ${reference.label}. ` +
-        'The whole annual curve is shifted to meet it, so the economiser is being sized against a climate this site does not have. ' +
-        (dayGap > 0
-          ? 'Nothing here is wrong if the plot genuinely runs hotter than the station — but if the region was changed without re-seeding, this is the previous site\u2019s weather and the PUE below is too high.'
-          : 'If the region was changed without re-seeding, this is the previous site\u2019s weather and the PUE below is too low.'),
+        `Every free-cooling hour below is counted against a ${t.designDryBulbC.toFixed(0)}\u00b0C design day, ` +
+        `which is ${Math.abs(dayGap).toFixed(1)}\u00b0C ${dayGap > 0 ? 'hotter' : 'colder'} than the ASHRAE 0.4% ` +
+        `cooling dry bulb for ${reference.label}. The whole annual curve is translated to meet it, so the ` +
+        'economiser is being counted against a climate this site does not have. ' +
+        (implausible
+          ? `A shift this large is not a plot correction: it also moves the 99.6% winter design point to ` +
+            `${shiftedWinterC.toFixed(1)}\u00b0C, which describes no real location. Re-seed the design day from ` +
+            'the station, or replace the climate profile with data for the actual site.'
+          : 'A few degrees is what this control is for \u2014 a coastal plot and one twenty kilometres inland ' +
+            'share a station but not a design day. Nothing is wrong here if the difference is deliberate.'),
     });
   }
 

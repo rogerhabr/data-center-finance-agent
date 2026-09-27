@@ -80,9 +80,15 @@ describe('the PUE contest', () => {
    */
   it('reports an unpriceable gap as unpriced, never as free', () => {
     const blank = blankInputs('dubai');
+    // The entered PUE is deliberately well clear of what the loops imply (about
+    // 1.43 on a blank case), because this test is about how an unpriceable gap is
+    // reported and not about where the material/watch boundary sits. It used to
+    // be 1.25, which landed within a point of that 15% boundary and flipped when
+    // the chiller COP curve was corrected — a fixture that fragile tests the
+    // threshold rather than the rule it is named after.
     const inputs = withDerivedInputs({
       ...blank,
-      technical: { ...blank.technical, dlcLoadKw: 9000, airLoadKw: 3000, horizonYears: 25, pue: 1.25 },
+      technical: { ...blank.technical, dlcLoadKw: 9000, airLoadKw: 3000, horizonYears: 25, pue: 1.15 },
     });
     expect(inputs.energy.tariffUsdPerKwh).toBe(0);
 

@@ -10,6 +10,10 @@ import { handler, json, methodNotAllowed } from '../_lib/http.js';
  * ADMIN_EMAILS — including a perfectly valid signed-in colleague — so probing it
  * cannot even confirm it exists.
  *
+ *   ?format=models one row per model for browsing: name, owner, last saved,
+ *                  version count. No case contents, so the list is cheap enough
+ *                  to put in front of a screen.
+ *   ?model=<id>    the latest saved version of one model, to open read-only
  *   ?format=jsonl  one JSON object per line, newest first (default)
  *   ?format=tree   a zip laid out as corpus/<email>/<model>/<timestamp>.json
  *   ?format=stats  counts by user and by day, no model contents
@@ -31,6 +35,74 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     Number.parseInt(typeof req.query.limit === 'string' ? req.query.limit : '', 10) || 5000,
     50_000,
   );
+
+  /**
+   * One row per model, for the browser.
+   *
+   * The jsonl and tree formats carry every version with its full inputs,
+   * results and checks — tens of megabytes for a busy tenant, and the wrong
+   * shape for a list. This is the index: what exists, whose it is, and when it
+   * last moved.
+   */
+  if (format === 'models') {
+    const { rows } = await db().query(
+      `SELECT model_id, owner_email, owner_name,
+              max(saved_at) AS last_saved,
+              count(*)::int AS versions,
+              (array_agg(model_name ORDER BY saved_at DESC))[1] AS model_name
+         FROM model_versions
+        GROUP BY model_id, owner_email, owner_name
+        ORDER BY max(saved_at) DESC
+        LIMIT $1`,
+      [limit],
+    );
+    json(res, 200, {
+      models: rows.map((r) => ({
+        modelId: r.model_id as string,
+        name: r.model_name as string,
+        ownerEmail: r.owner_email as string,
+        ownerName: r.owner_name as string,
+        lastSaved: (r.last_saved as Date).toISOString(),
+        versions: r.versions as number,
+      })),
+    });
+    return;
+  }
+
+  /**
+   * One model's latest version, to open read-only.
+   *
+   * Only the inputs come back. The results and checks are derived and the app
+   * recomputes them on load, so shipping them would be sending a second copy of
+   * something that has to be re-derived anyway — and a stale one if the engine
+   * has moved since the save.
+   */
+  const modelId = typeof req.query.model === 'string' ? req.query.model : '';
+  if (modelId) {
+    const { rows } = await db().query(
+      `SELECT model_id, model_name, owner_email, owner_name, saved_at, app_version, inputs
+         FROM model_versions
+        WHERE model_id = $1
+        ORDER BY saved_at DESC
+        LIMIT 1`,
+      [modelId],
+    );
+    const row = rows[0];
+    if (!row) {
+      json(res, 404, { error: 'No saved version of that model.' });
+      return;
+    }
+    json(res, 200, {
+      modelId: row.model_id as string,
+      name: row.model_name as string,
+      ownerEmail: row.owner_email as string,
+      ownerName: row.owner_name as string,
+      savedAt: (row.saved_at as Date).toISOString(),
+      appVersion: row.app_version as string,
+      inputs: row.inputs,
+    });
+    return;
+  }
 
   if (format === 'stats') {
     const [byUser, byDay, totals] = await Promise.all([

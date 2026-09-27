@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { REGIONS } from '../reference';
+import { allProvenance, tally, REGION_PROVENANCE_FIELDS } from '../provenance';
+import type { RegionKey } from '../types';
+
+/**
+ * Provenance is a contract, not a comment.
+ *
+ * The rule this file enforces is in CLAUDE.md: every reference value is
+ * `published`, `derived` or `estimated`, and which one it is has to be stated
+ * where it lives. Prose cannot enforce that — a later change adds a field, nobody
+ * writes an entry, and the model quietly grows another assumption. So the
+ * completeness check is a test, and it fails on the field rather than on review.
+ *
+ * The sharpest rule here is that `published` plus `verified: false` is an error.
+ * That combination is a citation to a source nobody opened, which reads as more
+ * authoritative than an admitted guess while being worth less. The first version
+ * of the registry shipped 21 of them and the audit caught it.
+ */
+
+const REGION_KEYS = Object.keys(REGIONS) as RegionKey[];
+const ENTRIES = allProvenance(REGION_KEYS);
+
+/**
+ * Fields on a region that are reference data and therefore need provenance, as
+ * against identity and presentation. `key`, `label` and `country` name the row;
+ * `note` is prose. Everything else is a number somebody has to defend.
+ */
+const NOT_REFERENCE_DATA = new Set(['key', 'label', 'country', 'note']);
+
+describe('every reference value has a provenance entry', () => {
+  /**
+   * The test that catches the next field somebody adds.
+   *
+   * It reads the actual shape of a region rather than a hand-maintained list, so
+   * adding `wetBulbC` or `landAvailabilityHa` to RegionProfile fails here until
+   * its provenance is written.
+   */
+  it('accounts for every reference field on a region', () => {
+    const fields = Object.keys(REGIONS[REGION_KEYS[0]]).filter((f) => !NOT_REFERENCE_DATA.has(f));
+    for (const field of fields) {
+      expect(
+        REGION_PROVENANCE_FIELDS,
+        `RegionProfile.${field} has no provenance entry — add one in provenance.ts`,
+      ).toContain(field);
+    }
+  });
+
+  it('covers every region, with no field left out for any of them', () => {
+    for (const key of REGION_KEYS) {
+      for (const field of REGION_PROVENANCE_FIELDS) {
+        const id = `regions.${key}.${field}`;
+        expect(
+          ENTRIES.some((e) => e.id === id),
+          `no provenance entry for ${id}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('has no duplicate ids, so an override replaces rather than shadows', () => {
+    const seen = new Set<string>();
+    for (const e of ENTRIES) {
+      expect(seen.has(e.id), `duplicate provenance id ${e.id}`).toBe(false);
+      seen.add(e.id);
+    }
+  });
+});
+
+describe('an entry cannot claim more than it has', () => {
+  /** The one that matters. A citation nobody opened is worse than a stated guess. */
+  it('never claims published without having been verified', () => {
+    const t = tally(ENTRIES);
+    expect(
+      t.unverifiedClaims.map((e) => e.id),
+      'these claim basis "published" but verified is false',
+    ).toEqual([]);
+  });
+
+  it('dates every verification', () => {
+    for (const e of ENTRIES) {
+      if (!e.verified) continue;
+      expect(e.verifiedOn, `${e.id} is verified with no verifiedOn date`).toMatch(
+        /^\d{4}-\d{2}-\d{2}$/,
+      );
+    }
+  });
+
+  it('gives a published entry somewhere to read it', () => {
+    for (const e of ENTRIES) {
+      if (e.basis !== 'published') continue;
+      expect(e.url, `${e.id} is published but names no url`).toBeTruthy();
+    }
+  });
+
+  /**
+   * An estimate is allowed. An estimate with no route to settling it is not — that
+   * is a value nobody can ever discharge, which is how an assumption becomes
+   * permanent.
+   */
+  it('gives every unsettled entry a route to settling it', () => {
+    const t = tally(ENTRIES);
+    expect(
+      t.noRoute.map((e) => e.id),
+      'these are unverified with neither url nor verifyAt',
+    ).toEqual([]);
+  });
+
+  it('says how every value was obtained, at more than a token length', () => {
+    for (const e of ENTRIES) {
+      expect(e.method.length, `${e.id} has no real method`).toBeGreaterThan(40);
+      expect(e.source.length, `${e.id} has no source`).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('what the model is standing on', () => {
+  /**
+   * Not a threshold to pass — a number to watch. It is deliberately asserted so
+   * that a change which increases the count of estimates has to come here and say
+   * so in a diff rather than slipping in.
+   */
+  it('reports the current mix, so a regression in it is visible in a diff', () => {
+    const t = tally(ENTRIES);
+    expect(t.total).toBe(206);
+    expect(t.published).toBe(21);
+    expect(t.derived).toBe(2);
+    expect(t.estimated).toBe(183);
+    // Grid intensity is the one column read straight off a published dataset,
+    // 20 regions of it plus Northern Virginia's national-average stand-in.
+    expect(t.verified).toBe(22);
+  });
+
+  it('has grid intensity verified for every region, since that source is reachable', () => {
+    for (const key of REGION_KEYS) {
+      const e = ENTRIES.find((x) => x.id === `regions.${key}.gridIntensityKgPerKwh`)!;
+      expect(e).toBeDefined();
+      if (key === 'abu-dhabi') {
+        // The documented Barakah override: derived from the national figure, and
+        // honest that the adjustment itself is not published.
+        expect(e.basis).toBe('derived');
+        expect(e.verified).toBe(false);
+        expect(e.verifyAt).toBeTruthy();
+      } else {
+        expect(e.basis, `${key} grid intensity`).toBe('published');
+        expect(e.verified, `${key} grid intensity`).toBe(true);
+      }
+    }
+  });
+});

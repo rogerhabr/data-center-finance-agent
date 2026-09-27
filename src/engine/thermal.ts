@@ -13,22 +13,47 @@
  * on PUE and therefore on the energy line.
  */
 
-import { freeCoolingHours, type ClimateProfile, type FreeCoolingHours } from './climate';
+import {
+  freeCoolingHours,
+  meanAmbientAbove,
+  type ClimateProfile,
+  type FreeCoolingHours,
+} from './climate';
 import type { PressureBand } from './types';
 
 /** Specific heat of water, kJ/kg·K. Density is taken as 1 kg/L. */
 const CP_WATER = 4.18;
 
-/** Air-cooled chiller COP at a 7 degC chilled water supply. */
-const CHILLER_COP_AT_7C = 3.0;
+/**
+ * Air-cooled chiller COP at the AHRI rating point: 7 degC leaving chilled water,
+ * 35 degC entering condenser air. This is the anchor the whole COP curve is
+ * calibrated to, and it is a published rating condition rather than an estimate.
+ */
+const CHILLER_COP_AT_AHRI = 3.0;
+
+/** The AHRI 550/590 air-cooled rating point. */
+const AHRI_CHW_C = 7;
+const AHRI_AMBIENT_C = 35;
 
 /**
- * Fractional COP gain per degC of raised chilled water supply temperature.
- * Chiller performance improves roughly 2 to 3% per degree of lift removed.
+ * Approach between ambient dry-bulb and condensing temperature on an air-cooled
+ * machine: the air-side temperature rise across the condenser coil plus the
+ * refrigerant-to-air approach. 12 degC is the usual figure for a packaged
+ * air-cooled chiller at full load.
  */
-const COP_GAIN_PER_DEGC = 0.025;
+export const CONDENSER_APPROACH_C = 12;
 
-/** Ceiling on the mechanical COP so the curve cannot run away at high supply temperatures. */
+/**
+ * Minimum lift the compressor is credited with, K.
+ *
+ * Below this the Carnot expression runs to infinity, and a machine asked for
+ * almost no lift does not achieve almost infinite COP — it hits its own
+ * minimum-load and pressure-ratio limits. In practice the economiser has taken
+ * over long before here, so this only ever guards the arithmetic.
+ */
+const MIN_LIFT_K = 6;
+
+/** Ceiling on the mechanical COP so the curve cannot run away at low lift. */
 const MAX_MECHANICAL_COP = 8;
 
 /** Effective COP when rejecting heat with fans and pumps only. */
@@ -268,15 +293,91 @@ export function solveHydraulics(input: HydraulicsInput): HydraulicsResult {
   };
 }
 
-/** Mechanical chiller COP at a given chilled water supply temperature. */
-export function chillerCop(fwsSupplyTempC: number): number {
-  const cop = CHILLER_COP_AT_7C * (1 + COP_GAIN_PER_DEGC * (fwsSupplyTempC - 7));
+/**
+ * Chiller input that does not scale with lift, as a fraction of total input at
+ * the rating point: condenser fans, oil pump, controls.
+ *
+ * This term is what makes the model usable away from the rating point, and
+ * leaving it out is a real trap. A pure Carnot-fraction model — COP =
+ * constant x T_cold / lift — is only valid near where it was calibrated. Run it
+ * at the small lifts a 32 degC liquid loop actually operates at and it returns 13
+ * and gets clamped at the ceiling, which is what a first attempt at this did: it
+ * pegged 20 of the 21 regions at exactly 8.00 and could no longer tell Kuwait
+ * from Dublin.
+ *
+ * Real machines do not behave that way, because at low lift the compressor work
+ * falls away but the fans and pumps do not. Condenser fan power is around a tenth
+ * of chiller input at the AHRI rating, so that is the floor on specific power
+ * however little lift is asked for.
+ */
+const PARASITIC_INPUT_FRACTION = 0.1;
+
+/**
+ * Fraction of Carnot the compressor alone achieves, solved from the AHRI anchor.
+ *
+ * Carnot COP for a lift is `T_cold / (T_hot - T_cold)` in kelvin. At the AHRI
+ * point — 7 degC water, 35 degC air, condensing at 47 degC — that is
+ * 280.15 / 40 = 7.00. Requiring the whole machine to return COP 3.0 there, with a
+ * tenth of its input going to parasitics, puts the compressor at about 61% of
+ * Carnot. That is in the band a good screw or centrifugal reaches once isentropic
+ * efficiency, motor losses and real-cycle losses are taken together.
+ *
+ * So there is exactly one free parameter in this curve and the rating point pins
+ * it. Nothing here was fitted to make an answer come out.
+ */
+const COMPRESSOR_CARNOT_FRACTION = (() => {
+  const carnotAtAhri =
+    (AHRI_CHW_C + 273.15) / (AHRI_AMBIENT_C + CONDENSER_APPROACH_C - AHRI_CHW_C);
+  // 1/COP = 1/(eta * carnot) + parasitic  ->  solve for eta.
+  return 1 / (carnotAtAhri * (1 / CHILLER_COP_AT_AHRI - PARASITIC_INPUT_FRACTION));
+})();
+
+/**
+ * Mechanical chiller COP at a given chilled water supply and ambient dry-bulb.
+ *
+ * **Why ambient is an argument.** It used to not be. COP was a function of
+ * supply temperature alone — `3.0 x (1 + 0.025 x (T_chw - 7))` — which returns
+ * the same number for a machine in Dublin and the same machine in Kuwait. A
+ * chiller rejects heat into ambient air; its condensing temperature, and
+ * therefore its lift, and therefore its COP, is set by what that air is doing.
+ * An energy model for a 48 degC site whose compressor performance ignores the
+ * 48 degC is not defensible, whatever the magnitude of the error turns out to be.
+ *
+ * The replacement is the Carnot relation scaled by the fraction of Carnot the
+ * AHRI rating implies. It reproduces the old answer exactly at the rating point
+ * and diverges only as conditions depart from it, so the change is confined to
+ * the dimension that was missing.
+ *
+ * The old curve's behaviour is preserved where it was right: raising the chilled
+ * water temperature still raises COP, because it reduces lift. It now does so
+ * through the physics rather than through a 2.5%-per-degree rule of thumb.
+ */
+export function chillerCop(fwsSupplyTempC: number, ambientC: number = AHRI_AMBIENT_C): number {
+  const cold = fwsSupplyTempC + 273.15;
+  const hot = ambientC + CONDENSER_APPROACH_C + 273.15;
+  const lift = Math.max(MIN_LIFT_K, hot - cold);
+  const compressorCop = COMPRESSOR_CARNOT_FRACTION * (cold / lift);
+  // Specific power adds: the compressor's, plus the parasitics that do not care
+  // about lift. This is what bounds the curve at low lift without a clamp doing
+  // the work.
+  const cop = 1 / (1 / compressorCop + PARASITIC_INPUT_FRACTION);
   return Math.max(1.5, Math.min(MAX_MECHANICAL_COP, cop));
 }
 
-/** Blended COP once free-cooling hours are taken at the free-cooling COP. */
-export function effectiveCop(fwsSupplyTempC: number, freeFraction: number): number {
-  const mechanical = chillerCop(fwsSupplyTempC);
+/**
+ * Blended COP once free-cooling hours are taken at the free-cooling COP.
+ *
+ * `ambientC` is the mean dry-bulb across the hours a compressor actually runs,
+ * not the design day and not the annual mean — see `meanAmbientAbove`. Omitting
+ * it falls back to the AHRI ambient, which keeps every existing caller honest
+ * about the fact that it has not said what the weather is doing.
+ */
+export function effectiveCop(
+  fwsSupplyTempC: number,
+  freeFraction: number,
+  ambientC: number = AHRI_AMBIENT_C,
+): number {
+  const mechanical = chillerCop(fwsSupplyTempC, ambientC);
   const free = Math.max(0, Math.min(1, freeFraction));
   // Harmonic blend: energy is the sum of hours divided by their own COP.
   return 1 / ((1 - free) / mechanical + free / FREE_COOLING_COP);
@@ -315,6 +416,14 @@ export interface ThermalResult {
   cduApproachC: number;
   liquidChillerCop: number;
   airChillerCop: number;
+  /**
+   * Mean ambient dry-bulb across the hours each loop's compressors actually run.
+   *
+   * Reported rather than kept internal because it is the number the COP above is
+   * a function of, and a reviewer cannot check a COP without it.
+   */
+  liquidCompressorAmbientC: number;
+  airCompressorAmbientC: number;
   /** Annual free-cooling hours for the chiller bank on the liquid loop. */
   liquidFreeCooling: FreeCoolingHours;
   /** The same for the air-side bank. */
@@ -379,8 +488,6 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     returnTempC: input.fwsAirReturnTempC,
   });
 
-  const liquidChillerCop = chillerCop(input.fwsLiquidSupplyTempC);
-  const airChillerCop = chillerCop(input.fwsAirSupplyTempC);
   // Counted against the ASHRAE distribution, using both loop temperatures: the
   // supply sets when the chillers can stop, the return sets when the economiser
   // stops helping at all.
@@ -394,10 +501,36 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     input.fwsAirSupplyTempC,
     input.fwsAirReturnTempC,
   );
+
+  /**
+   * The ambient each loop's compressors actually see.
+   *
+   * A compressor runs only above its loop's full-free-cooling threshold, so that
+   * threshold is the lower bound of the hours being averaged. Pricing compressor
+   * energy at the design day would charge every hour at the worst 35 hours of the
+   * year; pricing it at the annual mean would charge it at weather during which
+   * the machines are switched off. This is the mean over the hours they run.
+   */
+  const liquidCompressorAmbientC = meanAmbientAbove(
+    input.climate,
+    liquidFreeCooling.fullThresholdC,
+  );
+  const airCompressorAmbientC = meanAmbientAbove(input.climate, airFreeCooling.fullThresholdC);
+
+  const liquidChillerCop = chillerCop(input.fwsLiquidSupplyTempC, liquidCompressorAmbientC);
+  const airChillerCop = chillerCop(input.fwsAirSupplyTempC, airCompressorAmbientC);
   const liquidFreeCoolingFraction = liquidFreeCooling.fraction;
   const airFreeCoolingFraction = airFreeCooling.fraction;
-  const liquidEffectiveCop = effectiveCop(input.fwsLiquidSupplyTempC, liquidFreeCoolingFraction);
-  const airEffectiveCop = effectiveCop(input.fwsAirSupplyTempC, airFreeCoolingFraction);
+  const liquidEffectiveCop = effectiveCop(
+    input.fwsLiquidSupplyTempC,
+    liquidFreeCoolingFraction,
+    liquidCompressorAmbientC,
+  );
+  const airEffectiveCop = effectiveCop(
+    input.fwsAirSupplyTempC,
+    airFreeCoolingFraction,
+    airCompressorAmbientC,
+  );
 
   // TCS pumping, derived rather than assumed. Flow comes from the loop delta,
   // head from the pressure drops around it, and the product is the work done on
@@ -425,8 +558,11 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
   // The same plant with the economiser coils valved out: chillers on compressors
   // for all 8,760 hours. Pumps and fans are unchanged — they run either way — so
   // the gap between the two is exactly the compressor energy free cooling avoids.
-  const liquidMechanicalCop = effectiveCop(input.fwsLiquidSupplyTempC, 0);
-  const airMechanicalCop = effectiveCop(input.fwsAirSupplyTempC, 0);
+  // With the coils valved out the compressors run every hour, so the ambient
+  // they see is the whole year rather than only its warm tail.
+  const allYearAmbientC = meanAmbientAbove(input.climate, Number.NEGATIVE_INFINITY);
+  const liquidMechanicalCop = effectiveCop(input.fwsLiquidSupplyTempC, 0, allYearAmbientC);
+  const airMechanicalCop = effectiveCop(input.fwsAirSupplyTempC, 0, allYearAmbientC);
   const pueNoEconomiser =
     1 +
     ELECTRICAL_LOSS_FRACTION +
@@ -452,6 +588,8 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     cduApproachC: input.tcsSupplyTempC - input.fwsLiquidSupplyTempC,
     liquidChillerCop,
     airChillerCop,
+    liquidCompressorAmbientC,
+    airCompressorAmbientC,
     liquidFreeCooling,
     airFreeCooling,
     liquidFreeCoolingFraction,

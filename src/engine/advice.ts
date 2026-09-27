@@ -1,4 +1,5 @@
 import { COOLING, REGIONS } from './reference';
+import { designDayC } from './climate';
 import type { ModelInputs } from './types';
 
 /**
@@ -161,7 +162,8 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'technical', key: 'designDryBulbC', label: 'Design ambient dry-bulb', level: 'check',
       message: 'Design ambient drives free-cooling hours and chiller sizing; outside 0–60 °C it is almost certainly a typing slip.',
-      recommended: region.designDryBulbC, basis: `${region.label} design condition`,
+      recommended: designDayC(region.climate),
+      basis: `${region.label} ASHRAE 0.4% cooling dry bulb`,
     });
   }
 

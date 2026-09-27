@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { MergedModel } from '../models';
 
 interface LandingProps {
@@ -7,6 +8,14 @@ interface LandingProps {
   onStartNew: () => void;
   onOpen: (model: MergedModel) => void;
   onDelete: (model: MergedModel) => void;
+  /**
+   * The corpus browser, or nothing.
+   *
+   * Passed in rather than decided here: whether it renders is the server's
+   * answer about the caller, and a landing page is not the place to hold an
+   * opinion about who may read what.
+   */
+  corpus?: ReactNode;
 }
 
 /**
@@ -40,7 +49,14 @@ const when = (iso: string): string => {
       });
 };
 
-export function Landing({ savedModels, listNote, onStartNew, onOpen, onDelete }: LandingProps) {
+export function Landing({
+  savedModels,
+  listNote,
+  onStartNew,
+  onOpen,
+  onDelete,
+  corpus,
+}: LandingProps) {
   return (
     <main className="loginGate">
       <nav className="loginNav">
@@ -121,6 +137,8 @@ export function Landing({ savedModels, listNote, onStartNew, onOpen, onDelete }:
           <p className="loginNote">Runs in this browser. Saved models are held locally.</p>
         </div>
       </section>
+
+      {corpus}
 
       <div className="loginFooter">
         {RAIL.map((item) => (

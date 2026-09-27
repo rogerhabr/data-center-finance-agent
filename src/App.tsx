@@ -21,6 +21,8 @@ import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
 import { AgentsStage } from './stages/AgentsStage';
 import { AgentPulse } from './components/AgentPulse';
+import { CorpusBrowser } from './components/CorpusBrowser';
+import { whoAmI, type CorpusVersion, type Identity } from './corpus';
 import { runPanel } from './agents/panel';
 import {
   SensitivityStage,
@@ -269,6 +271,36 @@ export default function App() {
     setEdits(null);
   };
 
+  /**
+   * Who the server says we are. Null until it answers, and on a build with no
+   * sign-in it never does — which is the same as not being an admin, and is
+   * handled the same way.
+   */
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  useEffect(() => {
+    void whoAmI().then(setIdentity);
+  }, []);
+
+  /**
+   * Somebody else's model, opened as our own copy.
+   *
+   * Deliberately not `open`: that keeps the model's identity so a save writes
+   * back to it. A case read from the corpus has no such connection, because the
+   * alternative puts one keystroke between reading a colleague's work and
+   * overwriting it.
+   */
+  const openFromCorpus = (version: CorpusVersion) => {
+    setInputs(version.inputs);
+    setSensitivity(defaultSensitivityState(version.inputs));
+    setOpenModel(null);
+    setSaveName(`${version.name} (copy)`);
+    setSaveNote(
+      `Opened from ${version.ownerName || version.ownerEmail}'s model, saved ${version.savedAt.slice(0, 10)}. Saving creates your own copy.`,
+    );
+    setStage('architecture');
+    setEntered(true);
+  };
+
   const open = (model: SavedModel) => {
     setInputs(model.inputs);
     setSensitivity(defaultSensitivityState(model.inputs));
@@ -329,6 +361,7 @@ export default function App() {
         onStartNew={startNew}
         onOpen={open}
         onDelete={remove}
+        corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}
       />
     );
   }

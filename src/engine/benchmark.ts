@@ -1,7 +1,11 @@
 import { derivedCostBasis } from './defaults';
 import { designDayC } from './climate';
+import { BASIS_LABEL, provenanceFor } from './provenance';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from './platforms';
 import { COOLING, REFERENCE_CHECKED_ON, REGIONS } from './reference';
+
+/** Region keys, for provenance lookups. */
+const REGION_KEYS = Object.keys(REGIONS);
 import type { ModelInputs } from './types';
 
 /**
@@ -148,6 +152,16 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
   const cooling = COOLING[t.coolingType];
   const out: Benchmark[] = [];
 
+  /**
+   * A benchmark from the region table, carrying its real citation.
+   *
+   * `field` names the RegionProfile field the value comes from, which is how the
+   * provenance entry is found. It used to say `${r.label} reference profile`,
+   * which names no publication and so cannot be argued with — and quietly
+   * presented a structured estimate and a figure read off a dataset in identical
+   * words. Now an estimate says it is an estimate, on the field, where the
+   * decision gets made.
+   */
   const region = (
     section: keyof ModelInputs,
     key: string,
@@ -155,8 +169,10 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
     value: number,
     unit: BenchmarkUnit,
     direction: Direction,
+    field: string,
     band?: [number, number],
-  ) =>
+  ) => {
+    const p = provenanceFor(`regions.${t.region}.${field}`, REGION_KEYS);
     out.push({
       section,
       key,
@@ -165,14 +181,16 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
       band,
       unit,
       direction,
-      source: `${r.label} reference profile`,
-      checkedOn: REFERENCE_CHECKED_ON,
+      source: p ? `${p.source} — ${BASIS_LABEL[p.basis]}` : `${r.label} reference profile`,
+      sourceUrl: p?.url,
+      checkedOn: p?.verifiedOn ?? REFERENCE_CHECKED_ON,
       provenance: 'bundled',
     });
+  };
 
   // ----------------------------------------------------------------- climate
-  region('technical', 'pue', 'Design PUE', (r.puePlausible[0] + r.puePlausible[1]) / 2, 'ratio', 'higherCostsMore', r.puePlausible);
-  region('technical', 'designDryBulbC', 'Site design dry bulb', designDayC(r.climate), 'degC', 'neither');
+  region('technical', 'pue', 'Design PUE', (r.puePlausible[0] + r.puePlausible[1]) / 2, 'ratio', 'higherCostsMore', 'puePlausible', r.puePlausible);
+  region('technical', 'designDryBulbC', 'Site design dry bulb', designDayC(r.climate), 'degC', 'neither', 'climate');
 
   // -------------------------------------------------------------------- cost
   //
@@ -204,21 +222,21 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
       source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON, provenance: 'bundled',
     },
   );
-  region('cost', 'regionalCostIndex', 'Regional cost index', r.costIndex, 'index', 'higherCostsMore');
+  region('cost', 'regionalCostIndex', 'Regional cost index', r.costIndex, 'index', 'higherCostsMore', 'costIndex');
   if (t.itLoadMw > 0) {
-    region('cost', 'landUsd', 'Land', Math.round(r.landUsdPerMw * t.itLoadMw), 'usd', 'higherCostsMore');
+    region('cost', 'landUsd', 'Land', Math.round(r.landUsdPerMw * t.itLoadMw), 'usd', 'higherCostsMore', 'landUsdPerMw');
   }
 
   // -------------------------------------------------------------- commercial
-  region('commercial', 'priceUsdPerKwMonth', 'Contract price', r.priceUsdPerKwMonth, 'usdPerKwMonth', 'higherEarnsMore');
+  region('commercial', 'priceUsdPerKwMonth', 'Contract price', r.priceUsdPerKwMonth, 'usdPerKwMonth', 'higherEarnsMore', 'priceUsdPerKwMonth');
 
   // ------------------------------------------------------------------ energy
-  region('energy', 'tariffUsdPerKwh', 'Delivered tariff', r.tariffUsdPerKwh, 'usdPerKwh', 'higherCostsMore');
-  region('energy', 'gridIntensityKgPerKwh', 'Grid carbon intensity', r.gridIntensityKgPerKwh, 'kgPerKwh', 'higherCostsMore');
-  region('energy', 'waterUsdPerMwYear', 'Water', r.waterUsdPerMwYear, 'usdPerMwYear', 'higherCostsMore');
+  region('energy', 'tariffUsdPerKwh', 'Delivered tariff', r.tariffUsdPerKwh, 'usdPerKwh', 'higherCostsMore', 'tariffUsdPerKwh');
+  region('energy', 'gridIntensityKgPerKwh', 'Grid carbon intensity', r.gridIntensityKgPerKwh, 'kgPerKwh', 'higherCostsMore', 'gridIntensityKgPerKwh');
+  region('energy', 'waterUsdPerMwYear', 'Water', r.waterUsdPerMwYear, 'usdPerMwYear', 'higherCostsMore', 'waterUsdPerMwYear');
 
   // ----------------------------------------------------------------- finance
-  region('finance', 'taxRatePct', 'Corporate tax rate', r.taxRatePct, 'pct', 'higherCostsMore');
+  region('finance', 'taxRatePct', 'Corporate tax rate', r.taxRatePct, 'pct', 'higherCostsMore', 'taxRatePct');
 
   // ---------------------------------------------------------------- platform
   //

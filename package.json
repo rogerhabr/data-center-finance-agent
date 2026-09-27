@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.api.json",
     "build:artifact": "vite build --config vite.artifact.config.ts && node scripts/inline-artifact.mjs",
     "audit:layout": "node scripts/audit-layout.mjs",
-    "audit:landing": "node scripts/audit-landing.mjs"
+    "audit:landing": "node scripts/audit-landing.mjs",
+    "audit:provenance": "node scripts/audit-provenance.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.18.0",

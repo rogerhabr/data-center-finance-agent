@@ -1,4 +1,5 @@
 import { derivedCostBasis } from './defaults';
+import { designDayC } from './climate';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from './platforms';
 import { COOLING, REFERENCE_CHECKED_ON, REGIONS } from './reference';
 import type { ModelInputs } from './types';
@@ -171,7 +172,7 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
 
   // ----------------------------------------------------------------- climate
   region('technical', 'pue', 'Design PUE', (r.puePlausible[0] + r.puePlausible[1]) / 2, 'ratio', 'higherCostsMore', r.puePlausible);
-  region('technical', 'designDryBulbC', 'Site design dry bulb', r.designDryBulbC, 'degC', 'neither');
+  region('technical', 'designDryBulbC', 'Site design dry bulb', designDayC(r.climate), 'degC', 'neither');
 
   // -------------------------------------------------------------------- cost
   //
@@ -361,7 +362,11 @@ export function formatBenchmark(value: number, unit: BenchmarkUnit): string {
     case 'index':
       return value.toFixed(2);
     case 'degC':
-      return `${value.toFixed(0)}°C`;
+      // A decimal when there is one. ASHRAE publishes design conditions to a
+      // tenth, and 17 of the 21 stations carry one — rounding to a whole degree
+      // printed "reference 24°C" beside a field reading 23.5, which looks like
+      // the model disagreeing with itself.
+      return `${value.toFixed(value % 1 === 0 ? 0 : 1)}°C`;
     case 'kw':
       return `${Math.round(value).toLocaleString('en-US')} kW`;
     case 'kgPerKwh':

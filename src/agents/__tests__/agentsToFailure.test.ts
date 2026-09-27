@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { designDayC } from '../../engine/climate';
 import { blankInputs, defaultInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
 import { runPanel } from '../panel';
@@ -205,7 +206,7 @@ describe('the mechanical engineer, to failure', () => {
       build((i) => {
         i.technical.energyBasis = 'loops';
         i.technical.region = region;
-        i.technical.designDryBulbC = REGIONS[region].designDryBulbC;
+        i.technical.designDryBulbC = designDayC(REGIONS[region].climate);
       }).agent('mechanical');
     expect(tile(at('dublin'), 'Free cooling')).toBeGreaterThan(tile(at('dubai'), 'Free cooling'));
   });
@@ -218,7 +219,7 @@ describe('the mechanical engineer, to failure', () => {
     const stale = build((i) => {
       i.technical.energyBasis = 'loops';
       i.technical.region = 'dublin';
-      i.technical.designDryBulbC = REGIONS.dubai.designDryBulbC;
+      i.technical.designDryBulbC = designDayC(REGIONS.dubai.climate);
     }).agent('mechanical');
     const finding = stale.findings.find((f) => f.id === 'mech-design-day');
     expect(finding, 'no finding about a design day 22 degC from the region reference').toBeDefined();

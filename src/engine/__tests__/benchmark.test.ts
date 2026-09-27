@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { designDayC } from '../climate';
 import {
   benchmarkSummary,
   benchmarksFor,
@@ -82,7 +83,7 @@ describe('a case seeded from the reference has no gaps', () => {
     const at = (bs: ReturnType<typeof benchmarksFor>, key: string) => bs.find((b) => b.key === key)?.value;
     expect(at(dublin, 'tariffUsdPerKwh')).not.toBe(at(dubai, 'tariffUsdPerKwh'));
     expect(at(dublin, 'taxRatePct')).not.toBe(at(dubai, 'taxRatePct'));
-    expect(at(dublin, 'designDryBulbC')).toBe(REGIONS.dublin.designDryBulbC);
+    expect(at(dublin, 'designDryBulbC')).toBe(designDayC(REGIONS.dublin.climate));
   });
 });
 

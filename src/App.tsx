@@ -5,12 +5,12 @@ import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
 import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks';
-import { blankInputs, isBlank, loopDefaults, withDerivedInputs } from './engine/defaults';
+import { blankInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
 import { REGIONS } from './engine/reference';
-import type { ModelInputs } from './engine/types';
+import type { ModelInputs, RegionKey } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
@@ -127,6 +127,17 @@ export default function App() {
       ...current,
       [section]: { ...current[section], [key]: value },
     }));
+    setSaveNote(null);
+  }, []);
+
+  /**
+   * Changing the site carries the design day with it — unless it was set by hand.
+   *
+   * The rule itself is `withRegion` in the engine, where it can be tested without
+   * a browser; this is only the wiring.
+   */
+  const changeRegion = useCallback((next: RegionKey) => {
+    setInputs((current) => withRegion(current, next));
     setSaveNote(null);
   }, []);
 
@@ -513,6 +524,7 @@ export default function App() {
               inputs={inputs}
               architecture={results.architecture}
               patch={patch}
+              onRegionChange={changeRegion}
               onReseed={() => setInputs((current) => reseedFromReference(current))}
               onSeedLoops={seedLoops}
               onPlatformChange={changePlatform}

@@ -36,8 +36,6 @@ export interface RegionProfile {
   landUsdPerMw: number;
   /** Achievable colocation price, USD/kW/month. */
   priceUsdPerKwMonth: number;
-  /** Design dry-bulb used to sanity-check PUE, degC. */
-  designDryBulbC: number;
   /** Practical annualised PUE band for a well-run facility in this climate. */
   puePlausible: [number, number];
   /** Cost of water, USD per MW of IT load per year. */
@@ -89,7 +87,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 9,
     landUsdPerMw: 240_000,
     priceUsdPerKwMonth: 160,
-    designDryBulbC: 46,
     puePlausible: [1.28, 1.55],
     waterUsdPerMwYear: 40_000,
     climate: {
@@ -111,7 +108,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 9,
     landUsdPerMw: 260_000,
     priceUsdPerKwMonth: 165,
-    designDryBulbC: 46,
     puePlausible: [1.28, 1.55],
     waterUsdPerMwYear: 42_000,
     climate: {
@@ -135,7 +131,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 20,
     landUsdPerMw: 280_000,
     priceUsdPerKwMonth: 155,
-    designDryBulbC: 45,
     puePlausible: [1.3, 1.58],
     waterUsdPerMwYear: 46_000,
     climate: {
@@ -159,7 +154,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 20,
     landUsdPerMw: 300_000,
     priceUsdPerKwMonth: 150,
-    designDryBulbC: 42,
     puePlausible: [1.32, 1.58],
     waterUsdPerMwYear: 44_000,
     climate: {
@@ -183,7 +177,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 20,
     landUsdPerMw: 240_000,
     priceUsdPerKwMonth: 145,
-    designDryBulbC: 46,
     puePlausible: [1.3, 1.58],
     waterUsdPerMwYear: 44_000,
     climate: {
@@ -205,7 +198,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 10,
     landUsdPerMw: 420_000,
     priceUsdPerKwMonth: 175,
-    designDryBulbC: 45,
     puePlausible: [1.3, 1.56],
     waterUsdPerMwYear: 48_000,
     climate: {
@@ -229,7 +221,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 15,
     landUsdPerMw: 380_000,
     priceUsdPerKwMonth: 170,
-    designDryBulbC: 48,
     puePlausible: [1.32, 1.6],
     waterUsdPerMwYear: 50_000,
     climate: {
@@ -253,7 +244,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 0,
     landUsdPerMw: 350_000,
     priceUsdPerKwMonth: 160,
-    designDryBulbC: 42,
     puePlausible: [1.3, 1.56],
     waterUsdPerMwYear: 46_000,
     climate: {
@@ -275,7 +265,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 15,
     landUsdPerMw: 200_000,
     priceUsdPerKwMonth: 150,
-    designDryBulbC: 44,
     puePlausible: [1.3, 1.55],
     waterUsdPerMwYear: 42_000,
     climate: {
@@ -299,7 +288,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 15,
     landUsdPerMw: 140_000,
     priceUsdPerKwMonth: 135,
-    designDryBulbC: 34,
     puePlausible: [1.25, 1.48],
     waterUsdPerMwYear: 38_000,
     climate: {
@@ -323,7 +311,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 30,
     landUsdPerMw: 450_000,
     priceUsdPerKwMonth: 210,
-    designDryBulbC: 33,
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 30_000,
     climate: {
@@ -347,7 +334,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 30,
     landUsdPerMw: 260_000,
     priceUsdPerKwMonth: 195,
-    designDryBulbC: 36,
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 32_000,
     climate: {
@@ -371,7 +357,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 31,
     landUsdPerMw: 220_000,
     priceUsdPerKwMonth: 140,
-    designDryBulbC: 32,
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 34_000,
     climate: {
@@ -393,7 +378,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 31,
     landUsdPerMw: 200_000,
     priceUsdPerKwMonth: 135,
-    designDryBulbC: 32,
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 33_000,
     climate: {
@@ -415,7 +399,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 24,
     landUsdPerMw: 380_000,
     priceUsdPerKwMonth: 165,
-    designDryBulbC: 34,
     puePlausible: [1.3, 1.52],
     waterUsdPerMwYear: 24_000,
     climate: {
@@ -439,7 +422,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 24,
     landUsdPerMw: 260_000,
     priceUsdPerKwMonth: 150,
-    designDryBulbC: 34,
     puePlausible: [1.3, 1.52],
     waterUsdPerMwYear: 26_000,
     climate: {
@@ -463,7 +445,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 17,
     landUsdPerMw: 900_000,
     priceUsdPerKwMonth: 235,
-    designDryBulbC: 34,
     puePlausible: [1.3, 1.5],
     waterUsdPerMwYear: 55_000,
     climate: {
@@ -485,7 +466,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 25.2,
     landUsdPerMw: 300_000,
     priceUsdPerKwMonth: 118,
-    designDryBulbC: 38,
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 36_000,
     climate: {
@@ -507,7 +487,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 12.5,
     landUsdPerMw: 500_000,
     priceUsdPerKwMonth: 175,
-    designDryBulbC: 24,
     puePlausible: [1.14, 1.3],
     waterUsdPerMwYear: 18_000,
     climate: {
@@ -529,7 +508,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 30,
     landUsdPerMw: 620_000,
     priceUsdPerKwMonth: 185,
-    designDryBulbC: 32,
     puePlausible: [1.16, 1.34],
     waterUsdPerMwYear: 22_000,
     climate: {
@@ -553,7 +531,6 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     taxRatePct: 25,
     landUsdPerMw: 420_000,
     priceUsdPerKwMonth: 150,
-    designDryBulbC: 35,
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 28_000,
     climate: {

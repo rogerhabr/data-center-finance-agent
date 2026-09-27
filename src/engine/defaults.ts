@@ -5,6 +5,7 @@ import {
   MECHANICAL_REDUNDANCY,
   REGIONS,
 } from './reference';
+import { designDayC } from './climate';
 import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
 import type {
@@ -176,7 +177,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
       coolingType: 'liquid-dlc',
-      designDryBulbC: r.designDryBulbC,
+      // The station's own 0.4% cooling dry-bulb, so a seeded case runs on the
+      // published curve with no translation applied to it at all.
+      designDryBulbC: designDayC(r.climate),
       ...loopDefaults('liquid-dlc'),
       // Row-level CDUs run 300 to 700 kW; hall-level units reach 2.5 MW.
       ...pressureDefaults('typical', 1300),
@@ -430,6 +433,43 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
  * the engine, the workbook and a saved model all count the same months, instead
  * of each truncating a fraction its own way.
  */
+/**
+ * Moves a case to another site, carrying the design day with it when it was
+ * seeded and leaving it alone when it was not.
+ *
+ * The design day is an entered field and it used to stay behind when the region
+ * changed. The engine then translated the new station's entire annual curve onto
+ * the old site's design day, which silently reversed the answer: a Dublin case
+ * left on Kuwait's 48°C day reported 4,204 free-cooling hours against Dublin's
+ * own 8,756 — a 52% error, behind nothing but a warning.
+ *
+ * The rule is the narrowest one that fixes it. A value still equal to the old
+ * station's 0.4% point was put there by seeding, so it follows the site. A value
+ * that differs was typed by somebody who meant it — a plot that runs hotter than
+ * the airport it takes its weather from — and is left exactly as they left it,
+ * with `mech-design-day` to speak up if it is now a long way off.
+ *
+ * Nothing else needs to move with the region. The tariff, cost index, tax rate
+ * and land cost are read from the region table when the model runs rather than
+ * copied into the case, so they follow the site already.
+ *
+ * Lives here rather than in the component because it is a rule about what a model
+ * means, and a rule of that kind should be testable without a browser.
+ */
+export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
+  const current = inputs.technical;
+  const wasSeeded =
+    Math.abs(current.designDryBulbC - designDayC(REGIONS[current.region].climate)) < 0.05;
+  return {
+    ...inputs,
+    technical: {
+      ...current,
+      region: next,
+      designDryBulbC: wasSeeded ? designDayC(REGIONS[next].climate) : current.designDryBulbC,
+    },
+  };
+}
+
 export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
   const t = inputs.technical;
   const itLoadMw = (Math.max(0, t.dlcLoadKw) + Math.max(0, t.airLoadKw)) / 1000;

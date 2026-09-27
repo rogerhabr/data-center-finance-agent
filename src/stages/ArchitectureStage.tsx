@@ -1,4 +1,5 @@
 import { DateField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
+import { designDayC } from '../engine/climate';
 import { reviewArchitecture } from '../engine/architecture';
 import {
   COOLING,
@@ -30,6 +31,8 @@ interface Props {
   inputs: ModelInputs;
   architecture: Architecture;
   patch: Patch;
+  /** Changing the site moves a seeded design day to the new station. */
+  onRegionChange: (region: RegionKey) => void;
   onReseed: () => void;
   /** Sizes the DLC and air totals from a chosen platform. */
   onPlatformChange: (platformId: string) => void;
@@ -48,6 +51,7 @@ export function ArchitectureStage({
   inputs,
   architecture,
   patch,
+  onRegionChange,
   onReseed,
   onSeedLoops,
   onPlatformChange,
@@ -92,7 +96,7 @@ export function ArchitectureStage({
             options: group.keys.map((key) => ({ value: key, label: REGIONS[key].label })),
           }))}
           note={`$${region.tariffUsdPerKwh.toFixed(3)}/kWh · index ${region.costIndex.toFixed(2)} · tax ${region.taxRatePct}% · grid ${region.gridIntensityKgPerKwh.toFixed(2)} kg/kWh`}
-          onChange={(value) => patch('technical', 'region', value)}
+          onChange={onRegionChange}
         />
         <div className="engField">
           <span>Critical IT load</span>
@@ -271,7 +275,7 @@ export function ArchitectureStage({
           value={t.designDryBulbC}
           unit="°C"
           step={1}
-          note={`${region.label} reference ${region.designDryBulbC}°C`}
+          note={`${region.label} ASHRAE 0.4% ${designDayC(region.climate)}°C`}
           advice={adviceFor(advice, 'technical', 'designDryBulbC')}
             edit={editOn('technical', 'designDryBulbC')}
             gap={gapFor(gaps, 'technical', 'designDryBulbC')}

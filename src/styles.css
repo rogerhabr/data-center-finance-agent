@@ -267,6 +267,32 @@ i {
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.19);
 }
 
+/* A case that ships with the model, as against a new empty one.
+   Amber rather than mint so the two are told apart by more than their label:
+   one starts from nothing, the other starts from somebody's assumptions, and
+   that difference is worth seeing before the click rather than after. */
+.caseChoice .providerIcon {
+  font-size: 10px;
+  color: var(--amber);
+  border-color: rgba(232, 168, 76, 0.38);
+  background: #24211c;
+}
+
+.caseChoice:hover,
+.caseChoice:focus-visible {
+  border-color: var(--amber);
+}
+
+.caseChoice em {
+  color: var(--amber);
+}
+
+/* The summary carries a load, a split and a city, so it wraps rather than
+   being cut — on a phone it is two lines and all of it readable. */
+.caseChoice small {
+  overflow-wrap: anywhere;
+}
+
 .providerIcon {
   display: grid;
   place-items: center;

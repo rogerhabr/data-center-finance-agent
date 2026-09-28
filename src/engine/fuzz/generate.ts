@@ -1,0 +1,174 @@
+import { blankInputs, withDerivedInputs } from '../defaults';
+import { REGIONS } from '../reference';
+import type {
+  CoolingKey,
+  ElectricalRedundancyKey,
+  MechanicalRedundancyKey,
+  ModelInputs,
+  RegionKey,
+} from '../types';
+
+/**
+ * Model cases drawn from the whole declared input space.
+ *
+ * Every case comes from a 64-bit seed through a deterministic PRNG, so a failure
+ * is reported as a seed that reproduces it exactly. A fuzz finding nobody can
+ * reproduce is an anecdote, and the first thing anyone asks of a property failure
+ * is to see it again.
+ *
+ * The generator deliberately reaches the edges rather than a band of plausible
+ * cases. A 0.1 MW hall and a 500 MW campus are both structurally valid, and a
+ * defect is likelier at the ends than in the middle where every example anybody
+ * has typed by hand already lives.
+ *
+ * It also generates absences on purpose — no tariff, no cost basis, no horizon.
+ * The model is built to report those as unpriced rather than as zero, so they are
+ * part of the space under test, not noise to be filtered out of it.
+ */
+
+/**
+ * SplitMix64, as a deterministic source.
+ *
+ * Chosen because it is a few lines, passes the usual statistical batteries, and
+ * seeds independently per case — a linear congruential generator would correlate
+ * across the low bits of adjacent seeds, which matters when cases are numbered
+ * 1..10^6 rather than drawn at random.
+ */
+export function rng(seed: bigint): () => number {
+  let state = BigInt.asUintN(64, seed);
+  const GOLDEN = 0x9e3779b97f4a7c15n;
+  const M1 = 0xbf58476d1ce4e5b9n;
+  const M2 = 0x94d049bb133111ebn;
+  return () => {
+    state = BigInt.asUintN(64, state + GOLDEN);
+    let z = state;
+    z = BigInt.asUintN(64, (z ^ (z >> 30n)) * M1);
+    z = BigInt.asUintN(64, (z ^ (z >> 27n)) * M2);
+    z = BigInt.asUintN(64, z ^ (z >> 31n));
+    // Top 53 bits, which is exactly the mantissa a double can hold.
+    return Number(z >> 11n) / 2 ** 53;
+  };
+}
+
+const REGION_KEYS = Object.keys(REGIONS) as RegionKey[];
+const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion'];
+const ELECTRICAL: ElectricalRedundancyKey[] = ['N', 'N+1', '2N'];
+const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
+
+export interface GeneratedCase {
+  seed: string;
+  inputs: ModelInputs;
+}
+
+/**
+ * One case from one seed.
+ *
+ * Built on `blankInputs` rather than `defaultInputs` so that nothing arrives
+ * pre-filled with a sensible figure the generator did not choose. Every value
+ * below is either drawn or deliberately left at its blank state.
+ */
+export function generateCase(seed: bigint): GeneratedCase {
+  const r = rng(seed);
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length) % xs.length];
+  const between = (lo: number, hi: number) => lo + r() * (hi - lo);
+  const intBetween = (lo: number, hi: number) => Math.floor(between(lo, hi + 1));
+  /** True with probability p. Used to generate absences as often as values. */
+  const chance = (p: number) => r() < p;
+
+  const region = pick(REGION_KEYS);
+  const climate = REGIONS[region].climate;
+
+  // Load. Log-uniform across four orders of magnitude so the small halls are as
+  // well represented as the campuses; uniform sampling would put almost every
+  // case above 100 MW and never test a 200 kW room.
+  const totalKw = 10 ** between(2, 5.7); // 0.1 MW to ~500 MW
+  const liquidShare = chance(0.1) ? 0 : chance(0.1) ? 1 : between(0, 1);
+  const dlcLoadKw = Math.round(totalKw * liquidShare);
+  const airLoadKw = Math.round(totalKw * (1 - liquidShare));
+
+  // Loop temperatures, including orderings that give a negative approach. The
+  // engine has to cope with those rather than divide by them.
+  const fwsLiquidSupplyTempC = between(5, 45);
+  const fwsLiquidReturnTempC = fwsLiquidSupplyTempC + (chance(0.05) ? between(-8, 0) : between(1, 20));
+  const tcsSupplyTempC = fwsLiquidSupplyTempC + (chance(0.05) ? between(-6, 0) : between(0.5, 8));
+  const tcsReturnTempC = tcsSupplyTempC + between(1, 20);
+  const fwsAirSupplyTempC = between(4, 25);
+  const fwsAirReturnTempC = fwsAirSupplyTempC + between(1, 15);
+
+  const blank = blankInputs(region);
+
+  const inputs: ModelInputs = {
+    ...blank,
+    technical: {
+      ...blank.technical,
+      projectName: `fuzz-${seed}`,
+      region,
+      dlcLoadKw,
+      airLoadKw,
+      dlcRackKw: chance(0.05) ? 0 : Math.round(between(5, 250)),
+      airRackKw: chance(0.05) ? 0 : Math.round(between(2, 60)),
+      pue: chance(0.05) ? 0 : between(1.0, 2.2),
+      energyBasis: chance(0.5) ? 'loops' : 'entered',
+      targetTierLevel: intBetween(0, 4) as 0 | 1 | 2 | 3 | 4,
+      electricalRedundancy: pick(ELECTRICAL),
+      mechanicalRedundancy: pick(MECHANICAL),
+      coolingType: pick(COOLING_KEYS),
+      // Around the station, including well away from it, which is the case the
+      // design-day guard exists to complain about.
+      designDryBulbC: chance(0.05) ? 0 : climate.cooling04C + between(-12, 12),
+      tcsSupplyTempC,
+      tcsReturnTempC,
+      fwsLiquidSupplyTempC,
+      fwsLiquidReturnTempC,
+      fwsAirSupplyTempC,
+      fwsAirReturnTempC,
+      itUtilisationPct: chance(0.05) ? 0 : between(10, 100),
+      phases: intBetween(1, 8),
+      phaseSpacingMonths: intBetween(0, 24),
+      constructionMonths: intBetween(1, 48),
+      capexCurve: pick(['even', 'sCurve'] as const),
+      horizonYears: intBetween(1, 40),
+    },
+    cost: {
+      ...blank.cost,
+      shellUsdPerMw: chance(0.1) ? 0 : between(0, 6e6),
+      electricalUsdPerMw: chance(0.1) ? 0 : between(0, 9e6),
+      mechanicalUsdPerMw: chance(0.1) ? 0 : between(0, 9e6),
+      fitOutUsdPerMw: chance(0.1) ? 0 : between(0, 4e6),
+      landUsd: chance(0.15) ? 0 : between(0, 2e8),
+      softCostPct: between(0, 30),
+      contingencyPct: between(0, 30),
+    },
+    energy: {
+      ...blank.energy,
+      tariffUsdPerKwh: chance(0.15) ? 0 : between(0, 0.6),
+      gridIntensityKgPerKwh: chance(0.1) ? 0 : between(0, 1.2),
+      carbonPriceUsdPerTon: chance(0.4) ? 0 : between(0, 300),
+    },
+    commercial: {
+      ...blank.commercial,
+      priceUsdPerKwMonth: chance(0.1) ? 0 : between(0, 500),
+      priceEscalationPct: between(-2, 8),
+      workingCapitalPctOfRevenue: between(0, 25),
+      nonRecurringRevenueUsd: chance(0.6) ? 0 : between(0, 5e7),
+      reservationRevenueUsdPerYear: chance(0.7) ? 0 : between(0, 2e7),
+      targetOccupancyPct: chance(0.05) ? 0 : between(10, 100),
+    },
+    finance: {
+      ...blank.finance,
+      gearingPct: chance(0.08) ? 0 : between(0, 95),
+      interestRatePct: between(0, 18),
+      debtTenorYears: intBetween(1, 30),
+      discountRatePct: between(0, 25),
+      taxRatePct: between(0, 50),
+      shellDepreciationYears: intBetween(1, 50),
+      meDepreciationYears: intBetween(1, 40),
+      arrangementFeePct: between(0, 3),
+      commitmentFeePct: between(0, 2),
+      dscrCovenant: between(1, 2),
+      dsraMonthsOfDebtService: intBetween(0, 12),
+    },
+  };
+
+  return { seed: seed.toString(), inputs: withDerivedInputs(inputs) };
+}

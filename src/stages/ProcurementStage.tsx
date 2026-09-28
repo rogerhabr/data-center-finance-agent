@@ -1,15 +1,18 @@
-import { useMemo, useRef, useState } from 'react';
-import { NumberField } from '../components/fields';
-import { InfoHint } from '../components/fields';
-import { ConnectorPanel } from '../components/Connectors';
+import { useMemo, useState } from 'react';
+import { InfoHint, NumberField } from '../components/fields';
 import type { ModelInputs, ModelResults } from '../engine/types';
-import { programmeFromXer } from '../pmo/programme';
-import type { ProgrammeSnapshot } from '../pmo/programme';
-import { readProgramme } from '../pmo/pmo';
+import { buildBaseline } from '../pmo/baseline';
 import { runProcurement, packageBudget } from '../procurement/engine';
 import type { PackagePosition } from '../procurement/engine';
 import { procurementFindings } from '../procurement/agent';
 import { newPackage, newQuote, standardBoq, INDICATIVE_LEAD_TIMES } from '../procurement/boq';
+import {
+  buildTarps,
+  TARPS_MILESTONES,
+  TARPS_MILESTONE_LABEL,
+  TARPS_MILESTONE_SHORT,
+  type TarpsRow,
+} from '../procurement/tarps';
 import {
   DISCIPLINES,
   DISCIPLINE_LABEL,
@@ -26,19 +29,27 @@ interface Props {
   inputs: ModelInputs;
   results: ModelResults;
   patch: Patch;
-  /** The programme is an imported file, not a typed field, so it sets its own way. */
-  onProgramme: (programme: ProgrammeSnapshot | null) => void;
 }
 
 /**
- * Delivery and procurement: when it gets built, and what it costs to buy.
+ * Procurement, in two halves, because a buyer does two jobs.
  *
- * The two halves are one section because they are one question. A lead time is
- * only a number until it is measured against a date somebody else owns, and the
- * date this model owns is the phase COD — assumed on Architecture until a real
- * programme is imported, and the real one after that. Import a P6 export and
- * every order-by date below moves with it.
+ * **Commercial** is about money: what the BOQ said at design freeze, what has been
+ * signed, what the out-turn looks like, and which vendor to take. It answers "is
+ * this package going to cost what we said".
+ *
+ * **TARPS** — the tracking and reporting procurement schedule — is about time: one
+ * row per package, the procurement cycle across the columns, and a date in every
+ * cell. It answers "is this package late yet", and it answers it by dating the
+ * requisition rather than the delivery, because a log that tells you a transformer
+ * is late when it was due on site tells you nothing you can act on.
+ *
+ * They are tabs rather than two pages because they share one object. The same
+ * package carries a price and a date, and a buyer moves between the two questions
+ * constantly — a lead time is negotiable with money, and a price is negotiable with
+ * time.
  */
+
 
 function money(v: number): string {
   if (!Number.isFinite(v)) return 'n/a';
@@ -52,20 +63,32 @@ function money(v: number): string {
 
 const day = (v: string | null): string => v ?? '—';
 
-export function DeliveryStage({ inputs, results, patch, onProgramme }: Props) {
-  const [importError, setImportError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
+type Tab = 'commercial' | 'tarps';
+
+export function ProcurementStage({ inputs, results, patch }: Props) {
+  const [tab, setTab] = useState<Tab>('commercial');
   const [openPackage, setOpenPackage] = useState<string | null>(null);
   const [showLeadTimes, setShowLeadTimes] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const programme = inputs.programme;
-  const reading = useMemo(() => readProgramme(inputs, results), [inputs, results]);
   const position = useMemo(
     () => runProcurement(inputs, results.capex, programme),
     [inputs, results.capex, programme],
   );
   const findings = useMemo(() => procurementFindings(position), [position]);
+
+  /**
+   * TARPS needs the programme, because every date in it is worked backwards from
+   * one. The generated baseline is used rather than the imported snapshot: the
+   * snapshot is a summary and carries no activity dates, so it cannot say when the
+   * electrical installation starts. An imported programme still moves these dates,
+   * through the phase COD the baseline is pinned to.
+   */
+  const baseline = useMemo(
+    () => buildBaseline(inputs, inputs.technical.projectName || 'Baseline programme'),
+    [inputs],
+  );
+  const tarps = useMemo(() => buildTarps(position.packages, baseline), [position.packages, baseline]);
 
   const setPackages = (next: ProcurementPackage[]) => patch('procurement', 'packages', next);
   const updatePackage = (id: string, change: Partial<ProcurementPackage>) => {
@@ -73,34 +96,6 @@ export function DeliveryStage({ inputs, results, patch, onProgramme }: Props) {
   };
   const removePackage = (id: string) => {
     setPackages(inputs.procurement.packages.filter((p) => p.id !== id));
-  };
-
-  // -------------------------------------------------------------- XER import
-  const importXer = async (file: File) => {
-    setImporting(true);
-    setImportError(null);
-    try {
-      // P6 writes XER in the Windows code page, not UTF-8. Reading it as UTF-8
-      // turns every accented character in a contractor's name into a
-      // replacement glyph, and on a malformed byte can throw outright.
-      const bytes = await file.arrayBuffer();
-      const text = new TextDecoder('windows-1252').decode(bytes);
-      const snapshot = programmeFromXer(text);
-      if (snapshot.activityCount === 0) {
-        setImportError('That file parsed, but it carries no activities. Export the TASK table with it.');
-      } else {
-        onProgramme(snapshot);
-      }
-    } catch (error) {
-      setImportError(
-        error instanceof Error
-          ? `That file could not be read as a P6 export: ${error.message}`
-          : 'That file could not be read as a P6 export.',
-      );
-    } finally {
-      setImporting(false);
-      if (fileInput.current) fileInput.current.value = '';
-    }
   };
 
   const seedBoq = () => {
@@ -111,221 +106,39 @@ export function DeliveryStage({ inputs, results, patch, onProgramme }: Props) {
 
   return (
     <>
-      {/* ============================================================ programme */}
-      <section className="formSection">
-        <h2>Delivery programme</h2>
-        <div className="deliveryIntro">
-          <p>
-            Every date in this section hangs off one thing: when each phase goes live. Until a
-            programme is imported that is the model&apos;s own phasing — {inputs.technical.phases}{' '}
-            phase{inputs.technical.phases === 1 ? '' : 's'} of{' '}
-            {inputs.technical.constructionMonths} month
-            {inputs.technical.constructionMonths === 1 ? '' : 's'}
-            {inputs.technical.phases > 1
-              ? `, ${inputs.technical.phaseSpacingMonths} months apart`
-              : ''}
-            . Import a P6 export and the real dates take over, including every order-by date in the
-            bill of quantities below.
-          </p>
+      <section className="formSection procurementTabs">
+        <h2>Procurement</h2>
+        <div className="tabRow" role="tablist" aria-label="Procurement views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'commercial'}
+            className={tab === 'commercial' ? 'is-on' : ''}
+            onClick={() => setTab('commercial')}
+          >
+            Commercial
+            <small>budget, commitment and award</small>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'tarps'}
+            className={tab === 'tarps' ? 'is-on' : ''}
+            onClick={() => setTab('tarps')}
+          >
+            TARPS
+            <small>
+              tracking schedule
+              {tarps.lateCount > 0 ? ` · ${tarps.lateCount} late` : tarps.empty ? '' : ' · on track'}
+            </small>
+          </button>
         </div>
-
-        {programme ? (
-          <div className="programmeCard">
-            <header>
-              <div>
-                <b>{programme.projectName}</b>
-                <small>
-                  {programme.shortName} · {programme.p6Version} · exported {programme.exportedOn}
-                  {reading.exportAgeDays !== null ? ` (${reading.exportAgeDays} days ago)` : ''}
-                </small>
-              </div>
-              <div className="programmeActions">
-                <button type="button" className="outlineButton" onClick={() => fileInput.current?.click()}>
-                  Replace
-                </button>
-                <button type="button" className="outlineButton" onClick={() => onProgramme(null)}>
-                  Remove
-                </button>
-              </div>
-            </header>
-
-            <div className="programmeFacts">
-              <article>
-                <span>DATA DATE</span>
-                <b>{day(programme.dataDate)}</b>
-                <small>Everything before it is history</small>
-              </article>
-              <article>
-                <span>SCHEDULED FINISH</span>
-                <b>{day(programme.scheduledFinish)}</b>
-                <small>
-                  {programme.finishVarianceDays === null
-                    ? 'No baseline finish to compare'
-                    : programme.finishVarianceDays > 0
-                      ? `${programme.finishVarianceDays} days behind baseline`
-                      : `${Math.abs(programme.finishVarianceDays)} days inside baseline`}
-                </small>
-              </article>
-              <article>
-                <span>AGAINST THE MODEL</span>
-                <b>
-                  {reading.againstModelDays === null
-                    ? '—'
-                    : reading.againstModelDays > 0
-                      ? `${reading.againstModelDays} days late`
-                      : `${Math.abs(reading.againstModelDays)} days inside`}
-                </b>
-                <small>Model COD {day(reading.modelFinish)}</small>
-              </article>
-              <article>
-                <span>COMPLETE</span>
-                <b>{programme.percentComplete.toFixed(0)}%</b>
-                <small>
-                  {programme.completeCount.toLocaleString('en-US')} of{' '}
-                  {programme.activityCount.toLocaleString('en-US')} activities
-                </small>
-              </article>
-              <article>
-                <span>ON THE DRIVING PATH</span>
-                <b>{programme.criticalCount.toLocaleString('en-US')}</b>
-                <small>Each one moves the finish if it moves</small>
-              </article>
-              <article>
-                <span>NEGATIVE FLOAT</span>
-                <b>
-                  {reading.negativeFloatPct === null
-                    ? '—'
-                    : `${reading.negativeFloatPct.toFixed(0)}%`}
-                </b>
-                <small>
-                  Of the {programme.floatedCount.toLocaleString('en-US')} activities still to do
-                </small>
-              </article>
-            </div>
-
-            {reading.delayCostUsd !== null && reading.delayCostUsd > 0 ? (
-              <p className="programmeCost">
-                <b>{money(reading.delayCostUsd)}</b> of extra funded cost, from re-running the case
-                on the duration this programme implies. Capitalised interest, not a rate per day.
-              </p>
-            ) : null}
-
-            {programme.phases.length > 0 ? (
-              <details className="programmeBreakdown">
-                <summary>Work breakdown · {programme.phases.length} branches</summary>
-                <div className="gridScroll">
-                  <table className="deliveryTable">
-                    <thead>
-                      <tr>
-                        <th>Branch</th>
-                        <th>Activities</th>
-                        <th>Complete</th>
-                        <th>Earliest start</th>
-                        <th>Latest finish</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {programme.phases.map((p) => (
-                        <tr key={p.name}>
-                          <td>{p.name}</td>
-                          <td>{p.activities.toLocaleString('en-US')}</td>
-                          <td>{p.percentComplete.toFixed(0)}%</td>
-                          <td>{day(p.earliestStart)}</td>
-                          <td>{day(p.latestFinish)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            ) : null}
-
-            {programme.milestones.length > 0 ? (
-              <details className="programmeBreakdown">
-                <summary>
-                  Milestones · {reading.milestonesSlipped} of {programme.milestones.length} behind
-                  plan
-                </summary>
-                <div className="gridScroll">
-                  <table className="deliveryTable">
-                    <thead>
-                      <tr>
-                        <th>Milestone</th>
-                        <th>Planned</th>
-                        <th>Forecast</th>
-                        <th>Slip</th>
-                        <th>Float</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {programme.milestones.map((m) => (
-                        <tr key={m.code} className={(m.slipDays ?? 0) > 0 ? 'is-late' : undefined}>
-                          <td>{m.name}</td>
-                          <td>{day(m.planned)}</td>
-                          <td>{day(m.actual ?? m.forecast)}</td>
-                          <td>{m.slipDays === null ? '—' : `${m.slipDays}d`}</td>
-                          <td>{m.floatDays === null ? '—' : `${m.floatDays}d`}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            ) : null}
-          </div>
-        ) : (
-          <div className="programmeImport">
-            <b>No programme imported</b>
-            <p>
-              Drop a Primavera P6 <code>.xer</code> export here, or browse for one. Nothing leaves
-              the browser: the file is parsed in the page and only the dates, milestones and float
-              distribution are kept — never the resource rates, user names or activity codes a real
-              export carries.
-            </p>
-            <button
-              type="button"
-              className="actionPrimary"
-              disabled={importing}
-              onClick={() => fileInput.current?.click()}
-            >
-              {importing ? 'Reading…' : 'Import a P6 export'}
-            </button>
-          </div>
-        )}
-
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".xer,text/plain"
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void importXer(file);
-          }}
-        />
-
-        {importError ? <p className="deliveryError">{importError}</p> : null}
-
-        {/* The same programme, over the wire instead of as a file. */}
-        <ConnectorPanel onProgramme={onProgramme} modelCommitted={position.committed} />
-
-        <details className="agentFindings deliveryFindings">
-          <summary>What the PMO agent reads from this · {reading.findings.length} findings</summary>
-          <ul>
-            {reading.findings.map((f) => (
-              <li key={f.id} className={`is-${f.status}`}>
-                <b>{f.label}</b>
-                <em>{f.value}</em>
-                <small>{f.detail}</small>
-              </li>
-            ))}
-          </ul>
-        </details>
       </section>
 
-      {/* ========================================================== procurement */}
-      <section className="formSection">
-        <h2>Procurement</h2>
+      {tab === 'tarps' ? (
+        <TarpsPanel tarps={tarps} />
+      ) : (
+        <section className="formSection">
 
         <div className="outputGrid procurementTotals">
           <article>
@@ -556,7 +369,152 @@ export function DeliveryStage({ inputs, results, patch, onProgramme }: Props) {
           </ul>
         </details>
       </section>
+      )}
     </>
+  );
+}
+
+/**
+ * The tracking schedule.
+ *
+ * A matrix, because that is what a procurement log is: rows of packages, columns of
+ * the cycle, and the eye moving across a row to find the first cell that has gone
+ * red. Sorted worst-float first, so the row that needs a phone call today is the
+ * top one.
+ */
+function TarpsPanel({ tarps }: { tarps: ReturnType<typeof buildTarps> }) {
+  if (tarps.empty) {
+    return (
+      <section className="formSection">
+        <p className="deliveryEmpty">
+          No packages yet, so there is nothing to track. Seed the bill of quantities on the
+          Commercial tab and every date here is worked out from the programme.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="formSection">
+      <div className="deliveryIntro">
+        <p>
+          One row per package, the procurement cycle across the columns. Every date is worked
+          backwards from the day the programme needs the plant on site, so the float below is the
+          space between today and the day the <b>requisition</b> has to be raised — not the delivery
+          date, which is too late to be useful.
+        </p>
+        <p className="programmeBasis">{tarps.basis}</p>
+      </div>
+
+      <div className="outputGrid procurementTotals">
+        <article className={tarps.lateCount > 0 ? 'is-late' : ''}>
+          <span>LATE TO START</span>
+          <b>{tarps.lateCount}</b>
+          <small>of {tarps.rows.length} packages</small>
+        </article>
+        <article className={tarps.tightCount > 0 ? 'is-due' : ''}>
+          <span>TIGHT</span>
+          <b>{tarps.tightCount}</b>
+          <small>cover under one tender period</small>
+        </article>
+        <article className={tarps.worstFloatDays < 0 ? 'is-late' : ''}>
+          <span>WORST FLOAT</span>
+          <b>{tarps.worstFloatDays} d</b>
+          <small>to the requisition date</small>
+        </article>
+        <article className={tarps.planningLeadTimeCount > 0 ? 'is-due' : ''}>
+          <span>ON A PLANNING LEAD TIME</span>
+          <b>{tarps.planningLeadTimeCount}</b>
+          <small>no vendor has quoted one</small>
+        </article>
+        {tarps.unscheduled > 0 ? (
+          <article className="is-late">
+            <span>UNSCHEDULED</span>
+            <b>{tarps.unscheduled}</b>
+            <small>no gating activity in the programme</small>
+          </article>
+        ) : null}
+      </div>
+
+      <div className="tarpsScroll">
+        <table className="tarpsTable">
+          <thead>
+            <tr>
+              <th className="sticky">Package</th>
+              <th className="num">Lead</th>
+              {TARPS_MILESTONES.map((m) => (
+                <th key={m} className="num" title={TARPS_MILESTONE_LABEL[m]}>
+                  {TARPS_MILESTONE_SHORT[m]}
+                </th>
+              ))}
+              <th className="num">Float</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tarps.rows.map((row) => (
+              <TarpsRowView key={row.packageId} row={row} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <details className="agentFindings deliveryFindings" open={tarps.lateCount > 0}>
+        <summary>
+          What the buyer has to do about it · {tarps.rows.filter((r) => r.risk !== 'onTrack').length}{' '}
+          packages need a decision
+        </summary>
+        <ul>
+          {tarps.rows
+            .filter((r) => r.risk !== 'onTrack')
+            .map((r) => (
+              <li key={r.packageId} className={`is-${r.risk === 'late' ? 'fail' : 'warn'}`}>
+                <b>{r.name}</b>
+                <em>
+                  {r.risk === 'unscheduled' ? 'no date' : `requisition by ${day(r.startBy)}`} ·{' '}
+                  {r.gatingActivityName || r.gatingActivityId}
+                </em>
+                <small>{r.note}</small>
+              </li>
+            ))}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+function TarpsRowView({ row }: { row: TarpsRow }) {
+  if (row.risk === 'unscheduled') {
+    return (
+      <tr className="tarpsRow is-late">
+        <td className="sticky">
+          <b>{row.name}</b>
+          <small>{row.statusLabel}</small>
+        </td>
+        <td className="num">—</td>
+        <td className="num tarpsNote" colSpan={TARPS_MILESTONES.length + 1}>
+          {row.note}
+        </td>
+      </tr>
+    );
+  }
+  return (
+    <tr className={`tarpsRow is-${row.risk}`}>
+      <td className="sticky">
+        <b>{row.name}</b>
+        <small>
+          {DISCIPLINE_LABEL[row.discipline]} · phase {row.phase} · {row.statusLabel}
+        </small>
+      </td>
+      <td className="num" title={row.leadTimeIsPlanning ? 'A planning allowance, not a vendor figure' : 'Quoted'}>
+        {row.leadTimeWeeks}w{row.leadTimeIsPlanning ? '*' : ''}
+      </td>
+      {row.cells.map((c) => (
+        <td key={c.milestone} className={`num tarpsCell is-${c.state}`} title={`${TARPS_MILESTONE_LABEL[c.milestone]}: ${c.plannedOn}`}>
+          {c.plannedOn.slice(2, 7)}
+        </td>
+      ))}
+      <td className={`num${row.floatDays < 0 ? ' is-late' : ''}`}>{row.floatDays}</td>
+    </tr>
   );
 }
 

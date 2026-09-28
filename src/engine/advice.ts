@@ -448,7 +448,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
 /** Which stage a piece of advice belongs to, for the gate on Continue. */
 export const SECTION_STAGE: Record<
   AdviceSection,
-  'architecture' | 'cost' | 'assumptions' | 'delivery' | 'financing'
+  'architecture' | 'cost' | 'assumptions' | 'programme' | 'procurement' | 'financing'
 > = {
   technical: 'architecture',
   cost: 'cost',
@@ -456,10 +456,10 @@ export const SECTION_STAGE: Record<
   energy: 'assumptions',
   opex: 'assumptions',
   finance: 'assumptions',
-  // Both live on the delivery section rather than in the assumption stages, and
-  // neither raises field-level advice today — the procurement alerts and the PMO
-  // findings do that job on their own surface.
+  // Each now has its own stage rather than sharing a delivery page, and neither
+  // raises field-level advice today — the procurement alerts and the PMO findings
+  // do that job on their own surface.
   criteria: 'financing',
-  procurement: 'delivery',
-  programme: 'delivery',
+  procurement: 'procurement',
+  programme: 'programme',
 };

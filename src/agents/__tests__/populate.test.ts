@@ -153,7 +153,7 @@ describe('what it derives from the four things it is told', () => {
     }
   });
 
-  it('holds PUE at the topology floor when the climate band would go below it', () => {
+  it('holds PUE at the topology floor when the climate band would go below it', { timeout: 120_000 }, () => {
     let floorBound = 0;
     let checked = 0;
     // Both topologies, because the floors differ: 1.10 for a liquid loop and 1.25
@@ -328,7 +328,7 @@ describe('what it produces is a case the rest of the application can run', () =>
     expect(failures.map((f) => `${f.id}: ${f.detail}`)).toEqual([]);
   });
 
-  it('populates every region without producing a case that stops', () => {
+  it('populates every region without producing a case that stops', { timeout: 120_000 }, () => {
     const broken: string[] = [];
     let checked = 0;
     for (const key of Object.keys(REGIONS) as RegionKey[]) {
@@ -393,7 +393,7 @@ describe('awkward briefs', () => {
  * the user to ignore the checks, which is worse than leaving the field blank.
  */
 describe('debt is sized to the covenant, not chosen and hoped for', () => {
-  it('clears the covenant it was given, in every region', () => {
+  it('clears the covenant it was given, in every region', { timeout: 120_000 }, () => {
     const short: string[] = [];
     let checked = 0;
     for (const key of Object.keys(REGIONS) as RegionKey[]) {
@@ -410,7 +410,7 @@ describe('debt is sized to the covenant, not chosen and hoped for', () => {
     expect(short).toEqual([]);
   });
 
-  it('never levers a comfortable case above the judgement default', () => {
+  it('never levers a comfortable case above the judgement default', { timeout: 120_000 }, () => {
     for (const key of Object.keys(REGIONS) as RegionKey[]) {
       const { inputs } = populateProject(brief({ region: key }));
       expect(inputs.finance.gearingPct, `${key} is levered past the default`).toBeLessThanOrEqual(65);

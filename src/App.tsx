@@ -14,7 +14,9 @@ import type { ModelInputs, RegionKey } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
-import { DeliveryStage } from './stages/DeliveryStage';
+import { PopulateStage } from './stages/PopulateStage';
+import { ProgrammeStage } from './stages/ProgrammeStage';
+import { ProcurementStage } from './stages/ProcurementStage';
 import { FinancingStage } from './stages/FinancingStage';
 import { StageBoundary } from './components/StageBoundary';
 import { ExportStage } from './stages/ExportStage';
@@ -50,15 +52,17 @@ import {
 const APP_VERSION = '1.0.0';
 
 const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = {
-  architecture: { eyebrow: 'STAGE 01', title: 'Architecture' },
-  cost: { eyebrow: 'STAGE 02', title: 'Cost basis' },
-  assumptions: { eyebrow: 'STAGE 03', title: 'Assumptions' },
-  delivery: { eyebrow: 'STAGE 04', title: 'Delivery and procurement' },
-  financing: { eyebrow: 'STAGE 05', title: 'Project financing criteria' },
-  sensitivity: { eyebrow: 'STAGE 06', title: 'Sensitivity' },
-  review: { eyebrow: 'STAGE 07', title: 'Review' },
-  panel: { eyebrow: 'STAGE 08', title: 'Expert panel' },
-  export: { eyebrow: 'STAGE 09', title: 'Excel model' },
+  populate: { eyebrow: 'STAGE 01', title: 'New project' },
+  architecture: { eyebrow: 'STAGE 02', title: 'Architecture' },
+  cost: { eyebrow: 'STAGE 03', title: 'Cost basis' },
+  assumptions: { eyebrow: 'STAGE 04', title: 'Assumptions' },
+  programme: { eyebrow: 'STAGE 05', title: 'Delivery programme' },
+  procurement: { eyebrow: 'STAGE 06', title: 'Procurement' },
+  financing: { eyebrow: 'STAGE 07', title: 'Project financing criteria' },
+  sensitivity: { eyebrow: 'STAGE 08', title: 'Sensitivity' },
+  review: { eyebrow: 'STAGE 09', title: 'Review' },
+  panel: { eyebrow: 'STAGE 10', title: 'Expert panel' },
+  export: { eyebrow: 'STAGE 11', title: 'Excel model' },
 };
 
 export default function App() {
@@ -519,6 +523,13 @@ export default function App() {
             page. React unmounts the entire tree on a render error, and the
             black screen that produces tells the user nothing at all. */}
         <StageBoundary stage={STAGE_COPY[stage].title} resetKey={stage}>
+          {stage === 'populate' ? (
+            <PopulateStage
+              inputs={inputs}
+              onPopulate={(next) => setInputs(next)}
+              onDone={() => setStage('architecture')}
+            />
+          ) : null}
           {stage === 'architecture' ? (
             <ArchitectureStage
               inputs={inputs}
@@ -540,13 +551,15 @@ export default function App() {
           {stage === 'assumptions' && !blank ? (
             <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} gaps={gaps} editOn={editOn} />
           ) : null}
-          {stage === 'delivery' && !blank ? (
-            <DeliveryStage
+          {stage === 'programme' && !blank ? (
+            <ProgrammeStage
               inputs={inputs}
               results={results}
-              patch={patch}
               onProgramme={(programme) => setInputs((prev) => ({ ...prev, programme }))}
             />
+          ) : null}
+          {stage === 'procurement' && !blank ? (
+            <ProcurementStage inputs={inputs} results={results} patch={patch} />
           ) : null}
           {stage === 'financing' && !blank ? (
             <FinancingStage inputs={inputs} results={results} patch={patch} editOn={editOn} />

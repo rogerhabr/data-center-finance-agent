@@ -4878,3 +4878,269 @@ i {
     gap: 8px;
   }
 }
+
+/* ==========================================================================
+   NEW PROJECT, PROGRAMME AND PROCUREMENT
+   Three sections added when Delivery was split in two and the populate agent
+   was given a stage of its own. The shared vocabulary is the basis chip: every
+   figure in the application that carries a provenance shows it the same way, so
+   "estimated" looks the same on the populate list as it does anywhere else.
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- basis chip */
+.basisChip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid var(--line-soft);
+  color: var(--muted-2);
+}
+/* Colour carries the same meaning as everywhere else: amber is somebody's
+   judgement, cyan is arithmetic, mint is a source you can open. */
+.basisChip.is-estimated { border-color: #e8a84c; color: #e8a84c; }
+.basisChip.is-derived { border-color: var(--cyan); color: var(--cyan); }
+.basisChip.is-published { border-color: var(--mint); color: var(--mint); }
+.basisChip > b { font-weight: 600; }
+
+/* ------------------------------------------------------------- new project */
+.populateGrid {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.populateBrief h3,
+.populatePreview h3 {
+  margin: 0 0 12px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.populateBrief .field { display: block; margin-bottom: 14px; }
+.populateBrief .field > span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10px;
+  color: #c2d4e0;
+}
+.populateBrief .field input,
+.populateBrief .field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  background: var(--panel-2, #0f1a22);
+  border: 1px solid var(--line-soft);
+  border-radius: 3px;
+  color: var(--ink, #e6f0f6);
+  font: inherit;
+  font-size: 12px;
+}
+.populateBrief .field > small {
+  display: block;
+  margin-top: 4px;
+  font-size: 9px;
+  color: #657b8e;
+}
+.populateOptional {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.populateApply {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  font-size: 12px;
+}
+.populateApply:disabled { opacity: 0.45; cursor: not-allowed; }
+.populateHint { display: block; margin-top: 6px; font-size: 9px; color: #e8a84c; }
+.populateDone {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--mint);
+  border-radius: 3px;
+}
+.populateDone p { margin: 0 0 8px; font-size: 10px; color: #c2d4e0; }
+.populateSummary {
+  margin: 0 0 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #c2d4e0;
+}
+.populateTally { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.populateFields { width: 100%; border-collapse: collapse; font-size: 11px; }
+.populateFields th {
+  padding: 4px 6px;
+  text-align: left;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  border-bottom: 1px solid var(--line-soft);
+}
+.populateFields th:last-child { text-align: right; }
+.populateFields td {
+  padding: 6px;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.populateFields td:last-child { text-align: right; }
+.populateFields td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.populateFields td > b { display: block; font-size: 11px; color: #e6f0f6; }
+.populateFields td > small { display: block; margin-top: 2px; font-size: 9px; color: #657b8e; }
+/* What to do about it, which only estimates carry. */
+.populateFields td > em {
+  display: block;
+  margin-top: 3px;
+  font-size: 9px;
+  font-style: normal;
+  color: #e8a84c;
+}
+/* A left edge in the basis colour, so the eye can scan the column without
+   reading the chips. The list is sorted worst-first, so the amber band is the
+   top of the table and it is meant to be the first thing seen. */
+.populateFields tr.is-estimated td:first-child { border-left: 2px solid #e8a84c; }
+.populateFields tr.is-derived td:first-child { border-left: 2px solid var(--cyan); }
+.populateFields tr.is-published td:first-child { border-left: 2px solid var(--mint); }
+
+/* --------------------------------------------------------------- programme */
+.programmeBasis {
+  margin: 8px 0 0;
+  font-size: 9px;
+  line-height: 1.5;
+  color: #657b8e;
+}
+.programmeTotals article.is-late > b { color: #ef6a68; }
+.programmeTotals article.is-due > b { color: #e8a84c; }
+.programmeActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 10px;
+  flex-wrap: wrap;
+}
+.programmeToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+.baselineScroll { overflow-x: auto; }
+.baselineTable { width: 100%; border-collapse: collapse; font-size: 11px; min-width: 620px; }
+.baselineTable th {
+  padding: 4px 6px;
+  text-align: left;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  border-bottom: 1px solid var(--line-soft);
+}
+.baselineTable th.num, .baselineTable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.baselineTable td {
+  padding: 5px 6px;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+.baselineTable td.wbs { font-variant-numeric: tabular-nums; color: #657b8e; }
+.baselineTable td > b { display: block; font-size: 11px; color: #e6f0f6; white-space: normal; }
+.baselineTable td > small {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  color: #657b8e;
+  white-space: normal;
+  max-width: 46ch;
+}
+/* The driving path, marked on the row rather than only listed underneath: a
+   planner reads a programme by finding the path first. */
+.baselineRow.is-critical td:first-child { border-left: 2px solid #ef6a68; }
+.baselineRow.is-late td.num { color: #ef6a68; }
+.drivingPath { margin: 10px 0 0; padding-left: 18px; }
+.drivingPath li { margin-bottom: 8px; }
+.drivingPath li > b { display: block; font-size: 10px; color: #c2d4e0; }
+.drivingPath li > em { font-size: 10px; font-style: normal; color: var(--cyan); }
+.drivingPath li > small { display: block; font-size: 9px; color: #657b8e; }
+
+/* ------------------------------------------------------- procurement tabs */
+.procurementTabs { padding-bottom: 0; }
+.tabRow { display: flex; gap: 8px; margin-top: 10px; }
+.tabRow button {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-bottom-color: transparent;
+  border-radius: 3px 3px 0 0;
+  color: var(--muted-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.tabRow button.is-on {
+  background: var(--panel-2, #0f1a22);
+  border-color: var(--cyan);
+  color: #e6f0f6;
+}
+.tabRow button > small {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  color: #657b8e;
+}
+
+/* --------------------------------------------------------------- the TARPS */
+/* The matrix scrolls sideways because twelve dated columns will not fit a phone
+   and squeezing them would make every date unreadable. The package name stays
+   put, since a row of dates with no row label is useless. */
+.tarpsScroll { overflow-x: auto; margin-top: 12px; }
+.tarpsTable { border-collapse: collapse; font-size: 10px; min-width: 100%; }
+.tarpsTable th {
+  padding: 4px 5px;
+  text-align: right;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
+  border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap;
+}
+.tarpsTable th.sticky, .tarpsTable td.sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+  background: var(--panel, #0b141a);
+  min-width: 170px;
+}
+.tarpsTable td {
+  padding: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+.tarpsTable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tarpsTable td.sticky > b { display: block; font-size: 10px; color: #e6f0f6; }
+.tarpsTable td.sticky > small { display: block; font-size: 9px; color: #657b8e; }
+.tarpsRow.is-late td.sticky { border-left: 2px solid #ef6a68; }
+.tarpsRow.is-tight td.sticky { border-left: 2px solid #e8a84c; }
+.tarpsRow.is-onTrack td.sticky { border-left: 2px solid var(--mint); }
+/* A cell that has happened, one still ahead, and one whose date has passed
+   without it happening. The third is the only one anybody needs to see. */
+.tarpsCell.is-done { color: #4a6478; }
+.tarpsCell.is-ahead { color: #c2d4e0; }
+.tarpsCell.is-late { color: #ef6a68; font-weight: 600; }
+.tarpsTable td.is-late { color: #ef6a68; }
+.tarpsNote { text-align: left !important; color: #e8a84c; white-space: normal; }
+.deliveryEmpty { font-size: 11px; color: #657b8e; }
+
+@media (max-width: 900px) {
+  .populateGrid { grid-template-columns: 1fr; }
+  .populateOptional { grid-template-columns: 1fr; }
+}

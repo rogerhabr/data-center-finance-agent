@@ -191,9 +191,18 @@ export function gearingForCovenant(base: ModelInputs, ceiling: number): number {
 
   let lo = 0;
   let hi = ceiling;
-  // Forty halvings of 65 points resolves far finer than the tenth of a point
-  // reported, so the bound is the rounding rather than the search.
-  for (let i = 0; i < 40; i += 1) {
+  /**
+   * Sixteen halvings, not forty.
+   *
+   * The answer is reported to a tenth of a point, so the search only has to
+   * resolve half of that: sixty-five points halved sixteen times is 0.001, which
+   * is fifty times finer than the rounding. Forty halvings resolved to 6e-11 and
+   * cost twenty-four extra model runs per populate for nothing — enough that
+   * populating twenty-one regions twice over timed out a test. The bound on the
+   * answer is the rounding, not the search, and it was already the rounding at
+   * sixteen.
+   */
+  for (let i = 0; i < 16; i += 1) {
     const mid = (lo + hi) / 2;
     if (clears(mid)) lo = mid;
     else hi = mid;

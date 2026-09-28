@@ -154,6 +154,17 @@ count is meant to fall over time; watch it rather than trusting memory.
 - For anything on screen, measure it in a browser. `npm run audit:layout` and
   `npm run audit:landing` both carry `SELFTEST=1` modes — run them, because a
   detector that has stopped matching reports zero findings just like a clean page.
+- **Check the denominator before the rate.** Any measurement that reports a
+  proportion must print what it divided by. `npm run fuzz` once reported a pass at
+  six-nines accuracy over *zero* scored cases, because every generated case was
+  being refused and nothing was being tested. A rate without its denominator is
+  not a measurement, and a suspiciously perfect one usually means the sample is
+  empty rather than the code is clean.
+- **An error rate needs trials, not opinions.** `npm run fuzz` runs randomised
+  cases through the engine against the invariants in `src/engine/fuzz/invariants.ts`
+  and reports the proportion that violate one. To claim a rate of 1 in 10^N you
+  need on the order of 10^N trials; anything less bounds a larger number. Say which
+  bound the run actually supports.
 
 ---
 
@@ -202,3 +213,18 @@ npm run audit:layout          # and SELFTEST=1 to prove the detectors fire
 npm run audit:landing
 npm run build
 ```
+
+After changing anything in `src/engine`, add:
+
+```
+npm run fuzz                  # 100k cases against the invariants, ~2.5 min
+npm run fuzz -- --mutate      # prove the harness can still fail
+```
+
+and before a release, the full campaign:
+
+```
+npm run fuzz -- --n 1000000   # ~25 min on 4 cores
+```
+
+Read `scored`, not just `rate`. See `docs/sdlc/05-deploy.md`.

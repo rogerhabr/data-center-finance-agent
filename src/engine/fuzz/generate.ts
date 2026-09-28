@@ -65,7 +65,7 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * it means a finding must be quoted as `v<N>/seed <n>`, and a test that pins the
  * contents of a particular seed will break the next time the space is widened.
  */
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 3;
 
 export interface GeneratedCase {
   seed: string;
@@ -117,7 +117,10 @@ export function generateCase(seed: bigint): GeneratedCase {
       region,
       dlcLoadKw,
       airLoadKw,
-      dlcRackKw: dlcLoadKw > 0 ? Math.round(between(5, 250)) : 0,
+      // Up to 400 kW so a rack can breach the cooling envelope it sits in --
+      // 250 kW for direct-to-chip, 300 for immersion. Capped at 250 the
+      // density check could never fire, and passed 198 of 198 cases.
+      dlcRackKw: dlcLoadKw > 0 ? Math.round(between(5, 400)) : 0,
       airRackKw: airLoadKw > 0 ? Math.round(between(2, 60)) : 0,
       pue: chance(0.002) ? 0 : between(1.0, 2.2),
       energyBasis: chance(0.5) ? 'loops' : 'entered',
@@ -151,8 +154,10 @@ export function generateCase(seed: bigint): GeneratedCase {
       mechanicalUsdPerMw: chance(0.002) ? 0 : between(3e5, 9e6),
       fitOutUsdPerMw: chance(0.002) ? 0 : between(1e5, 4e6),
       landUsd: chance(0.15) ? 0 : between(0, 2e8),
-      softCostPct: between(0, 30),
-      contingencyPct: between(0, 30),
+      // Reaching past 40% and occasionally past 100%, which are the bands the
+      // indirects check actually tests. Capped at 30 it passed every case.
+      softCostPct: chance(0.05) ? between(40, 130) : between(0, 35),
+      contingencyPct: chance(0.05) ? between(40, 130) : between(0, 35),
     },
     energy: {
       ...blank.energy,

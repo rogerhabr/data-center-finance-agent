@@ -5189,3 +5189,80 @@ i {
    a bar that means "settled" should look the same wherever it appears. */
 .pulseBar.is-populate { margin: 0 0 12px; }
 .pulseBar.is-populate .pulseTrack i { background: var(--mint); }
+
+/* ========================================================================== 
+   ACTION BALLOON
+   A note that asks for a decision rather than reporting a fact. Loud enough to
+   be read before the table under it, quiet enough not to look like an error
+   page — the case is not broken, it has a choice to make.
+   ========================================================================== */
+.actionBalloon {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 20px;
+  align-items: start;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-soft);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.actionBalloon.is-fail { border-left-color: #ef6a68; }
+.actionBalloon.is-warn { border-left-color: #e8a84c; }
+.actionBalloon.is-note { border-left-color: var(--cyan); }
+
+.balloonBody > b {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: #e6f0f6;
+}
+.balloonText p {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #c2d4e0;
+}
+.balloonText p:last-child { margin-bottom: 0; }
+.balloonText b { color: #e6f0f6; }
+
+/* The options, stacked so each reads as its own decision rather than as a row of
+   buttons where one is obviously the default. Neither of these is a default. */
+.balloonActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+}
+.balloonActions button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  background: var(--panel-2, #0f1a22);
+  border: 1px solid var(--line-soft);
+  border-radius: 3px;
+  color: var(--ink, #e6f0f6);
+  font: inherit;
+  cursor: pointer;
+}
+.balloonActions button:hover { border-color: var(--cyan); }
+.balloonActions button > span { display: block; font-size: 11px; }
+.balloonActions button > small {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  color: #657b8e;
+}
+/* Dismissal is quieter than the two real remedies, but it is still a labelled
+   choice rather than a cross in a corner. */
+.balloonActions .balloonDismiss {
+  background: transparent;
+  border-style: dashed;
+}
+
+@media (max-width: 900px) {
+  .actionBalloon { grid-template-columns: 1fr; }
+  .balloonActions { min-width: 0; }
+}

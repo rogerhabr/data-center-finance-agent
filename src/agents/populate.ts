@@ -17,6 +17,7 @@ import {
   TIER_LABELS,
 } from '../engine/reference';
 import { buildCapex, runModel } from '../engine/model';
+import { gearingForCovenant } from '../engine/debtSizing';
 import { standardBoq } from '../procurement/boq';
 import { deriveArchitecture } from '../engine/architecture';
 import { TEMPLATE_WINDOW_MONTHS } from '../pmo/baseline';
@@ -149,66 +150,6 @@ const money = (v: number) =>
 
 const BASIS_ORDER: Record<Basis, number> = { estimated: 0, derived: 1, published: 2 };
 
-
-/**
- * The gearing the stated DSCR covenant actually supports.
- *
- * Debt on a project financing is sized *to* the cover ratio, not chosen and then
- * checked against it. Carrying the judgement default of 65% produced a Kuwait case
- * clearing 1.05x against its own 1.30x covenant — a case the application's checks
- * correctly refused, and one no lender would fund. An agent that shipped that would
- * be teaching the user to ignore the checks, which is worse than leaving the field
- * blank.
- *
- * Cover falls monotonically as gearing rises, so a bisection finds the ceiling.
- * The result is rounded *down* to a tenth of a point to stay on the compliant side
- * of the covenant rather than landing on it, and it never exceeds the judgement
- * default: a case that clears comfortably is not levered up to the limit just
- * because it could be.
- *
- * Null cover means no debt service to cover, which is infinite cover rather than
- * none — the distinction that matters at the bottom of the search.
- */
-export function gearingForCovenant(base: ModelInputs, ceiling: number): number {
-  const covenant = base.finance.dscrCovenant;
-  const clears = (gearingPct: number): boolean => {
-    const cover = runModel({ ...base, finance: { ...base.finance, gearingPct } }).minDscrStabilised;
-    /**
-     * Absent cover is infinite cover, and this branch never runs.
-     *
-     * `minDscrStabilised` is null only when there is no debt service to cover,
-     * which happens only at zero gearing — and the search never probes zero: its
-     * first call is the ceiling and every later one a midpoint. So the null arm is
-     * a type requirement rather than a live branch, and a mutation turning it into
-     * `?? 0` changes no result. It is written the long way round so a reader can
-     * see which of the two it is, and `records that the absent-cover arm is
-     * unreachable` in the tests pins it as a finding.
-     */
-    if (cover === null) return true;
-    return cover >= covenant;
-  };
-  if (clears(ceiling)) return ceiling;
-
-  let lo = 0;
-  let hi = ceiling;
-  /**
-   * Sixteen halvings, not forty.
-   *
-   * The answer is reported to a tenth of a point, so the search only has to
-   * resolve half of that: sixty-five points halved sixteen times is 0.001, which
-   * is fifty times finer than the rounding. Forty halvings resolved to 6e-11 and
-   * cost twenty-four extra model runs per populate for nothing — enough that
-   * populating twenty-one regions twice over timed out a test. The bound on the
-   * answer is the rounding, not the search, and it was already the rounding at
-   * sixteen.
-   */
-  for (let i = 0; i < 16; i += 1) {
-    const mid = (lo + hi) / 2;
-    if (clears(mid)) lo = mid;
-    else hi = mid;
-  }
-  return Math.floor(lo * 10) / 10;
-}
 
 export function populateProject(brief: ProjectBrief): PopulateResult {
   const region = REGIONS[brief.region];

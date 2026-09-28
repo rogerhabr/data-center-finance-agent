@@ -7,7 +7,8 @@ import { COOLING, REGIONS, TIER_LABELS } from '../../engine/reference';
 import { buildBaseline } from '../../pmo/baseline';
 import { runProcurement } from '../../procurement/engine';
 import { buildTarps } from '../../procurement/tarps';
-import { gearingForCovenant, populateProject, type ProjectBrief } from '../populate';
+import { populateProject, type ProjectBrief } from '../populate';
+import { gearingForCovenant } from '../../engine/debtSizing';
 import type { RegionKey } from '../../engine/types';
 
 /**

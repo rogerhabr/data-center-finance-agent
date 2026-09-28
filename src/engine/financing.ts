@@ -1,4 +1,6 @@
-import type { CriteriaInputs, ModelInputs, ModelResults, PeriodResult } from './types';
+import type { CriteriaInputs, ModelInputs, ModelResults, PeriodResult,
+  CoverDenominator,
+} from './types';
 
 /**
  * The financing criteria a project is actually judged against.
@@ -52,6 +54,14 @@ export interface CoverYear {
   year: number;
   dscr: number | null;
   icr: number | null;
+  /**
+   * What the ratios below divided by, exposed rather than recomputed.
+   *
+   * The covenant sheet needs this number to cache beside its formula, and it
+   * derived its own version for a while — which is how the two came to disagree.
+   * One definition, computed once, read by everyone who needs it.
+   */
+  opening: number;
   llcr: number | null;
   plcr: number | null;
   debtBalance: number;
@@ -126,6 +136,7 @@ export function coverSeries(
   periods: readonly PeriodResult[],
   interestRatePct: number,
   projectEndYear: number,
+  coverDenominator: CoverDenominator = 'atPeriodStart',
 ): CoverYear[] {
   // Capped at the project end. The facility is repaid out of the sale, so a
   // loan whose amortisation schedule runs past the exit does not actually run
@@ -134,7 +145,7 @@ export function coverSeries(
   const maturity = Math.min(scheduledMaturity(periods), projectEndYear);
 
   return periods.map((p, index) => {
-    const opening = openingDebt(periods, index);
+    const opening = openingDebt(periods, index, coverDenominator);
     const icr = p.interest > 0 ? p.cfads / p.interest : null;
 
     /**
@@ -166,6 +177,7 @@ export function coverSeries(
 
     return {
       year: p.year,
+      opening,
       dscr: p.dscr,
       icr,
       llcr: materiallyOutstanding && toMaturity.length > 0
@@ -191,9 +203,30 @@ function scheduledMaturity(periods: readonly PeriodResult[]): number {
   return 0;
 }
 
-/** Debt outstanding at the start of a year, which is last year's close. */
-function openingDebt(periods: readonly PeriodResult[], index: number): number {
-  if (index === 0) return periods[0].debtBalance + periods[0].principal;
+/**
+ * Debt outstanding for the year, as the cover ratios divide by it.
+ *
+ * Which is not one question. Under `atPeriodStart` it is the balance brought
+ * forward, which is last year's close and is zero in the first year — so a
+ * facility still drawing has no cover ratio, which is correct: LLCR is an
+ * operating-period covenant, first tested at the first repayment date. Under
+ * `includingDrawdown` the year's own drawdown is added back, giving a ratio
+ * against the facility as drawn from financial close.
+ *
+ * This used to be neither choice and both at once: the function documented
+ * itself as last year's close and then special-cased the first year to add the
+ * drawdown, so one quantity had two definitions and the workbook agreed with
+ * neither consistently. Comparing the recalculated workbook against the engine
+ * is what surfaced it.
+ */
+function openingDebt(
+  periods: readonly PeriodResult[],
+  index: number,
+  basis: CoverDenominator,
+): number {
+  if (index === 0) {
+    return basis === 'includingDrawdown' ? periods[0].debtBalance + periods[0].principal : 0;
+  }
   return periods[index - 1].debtBalance;
 }
 
@@ -218,7 +251,7 @@ export function runFinancing(inputs: ModelInputs, results: ModelResults): Financ
   const exit = Math.max(0, Math.round(f.exitYear));
   const projectEndYear = exit >= 1 && exit <= horizon ? exit : horizon;
 
-  const cover = coverSeries(periods, f.interestRatePct, projectEndYear);
+  const cover = coverSeries(periods, f.interestRatePct, projectEndYear, f.coverDenominator);
   const scheduledIndex = scheduledMaturity(periods);
   const scheduledMaturityYear = scheduledIndex > 0 ? periods[scheduledIndex - 1].year : 0;
   // When the schedule outlives the project the balance is cleared by the sale,

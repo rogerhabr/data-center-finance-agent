@@ -1222,8 +1222,23 @@ export function buildWorkbook(
   const rowProjectCf = cash.series(
     'Project cash flow',
     'USD',
+    /**
+     * Working capital is in this line, and it used to be missing from it.
+     *
+     * The engine's `projectCashFlow` deducts the year's working capital
+     * outflow; the formula here did not, so the two disagreed by exactly that
+     * figure in every year carrying one. Found by recalculating the workbook:
+     * 168 of 290 remaining cell disagreements were this single omitted term,
+     * and because the unlevered cash flow feeds the project NPV and the exit
+     * bridge, the error ran on into the returns.
+     *
+     * Cash trapped in receivables is cash the project does not have. Leaving it
+     * out overstates the unlevered return of a growing book, which is precisely
+     * the case this model is usually asked about.
+     */
     (y) =>
-      `-${yearCol(y)}${rowCfCapex}+${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowUnleveredTax}-${yearCol(y)}${rowSustaining}`,
+      `-${yearCol(y)}${rowCfCapex}+${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowUnleveredTax}` +
+      `-${yearCol(y)}${rowSustaining}-${yearCol(y)}${rowNwc}`,
     (y) => P(y).projectCashFlow,
     { total: true },
   );

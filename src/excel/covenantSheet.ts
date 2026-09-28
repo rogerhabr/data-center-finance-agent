@@ -105,13 +105,36 @@ export function buildCovenantSheet(
     },
   );
 
-  // Counted rather than looked up: the facility is outstanding from year one
-  // until it is not, so the count of years carrying a balance is the year it
-  // clears. A MATCH would break the moment a year of zero draw appeared.
+  /**
+   * Counted rather than looked up: the facility is outstanding from year one
+   * until it is not, so the count of years carrying a balance is the year it
+   * clears. A MATCH would break the moment a year of zero draw appeared.
+   *
+   * Counted over the closing balance **or** the year's debt service, which is
+   * what that reasoning is actually true of.
+   *
+   * Two corrections, both found by recalculating the sheet against the engine.
+   * It used to count the opening balance, which is zero in year one because
+   * nothing is brought forward into it, so the count started a year late. And
+   * counting a balance alone misses the final year of the loan, where the
+   * closing balance is zero precisely because the last payment cleared it —
+   * that year is still a year of the facility, and the engine's maturity index
+   * includes it. Together they left the sheet a year short whenever the loan
+   * cleared before the horizon, which then gated the loan-life cash test and
+   * every ratio drawn from it.
+   *
+   * And it is a MAX over the model-year row rather than a count, because a count
+   * equals the last year only while the condition runs unbroken from year one.
+   * A facility that draws late leaves early years with neither a balance nor a
+   * payment, and the count then falls short by however many of those there were.
+   * Taking the largest model year that carries either is the engine's own
+   * definition written out.
+   */
   const rowScheduledMaturity = sheet.scalar(
     'Debt schedule would clear in year',
     'year',
-    `COUNTIF(Debt!${range(src.debtOpeningRow, 1)},">0")`,
+    `SUMPRODUCT(MAX(((Debt!${range(src.debtClosingRow, 1)}>0)+` +
+      `(Cashflow!${range(src.debtServiceRow, 1)}>0)>0)*${range(4, 1)}))`,
     position.scheduledMaturityYear,
     {
       fmt: FMT.num,
@@ -169,11 +192,14 @@ export function buildCovenantSheet(
   const rowOpening = sheet.series(
     'Debt outstanding at the start of the year',
     'USD',
+    // Follows the case's own choice of denominator, so the sheet and the engine
+    // are never expressing two different covenant definitions at once.
     (y) =>
-      y === 1
+      y === 1 && inputs.finance.coverDenominator === 'includingDrawdown'
         ? `${DEBT(src.debtOpeningRow, y)}+${DEBT(src.debtDrawRow, y)}`
         : DEBT(src.debtOpeningRow, y),
-    (y) => (y === 1 ? at(1).debtBalance + results.periods[0].principal : cover[y - 2].debtBalance),
+    // The engine's own figure, not a second derivation of it.
+    (y) => cover[y - 1].opening,
   );
 
   const rowInterest = sheet.series(

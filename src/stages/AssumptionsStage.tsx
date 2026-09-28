@@ -1,5 +1,6 @@
 import { AssumptionRow, InfoHint } from '../components/fields';
 import type {
+  CoverDenominator,
   DiscountBasis,
   EnergyRechargeBasis,
   ModelInputs,
@@ -702,6 +703,33 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
             </select>
             <em />
           </div>
+          {/* A term-sheet question, not an arithmetic one. The two answers only
+              differ while the facility is still drawing, and in that year the
+              difference is between a cover ratio and none at all — so the model
+              asks rather than picking, and defaults to the market position. */}
+          <div className="assumptionRow modeRow">
+            <span>
+              <b>Cover ratio denominator</b>
+              <small>What LLCR and PLCR divide by</small>
+            </span>
+            <select
+              value={f.coverDenominator}
+              aria-label="Cover ratio denominator"
+              onChange={(event) =>
+                patch('finance', 'coverDenominator', event.target.value as CoverDenominator)
+              }
+            >
+              <option value="atPeriodStart">Balance brought forward (market default)</option>
+              <option value="includingDrawdown">Including the year&rsquo;s drawdown</option>
+            </select>
+            <em />
+          </div>
+          <p className="assumptionNote">
+            {f.coverDenominator === 'atPeriodStart'
+              ? 'LLCR is an operating-period covenant, first tested at the first repayment date. While the facility is still drawing there is no balance brought forward, so no ratio is reported rather than one being invented.'
+              : 'Cover is tested from financial close against the facility as drawn, so the drawdown year reports a ratio. Use this to match a term sheet that defines it that way.'}
+          </p>
+
           {f.discountRateBasis === 'wacc' ? (
             <>
               <AssumptionRow

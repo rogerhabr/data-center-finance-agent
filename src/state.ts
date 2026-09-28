@@ -158,6 +158,11 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...fallback.finance,
     ...saved.finance,
     discountRateBasis: saved.finance?.discountRateBasis ?? ('entered' as const),
+    // A case saved before this input existed ran on the old special case, which
+    // added the drawdown back in year 1. Hydrating it to the market default
+    // would silently change its covenant output, so an older save keeps the
+    // behaviour it was built with and the user can move it deliberately.
+    coverDenominator: saved.finance?.coverDenominator ?? ('includingDrawdown' as const),
     // And the debt reserve. A model saved before it existed was built with no
     // cash trapped, so inheriting the reference case's six months would move its
     // equity return on the next open without anyone asking.

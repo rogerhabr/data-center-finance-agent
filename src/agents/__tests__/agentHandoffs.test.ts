@@ -107,7 +107,12 @@ describe('three checks are tautologies and this records it', () => {
     });
   };
 
-  it.each(['elec-ups-sizing', 'mech-installed-duty', 'elec-genset-loading'])(
+  it.each([
+    'elec-ups-sizing',
+    'mech-installed-duty',
+    'elec-genset-loading',
+    'air-handler-redundancy',
+  ])(
     '%s passes even at the extreme, because its comparison is circular',
     (id) => {
       const inputs = extreme();

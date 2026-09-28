@@ -15,7 +15,14 @@ import { buildCapex } from '../engine/model';
 import { readProgramme } from '../pmo/pmo';
 import { runProcurement } from '../procurement/engine';
 import { formatContestValue, runContests, type Contest } from './contest';
-import { procurementFindings, procurementSummary, procurementVerdict } from '../procurement/agent';
+import {
+  procurementFindings,
+  procurementSummary,
+  procurementVerdict,
+  tarpsFindings,
+} from '../procurement/agent';
+import { buildTarps } from '../procurement/tarps';
+import { buildBaseline } from '../pmo/baseline';
 import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
 
 /**
@@ -268,6 +275,16 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   // scope is actually going to cost once somebody has quoted it.
   const pmoReading = readProgramme(inputs, results);
   const position = runProcurement(inputs, buildCapex(inputs), inputs.programme);
+  /**
+   * The tracking schedule, so the buyer's card carries dates as well as money.
+   *
+   * Built off the generated baseline rather than the imported snapshot, because the
+   * snapshot is a summary with no activity dates in it — it cannot say when the
+   * electrical installation starts, and that is what a package has to be on site
+   * for. An imported programme still moves these dates, through the phase COD the
+   * baseline is calibrated to.
+   */
+  const tarps = buildTarps(position.packages, buildBaseline(inputs));
 
   const programmeToProcurement: Handoff = {
     id: 'pmo-to-procurement',
@@ -616,7 +633,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${position.alerts.filter((a) => a.level === 'critical').length} critical`,
       },
     ],
-    findings: [...contested('procurement'), ...procurementFindings(position)],
+    findings: [...contested('procurement'), ...procurementFindings(position), ...tarpsFindings(tarps)],
     consumes: inboundTo('procurement'),
     produces: outboundFrom('procurement'),
     verdict: weakest([verdictOf(contested('procurement'), pending), procurementVerdict(position, pending)]),

@@ -2,6 +2,7 @@ import { runModel } from '../engine/model';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import type { AgentFinding, Verdict } from '../agents/types';
 import type { ProgrammeSnapshot } from './programme';
+import { buildBaseline } from './baseline';
 
 /**
  * What the PMO reads out of a programme, and what it costs.
@@ -101,6 +102,9 @@ export function readProgramme(
     // someone exports from P6 has told a board nothing about a delivery plan
     // that already exists — the model has one, and it is being priced.
     findings.push(...assumedProgrammeFindings(inputs, results, modelFinish));
+    // And what the generated baseline says about that phasing, which is more than
+    // the three numbers it was built from.
+    findings.push(...baselineFindings(inputs));
     return {
       programme: null,
       modelFinish,
@@ -281,6 +285,117 @@ function costOfDelay(inputs: ModelInputs, days: number): number | null {
  * ordered when. Reporting none of it until a P6 file arrives was the section
  * declining to read its own inputs.
  */
+/**
+ * What the generated baseline says, when no contractor programme has arrived.
+ *
+ * The case used to report only its own three timing numbers here, because that was
+ * all it had. It now has a scheduled network — a work breakdown, predecessors, a
+ * forward and backward pass — so the PMO discipline can say which chain drives the
+ * date, how much float there is, and whether the sequence fits the window at all.
+ * Those are the three things a planner is asked in a meeting, and answering them
+ * from a generated baseline is honest as long as it is labelled generated, which
+ * every finding below does.
+ */
+function baselineFindings(inputs: ModelInputs): AgentFinding[] {
+  const baseline = buildBaseline(inputs, inputs.technical.projectName || 'Baseline programme');
+  const out: AgentFinding[] = [];
+
+  out.push({
+    id: 'pmo-baseline-generated',
+    label: 'Generated baseline programme',
+    status: 'note',
+    value: `${baseline.activities.length} activities`,
+    detail:
+      `Built from the case: ${baseline.phases} phase${baseline.phases === 1 ? '' : 's'}, ` +
+      `${baseline.start} to ${baseline.requiredFinish}, scheduled with a forward and backward pass. ` +
+      `Durations are estimated shares of the ${baseline.constructionMonths}-month window, scaled ` +
+      `${baseline.scale.toFixed(3)}x from an 18-month template. Nobody has agreed to it — it exists so ` +
+      'there is a programme to interrogate before the contractor\u2019s arrives.',
+  });
+
+  /**
+   * Whether the sequence fits the window, which is the only pass/fail here.
+   *
+   * Negative float on the driving path means the standard sequence cannot reach the
+   * date the finance model is already earning from. That is a finding about the
+   * case, not about the template.
+   */
+  out.push({
+    id: 'pmo-baseline-float',
+    label: 'Float against the committed COD',
+    /**
+     * Negative fails; zero passes, and there is deliberately no band between.
+     *
+     * The programme is pinned to the model's COD, so the driving path carries
+     * *exactly* zero float whenever the calibration lands — which is the normal,
+     * correct state. A first version warned below ten days and therefore warned on
+     * every well-calibrated programme, which is an alarm that means nothing. The
+     * signal worth having is negative float: the sequence not fitting the window.
+     */
+    status: baseline.worstFloatDays < 0 ? 'fail' : 'pass',
+    value: `${baseline.worstFloatDays} d`,
+    detail:
+      baseline.worstFloatDays < 0
+        ? `The driving path is ${-baseline.worstFloatDays} working days late against ` +
+          `${baseline.requiredFinish}. The window does not contain the sequence: either the date moves ` +
+          'or work has to come out of the critical chain.'
+        : `Worst total float in the programme, against the ${baseline.requiredFinish} the model commits ` +
+          `to. ${baseline.drivingPath.length} of ${baseline.activities.length} activities are driving. ` +
+          'Zero is expected rather than alarming: the programme is pinned to that date, so the driving ' +
+          'path has no slack by construction. The figure to watch is whether it goes negative.',
+  });
+
+  /**
+   * Which chain drives, named by where the time actually goes.
+   *
+   * The *first* driving activity is detailed design, on every programme, because
+   * design starts at notice to proceed — so reporting the first one tells a reader
+   * nothing they did not know. The *longest* one is where the date is really spent,
+   * and on a data centre that is long-lead manufacture. A PMO who does not know
+   * that manages the wrong path.
+   */
+  const driver = baseline.drivingPath
+    .filter((a) => !a.milestone)
+    .reduce<(typeof baseline.drivingPath)[number] | undefined>(
+      (best, a) => (best === undefined || a.durationDays > best.durationDays ? a : best),
+      undefined,
+    );
+  if (driver) {
+    out.push({
+      id: 'pmo-baseline-driver',
+      label: 'What drives the date',
+      status: 'note',
+      value: driver.wbs.name,
+      detail:
+        `The longest activity on the driving path is "${driver.name}" at ${driver.durationDays} working ` +
+        `days (${driver.earlyStart} to ${driver.earlyFinish}). ${driver.rationale}`,
+    });
+  }
+
+  // Each phase's COD against the model's own, which is the join between the two.
+  const worst = baseline.phaseCod.reduce(
+    (a, row) => (Math.abs(row.varianceDays) > Math.abs(a.varianceDays) ? row : a),
+    baseline.phaseCod[0]!,
+  );
+  out.push({
+    id: 'pmo-baseline-cod',
+    label: 'Programme COD against the model',
+    status: worst.varianceDays === 0 || !worst.modelIsWorkDay ? 'pass' : 'warn',
+    value: worst.varianceDays === 0 ? 'exact' : `${worst.varianceDays > 0 ? '+' : ''}${worst.varianceDays} d`,
+    detail:
+      worst.varianceDays === 0
+        ? 'Every phase reaches ready-for-service on the day the finance model starts earning from it. ' +
+          'The programme is calibrated to that date rather than carrying its own.'
+        : worst.modelIsWorkDay
+          ? `Phase ${worst.phase} lands ${worst.varianceDays} days off the model's ${worst.model}, which is ` +
+            'rounding in the activity durations rather than a real overrun.'
+          : `Phase ${worst.phase}'s COD of ${worst.model} falls on a non-working day, so the programme ` +
+            `reports the following working day, ${worst.programme}. Not an overrun.`,
+  });
+
+  return out;
+}
+
 function assumedProgrammeFindings(
   inputs: ModelInputs,
   results: ModelResults,

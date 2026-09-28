@@ -1,4 +1,5 @@
 import type { AgentFinding, Verdict } from '../agents/types';
+import type { TarpsSchedule } from './tarps';
 import type { ProcurementPosition } from './engine';
 import { PACKAGE_STATUS_LABEL } from './types';
 
@@ -211,6 +212,96 @@ function unpricedExposure(position: ProcurementPosition): AgentFinding[] {
         'This is the whole of the cover available for the difference between an allowance and a quote, ' +
         'across every package on the job. On an unpriced position it is the only thing between the cost ' +
         'basis and a funding request.',
+    });
+  }
+
+  return out;
+}
+
+/**
+ * What the tracking schedule adds that the commercial position cannot.
+ *
+ * The findings above are about money: budget against committed against forecast,
+ * and the contingency between them. These are about time, and specifically about
+ * the front of the procurement chain rather than the back. A package is late when
+ * its *requisition* date has passed, which is knowable months before the delivery
+ * date slips — and it is the only point at which anything can still be done about
+ * it.
+ *
+ * Kept separate from `procurementFindings` because it needs the programme, and the
+ * commercial position does not. A caller with no programme still gets the money
+ * findings rather than getting nothing.
+ */
+export function tarpsFindings(tarps: TarpsSchedule): AgentFinding[] {
+  if (tarps.empty) return [];
+  const out: AgentFinding[] = [];
+  const plural = (n: number) => (n === 1 ? '' : 's');
+
+  out.push({
+    id: 'proc-tarps-late',
+    label: 'Packages late to start',
+    status: tarps.lateCount > 0 ? 'fail' : 'pass',
+    value: `${tarps.lateCount} of ${tarps.rows.length}`,
+    detail:
+      tarps.lateCount > 0
+        ? `${tarps.lateCount} package${plural(tarps.lateCount)} cannot reach site in time even if the ` +
+          'tender started today: the lead time plus the tender cycle is longer than the time left before ' +
+          'the installation needs them. Named on the TARPS tab, worst first.'
+        : 'Every package still has time to run its tender and be delivered before the activity that ' +
+          'installs it starts.',
+  });
+
+  if (tarps.tightCount > 0) {
+    out.push({
+      id: 'proc-tarps-tight',
+      label: 'Packages with less than one tender period of cover',
+      status: 'warn',
+      value: String(tarps.tightCount),
+      detail:
+        `${tarps.tightCount} package${plural(tarps.tightCount)} could still be ordered in time, but the ` +
+        'cover is shorter than the tender period itself — so any slip in specification or approval makes ' +
+        'them late. These are the ones to start now rather than to watch.',
+    });
+  }
+
+  out.push({
+    id: 'proc-tarps-worst-float',
+    label: 'Worst float to a requisition date',
+    status: tarps.worstFloatDays < 0 ? 'fail' : tarps.worstFloatDays <= 20 ? 'warn' : 'pass',
+    value: `${tarps.worstFloatDays} d`,
+    detail:
+      'Working days between today and the day the tightest package has to have its requisition raised. ' +
+      'Measured at the front of the chain rather than at delivery, because a log that reports a late ' +
+      'transformer on the day it was due on site reports nothing anyone can act on.',
+  });
+
+  if (tarps.planningLeadTimeCount > 0) {
+    out.push({
+      id: 'proc-tarps-planning-lead-times',
+      label: 'Dates resting on a planning lead time',
+      status: 'warn',
+      value: `${tarps.planningLeadTimeCount} of ${tarps.rows.length}`,
+      detail:
+        `${tarps.planningLeadTimeCount} package${plural(tarps.planningLeadTimeCount)} ha${
+          tarps.planningLeadTimeCount === 1 ? 's' : 've'
+        } no vendor-quoted lead time, so every date in ${
+          tarps.planningLeadTimeCount === 1 ? 'its' : 'their'
+        } row is worked back from an allowance. A tracking log built on allowances is a plan, not a ` +
+        'tracker — and lead times on major electrical plant have been the thing that moves most.',
+    });
+  }
+
+  if (tarps.unscheduled > 0) {
+    out.push({
+      id: 'proc-tarps-unscheduled',
+      label: 'Packages with no date at all',
+      status: 'fail',
+      value: String(tarps.unscheduled),
+      detail:
+        `${tarps.unscheduled} package${plural(tarps.unscheduled)} ` +
+        `${tarps.unscheduled === 1 ? 'is' : 'are'} tagged to a delivery phase the programme does not ` +
+        'have, so no on-site date can be worked back from it. Check the phase on the package against the ' +
+        'phases in the programme — the log says so rather than inventing a date.',
     });
   }
 

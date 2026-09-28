@@ -312,6 +312,63 @@ function b7MonthlyReconciles(results: ModelResults): Violation[] {
   return [];
 }
 
+/**
+ * B8 — a finite number can still be impossible.
+ *
+ * Every other check here asks whether a value is well-formed. This one asks
+ * whether it is *believable*, because the two are not the same and the gap
+ * between them is where this class of defect lives: a loan life cover ratio of
+ * -8.4e14 is finite, is not NaN, breaks no accounting identity, and is nonsense.
+ * It came from dividing a present value by an opening debt balance of $0.0000004
+ * — a floating-point residue left by a schedule that had just repaid in full,
+ * which the guard `opening > 0` happily admitted.
+ *
+ * Found by comparing the workbook against the engine rather than by any check
+ * inside the engine, because the spreadsheet formula carried a guard the
+ * TypeScript did not. A coverage ratio outside these bounds is not a cover ratio.
+ */
+function b8RatiosArePlausible(results: ModelResults): Violation[] {
+  const bad: Violation[] = [];
+  const cover = (results as unknown as { cover?: Array<Record<string, number | null>> }).cover;
+  const rows = Array.isArray(cover) ? cover : [];
+  for (const row of rows) {
+    for (const name of ['llcr', 'plcr', 'icr', 'dscr']) {
+      const v = row[name];
+      if (v === null || v === undefined) continue; // declining to answer is fine
+      if (!Number.isFinite(v)) {
+        bad.push({ id: 'B8', detail: `${name} is ${v}` });
+      } else if (Math.abs(v) > 1e9) {
+        // A very loose backstop. The precise condition is an immaterial
+        // denominator, which is checked directly for DSCR below; for the cover
+        // ratios the opening balance is not exposed on the result, so magnitude
+        // is the only signal available and it is set where no real ratio lives.
+        bad.push({ id: 'B8', detail: `${name} is ${v}, which is not a cover ratio` });
+      }
+      if (bad.length >= 3) return bad;
+    }
+  }
+  /**
+   * A large ratio is not the defect; a ratio against nothing is.
+   *
+   * The first version of this flagged any DSCR above 10,000 and immediately
+   * caught a case covering $255.63 of debt service with $2.85M of cash — a
+   * facility from near-zero gearing, where 11,148x cover is simply true. That was
+   * the invariant being wrong, not the engine. What actually goes wrong is a
+   * ratio reported against a denominator that is not money, which is how the
+   * cover ratios reached -8.4e14.
+   */
+  for (const p of results.periods) {
+    if (p.dscr !== null && Number.isFinite(p.dscr) && Math.abs(p.debtService) < 1) {
+      bad.push({
+        id: 'B8',
+        detail: `year ${p.year} reports DSCR ${p.dscr} against debt service of ${p.debtService}`,
+      });
+      break;
+    }
+  }
+  return bad;
+}
+
 /** Every invariant that needs only one run of one case. */
 export function checkInvariants(inputs: ModelInputs, results: ModelResults): Violation[] {
   return [
@@ -331,5 +388,6 @@ export function checkInvariants(inputs: ModelInputs, results: ModelResults): Vio
     ...b5Dscr(results),
     ...b6Dsra(results),
     ...b7MonthlyReconciles(results),
+    ...b8RatiosArePlausible(results),
   ];
 }

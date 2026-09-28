@@ -112,6 +112,16 @@ const finite = (v: number | null | undefined): v is number =>
  * The reserve counts in the numerator. It is cash already set aside for exactly
  * this purpose, and leaving it out understates cover by the whole balance.
  */
+/**
+ * Below this, a debt balance is a rounding artefact rather than money.
+ *
+ * Used as the divisor guard on the cover ratios. Deliberately a dollar and not
+ * an epsilon: the question is not whether the number is distinguishable from
+ * zero in floating point, it is whether there is a loan to write a covenant
+ * against.
+ */
+const MATERIAL_DEBT_USD = 1;
+
 export function coverSeries(
   periods: readonly PeriodResult[],
   interestRatePct: number,
@@ -127,6 +137,27 @@ export function coverSeries(
     const opening = openingDebt(periods, index);
     const icr = p.interest > 0 ? p.cfads / p.interest : null;
 
+    /**
+     * Is there actually debt outstanding, or only the ghost of it?
+     *
+     * These ratios divide a present value by the opening balance, so the guard
+     * below decides whether the division is meaningful. It used to be
+     * `opening > 0`, which is true of a balance of $0.0000004 — and an
+     * amortisation schedule that has just repaid in full does not land on
+     * exactly zero, it lands on a floating-point residue of that size. Dividing
+     * a present value by it produced a loan life cover ratio of -8.4e14, a
+     * finite number that passed every non-finite check and appeared on the
+     * covenant sheet as the minimum LLCR.
+     *
+     * Found by comparing the workbook against the engine: the spreadsheet
+     * formula is written `IF(OR(C12<=0,...),"")` against a cell that holds a
+     * literal zero, so the sheet was protected where the engine was not.
+     *
+     * One dollar is the floor. A facility with less than a dollar outstanding is
+     * repaid, and no covenant is written against it.
+     */
+    const materiallyOutstanding = opening > MATERIAL_DEBT_USD;
+
     // From this year to the end of the window, inclusive. A ratio struck at the
     // start of year t is covered by the cash of year t onward.
     const toMaturity = periods.slice(index, maturity).map((x) => x.cfads);
@@ -137,10 +168,10 @@ export function coverSeries(
       year: p.year,
       dscr: p.dscr,
       icr,
-      llcr: opening > 0 && toMaturity.length > 0
+      llcr: materiallyOutstanding && toMaturity.length > 0
         ? (pv(toMaturity, interestRatePct) + reserve) / opening
         : null,
-      plcr: opening > 0 && toProjectEnd.length > 0
+      plcr: materiallyOutstanding && toProjectEnd.length > 0
         ? (pv(toProjectEnd, interestRatePct) + reserve) / opening
         : null,
       debtBalance: p.debtBalance,

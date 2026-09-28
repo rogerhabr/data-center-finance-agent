@@ -41,7 +41,16 @@ export interface ProgrammePhase {
 }
 
 export interface ProgrammeSnapshot {
-  source: 'xer';
+  /**
+   * Where the programme came from.
+   *
+   * `xer` is a real P6 export; `baseline` is the one this application generated
+   * from the case so the user has something to change. They are the same shape on
+   * purpose — every consumer downstream reads one type — but they must never be
+   * confused in the UI, because one is a commitment somebody made and the other is
+   * a starting point nobody has agreed to.
+   */
+  source: 'xer' | 'baseline';
   projectName: string;
   shortName: string;
   /** P6 version and export stamp, so a stale import can be recognised as one. */

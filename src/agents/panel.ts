@@ -476,7 +476,17 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             : `${pe.holdYears}-year hold`,
       },
       {
-        label: 'Net to LP',
+        /**
+         * "After the promote", not "net to LP".
+         *
+         * It was labelled the second, and that is a claim this model cannot make. A
+         * limited partner's net return is after the fund's management fee and its
+         * expenses as well as the carry, and none of those are here — they are
+         * properties of a fund, not of an asset, and computing them for one asset
+         * needs the fee base across all of the others. Somebody reading "net to LP"
+         * would take it as net of everything and be wrong by the fee load.
+         */
+        label: 'After the promote',
         value:
           pe.netIrrPct === null
             ? 'needs an exit'
@@ -485,7 +495,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
           pe.netIrrPct === null
             ? 'gross of promote until there is a return to split'
             : pe.carriedInterestPct > 0
-              ? `after ${pe.preferredReturnPct}% pref, ${pe.carriedInterestPct}% carry`
+              ? `after ${pe.preferredReturnPct}% pref and ${pe.carriedInterestPct}% carry — before any fund fee`
               : 'no promote set — this is the gross figure',
       },
       {
@@ -869,7 +879,7 @@ function peFindings(
         : `${pc(pe.netIrrPct)} net vs ${pc(pe.grossIrrPct)} gross`,
     detail: pe.belowPreferred
       ? `The case does not clear its ${pe.preferredReturnPct}% preferred return, so the ${pe.carriedInterestPct}% carry never vests and the capital is short of its hurdle by ${moneyOf(pe.preferredReturnDue - Math.max(0, pe.totalProceeds - pe.equityInvested))}.`
-      : `The promote takes ${pe.promoteDragPts === null ? 'nothing it can measure' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives.`,
+      : `The promote takes ${pe.promoteDragPts === null ? 'nothing it can measure' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives. Note this is after the promote only: a fund's management fee and expenses sit below it and are not modelled here, so a limited partner's own net return is lower again by the fee load.`,
   });
 
   const fromBuilding = pe.bridge.find((b) => b.label.startsWith('Building below'));

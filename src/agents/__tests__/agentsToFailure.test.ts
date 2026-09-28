@@ -312,7 +312,7 @@ describe('the private equity analyst, to failure', () => {
   it('makes a heavier promote cost the limited partners more', () => {
     const light = build((i) => { i.finance.carriedInterestPct = 10; }).agent('financial');
     const heavy = build((i) => { i.finance.carriedInterestPct = 40; }).agent('financial');
-    const net = (a: AgentReport) => a.headline.find((h) => h.label === 'Net to LP')!.value;
+    const net = (a: AgentReport) => a.headline.find((h) => h.label === 'After the promote')!.value;
     expect(net(light)).not.toBe(net(heavy));
     const pct = (s: string) => Number.parseFloat(s);
     if (!Number.isNaN(pct(net(light))) && !Number.isNaN(pct(net(heavy)))) {

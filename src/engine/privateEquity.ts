@@ -136,6 +136,20 @@ export interface PrivateEquityAnalysis {
   preferredReturnDue: number;
   lpProceeds: number;
   gpPromote: number;
+  /**
+   * After the promote — and after the promote only.
+   *
+   * "Net" here means net of the preferred return and the carry. It is **not** a
+   * limited partner's net return: a fund's management fee and its operating
+   * expenses sit below the promote and are not modelled, because they are
+   * properties of a fund rather than of an asset. Attributing them to one asset
+   * needs the fee base across every other asset in the vehicle, the commitment
+   * schedule and any fee offsets, none of which this model has or should invent.
+   *
+   * So an LP's own net return is lower again by the fee load, and the panel says so
+   * where it reports this rather than leaving the reader to assume. Naming the
+   * headline "Net to LP" — which it was — was a claim the model cannot support.
+   */
   netMoic: number | null;
   netIrrPct: number | null;
   /** Points of IRR the promote takes off the top. */

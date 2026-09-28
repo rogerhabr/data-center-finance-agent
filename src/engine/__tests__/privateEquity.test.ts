@@ -534,3 +534,181 @@ describe('the covenant cushion', () => {
     expect(reduced / period.debtService).toBeCloseTo(1.1, 9);
   });
 });
+
+/**
+ * The value bridge, held to reconciling.
+ *
+ * An attribution with an unexplained remainder has not attributed the thing. The
+ * bridge carried a residual of 2.7% of value created and called it "timing, working
+ * capital and the parts of the cash flow that do not resolve to a value line" —
+ * which is the line an investment committee stops on.
+ *
+ * It was one quantity. Every other line is struck against the capex the equity
+ * funds; `valueCreated` is struck against what the equity actually injected, and on
+ * a phased build those differ because phases that reach COD while later phases are
+ * still under construction pay for part of them.
+ */
+describe('the value bridge reconciles, with nothing unattributed', () => {
+  const cases: Array<[string, ModelInputs]> = [
+    ['reference, four phases', base],
+    ['single phase', { ...base, technical: { ...base.technical, phases: 1, phaseSpacingMonths: 0 } }],
+    ['eight phases', { ...base, technical: { ...base.technical, phases: 8, phaseSpacingMonths: 6 } }],
+    ['ungeared', at({ gearingPct: 0 })],
+    ['highly geared', at({ gearingPct: 80 })],
+    ['short hold', at({ exitYear: 5 })],
+    ['thin exit', at({ exitEbitdaMultiple: 7 })],
+  ];
+
+  it('adds up to the value it says was created, on every case', () => {
+    let checked = 0;
+    const off: string[] = [];
+    for (const [name, inputs] of cases) {
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      if (pe.pending) continue;
+      checked += 1;
+      const summed = pe.bridge.reduce((a, l) => a + l.usd, 0);
+      /**
+       * To machine precision, not to within a dollar.
+       *
+       * The bridge is an algebraic identity once the self-funding line is in it, and
+       * it reconciles at 2.8e-16 relative across these cases. Asserting "within a
+       * dollar" on figures in the hundreds of millions would leave room for a real
+       * gap of eight significant figures, which is the kind of tolerance that lets a
+       * defect live for months.
+       */
+      const relative = Math.abs(summed - pe.valueCreated) / Math.max(1, Math.abs(pe.valueCreated));
+      if (relative > 1e-12) {
+        off.push(`${name}: lines sum to ${summed.toFixed(2)} against ${pe.valueCreated.toFixed(2)}`);
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(6);
+    expect(off).toEqual([]);
+  });
+
+  /**
+   * A recorded finding: the residual guard cannot fire, and that is the point.
+   *
+   * The bridge keeps an `Unattributed` line for anything it cannot account for, on a
+   * tolerance of five hundredths of a per cent. With the self-funding line in place
+   * the residual is floating-point noise, so the guard is unreachable — widening its
+   * tolerance back to the old half a per cent changes no test result, which mutation
+   * testing duly showed.
+   *
+   * It is kept because its job is to catch a gap that does not exist *yet*: the day
+   * somebody adds a cash flow the attribution does not know about, it should appear
+   * as its own line rather than be absorbed. This case pins the two facts that make
+   * it inert, so if the reconciliation ever stops being exact the failure lands here
+   * — on the identity — rather than silently inside a tolerance.
+   */
+  it('records that the residual guard is unreachable, because the identity is exact', () => {
+    let worst = 0;
+    for (const [, inputs] of cases) {
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      if (pe.pending) continue;
+      const summed = pe.bridge.reduce((a, l) => a + l.usd, 0);
+      worst = Math.max(worst, Math.abs(summed - pe.valueCreated) / Math.max(1, Math.abs(pe.valueCreated)));
+    }
+    // Machine precision, orders of magnitude inside the guard's own tolerance. If
+    // this rises, the guard has become load-bearing and needs a test of its own.
+    expect(worst).toBeLessThan(1e-12);
+  });
+
+  it('needs no unattributed line at all', () => {
+    // The residual line still exists, on a much tighter tolerance, so that anything
+    // genuinely unexplained shows up again rather than being absorbed. It should not
+    // be reached by any of these.
+    const unexplained: string[] = [];
+    for (const [name, inputs] of cases) {
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      if (pe.bridge.some((l) => l.label === 'Unattributed')) unexplained.push(name);
+    }
+    expect(unexplained).toEqual([]);
+  });
+
+  it('names the line that used to be the residual, and gets it exactly right', () => {
+    const results = runModel(base);
+    const pe = runPrivateEquity(base, results);
+    const line = pe.bridge.find((l) => l.label.startsWith('Early revenue'))!;
+    expect(line).toBeDefined();
+    // Recomputed here rather than read back: the equity's share of the funded cost,
+    // less what it actually had to inject.
+    expect(line.usd).toBeCloseTo(results.capex.total - results.debtFunded - pe.equityInvested, 6);
+    expect(line.usd).toBeGreaterThan(0);
+  });
+
+  it('runs the other way on a single-phase build, and says so', () => {
+    // With no earlier phase to earn during the build there is nothing to self-fund
+    // from, and the equity ends up injecting more than its share of the capex — for
+    // the lender's reserve. Same line, opposite sign, different label.
+    const single: ModelInputs = {
+      ...base,
+      technical: { ...base.technical, phases: 1, phaseSpacingMonths: 0 },
+    };
+    const pe = runPrivateEquity(single, runModel(single));
+    const line = pe.bridge.find((l) => l.label === 'Equity beyond its share of capex')!;
+    expect(line).toBeDefined();
+    expect(line.usd).toBeLessThan(0);
+    expect(line.why).toContain('reserve');
+  });
+
+  it('self-funds more as the build is split into more phases, through the sign change', () => {
+    /**
+     * The commercial point: phasing lets the asset pay for part of itself, and more
+     * phasing pays for more of it. It is one signed quantity, and it crosses zero —
+     * at six-month spacing it runs −26.5M at one phase, −15.9M at two, −3.1M at
+     * four, +21.1M at six and +44.6M at eight.
+     *
+     * So the helper reads it under *either* label. A first version looked only for
+     * the positive one and returned negative infinity for the three negative cases,
+     * which made the comparison meaningless — it was comparing two sentinels.
+     */
+    const fundingAt = (phases: number, spacing: number) => {
+      const inputs: ModelInputs = {
+        ...base,
+        technical: { ...base.technical, phases, phaseSpacingMonths: phases === 1 ? 0 : spacing },
+      };
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      const line = pe.bridge.find(
+        (l) => l.label.startsWith('Early revenue') || l.label === 'Equity beyond its share of capex',
+      );
+      expect(line, `no self-funding line at ${phases} phases`).toBeDefined();
+      return line!.usd;
+    };
+
+    for (const spacing of [6, 9, 12]) {
+      const series = [1, 2, 4, 6, 8].map((n) => fundingAt(n, spacing));
+      for (let i = 1; i < series.length; i += 1) {
+        expect(series[i]!, `spacing ${spacing}, phase step ${i}`).toBeGreaterThan(series[i - 1]!);
+      }
+      // And it genuinely crosses zero, so both labels are exercised.
+      expect(series[0]!).toBeLessThan(0);
+      expect(series[series.length - 1]!).toBeGreaterThan(0);
+    }
+  });
+
+  it('self-funds more as the phases are spread further apart', () => {
+    // More time between CODs is more time for an earlier phase to pay for a later
+    // one. The other axis of the same effect.
+    const fundingAt = (spacing: number) => {
+      const inputs: ModelInputs = {
+        ...base,
+        technical: { ...base.technical, phases: 6, phaseSpacingMonths: spacing },
+      };
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      return pe.bridge.find(
+        (l) => l.label.startsWith('Early revenue') || l.label === 'Equity beyond its share of capex',
+      )!.usd;
+    };
+    expect(fundingAt(12)).toBeGreaterThan(fundingAt(9));
+    expect(fundingAt(9)).toBeGreaterThan(fundingAt(6));
+  });
+
+  it('gives every line a share that sums to a hundred per cent', () => {
+    const pe = runPrivateEquity(base, runModel(base));
+    const shares = pe.bridge.reduce((a, l) => a + l.sharePct, 0);
+    expect(shares).toBeCloseTo(100, 6);
+    for (const l of pe.bridge) {
+      expect(l.why.length, `${l.label} does not explain itself`).toBeGreaterThan(30);
+    }
+  });
+});

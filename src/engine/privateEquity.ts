@@ -593,13 +593,56 @@ export function runPrivateEquity(
     ['Reserve released at exit', reserveReleased, 'Cash trapped for the lender, returned on repayment.'],
     ['Tax on the disposal', exitTax, 'Charged on the terminal value before the lender is repaid.'],
   ];
+
+  /**
+   * The line that used to be called "Unattributed", now that it has a name.
+   *
+   * The bridge carried a residual of 2.7% of value created and called it "timing,
+   * working capital and the parts of the cash flow that do not resolve to a value
+   * line". That is the sort of line an investment committee stops on, and rightly:
+   * an attribution with an unexplained remainder has not attributed the thing.
+   *
+   * It turned out to be exactly one quantity. Every other line is struck against the
+   * *capex* the equity funds — `developmentValue` subtracts `capex.total` — but
+   * `valueCreated` is struck against what the equity actually *injected*, and on a
+   * phased build those differ. Phases that reach COD while later phases are still
+   * under construction earn cash inside the build, and that cash nets off the
+   * injection: on the reference case the equity's share of capex is $202.4M and it
+   * only ever had to find $176.3M. The missing $26.1M is the gap, to the cent.
+   *
+   * Signed, because it runs both ways. Positive is early revenue part-funding the
+   * later build — a real source of equity efficiency in a phased scheme, and one a
+   * sponsor should be able to point at. Negative is the equity putting in *more*
+   * than its share of the capex, to fund a ramp deficit or the lender's reserve, and
+   * that is worth seeing just as plainly.
+   */
+  const capexEquityShare = results.capex.total - results.debtFunded;
+  const selfFunding = capexEquityShare - equityInvested;
+  if (Math.abs(selfFunding) > 1) {
+    raw.push([
+      selfFunding > 0 ? 'Early revenue funding the later build' : 'Equity beyond its share of capex',
+      selfFunding,
+      selfFunding > 0
+        ? `The equity's share of the funded cost is ${Math.round(capexEquityShare / 1e6)}M but it only had to inject ${Math.round(equityInvested / 1e6)}M, because phases that reach COD while later phases are still being built pay for part of them. Capital the sponsor never had to find.`
+        : `The equity injected more than its share of the funded cost, to cover a shortfall inside the build or to fund the lender's reserve. It is capital at risk that the capex split does not show.`,
+    ]);
+  }
+
   const explained = raw.reduce((a, [, v]) => a + v, 0);
   const residual = valueCreated - explained;
-  if (Math.abs(residual) > Math.max(1, Math.abs(valueCreated) * 0.005)) {
+  /**
+   * A far tighter tolerance now that the bridge reconciles.
+   *
+   * It was half a per cent of value created, which was wide enough to hide the
+   * $26.1M above. At five hundredths of a per cent anything genuinely unexplained
+   * shows up as its own line again rather than being absorbed silently — which is
+   * the point of having a residual at all.
+   */
+  if (Math.abs(residual) > Math.max(1, Math.abs(valueCreated) * 0.0005)) {
     raw.push([
       'Unattributed',
       residual,
-      'What the bridge does not account for: timing, working capital and the parts of the cash flow that do not resolve to a value line.',
+      'What the bridge still does not account for. It should be near nothing; anything material here is a line nobody has identified yet.',
     ]);
   }
   const bridge: BridgeLine[] = raw.map(([label, usd, why]) => ({

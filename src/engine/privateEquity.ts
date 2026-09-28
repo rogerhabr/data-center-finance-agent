@@ -161,6 +161,35 @@ export interface PrivateEquityAnalysis {
   valueCreated: number;
   bridge: BridgeLine[];
 
+  // ------------------------------------------------------- the lease book
+  /**
+   * Weighted average unexpired lease term at the exit, in years.
+   *
+   * What a buyer is actually paying for. An exit multiple capitalises contracted
+   * income, so the length of that contract at the moment of sale is not a detail —
+   * it is most of the argument. A ten-year lease sold in year ten has a WALE of
+   * nothing: the buyer is acquiring an asset whose entire income is expiring, and
+   * paying eighteen times earnings for it needs explaining.
+   *
+   * Weighted by contracted capacity across the phases, because each phase's lease
+   * runs from its own COD and so they expire at different times. A phase whose lease
+   * has already run out contributes no weight and no term.
+   *
+   * Null on a rolling book — `leaseTermYears` of zero — where capacity re-lets
+   * indefinitely and there is no expiry to average. That is different from zero,
+   * which means everything has expired.
+   */
+  waleYearsAtExit: number | null;
+  /**
+   * Share of capacity still under contract at the exit, %.
+   *
+   * The companion figure, because a WALE can look respectable while most of the book
+   * has already gone: three phases expired and one with eight years left averages
+   * eight years over the one that is left. This says how much of the asset that
+   * average covers.
+   */
+  contractedAtExitPct: number | null;
+
   // ------------------------------------------------- development spread
   /** Implied by the exit multiple: the inverse, as a yield. */
   exitCapRatePct: number | null;
@@ -175,6 +204,9 @@ export interface PrivateEquityAnalysis {
   /** Fall that takes the levered return below the preferred, %. */
   priceFallToPreferredPct: number | null;
 }
+
+/** Months in a year. The phase dates and the lease terms are both in months. */
+const MONTHS = 12;
 
 const finite = (v: number | null | undefined): v is number =>
   v !== null && v !== undefined && Number.isFinite(v);
@@ -408,6 +440,8 @@ export function runPrivateEquity(
   results: ModelResults,
 ): PrivateEquityAnalysis {
   const f = inputs.finance;
+  const k = inputs.commercial;
+  const t = inputs.technical;
   const periods = results.periods;
   const exitYear = Math.max(0, Math.round(f.exitYear));
 
@@ -666,6 +700,45 @@ export function runPrivateEquity(
     why,
   }));
 
+  /**
+   * The lease book at the exit date.
+   *
+   * Reconstructed from the same three inputs the COD dates come from rather than read
+   * off the period series: the periods carry contracted capacity per year, which
+   * cannot say *when* each tranche expires, and the expiry profile is the whole
+   * question here.
+   */
+  const leaseBook = (() => {
+    if (!(k.leaseTermYears > 0) || exitYear < 1) {
+      // A rolling book has no expiry to average, and no exit means no date to
+      // measure at. Null rather than zero: nothing has expired, there is simply
+      // nothing to report.
+      return { wale: null as number | null, contractedPct: null as number | null };
+    }
+    const phases = Math.max(1, Math.round(t.phases));
+    const spacing = Math.max(0, Math.round(t.phaseSpacingMonths));
+    const construction = Math.max(0, Math.round(t.constructionMonths));
+    const exitMonth = exitYear * MONTHS;
+    const termMonths = k.leaseTermYears * MONTHS;
+
+    let weighted = 0;
+    let live = 0;
+    for (let phase = 0; phase < phases; phase += 1) {
+      const cod = construction + phase * spacing;
+      const remainingMonths = Math.max(0, cod + termMonths - exitMonth);
+      if (remainingMonths <= 0) continue;
+      // Equal capacity per phase, so the weight is the share of phases still let.
+      weighted += remainingMonths / MONTHS;
+      live += 1;
+    }
+    return {
+      // No live lease means no unexpired term. Zero is the answer, and it is the
+      // alarming one — not a division by zero to be hidden.
+      wale: live === 0 ? 0 : weighted / live,
+      contractedPct: (live / phases) * 100,
+    };
+  })();
+
   // -------------------------------------------------- development spread
   const exitCapRatePct = finite(exitMultiple) && exitMultiple > 0 ? 100 / exitMultiple : null;
   const developmentSpreadBps = finite(exitCapRatePct)
@@ -732,6 +805,8 @@ export function runPrivateEquity(
     belowPreferred: promote.belowPreferred,
     valueCreated,
     bridge,
+    waleYearsAtExit: leaseBook.wale,
+    contractedAtExitPct: leaseBook.contractedPct,
     exitCapRatePct,
     developmentSpreadBps,
     paidIn: equityInvested,

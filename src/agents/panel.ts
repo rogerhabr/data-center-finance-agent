@@ -452,7 +452,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const financialFindings: AgentFinding[] = [
     ...contested('financial'),
     ...owned('financial'),
-    ...peFindings(pe, results, inputs.finance.dscrCovenant),
+    ...peFindings(pe, inputs, results),
   ];
 
   const financialAgent: AgentReport = {
@@ -859,11 +859,29 @@ const DEVELOPMENT_SPREAD_CEILING_BPS = 400;
  */
 const EXIT_DEPENDENCE_CEILING_PCT = 67;
 
+/**
+ * Unexpired lease term at the exit that a buyer's multiple can rest on, years.
+ *
+ * Both `estimated`, and they are about what somebody else will pay. An exit multiple
+ * capitalises contracted income, so the length of that contract at the moment of sale
+ * is most of the argument for the multiple — a buyer pays a premium for long
+ * contracted income and discounts heavily for income they have to go and re-let.
+ *
+ * Below the floor the income is effectively at re-letting risk and the multiple is a
+ * claim about the letting market rather than about the asset. Below the warning level
+ * it is a conversation. Nobody publishes "the shortest WALE that supports a given
+ * multiple" because it is a function of the market on the day, so these are judgement
+ * — but the direction is not in doubt, and the case that matters is a ten-year lease
+ * sold in year ten, where the figure is close to nothing and nothing in the model
+ * previously said so.
+ */
+const WALE_AT_EXIT_FLOOR_YEARS = 3;
+const WALE_AT_EXIT_COMFORTABLE_YEARS = 5;
+
 function peFindings(
   pe: PrivateEquityAnalysis,
+  inputs: ModelInputs,
   results: ModelResults,
-  /** The covenant the cushion is measured against, so the finding can name it. */
-  dscrCovenant: number,
 ): AgentFinding[] {
   if (pe.pending) return [];
   const pc = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
@@ -954,6 +972,60 @@ function peFindings(
   }
 
   /**
+   * What the buyer is actually buying.
+   *
+   * The exit multiple is the single largest line in the value bridge on most cases,
+   * and it capitalises contracted income. How long that income is contracted for at
+   * the moment of sale is therefore not a detail about the lease schedule — it is the
+   * main support for the multiple, and it was not reported anywhere.
+   */
+  if (pe.waleYearsAtExit === null) {
+    out.push({
+      id: 'pe-wale-at-exit',
+      label: 'Lease term left at the exit',
+      status: 'note',
+      value: 'rolling book',
+      detail:
+        'No lease term is set, so capacity re-lets indefinitely and there is no expiry to ' +
+        'average. That removes expiry risk and it also removes the contracted term a buyer pays ' +
+        'a premium for: the exit multiple then rests on the letting market rather than on a ' +
+        'signed income stream. Set a term to see what a buyer would actually be acquiring.',
+    });
+  } else {
+    /*
+     * Judged on the figure that is displayed, not on the underlying float.
+     *
+     * The reference case runs 2.96 years, which prints as "3.0 years". Testing the
+     * float against a 3-year floor put a fail next to a number that reads as clearing
+     * it, and a reader who cannot reconcile the status with the value stops trusting
+     * both. Since the thresholds are themselves estimated judgement, the difference
+     * between 2.96 and 3.00 is noise and the contradiction is not: decide on what the
+     * reader can see, so the figure on screen always justifies the verdict beside it.
+     */
+    const wale = Math.round(pe.waleYearsAtExit * 10) / 10;
+    const contracted = pe.contractedAtExitPct ?? 0;
+    out.push({
+      id: 'pe-wale-at-exit',
+      label: 'Lease term left at the exit',
+      status:
+        wale < WALE_AT_EXIT_FLOOR_YEARS
+          ? 'fail'
+          : wale < WALE_AT_EXIT_COMFORTABLE_YEARS
+            ? 'warn'
+            : 'pass',
+      value: `${wale.toFixed(1)} years · ${contracted.toFixed(0)}% let`,
+      detail:
+        contracted <= 0
+          ? `Every lease has expired by the exit in year ${inputs.finance.exitYear}. The asset is being sold empty and valued at ${inputs.finance.exitEbitdaMultiple.toFixed(0)}x earnings it no longer contractually earns. Either the hold is longer than the leases or the exit is in the wrong year.`
+          : wale < WALE_AT_EXIT_FLOOR_YEARS
+            ? `Only ${wale.toFixed(1)} years of contracted term is left across the ${contracted.toFixed(0)}% still let. A buyer paying ${inputs.finance.exitEbitdaMultiple.toFixed(0)}x is paying for income they have to re-let almost immediately, and will price that. This is the assumption to test before the multiple.`
+            : wale < WALE_AT_EXIT_COMFORTABLE_YEARS
+              ? `${wale.toFixed(1)} years of contracted term left on ${contracted.toFixed(0)}% of the capacity. Enough to sell, short enough that the buyer prices the re-letting risk into the multiple rather than accepting ${inputs.finance.exitEbitdaMultiple.toFixed(0)}x on trust.`
+              : `${wale.toFixed(1)} years of contracted term left on ${contracted.toFixed(0)}% of the capacity — long enough that the exit multiple rests on signed income rather than on the letting market.`,
+    });
+  }
+
+  /**
    * The covenant cushion in the terms it is acted on.
    *
    * "1.45x against a 1.30x covenant" is not a cushion anybody can use. Eleven per
@@ -968,8 +1040,8 @@ function peFindings(
       value: `${pe.cfadsHeadroomPct.toFixed(0)}%`,
       detail:
         pe.cfadsHeadroomPct < 0
-          ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
-          : `Cash available for debt service can fall ${pe.cfadsHeadroomPct.toFixed(0)}% — ${moneyOf(pe.cfadsHeadroomUsd ?? 0)} — in year ${pe.bindingCovenantYear} before the ${dscrCovenant.toFixed(2)}x covenant binds. That is the number to compare against how wrong the contracted revenue could be, not the ratio itself.`,
+          ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
+          : `Cash available for debt service can fall ${pe.cfadsHeadroomPct.toFixed(0)}% — ${moneyOf(pe.cfadsHeadroomUsd ?? 0)} — in year ${pe.bindingCovenantYear} before the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant binds. That is the number to compare against how wrong the contracted revenue could be, not the ratio itself.`,
     });
   }
 

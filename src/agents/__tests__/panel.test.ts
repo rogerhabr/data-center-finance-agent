@@ -244,3 +244,80 @@ describe('figures are shown at the scale they actually are', () => {
     expect(pue.value).toMatch(/^\$[\d,]+k?\/yr per 0\.01 PUE$/);
   });
 });
+/**
+ * The finding that questions the exit multiple.
+ *
+ * A short lease book at the exit is not a footnote about the lease schedule: it says
+ * the multiple is a claim about the letting market rather than about signed income.
+ * The finding exists to put that in front of the reader, so what it must never do is
+ * stay quiet on the case where it matters.
+ */
+describe('the lease term left at the exit', () => {
+  const waleFinding = (leaseTermYears: number, exitYear = 10) => {
+    const i = defaultInputs('dubai');
+    const inputs = {
+      ...i,
+      commercial: { ...i.commercial, leaseTermYears },
+      finance: { ...i.finance, exitYear },
+    };
+    const report = runPanel(inputs, runModel(inputs));
+    const financial = report.agents.find((a) => a.discipline === 'financial');
+    expect(financial).toBeDefined();
+    const found = financial?.findings.find((f) => f.id === 'pe-wale-at-exit');
+    expect(found, `no pe-wale-at-exit finding for a ${leaseTermYears}y lease`).toBeDefined();
+    return found!;
+  };
+
+  it('fails the sale of an asset whose leases have all expired, and says it is empty', () => {
+    const f = waleFinding(5);
+    expect(f.status).toBe('fail');
+    expect(f.value).toContain('0% let');
+    expect(f.detail).toMatch(/sold empty/i);
+    // The multiple being paid for income that no longer exists is the whole point,
+    // so the detail has to carry it rather than leaving the reader to look it up.
+    expect(f.detail).toContain(`${defaultInputs('dubai').finance.exitEbitdaMultiple.toFixed(0)}x`);
+  });
+
+  it('fails a book with only a year or two left, without calling it empty', () => {
+    const f = waleFinding(9);
+    expect(f.status).toBe('fail');
+    expect(f.detail).not.toMatch(/sold empty/i);
+    expect(f.detail).toMatch(/re-let/i);
+  });
+
+  it('passes a book that outlasts the sale by a comfortable margin', () => {
+    expect(waleFinding(20).status).toBe('pass');
+    expect(waleFinding(15).status).toBe('pass');
+  });
+
+  it('notes a rolling book rather than passing or failing it', () => {
+    const f = waleFinding(0);
+    expect(f.status).toBe('note');
+    expect(f.value).toMatch(/rolling/i);
+  });
+
+  /*
+   * The reference case runs 2.96 years, which prints as "3.0 years". If the status is
+   * decided on the float it reads as a failure against a floor the printed figure
+   * appears to clear, and a reader who cannot reconcile the two stops believing both.
+   */
+  it('never puts a verdict beside a figure that contradicts it', () => {
+    for (const term of [5, 7, 8, 9, 10, 11, 12, 13, 15, 20]) {
+      const f = waleFinding(term);
+      const shown = Number(/([\d.]+) years/.exec(f.value)?.[1]);
+      expect(shown, `unparseable value ${f.value}`).not.toBeNaN();
+      if (f.status === 'fail' && shown > 0) expect(shown).toBeLessThan(3);
+      if (f.status === 'warn') {
+        expect(shown).toBeGreaterThanOrEqual(3);
+        expect(shown).toBeLessThan(5);
+      }
+      if (f.status === 'pass') expect(shown).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('warns on the shipped ten-year lease rather than staying silent about it', () => {
+    const f = waleFinding(10);
+    expect(f.status).toBe('warn');
+    expect(f.detail).toMatch(/re-letting risk/i);
+  });
+});

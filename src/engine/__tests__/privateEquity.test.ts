@@ -703,3 +703,99 @@ describe('the value bridge reconciles, with nothing unattributed', () => {
     }
   });
 });
+
+/**
+ * What the buyer is buying.
+ *
+ * The exit multiple is the largest single line in the value bridge on most cases and
+ * it capitalises contracted income, so how much contracted term is left on the day of
+ * sale is the main support for that multiple. It was reported nowhere, and the default
+ * case turns out to be the awkward one: a ten-year lease on an asset sold in year ten
+ * has three years left, because the phases come on stream over the build and only the
+ * last of them still has term to run.
+ */
+describe('the lease book at the exit', () => {
+  const book = (leaseTermYears: number, exitYear = 10) => {
+    const i = defaultInputs('dubai');
+    const inputs: ModelInputs = {
+      ...i,
+      commercial: { ...i.commercial, leaseTermYears },
+      finance: { ...i.finance, exitYear },
+    };
+    return runPrivateEquity(inputs, runModel(inputs));
+  };
+
+  /*
+   * Null and zero are different facts and the distinction is the point of the field.
+   * Null is "there is no expiry to average" — capacity re-lets indefinitely, so there
+   * is no expiry risk and no contracted term either. Zero is "every lease has expired"
+   * — the asset is being sold empty. Collapsing them would turn the second, which is
+   * the alarming case, into the first, which is benign.
+   */
+  it('reports no expiry on a rolling book, and does not call it zero', () => {
+    const rolling = runPrivateEquity(base, baseResults);
+    expect(base.commercial.leaseTermYears).toBe(0);
+    expect(rolling.waleYearsAtExit).toBeNull();
+    expect(rolling.contractedAtExitPct).toBeNull();
+    // Not undefined either: an undefined field vanishes through JSON.stringify, and
+    // a fixture that cannot tell absent from null cannot detect the field going away.
+    expect('waleYearsAtExit' in rolling).toBe(true);
+    expect(rolling.waleYearsAtExit).not.toBeUndefined();
+  });
+
+  it('reports zero, not null, when every lease has expired before the sale', () => {
+    const expired = book(5);
+    expect(expired.waleYearsAtExit).toBe(0);
+    expect(expired.contractedAtExitPct).toBe(0);
+    expect(expired.waleYearsAtExit).not.toBeNull();
+  });
+
+  it('lengthens with the lease term, one year for one year', () => {
+    const ten = book(10).waleYearsAtExit ?? 0;
+    const fifteen = book(15).waleYearsAtExit ?? 0;
+    const twenty = book(20).waleYearsAtExit ?? 0;
+    expect(fifteen - ten).toBeCloseTo(5, 6);
+    expect(twenty - fifteen).toBeCloseTo(5, 6);
+  });
+
+  it('shortens as the exit moves later, one year for one year', () => {
+    const six = book(15, 6).waleYearsAtExit ?? 0;
+    const ten = book(15, 10).waleYearsAtExit ?? 0;
+    expect(six - ten).toBeCloseTo(4, 6);
+  });
+
+  /*
+   * The average is over the leases that are still live, not over every phase. A book
+   * where half the phases have rolled off has a *shorter* remaining term on what is
+   * left than the whole-phase average would suggest, and reporting the whole-phase
+   * average would understate how exposed the income is.
+   */
+  it('averages the live leases only, and says what share of the book is still let', () => {
+    const partial = book(8);
+    const phases = Math.round(defaultInputs('dubai').technical.phases);
+    expect(phases).toBeGreaterThan(1);
+    expect(partial.contractedAtExitPct ?? 0).toBeGreaterThan(0);
+    expect(partial.contractedAtExitPct ?? 0).toBeLessThan(100);
+
+    // Reconstruct it by hand from the phase schedule, which is what a reviewer would do.
+    const t = defaultInputs('dubai').technical;
+    const remaining: number[] = [];
+    for (let phase = 0; phase < phases; phase += 1) {
+      const codMonth = t.constructionMonths + phase * t.phaseSpacingMonths;
+      const left = (codMonth + 8 * 12 - 10 * 12) / 12;
+      if (left > 0) remaining.push(left);
+    }
+    expect(remaining.length).toBeGreaterThan(0);
+    expect(remaining.length).toBeLessThan(phases);
+    expect(partial.contractedAtExitPct ?? 0).toBeCloseTo((remaining.length / phases) * 100, 6);
+    expect(partial.waleYearsAtExit ?? 0).toBeCloseTo(
+      remaining.reduce((a, b) => a + b, 0) / remaining.length,
+      6,
+    );
+  });
+
+  it('holds the whole book let while the leases outlast the sale', () => {
+    expect(book(20).contractedAtExitPct).toBe(100);
+    expect(book(15).contractedAtExitPct).toBe(100);
+  });
+});

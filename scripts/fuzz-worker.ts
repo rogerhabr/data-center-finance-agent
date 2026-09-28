@@ -1,4 +1,4 @@
-import { generateCase } from '../src/engine/fuzz/generate';
+import { generateCase, GENERATOR_VERSION } from '../src/engine/fuzz/generate';
 import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants';
 import { runModel } from '../src/engine/model';
 import { runChecks } from '../src/engine/checks';
@@ -71,4 +71,4 @@ for (let s = from; s < to; s += 1) {
   ran += 1;
 }
 
-process.stdout.write(JSON.stringify({ ran, skipped, found }));
+process.stdout.write(JSON.stringify({ ran, skipped, found, generator: GENERATOR_VERSION }));

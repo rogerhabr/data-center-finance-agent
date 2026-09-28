@@ -1,20 +1,16 @@
 {
-  "ran": 20000,
-  "skipped": 1037,
-  "scored": 18963,
-  "failing": 19,
-  "rate": 0.001001951168064125,
-  "seconds": 37.372,
+  "ran": 4000,
+  "skipped": 202,
+  "scored": 3798,
+  "failing": 0,
+  "rate": 0,
+  "seconds": 5.855,
   "offset": 1,
-  "mutate": true,
-  "byInvariant": {
-    "A5": {
-      "cases": 19,
-      "example": {
-        "seed": "1000",
-        "id": "A5",
-        "detail": "effectivePue 0.5 is below 1"
-      }
-    }
-  }
+  "mutate": false,
+  "generator": 4,
+  "bound95": 0.0007898894154818325,
+  "supports": 1266,
+  "commit": "9f0bd01055dac9b6a1c4b6a9fef1dbf455f69aae",
+  "at": "2026-09-28T20:06:24.750Z",
+  "byInvariant": {}
 }

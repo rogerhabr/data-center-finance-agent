@@ -35,6 +35,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cpus } from 'node:os';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const run = promisify(execFile);
 
@@ -136,6 +137,27 @@ async function block(from, to, mutate) {
     console.log('');
   }
 
+  /*
+   * What the record has to carry to be worth anything.
+   *
+   * A committed file saying "3,038,277 scored, 0 failing" cannot be checked by a
+   * reader: a seed identifies a case only against a fixed generator, so a clean
+   * run under generator v4 says nothing about v5, and neither figure says which
+   * engine was measured. `rate: 0` is also the weakest line in the file — the
+   * bound is the number a reviewer is entitled to, and recomputing the rule of
+   * three by hand is not their job. So the record states the generator, the
+   * bound it supports, the commit it was taken against and when.
+   */
+  const generators = [...new Set(results.map((r) => r.generator).filter((v) => v !== undefined))];
+  const commit = (() => {
+    try {
+      return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    } catch {
+      // Not a checkout, or no git. Absent is honest; a placeholder would not be.
+      return null;
+    }
+  })();
+
   mkdirSync('docs/sdlc', { recursive: true });
   writeFileSync(
     'docs/sdlc/fuzz-latest.json',
@@ -143,6 +165,20 @@ async function block(from, to, mutate) {
       {
         ran, skipped, scored, failing: failingSeeds.size, rate, seconds,
         offset: OFFSET, mutate,
+        /*
+         * Which generator produced these seeds.
+         *
+         * Every worker imports the same module from the same checkout, so the array
+         * branch below cannot fire today — it is recorded, not relied on. It is kept
+         * because the failure it would catch is silent and expensive: a run split
+         * across generator versions would aggregate cases that are not the same
+         * population, and the merged bound would be meaningless while looking fine.
+         */
+        generator: generators.length === 1 ? generators[0] : generators,
+        bound95: Number.isFinite(bound95) ? bound95 : null,
+        supports: Number.isFinite(bound95) && bound95 > 0 ? Math.floor(1 / bound95) : null,
+        commit,
+        at: new Date().toISOString(),
         byInvariant: Object.fromEntries([...byId].map(([id, l]) => [id, { cases: new Set(l.map((f) => f.seed)).size, example: l[0] }])),
       },
       null, 2,

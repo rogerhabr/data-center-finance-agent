@@ -30,6 +30,7 @@ export interface CovenantSource {
   dscrRow: number;
   dsraBalanceRow: number;
   debtOpeningRow: number;
+  debtDrawRow: number;
   debtClosingRow: number;
   debtPrincipalRow: number;
   /** EBITDA on the Cashflow sheet, for the leverage measure. */
@@ -142,10 +143,36 @@ export function buildCovenantSheet(
     (y) => at(y).cfads,
   );
 
+  /**
+   * Debt outstanding for the year, as the cover ratios below measure it.
+   *
+   * The formula used to be a plain `Debt!<col><opening>`, which is the balance
+   * *before* the year's drawdown. The cached figure beside it was the engine's
+   * `openingDebt`, which for year 1 alone adds that drawdown back. So the two
+   * disagreed on every case: the app showed the drawn facility and the
+   * recalculated workbook showed nothing, and it propagated into the loan-life
+   * cash test, LLCR, minimum LLCR, LLCR at close and the breach count.
+   *
+   * The formula now expresses what the engine computes. For year 1 that is
+   * opening plus drawdown; for later years the opening balance already is the
+   * previous close, so nothing changes there.
+   *
+   * **The underlying inconsistency is not fixed here and is not mine to fix.**
+   * `openingDebt` documents itself as "last year's close" and then special-cases
+   * year 1 to include that year's drawdown, so the engine uses two definitions
+   * of one quantity. Without the special case a first-year LLCR would divide by
+   * zero and be correctly suppressed by the guard; with it, year 1 reports a
+   * ratio. Which behaviour is wanted is a covenant-modelling decision. What is
+   * not a decision is that the two implementations must agree, which is what
+   * this change restores.
+   */
   const rowOpening = sheet.series(
     'Debt outstanding at the start of the year',
     'USD',
-    (y) => DEBT(src.debtOpeningRow, y),
+    (y) =>
+      y === 1
+        ? `${DEBT(src.debtOpeningRow, y)}+${DEBT(src.debtDrawRow, y)}`
+        : DEBT(src.debtOpeningRow, y),
     (y) => (y === 1 ? at(1).debtBalance + results.periods[0].principal : cover[y - 2].debtBalance),
   );
 

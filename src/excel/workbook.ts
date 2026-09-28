@@ -433,7 +433,23 @@ export function buildWorkbook(
     'IT energy consumed',
     'MWh',
     (y) => `${yearCol(y)}${rowEnContracted}*${pct(IN.itUtilisationPct)}*8760`,
-    (y) => P(y).energyMwh / inputs.technical.pue,
+    /**
+     * Divided by the PUE the energy was actually computed with, not the one on
+     * the input form.
+     *
+     * `energyMwh` is facility energy, accumulated month by month as
+     * `contracted x utilisation x effectivePue x hours`. Dividing it by
+     * `technical.pue` recovers IT energy only when those two are the same
+     * number, which they are only on the `entered` basis. On the `loops` basis
+     * the engine derives PUE from the cooling design, and this row was then out
+     * by the ratio between them -- 33% on a case where the loops implied 1.39
+     * against 2.07 entered.
+     *
+     * Found by recalculating the workbook: the formula beside this cell is
+     * `contracted x utilisation x 8760`, which is right and carries no PUE at
+     * all, so the two disagreed on every case using loops.
+     */
+    (y) => P(y).energyMwh / results.effectivePue,
     { fmt: FMT.num },
   );
   const rowFacilityMwh = energy.series(
@@ -494,7 +510,8 @@ export function buildWorkbook(
     'Water consumption',
     'm3',
     (y) => `${yearCol(y)}${rowItMwh}*$C$${rowWue}`,
-    (y) => (P(y).energyMwh / inputs.technical.pue) * cooling.wueLitresPerKwh,
+    // Same correction: water tracks IT energy, so it inherited the same error.
+    (y) => (P(y).energyMwh / results.effectivePue) * cooling.wueLitresPerKwh,
     { fmt: FMT.num },
   );
 
@@ -1462,6 +1479,7 @@ export function buildWorkbook(
     dsraBalanceRow: rowDsraClose,
     ebitdaRow: rowEbitda,
     debtOpeningRow: rowOpening,
+    debtDrawRow: rowDraw,
     debtClosingRow: rowClosing,
     debtPrincipalRow: rowPrincipal,
     equityIrrWithTvRow: rowMetricLeveredTv,

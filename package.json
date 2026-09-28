@@ -15,7 +15,8 @@
     "audit:layout": "node scripts/audit-layout.mjs",
     "audit:landing": "node scripts/audit-landing.mjs",
     "audit:provenance": "node scripts/audit-provenance.mjs",
-    "fuzz": "node --import tsx scripts/fuzz.mjs"
+    "fuzz": "node --import tsx scripts/fuzz.mjs",
+    "parity": "npx tsx scripts/parity-worker.ts"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.18.0",

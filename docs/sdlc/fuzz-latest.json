@@ -1,20 +1,11 @@
 {
-  "ran": 3000,
-  "skipped": 59,
-  "scored": 2941,
-  "failing": 2941,
-  "rate": 1,
-  "seconds": 6.219,
+  "ran": 1000000,
+  "skipped": 17795,
+  "scored": 982205,
+  "failing": 0,
+  "rate": 0,
+  "seconds": 1351.811,
   "offset": 1,
   "mutate": false,
-  "byInvariant": {
-    "A6": {
-      "cases": 2941,
-      "example": {
-        "seed": "1",
-        "id": "A6",
-        "detail": "liquid bands sum to 8710, not 8760"
-      }
-    }
-  }
+  "byInvariant": {}
 }

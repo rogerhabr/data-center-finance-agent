@@ -442,6 +442,19 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         `${num(a.thermal.liquidFreeCooling.effectiveHours)} free-cooling hours at ${region.label}'s design conditions.`,
   };
 
+  /**
+   * Struck once, read twice.
+   *
+   * The card and the verdict both need this list, and each used to call for its own
+   * copy — the whole of the private-equity finding set computed twice per panel, and
+   * two lists that had to agree by construction rather than by being the same list.
+   */
+  const financialFindings: AgentFinding[] = [
+    ...contested('financial'),
+    ...owned('financial'),
+    ...peFindings(pe, results, inputs.finance.dscrCovenant),
+  ];
+
   const financialAgent: AgentReport = {
     discipline: 'financial',
     name: 'Private equity',
@@ -513,10 +526,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             : `first in year ${pe.firstDistributionYear}`,
       },
     ],
-    findings: [...contested('financial'), ...owned('financial'), ...peFindings(pe, results)],
+    findings: financialFindings,
     consumes: inboundTo('financial'),
     produces: outboundFrom('financial'),
-    verdict: verdictOf([...contested('financial'), ...owned('financial'), ...peFindings(pe, results)], pending),
+    verdict: verdictOf(financialFindings, pending),
     summary: pending
       ? 'Waiting on a cost basis and a load to price.'
       : `${money(pe.equityInvested)} of equity at risk returns ${pe.grossMoic?.toFixed(2) ?? 'n/a'}× gross, ` +
@@ -802,7 +815,46 @@ function bridgeLead(pe: PrivateEquityAnalysis): string {
  * whether it is earned by building or by leverage, how deep the J-curve goes,
  * and how much has to go wrong before the equity is gone.
  */
-function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFinding[] {
+/**
+ * The band a development spread is defensible in, basis points.
+ *
+ * Both `estimated`, and they are the two sides of one question: is the return
+ * coming from building the asset, or from an assumption about what somebody will
+ * pay for it.
+ *
+ * Below the floor the development risk is being taken for nothing — that side was
+ * already checked. Above the ceiling the case is underwritten on multiple
+ * expansion: building at a yield far above the exit cap rate doubles the equity on
+ * the sale assumption alone, and an investment committee will ask why the buyer is
+ * expected to accept a yield the seller would not. The reference case sits at 1071
+ * bps and passed, because the check had a floor and no ceiling.
+ *
+ * Nobody publishes "the largest defensible development spread", so these are
+ * judgement. The floor is the order of the reward normally quoted for taking
+ * development rather than acquisition risk; the ceiling is where the value bridge
+ * stops being mostly about earnings and becomes mostly about the multiple, which on
+ * this model's own bridge happens around four hundred basis points.
+ */
+const DEVELOPMENT_SPREAD_FLOOR_BPS = 150;
+const DEVELOPMENT_SPREAD_CEILING_BPS = 400;
+
+/**
+ * Share of the equity return that may come from the sale before it is flagged, %.
+ *
+ * `estimated`. A stabilised asset on long leases returns much of its capital as
+ * cash during the hold; a merchant build returns almost all of it on the day it is
+ * sold, and those are not the same risk however similar the multiple. Two thirds is
+ * where the return stops being a yield with an exit attached and becomes an exit
+ * with a yield attached.
+ */
+const EXIT_DEPENDENCE_CEILING_PCT = 67;
+
+function peFindings(
+  pe: PrivateEquityAnalysis,
+  results: ModelResults,
+  /** The covenant the cushion is measured against, so the finding can name it. */
+  dscrCovenant: number,
+): AgentFinding[] {
   if (pe.pending) return [];
   const pc = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
   const out: AgentFinding[] = [];
@@ -836,25 +888,80 @@ function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFind
       '. A return earned by building is repeatable; one earned by leverage is a function of the debt market on the day.',
   });
 
+  const spread = pe.developmentSpreadBps;
   out.push({
     id: 'pe-development-spread',
     label: 'Development spread over the exit',
+    /**
+     * Checked at both ends. It used to be checked at one, and the reference case
+     * sat at 1071 bps and passed — a spread that wide is not a well-rewarded build,
+     * it is a sale assumption doing the work of one.
+     */
     status:
-      pe.developmentSpreadBps === null
+      spread === null
         ? 'note'
-        : pe.developmentSpreadBps < 0
+        : spread < 0
           ? 'fail'
-          : pe.developmentSpreadBps < 150
+          : spread < DEVELOPMENT_SPREAD_FLOOR_BPS || spread > DEVELOPMENT_SPREAD_CEILING_BPS
             ? 'warn'
             : 'pass',
-    value: pe.developmentSpreadBps === null ? 'no exit set' : `${Math.round(pe.developmentSpreadBps)} bps`,
+    value: spread === null ? 'no exit set' : `${Math.round(spread)} bps`,
     detail:
-      pe.developmentSpreadBps === null
+      spread === null
         ? 'No exit is set, so there is no cap rate to build a spread against.'
-        : pe.developmentSpreadBps < 0
+        : spread < 0
           ? `Building at ${results.yieldOnCostPct.toFixed(1)}% on cost to sell at ${pe.exitCapRatePct?.toFixed(1)}% destroys value on the day it stabilises. The development risk is being taken for nothing.`
-          : `${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate. This spread is the entire reason to build rather than buy, and it is the first thing to disappear if either the cost or the exit moves.`,
+          : spread > DEVELOPMENT_SPREAD_CEILING_BPS
+            ? `Building at ${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate is ${Math.round(spread)} bps of spread, well past the ${DEVELOPMENT_SPREAD_CEILING_BPS} bps this model treats as defensible. The equity is then underwritten on multiple expansion rather than on the building: expect to be asked why a buyer accepts a yield the seller would not. The value bridge above shows how much of the return this single assumption carries.`
+            : `${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate. This spread is the entire reason to build rather than buy, and it is the first thing to disappear if either the cost or the exit moves.`,
   });
+
+  /**
+   * Where the return actually comes from, as the reporting templates ask it.
+   *
+   * A multiple on its own does not distinguish a deal that has returned its capital
+   * in cash from one that needs a buyer to return anything, and those carry entirely
+   * different risk. This is that split.
+   */
+  if (pe.tvpi !== null && pe.dpi !== null && pe.rvpi !== null) {
+    out.push({
+      id: 'pe-dpi-rvpi',
+      label: 'Cash returned against value still to be realised',
+      status:
+        pe.exitDependencePct === null
+          ? 'note'
+          : pe.exitDependencePct > EXIT_DEPENDENCE_CEILING_PCT
+            ? 'warn'
+            : 'pass',
+      value: `${pe.tvpi.toFixed(2)}x = ${pe.dpi.toFixed(2)}x cash + ${pe.rvpi.toFixed(2)}x exit`,
+      detail:
+        pe.exitDependencePct === null
+          ? 'Nothing is returned on this case, so there is no split to report.'
+          : pe.exitDependencePct > EXIT_DEPENDENCE_CEILING_PCT
+            ? `${pe.exitDependencePct.toFixed(0)}% of everything the equity receives arrives on the day the asset is sold. Operations return ${pe.dpi.toFixed(2)}x of the ${pe.tvpi.toFixed(2)}x; the rest is a mark until a buyer pays it. That is a merchant build dressed as a yield investment, and the exit assumption deserves the same scrutiny as the whole of the rest of the case.`
+            : `Operations return ${pe.dpi.toFixed(2)}x of the ${pe.tvpi.toFixed(2)}x without selling anything, leaving ${pe.rvpi.toFixed(2)}x on the exit — ${pe.exitDependencePct.toFixed(0)}% of the total.`,
+    });
+  }
+
+  /**
+   * The covenant cushion in the terms it is acted on.
+   *
+   * "1.45x against a 1.30x covenant" is not a cushion anybody can use. Eleven per
+   * cent of cash flow is, because it can be compared against how wrong the revenue
+   * assumption might be.
+   */
+  if (pe.cfadsHeadroomPct !== null) {
+    out.push({
+      id: 'pe-covenant-cushion',
+      label: 'Cash flow cushion to the covenant',
+      status: pe.cfadsHeadroomPct < 0 ? 'fail' : pe.cfadsHeadroomPct < 10 ? 'warn' : 'pass',
+      value: `${pe.cfadsHeadroomPct.toFixed(0)}%`,
+      detail:
+        pe.cfadsHeadroomPct < 0
+          ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
+          : `Cash available for debt service can fall ${pe.cfadsHeadroomPct.toFixed(0)}% — ${moneyOf(pe.cfadsHeadroomUsd ?? 0)} — in year ${pe.bindingCovenantYear} before the ${dscrCovenant.toFixed(2)}x covenant binds. That is the number to compare against how wrong the contracted revenue could be, not the ratio itself.`,
+    });
+  }
 
   out.push({
     id: 'pe-j-curve',

@@ -320,3 +320,217 @@ describe('break-evens solved together match solving them apart', () => {
     expect(together).toBeLessThan(apart);
   });
 });
+
+/**
+ * The reporting decomposition, tested against the identities it has to satisfy.
+ *
+ * A monitoring team reads three ratios and a cushion. None of them is worth having
+ * unless it reconciles: TVPI has to be DPI plus RVPI on every case, the cushion has
+ * to be the cash it claims at the year it claims, and "no debt service" has to read
+ * as no cushion rather than as no headroom. These are identities, so they are tested
+ * as identities across a spread of cases rather than spot-checked on one.
+ */
+describe('the ILPA decomposition reconciles', () => {
+  const cases: Array<[string, ModelInputs]> = [
+    ['reference', base],
+    ['ungeared', at({ gearingPct: 0 })],
+    ['highly geared', at({ gearingPct: 80 })],
+    ['short hold', at({ exitYear: 4 })],
+    ['long hold', at({ exitYear: 20 })],
+    ['no terminal value', at({ terminalValueBasis: 'entered', terminalValueUsd: 0 })],
+    ['thin exit multiple', at({ exitEbitdaMultiple: 6 })],
+    ['rich exit multiple', at({ exitEbitdaMultiple: 30 })],
+  ];
+
+  it('has TVPI equal to DPI plus RVPI, on every case', () => {
+    let checked = 0;
+    const off: string[] = [];
+    for (const [name, inputs] of cases) {
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      if (pe.tvpi === null) continue;
+      checked += 1;
+      const sum = (pe.dpi ?? 0) + (pe.rvpi ?? 0);
+      if (Math.abs(sum - pe.tvpi) > 1e-9) {
+        off.push(`${name}: ${pe.dpi} + ${pe.rvpi} = ${sum} against TVPI ${pe.tvpi}`);
+      }
+    }
+    // The denominator. A loop that skipped every case would pass in silence.
+    expect(checked).toBeGreaterThanOrEqual(7);
+    expect(off).toEqual([]);
+  });
+
+  it('carries TVPI and gross MOIC as the same number under both names', () => {
+    // They are the same quantity. Two fields that could disagree would be the
+    // two-numbers-for-one-quantity defect in a reporting template.
+    for (const [, inputs] of cases) {
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      expect(pe.tvpi).toBe(pe.grossMoic);
+    }
+  });
+
+  it('keeps the exit out of DPI, which is the whole point of the split', () => {
+    /**
+     * Sold for nothing with the debt still outstanding, the exit does not contribute
+     * zero — it contributes a loss. The equity hands over an asset worth less than
+     * the loan against it, so the realisation is negative and DPI is *larger* than
+     * TVPI. That reads oddly until you say it in words: operations returned more
+     * than the deal did, because the sale took some of it back.
+     *
+     * A first version clamped the realisation at zero, which made DPI exceed the
+     * TVPI it is a component of. A residual that can only be positive is a floor,
+     * not a residual.
+     */
+    const noExit = at({ terminalValueBasis: 'entered', terminalValueUsd: 0 });
+    const pe = runPrivateEquity(noExit, runModel(noExit));
+    expect(runModel(noExit).exitEquityValue).toBeLessThan(0);
+    expect(pe.rvpi!).toBeLessThan(0);
+    expect(pe.dpi!).toBeGreaterThan(pe.tvpi!);
+    // And the identity still holds, which is the point of taking it as a residual.
+    expect(pe.dpi! + pe.rvpi!).toBeCloseTo(pe.tvpi!, 12);
+    expect(pe.exitDependencePct!).toBeLessThan(0);
+  });
+
+  it('reports a positive exit as a positive realisation, for contrast', () => {
+    // The ordinary case, so the negative one above is not the only shape tested.
+    const pe = runPrivateEquity(base, runModel(base));
+    expect(pe.rvpi!).toBeGreaterThan(0);
+    expect(pe.dpi!).toBeGreaterThan(0);
+    expect(pe.dpi!).toBeLessThan(pe.tvpi!);
+    expect(pe.exitDependencePct!).toBeGreaterThan(0);
+  });
+
+  it('raises exit dependence when the exit multiple is richer', () => {
+    const thin = runPrivateEquity(at({ exitEbitdaMultiple: 6 }), runModel(at({ exitEbitdaMultiple: 6 })));
+    const rich = runPrivateEquity(at({ exitEbitdaMultiple: 30 }), runModel(at({ exitEbitdaMultiple: 30 })));
+    expect(rich.exitDependencePct!).toBeGreaterThan(thin.exitDependencePct!);
+    // And operations return the same cash either way — the multiple only moves the
+    // sale, so DPI should be untouched by it.
+    expect(rich.dpi).toBeCloseTo(thin.dpi!, 9);
+  });
+
+  it('states exit dependence as the share RVPI is of TVPI', () => {
+    let checked = 0;
+    for (const [name, inputs] of cases) {
+      const pe = runPrivateEquity(inputs, runModel(inputs));
+      if (pe.exitDependencePct === null || pe.tvpi === null || pe.tvpi === 0) continue;
+      checked += 1;
+      expect(pe.exitDependencePct, name).toBeCloseTo((pe.rvpi! / pe.tvpi) * 100, 6);
+    }
+    expect(checked).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe('the covenant cushion', () => {
+  it('is null when there is no debt service, not zero', () => {
+    // No measurement is not a measurement of zero. A zero cushion means the
+    // covenant is exactly binding, which is the opposite of having no covenant.
+    const pe = runPrivateEquity(at({ gearingPct: 0 }), runModel(at({ gearingPct: 0 })));
+    expect(pe.cfadsHeadroomPct).toBeNull();
+    expect(pe.cfadsHeadroomUsd).toBeNull();
+    expect(pe.bindingCovenantYear).toBeNull();
+  });
+
+  it('is negative exactly when the covenant is breached, and positive when it is not', () => {
+    let checked = 0;
+    for (const covenant of [1.0, 1.1, 1.2, 1.3, 1.5, 1.8]) {
+      const inputs = at({ dscrCovenant: covenant });
+      const results = runModel(inputs);
+      const pe = runPrivateEquity(inputs, results);
+      const cover = results.minDscrStabilised;
+      if (cover === null || pe.cfadsHeadroomPct === null) continue;
+      checked += 1;
+      // The sign of the cushion and the verdict on the covenant are the same fact.
+      expect(pe.cfadsHeadroomPct < 0, `covenant ${covenant}`).toBe(cover < covenant);
+    }
+    expect(checked).toBe(6);
+  });
+
+  it('reconciles to the cash it claims, at the year it claims', () => {
+    const inputs = at({ dscrCovenant: 1.1 });
+    const results = runModel(inputs);
+    const pe = runPrivateEquity(inputs, results);
+    const year = pe.bindingCovenantYear!;
+    const period = results.periods.find((p) => p.year === year)!;
+
+    // Recomputed here from the period rather than read back off the analysis.
+    expect(pe.cfadsHeadroomUsd!).toBeCloseTo(period.cfads - 1.1 * period.debtService, 6);
+    expect(pe.cfadsHeadroomPct!).toBeCloseTo((1 - 1.1 / period.dscr!) * 100, 9);
+  });
+
+  /**
+   * The window is load-bearing, and the reference case cannot show it.
+   *
+   * The covenant is tested on the stabilised asset, not on the ramp. On the
+   * reference case no ramp year carries debt service at all, so restricting the
+   * window changes nothing and a test built on it passed with the restriction
+   * removed — which mutation testing duly showed.
+   *
+   * A twenty-four month lease-up is the case that discriminates: two ramp years
+   * carry service at a DSCR as low as 0.56 while the stabilised asset never goes
+   * below 1.29. Measuring the cushion over the ramp would report cash flow as
+   * already 130% short of a covenant the ramp is not tested against, and every
+   * sound case with a slow lease-up would read as a breach.
+   */
+  it('ignores the ramp even when the ramp is far worse than the stabilised asset', () => {
+    const inputs: ModelInputs = {
+      ...base,
+      commercial: { ...base.commercial, leaseUpMonths: 24 },
+    };
+    const results = runModel(inputs);
+    const serviced = results.periods.filter((p) => p.debtService > 0 && p.dscr !== null);
+    const ramp = serviced.filter((p) => p.year < results.stabilisedYear);
+    const stabilised = serviced.filter((p) => p.year >= results.stabilisedYear);
+
+    // The premise: the ramp really is worse, so the window has something to exclude.
+    expect(ramp.length, 'no ramp year carries debt service, so this proves nothing').toBeGreaterThan(0);
+    const rampWorst = Math.min(...ramp.map((p) => p.dscr!));
+    const stabilisedWorst = Math.min(...stabilised.map((p) => p.dscr!));
+    expect(rampWorst).toBeLessThan(stabilisedWorst);
+
+    const pe = runPrivateEquity(inputs, results);
+    // The cushion is measured on the stabilised figure, not the ramp one.
+    expect(pe.bindingCovenantYear!).toBeGreaterThanOrEqual(results.stabilisedYear);
+    expect(results.periods.find((p) => p.year === pe.bindingCovenantYear)!.dscr).toBeCloseTo(
+      stabilisedWorst,
+      12,
+    );
+    // And the answer differs from what the ramp would have given, which is what
+    // makes the restriction worth having.
+    const rampCushion = (1 - base.finance.dscrCovenant / rampWorst) * 100;
+    expect(Math.abs(pe.cfadsHeadroomPct! - rampCushion)).toBeGreaterThan(20);
+  });
+
+  it('binds at the worst stabilised year, not the worst year overall', () => {
+    const inputs = base;
+    const results = runModel(inputs);
+    const pe = runPrivateEquity(inputs, results);
+    const year = pe.bindingCovenantYear!;
+    // Inside the covenanted window: the ramp is not tested, so a thin ramp year
+    // must not be reported as the binding one.
+    expect(year).toBeGreaterThanOrEqual(results.stabilisedYear);
+    const covenanted = results.periods.filter(
+      (p) => p.year >= results.stabilisedYear && p.debtService > 0 && p.dscr !== null,
+    );
+    const worst = Math.min(...covenanted.map((p) => p.dscr!));
+    expect(results.periods.find((p) => p.year === year)!.dscr).toBeCloseTo(worst, 12);
+  });
+
+  it('thins as the covenant tightens, monotonically', () => {
+    const cushions = [1.0, 1.1, 1.2, 1.3, 1.5, 1.8].map(
+      (c) => runPrivateEquity(at({ dscrCovenant: c }), runModel(at({ dscrCovenant: c }))).cfadsHeadroomPct!,
+    );
+    for (let i = 1; i < cushions.length; i += 1) {
+      expect(cushions[i]!, `covenant step ${i}`).toBeLessThan(cushions[i - 1]!);
+    }
+  });
+
+  it('agrees with the ratio it is derived from', () => {
+    // A cushion of x% means cash flow times (1-x) lands exactly on the covenant.
+    const inputs = at({ dscrCovenant: 1.1 });
+    const results = runModel(inputs);
+    const pe = runPrivateEquity(inputs, results);
+    const period = results.periods.find((p) => p.year === pe.bindingCovenantYear)!;
+    const reduced = period.cfads * (1 - pe.cfadsHeadroomPct! / 100);
+    expect(reduced / period.debtService).toBeCloseTo(1.1, 9);
+  });
+});

@@ -66,6 +66,69 @@ export interface PrivateEquityAnalysis {
   grossIrrPct: number | null;
   holdYears: number;
 
+  // ------------------------------------------------- the ILPA decomposition
+  /**
+   * Capital drawn. The denominator of all three ratios below.
+   *
+   * Same figure as `equityInvested`, named as the reporting templates name it,
+   * because a monitoring team reading a ratio wants to know what it divided by
+   * without having to map vocabularies.
+   */
+  paidIn: number;
+  /**
+   * Total value to paid-in: everything the equity gets back, over what it put in.
+   *
+   * The same number as `grossMoic`. It carries both names because a sponsor says
+   * MOIC and an LP's monitoring template says TVPI, and a model that only speaks
+   * one of them makes the reader do the translation.
+   */
+  tvpi: number | null;
+  /**
+   * Distributions to paid-in **from operations alone** — before any sale.
+   *
+   * The distinction the reporting templates exist to force, and the one this model
+   * could not previously make. "2.1x" is not one number: it is cash a buyer has
+   * already paid for, plus a mark on an asset nobody has bought. An LP who is told
+   * only the total cannot tell a deal that has returned its capital in cash from
+   * one that needs an exit to return anything, and those carry entirely different
+   * risk.
+   *
+   * In a forecast nothing is realised yet, so the split that matters is not
+   * realised against unrealised but **operations against sale**: this is what the
+   * asset pays out while it is held, and `rvpi` is what depends on somebody buying
+   * it.
+   */
+  dpi: number | null;
+  /** Residual value to paid-in: the part of the return that is the exit. */
+  rvpi: number | null;
+  /**
+   * Share of everything the equity receives that comes from the sale, %.
+   *
+   * The question a monitoring team asks of a development deal in one number: how
+   * much of this return needs a buyer to show up. A stabilised asset on long leases
+   * answers low; a merchant build answers high, and should say so.
+   */
+  exitDependencePct: number | null;
+
+  // -------------------------------------------------------- covenant cushion
+  /**
+   * How far cash available for debt service can fall before the covenant binds, %.
+   *
+   * The standard credit cushion, and exact rather than solved: at the binding year
+   * `1 - covenant / DSCR`. A DSCR of 1.45x against a 1.30x covenant is not "0.15x
+   * of headroom" to anybody who has to act on it — it is a little over ten per cent
+   * of cash flow, which is the number that gets compared against how wrong the
+   * revenue assumption might be.
+   *
+   * Null when there is no debt service to cover, which is different from zero
+   * cushion.
+   */
+  cfadsHeadroomPct: number | null;
+  /** The same cushion in money, at the binding year. */
+  cfadsHeadroomUsd: number | null;
+  /** The year the cushion is thinnest, which is the year to argue about. */
+  bindingCovenantYear: number | null;
+
   // ------------------------------------------------------- the promote
   preferredReturnPct: number;
   carriedInterestPct: number;
@@ -356,9 +419,47 @@ export function runPrivateEquity(
   const pending = equityInvested <= 0 || results.capex.total <= 0;
 
   const exitProceeds = Math.max(0, results.exitEquityValue);
-  // Everything paid out that is not the sale itself.
   const totalProceeds = flows.reduce((a, v) => a + Math.max(0, v), 0);
-  const operatingDistributions = Math.max(0, totalProceeds - exitProceeds);
+
+  /**
+   * Cash the asset paid out while it was held, summed from the operating flows
+   * directly rather than backed out of the total.
+   *
+   * It used to be `totalProceeds - exitProceeds`, clamped at zero, and that is wrong
+   * whenever the exit year's own operating cash flow is negative. `flows` nets the
+   * sale into that year, so the netted distribution is the sale *less* the
+   * shortfall — while `exitProceeds` is the gross sale value. Subtracting the gross
+   * from the netted total understated operating cash, and the clamp hid it at zero.
+   *
+   * On a four-year hold the two disagreed enough to make the residual value 1.06x
+   * against a total value of 1.03x: a part larger than its whole. The identity test
+   * that found it is the one that asserts TVPI is DPI plus RVPI on every case, which
+   * is exactly the reconciliation a reporting template exists to force.
+   *
+   * Summed over the years actually held — `flows` is truncated at the exit, so the
+   * periods after it are not distributions, they are a tail that never happens.
+   */
+  const heldYears = exitYear >= 1 && exitYear < periods.length + 1 ? exitYear : periods.length;
+  const operatingDistributions = periods
+    .slice(0, heldYears)
+    .reduce((a, per) => a + Math.max(0, per.equityCashFlow), 0);
+
+  /**
+   * What the sale contributes, as the residual of the netted total — and it may be
+   * negative.
+   *
+   * Taken as a residual so `dpi + rvpi === tvpi` holds by construction rather than
+   * by two independent sums happening to agree. Where the exit year runs an
+   * operating deficit this is a little less than the gross sale value, and that is
+   * correct: part of the sale went to funding that year rather than to the equity.
+   *
+   * **Not clamped at zero.** Sell an asset for nothing while $219M of debt is
+   * outstanding and the exit *costs* the equity the debt — a negative realisation,
+   * which is the honest number and the one worth seeing. Clamping it produced a DPI
+   * larger than the TVPI it is a part of, which the reconciliation test caught. A
+   * residual value that can only be positive is not a residual, it is a floor.
+   */
+  const realisationProceeds = totalProceeds - operatingDistributions;
 
   // ------------------------------------------------------------- J-curve
   let cumulative = 0;
@@ -389,6 +490,46 @@ export function runPrivateEquity(
   const grossIrrPct = pending ? null : irrOf(flows);
   const grossMoic = equityInvested > 0 ? totalProceeds / equityInvested : null;
   const holdYears = Math.max(0, flows.length - 1);
+
+  /**
+   * The ILPA trio, off the same flows everything else is struck on.
+   *
+   * `dpi` deliberately excludes the exit even though the exit is a distribution:
+   * the split being reported is operations against sale, and folding the sale into
+   * `dpi` would make it equal `tvpi` on every case and say nothing.
+   */
+  const tvpi = grossMoic;
+  const dpi = equityInvested > 0 ? operatingDistributions / equityInvested : null;
+  const rvpi = equityInvested > 0 ? realisationProceeds / equityInvested : null;
+  const exitDependencePct =
+    totalProceeds > 0 ? (realisationProceeds / totalProceeds) * 100 : null;
+
+  /**
+   * The covenant cushion, at the year it is thinnest.
+   *
+   * Measured over stabilised years with debt service, which is the same window the
+   * covenant itself is tested on — including the ramp would report a cushion
+   * against a year the covenant is not enforced in, and every sound case would look
+   * tight.
+   */
+  const covenanted = periods.filter(
+    (per) => per.year >= results.stabilisedYear && per.debtService > 0 && per.dscr !== null,
+  );
+  const binding = covenanted.reduce<(typeof covenanted)[number] | null>(
+    (worst, per) => (worst === null || (per.dscr ?? Infinity) < (worst.dscr ?? Infinity) ? per : worst),
+    null,
+  );
+  const covenantLevel = f.dscrCovenant;
+  const cushion =
+    binding === null || !(covenantLevel > 0) || !finite(binding.dscr) || binding.dscr <= 0
+      ? { pct: null, usd: null, year: null }
+      : {
+          // Negative when the covenant is already breached, which is information
+          // rather than an error: it says how much cash flow is missing.
+          pct: (1 - covenantLevel / binding.dscr) * 100,
+          usd: binding.cfads - covenantLevel * binding.debtService,
+          year: binding.year,
+        };
 
   const distributionYears = flows.slice(1).filter((v) => v > 0).length;
   const cashOnCashPct =
@@ -536,6 +677,14 @@ export function runPrivateEquity(
     bridge,
     exitCapRatePct,
     developmentSpreadBps,
+    paidIn: equityInvested,
+    tvpi,
+    dpi,
+    rvpi,
+    exitDependencePct,
+    cfadsHeadroomPct: cushion.pct,
+    cfadsHeadroomUsd: cushion.usd,
+    bindingCovenantYear: cushion.year,
     priceFallToCovenantPct: downside.covenantPct,
     priceFallToZeroEquityPct: downside.zeroEquityPct,
     priceFallToPreferredPct: downside.preferredPct,

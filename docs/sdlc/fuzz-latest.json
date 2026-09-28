@@ -1,11 +1,11 @@
 {
-  "ran": 1000000,
-  "skipped": 17795,
-  "scored": 982205,
+  "ran": 2300000,
+  "skipped": 41419,
+  "scored": 2258581,
   "failing": 0,
   "rate": 0,
-  "seconds": 1351.811,
-  "offset": 1,
+  "seconds": 3131.506,
+  "offset": 1000001,
   "mutate": false,
   "byInvariant": {}
 }

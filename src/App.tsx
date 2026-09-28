@@ -26,7 +26,7 @@ import { AgentPulse } from './components/AgentPulse';
 import { CorpusBrowser } from './components/CorpusBrowser';
 import { whoAmI, type CorpusVersion, type Identity } from './corpus';
 import type { StarterCase } from './engine/cases';
-import { runPanel } from './agents/panel';
+import { usePanel } from './usePanel';
 import {
   SensitivityStage,
   defaultSensitivityState,
@@ -252,7 +252,14 @@ export default function App() {
    * and running it twice would do a dozen model re-runs for a second copy of
    * the same answer.
    */
-  const panel = useMemo(() => runPanel(inputs, results), [inputs, results]);
+  /**
+   * Off the render path, because it costs about 170 ms and was blocking every
+   * keystroke. `usePanel` debounces it, discards superseded passes, and reports
+   * whether one is in flight so the strip can say the specialists are working
+   * instead of presenting the previous answer as current.
+   */
+  const panelState = usePanel(inputs, results);
+  const panel = panelState.report;
 
   const gaps = useMemo(() => {
     const region = inputs.technical.region;
@@ -517,7 +524,12 @@ export default function App() {
         {/* The panel's own state, on every stage. The specialists read the
             same case wherever the reader happens to be standing, so what they
             have settled is worth showing there too. */}
-        <AgentPulse report={panel} onOpen={() => setStage('panel')} />
+        <AgentPulse
+          report={panel}
+          working={panelState.working}
+          lastPassMs={panelState.lastPassMs}
+          onOpen={() => setStage('panel')}
+        />
 
         {/* Wrapped so a stage that throws costs a panel rather than the whole
             page. React unmounts the entire tree on a render error, and the

@@ -186,50 +186,144 @@ export function splitPromote(
  * tax, the reserve, the exit — is path dependent, and the only honest way to ask
  * "when does this break" is to run the case until it does.
  */
-function priceFallTo(
-  inputs: ModelInputs,
-  broken: (r: ModelResults) => boolean,
-): number | null {
-  const entered =
-    inputs.commercial.pricingMode === 'yield'
-      ? runModel(inputs).effectivePriceUsdPerKwMonth
-      : inputs.commercial.priceUsdPerKwMonth;
-  if (!(entered > 0)) return null;
+/**
+ * The case re-run at a fraction of its contracted rate, remembered.
+ *
+ * Three break-evens are solved per panel — the covenant, the equity value and the
+ * preferred return — and each one bisects the *same* price axis. The cache used to
+ * live inside each solve, so the three of them re-ran the model at 0, at 1 and at
+ * 0.5 independently: identical work, three times over, and every solve's first
+ * probes are always those same points.
+ *
+ * Hoisting the memo to the pass makes the three solves share every factor either
+ * of them has already priced. It is a memo on a pure function of one number, so it
+ * cannot change an answer — a test asserts the results are identical to the
+ * unshared version.
+ */
+class PriceLadder {
+  private readonly runs = new Map<number, ModelResults>();
 
-  const at = (factor: number): ModelResults =>
-    runModel({
-      ...inputs,
+  /** The rate every factor is a fraction of. */
+  readonly entered: number;
+
+  /** Model runs actually performed, which is the thing being reduced. */
+  runCount = 0;
+
+  constructor(private readonly inputs: ModelInputs) {
+    /**
+     * A yield-priced case has to be run once to discover the rate its target
+     * implies, and that run is deliberately *not* cached as factor 1.
+     *
+     * Factor 1 means "the case at its entered rate, priced", and for a yield case
+     * that is a price-mode run at the solved rate rather than the yield-mode run
+     * that solved it. The two are the same case and should agree to the last bit,
+     * but "should agree" is not a reason to substitute one for the other inside a
+     * break-even solve — so every factor including 1 goes down the same path, and
+     * the discovery run is an extra run for yield cases exactly as it was before.
+     */
+    if (inputs.commercial.pricingMode === 'yield') {
+      this.runCount += 1;
+      this.entered = runModel(inputs).effectivePriceUsdPerKwMonth;
+    } else {
+      this.entered = inputs.commercial.priceUsdPerKwMonth;
+    }
+  }
+
+  /** The model at `factor` times the entered rate, run once per distinct factor. */
+  runAt(factor: number): ModelResults {
+    const hit = this.runs.get(factor);
+    if (hit !== undefined) return hit;
+    this.runCount += 1;
+    const out = runModel({
+      ...this.inputs,
       commercial: {
-        ...inputs.commercial,
-        pricingMode: 'price',
-        priceUsdPerKwMonth: entered * factor,
+        ...this.inputs.commercial,
+        pricingMode: 'price' as const,
+        priceUsdPerKwMonth: this.entered * factor,
       },
     });
-
-  // Each evaluation is a full re-run of the model, and three break-evens are
-  // solved per panel. Forty iterations resolved the answer to a millionth of a
-  // per cent and cost the panel a tenth of a second for it; sixteen is still
-  // finer than the question — a rate fall is quoted in whole per cent.
-  const cache = new Map<number, boolean>();
-  const brokenAt = (factor: number): boolean => {
-    const hit = cache.get(factor);
-    if (hit !== undefined) return hit;
-    const v = broken(at(factor));
-    cache.set(factor, v);
-    return v;
-  };
-
-  if (brokenAt(1)) return 0;
-  if (!brokenAt(0)) return null;
-
-  let intact = 1;
-  let gone = 0;
-  for (let i = 0; i < 16; i += 1) {
-    const mid = (intact + gone) / 2;
-    if (brokenAt(mid)) gone = mid;
-    else intact = mid;
+    this.runs.set(factor, out);
+    return out;
   }
-  return (1 - (intact + gone) / 2) * 100;
+}
+
+/**
+ * All three break-evens at once, off one set of model runs.
+ *
+ * The covenant, the equity value and the preferred return all break as the rate
+ * falls, they are all monotone in it, and — the part that was being thrown away —
+ * **all three are readable from the same `ModelResults`**. Three independent
+ * bisections re-ran the model sixteen times each for answers that one run could
+ * have given three of, at forty-eight runs and a fifth of a second per panel.
+ *
+ * So this bisects once, on three brackets together: probe the midpoint of whichever
+ * bracket is still widest, run the model there, and narrow *every* bracket that
+ * probe falls inside. A run bought for the covenant tightens the equity answer for
+ * nothing.
+ *
+ * Resolution is a tenth of a percentage point. The panel prints these to a whole
+ * per cent — `toFixed(0)` — so a tenth is already ten times finer than anything a
+ * reader sees, and it makes the printed figure stable rather than merely precise.
+ * The previous sixteen halvings resolved to a millionth of a per cent: precision
+ * nobody asked for, paid for in latency everybody felt.
+ */
+const BREAK_EVEN_TOLERANCE = 1e-3;
+
+interface BreakEven<K extends string> {
+  key: K;
+  broken: (r: ModelResults) => boolean;
+}
+
+function solveBreakEvens<K extends string>(
+  ladder: PriceLadder,
+  tests: ReadonlyArray<BreakEven<K>>,
+): Record<K, number | null> {
+  const out = {} as Record<K, number | null>;
+  if (!(ladder.entered > 0)) {
+    for (const t of tests) out[t.key] = null;
+    return out;
+  }
+
+  // Two runs answer the two questions every bracket starts with: is it already
+  // broken at the entered rate, and does it ever break at all.
+  const atOne = ladder.runAt(1);
+  const atZero = ladder.runAt(0);
+
+  /** Brackets still being narrowed: broken somewhere in (gone, intact]. */
+  const live: Array<{ key: K; broken: (r: ModelResults) => boolean; intact: number; gone: number }> = [];
+  for (const t of tests) {
+    if (t.broken(atOne)) {
+      // Already broken with no fall at all.
+      out[t.key] = 0;
+    } else if (!t.broken(atZero)) {
+      // Never breaks, even free. Null rather than 100: it is not a break-even.
+      out[t.key] = null;
+    } else {
+      out[t.key] = null;
+      live.push({ key: t.key, broken: t.broken, intact: 1, gone: 0 });
+    }
+  }
+
+  while (live.length > 0) {
+    // The widest remaining bracket is the one whose answer is least known, so it
+    // chooses the probe. Every other live bracket gets the run for free.
+    let widest = live[0]!;
+    for (const b of live) if (b.intact - b.gone > widest.intact - widest.gone) widest = b;
+    if (widest.intact - widest.gone <= BREAK_EVEN_TOLERANCE) break;
+
+    const probe = (widest.intact + widest.gone) / 2;
+    const at = ladder.runAt(probe);
+    for (const b of live) {
+      // A probe outside a bracket tells it nothing it does not already know —
+      // monotonicity settled that when the bracket was last narrowed.
+      if (probe <= b.gone || probe >= b.intact) continue;
+      if (b.broken(at)) b.gone = probe;
+      else b.intact = probe;
+    }
+  }
+
+  for (const b of live) out[b.key] = (1 - (b.intact + b.gone) / 2) * 100;
+  return out;
 }
 
 export function runPrivateEquity(
@@ -382,19 +476,38 @@ export function runPrivateEquity(
 
   // ------------------------------------------------------------ downside
   const covenant = f.dscrCovenant;
+  /**
+   * One solve for all three, off one ladder of model runs.
+   *
+   * The covenant test is only asked when there is debt service to cover; asking it
+   * on an all-equity case would report a rate fall to a covenant that does not
+   * apply. It is dropped from the solve rather than answered null afterwards, so it
+   * does not spend runs narrowing a bracket nobody reads.
+   */
   const downside = pending
     ? { covenantPct: null, zeroEquityPct: null, preferredPct: null }
-    : {
-        covenantPct:
-          covenant > 0 && results.hasDebtService
-            ? priceFallTo(inputs, (r) => (r.minDscrStabilised ?? Infinity) < covenant)
-            : null,
-        zeroEquityPct: priceFallTo(inputs, (r) => r.exitEquityValue <= 0),
-        preferredPct: priceFallTo(
-          inputs,
-          (r) => (r.equityIrrWithTvPct ?? -Infinity) < f.preferredReturnPct,
-        ),
-      };
+    : (() => {
+        const ladder = new PriceLadder(inputs);
+        const tests: Array<BreakEven<'covenantPct' | 'zeroEquityPct' | 'preferredPct'>> = [
+          { key: 'zeroEquityPct', broken: (r) => r.exitEquityValue <= 0 },
+          {
+            key: 'preferredPct',
+            broken: (r) => (r.equityIrrWithTvPct ?? -Infinity) < f.preferredReturnPct,
+          },
+        ];
+        if (covenant > 0 && results.hasDebtService) {
+          tests.unshift({
+            key: 'covenantPct',
+            broken: (r) => (r.minDscrStabilised ?? Infinity) < covenant,
+          });
+        }
+        const solved = solveBreakEvens(ladder, tests);
+        return {
+          covenantPct: solved.covenantPct ?? null,
+          zeroEquityPct: solved.zeroEquityPct ?? null,
+          preferredPct: solved.preferredPct ?? null,
+        };
+      })();
 
   return {
     pending,

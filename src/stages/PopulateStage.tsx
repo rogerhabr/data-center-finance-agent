@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AI_PLATFORMS } from '../engine/platforms';
 import { REGIONS, TIER_LABELS } from '../engine/reference';
 import { populateProject, type ProjectBrief } from '../agents/populate';
@@ -24,6 +24,55 @@ interface Props {
  * convenience with a hidden cost; one that fills eighty fields and shows the basis
  * of each is an audit trail that happens to save an afternoon.
  */
+
+/**
+ * The populate agent's own progress bar.
+ *
+ * The strip at the top of every stage carries the five reviewing disciplines, and
+ * the populate agent is not one of them — it does not review a case, it writes one.
+ * But it has a measure that moves, and it is the measure that matters about it:
+ * **how much of the case rests on something better than an estimate.**
+ *
+ * Name a platform and it fills by one, because rack power stops being half a
+ * topology ceiling and becomes a figure off a vendor's specification. So the reader
+ * watches it move as they answer the brief, which is the point — the bar is the
+ * agent telling them which answers are worth giving.
+ *
+ * Not every answer moves it, and that is correct rather than a gap. Stating the
+ * availability target changes *which* redundancy is derived and moves the capex with
+ * it, but it does not replace an estimate with a source, so the bar holds. A bar
+ * that rose for every field filled in would be measuring typing.
+ *
+ * It uses the same travel and the same colours as the panel strip, because a bar
+ * that means "settled" should look the same wherever it appears.
+ */
+function GroundedBar({ tally }: { tally: Record<string, number> }) {
+  const grounded = (tally.published ?? 0) + (tally.derived ?? 0);
+  const total = grounded + (tally.estimated ?? 0);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const pct = total === 0 || !mounted ? 0 : Math.round((grounded / total) * 100);
+
+  return (
+    <div
+      className={`pulseBar is-populate is-${grounded === total ? 'settled' : 'working'}`}
+      title={`${grounded} of ${total} fields rest on a published source or a derivation; the rest are estimates.`}
+    >
+      <span className="pulseLabel">
+        Grounded in a source
+        <em>
+          {grounded}/{total}
+        </em>
+      </span>
+      <span className="pulseTrack">
+        <i style={{ width: `${pct}%` }} />
+      </span>
+    </div>
+  );
+}
 
 const BASIS_COPY: Record<string, { label: string; blurb: string }> = {
   published: { label: 'Published', blurb: 'Read from a public source' },
@@ -234,6 +283,8 @@ export function PopulateStage({ inputs, onPopulate, onDone }: Props) {
           <div className="populatePreview">
             <h3>What that gives you</h3>
             <p className="populateSummary">{preview.summary}</p>
+
+            <GroundedBar tally={preview.tally} />
 
             <div className="populateTally">
               {(['estimated', 'derived', 'published'] as const).map((basis) => (

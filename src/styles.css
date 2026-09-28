@@ -5144,3 +5144,48 @@ i {
   .populateGrid { grid-template-columns: 1fr; }
   .populateOptional { grid-template-columns: 1fr; }
 }
+
+/* ---------------------------------------------------- the strip while it works */
+/*
+ * A bar whose discipline is being recomputed. It keeps its last width — that is
+ * still the best answer available — but says it is not current, so a stale number
+ * is never presented as a settled one. The sweep is a single travelling highlight
+ * rather than a blink: it runs for as long as the pass runs, and a pass is a
+ * fifth of a second, so it resolves on its own.
+ */
+.pulseBar.is-busy .pulseTrack {
+  position: relative;
+  overflow: hidden;
+}
+.pulseBar.is-busy .pulseTrack::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.16) 50%,
+    transparent 100%
+  );
+  animation: pulseSweep 900ms linear infinite;
+}
+.pulseBar.is-busy .pulseLabel em { opacity: 0.45; }
+
+@keyframes pulseSweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* What the last pass cost, when it was slow enough to have been noticed. */
+.pulseCost { font-style: normal; color: #4a6478; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* The sweep is movement for its own sake to a reader who has asked for less of
+     it. The state is still carried, by the dimmed count and the title. */
+  .pulseBar.is-busy .pulseTrack::after { animation: none; opacity: 0; }
+}
+
+/* The populate agent's bar, on its own stage. Same vocabulary as the panel strip:
+   a bar that means "settled" should look the same wherever it appears. */
+.pulseBar.is-populate { margin: 0 0 12px; }
+.pulseBar.is-populate .pulseTrack i { background: var(--mint); }

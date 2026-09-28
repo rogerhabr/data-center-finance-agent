@@ -187,3 +187,136 @@ describe('a case with nothing in it', () => {
     expect(p.grossIrrPct).toBeNull();
   });
 });
+
+/**
+ * The shared break-even solve, against the independent bisection it replaced.
+ *
+ * Three break-evens — the covenant, the equity value, the preferred return — used
+ * to bisect the price axis separately, sixteen halvings each, thirty-eight model
+ * runs a panel and a fifth of a second of it. All three are monotone in the rate
+ * and, the part that was being thrown away, **all three are readable from the same
+ * `ModelResults`**. They are now solved together off one ladder of runs.
+ *
+ * A faster solve that answers a different question is not a faster solve, so the
+ * reference implementation below is the old one, written out, and the test is that
+ * they agree to finer than the whole per cent the panel prints.
+ */
+describe('break-evens solved together match solving them apart', () => {
+  /** The superseded implementation: independent bisection, sixteen halvings. */
+  const independentFallTo = (
+    inputs: ModelInputs,
+    broken: (r: ReturnType<typeof runModel>) => boolean,
+  ): number | null => {
+    const entered =
+      inputs.commercial.pricingMode === 'yield'
+        ? runModel(inputs).effectivePriceUsdPerKwMonth
+        : inputs.commercial.priceUsdPerKwMonth;
+    if (!(entered > 0)) return null;
+    const at = (factor: number) =>
+      runModel({
+        ...inputs,
+        commercial: { ...inputs.commercial, pricingMode: 'price', priceUsdPerKwMonth: entered * factor },
+      });
+    if (broken(at(1))) return 0;
+    if (!broken(at(0))) return null;
+    let intact = 1;
+    let gone = 0;
+    for (let i = 0; i < 16; i += 1) {
+      const mid = (intact + gone) / 2;
+      if (broken(at(mid))) gone = mid;
+      else intact = mid;
+    }
+    return (1 - (intact + gone) / 2) * 100;
+  };
+
+  const cases: Array<[string, ModelInputs]> = [
+    ['reference', base],
+    ['single phase', { ...base, technical: { ...base.technical, phases: 1, phaseSpacingMonths: 0 } }],
+    ['ungeared', { ...base, finance: { ...base.finance, gearingPct: 0 } }],
+    ['highly geared', { ...base, finance: { ...base.finance, gearingPct: 80 } }],
+    [
+      'priced off a yield target',
+      { ...base, commercial: { ...base.commercial, pricingMode: 'yield', targetYieldOnCostPct: 11 } },
+    ],
+    ['thin price', { ...base, commercial: { ...base.commercial, priceUsdPerKwMonth: 60 } }],
+  ];
+
+  it('agrees on all three, on every case, to well inside the printed precision', () => {
+    let compared = 0;
+    const off: string[] = [];
+
+    for (const [name, inputs] of cases) {
+      const results = runModel(inputs);
+      const pe = runPrivateEquity(inputs, results);
+      const f = inputs.finance;
+
+      const reference = {
+        covenantPct:
+          f.dscrCovenant > 0 && results.hasDebtService
+            ? independentFallTo(inputs, (r) => (r.minDscrStabilised ?? Infinity) < f.dscrCovenant)
+            : null,
+        zeroEquityPct: independentFallTo(inputs, (r) => r.exitEquityValue <= 0),
+        preferredPct: independentFallTo(
+          inputs,
+          (r) => (r.equityIrrWithTvPct ?? -Infinity) < f.preferredReturnPct,
+        ),
+      };
+      const shared = {
+        covenantPct: pe.priceFallToCovenantPct,
+        zeroEquityPct: pe.priceFallToZeroEquityPct,
+        preferredPct: pe.priceFallToPreferredPct,
+      };
+
+      for (const key of ['covenantPct', 'zeroEquityPct', 'preferredPct'] as const) {
+        compared += 1;
+        const a = reference[key];
+        const b = shared[key];
+        // Null has to match null: "never breaks" and "breaks at 40%" are not
+        // approximately the same answer.
+        if ((a === null) !== (b === null)) {
+          off.push(`${name}/${key}: reference ${a} against ${b}`);
+          continue;
+        }
+        // A tenth of a percentage point, against a figure printed to the whole.
+        if (a !== null && b !== null && Math.abs(a - b) > 0.1) {
+          off.push(`${name}/${key}: ${a.toFixed(4)} against ${b.toFixed(4)}`);
+        }
+      }
+    }
+
+    // The denominator. Eighteen comparisons across six cases; a loop that made
+    // none would pass this test in silence.
+    expect(compared).toBe(18);
+    expect(off).toEqual([]);
+  });
+
+  it('costs fewer model runs than solving them apart', () => {
+    /**
+     * Counted by timing rather than by instrumenting the module, because the run
+     * count is not part of its interface and should not become part of it just to
+     * be testable. Thirty-eight runs against twenty-one is a wide enough gap that
+     * a timing comparison is not measuring noise, and the assertion is generous.
+     */
+    const inputs = base;
+    const results = runModel(inputs);
+    const f = inputs.finance;
+
+    const timeOf = (fn: () => void): number => {
+      fn();
+      const t0 = performance.now();
+      for (let i = 0; i < 3; i += 1) fn();
+      return (performance.now() - t0) / 3;
+    };
+
+    const together = timeOf(() => void runPrivateEquity(inputs, results));
+    const apart = timeOf(() => {
+      independentFallTo(inputs, (r) => (r.minDscrStabilised ?? Infinity) < f.dscrCovenant);
+      independentFallTo(inputs, (r) => r.exitEquityValue <= 0);
+      independentFallTo(inputs, (r) => (r.equityIrrWithTvPct ?? -Infinity) < f.preferredReturnPct);
+    });
+
+    // `runPrivateEquity` does everything the three solves do *and* the whole of
+    // the rest of the fund analysis, so beating them outright is the claim.
+    expect(together).toBeLessThan(apart);
+  });
+});

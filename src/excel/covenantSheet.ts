@@ -228,15 +228,23 @@ export function buildCovenantSheet(
   sheet.blank();
   sheet.section('THE TWO WINDOWS, AS CASH ROWS — SO NPV OVER A FIXED RANGE IS EXACT');
 
+  /**
+   * Inside the loan life means inside the window, not "had a balance that year".
+   *
+   * The formula also required the year's opening balance to be positive, which
+   * the cached figure beside it did not. Those are different questions: a year
+   * can sit inside the loan life with nothing brought forward into it — year one
+   * under the market cover basis is exactly that, since the facility has not
+   * drawn yet. The extra condition zeroed that year's cash, and because this row
+   * is the NPV range the loan-life ratio is struck over, it moved LLCR for every
+   * year as well.
+   */
   const rowLoanLifeCash = sheet.series(
     'Cash inside the loan life',
     'USD',
     (y) =>
-      `IF(AND(${yearCol(y)}${rowOpening}>0,${yearCol(y)}$${HEADER_ROW}<=C${rowMaturity}),${yearCol(y)}${rowCfads},0)`,
-    (y) => {
-      const inside = at(y).debtBalance > 0 || y <= position.loanMaturityYear;
-      return inside && y <= position.loanMaturityYear ? at(y).cfads : 0;
-    },
+      `IF(${yearCol(y)}$${HEADER_ROW}<=C${rowMaturity},${yearCol(y)}${rowCfads},0)`,
+    (y) => (y <= position.loanMaturityYear ? at(y).cfads : 0),
   );
 
   const rowProjectLifeCash = sheet.series(

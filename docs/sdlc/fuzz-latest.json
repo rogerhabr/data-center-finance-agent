@@ -1,11 +1,20 @@
 {
-  "ran": 20000,
-  "skipped": 1033,
-  "scored": 18967,
-  "failing": 0,
-  "rate": 0,
-  "seconds": 29.923,
+  "ran": 5000,
+  "skipped": 253,
+  "scored": 4747,
+  "failing": 4,
+  "rate": 0.0008426374552348852,
+  "seconds": 7.119,
   "offset": 1,
-  "mutate": false,
-  "byInvariant": {}
+  "mutate": true,
+  "byInvariant": {
+    "A5": {
+      "cases": 4,
+      "example": {
+        "seed": "1000",
+        "id": "A5",
+        "detail": "effectivePue 0.5 is below 1"
+      }
+    }
+  }
 }

@@ -17,7 +17,8 @@
     "audit:provenance": "node scripts/audit-provenance.mjs",
     "fuzz": "node --import tsx scripts/fuzz.mjs",
     "parity": "npx tsx scripts/parity-worker.ts",
-    "fuzz:panel": "npx tsx scripts/panel-worker.ts"
+    "fuzz:panel": "npx tsx scripts/panel-worker.ts",
+    "parity:triage": "npx tsx scripts/parity-triage.ts"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.18.0",

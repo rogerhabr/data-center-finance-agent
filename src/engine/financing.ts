@@ -130,7 +130,7 @@ const finite = (v: number | null | undefined): v is number =>
  * zero in floating point, it is whether there is a loan to write a covenant
  * against.
  */
-const MATERIAL_DEBT_USD = 1;
+export const MATERIAL_DEBT_USD = 1;
 
 export function coverSeries(
   periods: readonly PeriodResult[],
@@ -302,7 +302,24 @@ function judge(
   applicable: boolean,
 ): CriterionStatus {
   if (!applicable || !finite(value) || threshold <= 0) return 'n/a';
-  const clears = sense === 'min' ? value >= threshold : value <= threshold;
+
+  /**
+   * A covenant is not breached by the last bit of a double.
+   *
+   * A weighted average life computed as a sum of products over a sum came to
+   * 10.000000000000004 against a ten-year ceiling, and a bare `<=` called that a
+   * breach. Four parts in a thousand million million is not a term a lender
+   * enforces, and the workbook — which reaches the same figure by a different
+   * order of operations — cleared it, so the two implementations disagreed about
+   * whether the case passed at all.
+   *
+   * The tolerance is relative to the threshold, because these are ratios, years
+   * and percentages with wildly different scales and an absolute epsilon would
+   * mean something different for each.
+   */
+  const epsilon = Math.abs(threshold) * 1e-9;
+  const clears =
+    sense === 'min' ? value >= threshold - epsilon : value <= threshold + epsilon;
   if (!clears) return 'fail';
   const headroom = sense === 'min' ? value / threshold - 1 : 1 - value / threshold;
   return headroom <= MARGIN ? 'marginal' : 'pass';

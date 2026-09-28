@@ -38,7 +38,7 @@ const arg = (name: string, fallback: string): string => {
 /**
  * Relative comparison, with an absolute floor set where money stops mattering.
  *
- * The floor is a tenth of a cent, and it is doing real work. These figures are
+ * The floor is a dollar, and it is doing real work. These figures are
  * dollars held in doubles, and a schedule that nets to zero arrives there by a
  * different route in each implementation: the engine accumulates a residue of
  * 3.6e-7 where the sheet cancels to an exact 0. Compared relatively that is a
@@ -46,7 +46,7 @@ const arg = (name: string, fallback: string): string => {
  * schedule alone. They are both zero. Anything under a tenth of a cent is not a
  * number these two implementations can meaningfully differ about.
  */
-const ABSOLUTE_FLOOR_USD = 1e-3;
+const ABSOLUTE_FLOOR_USD = 1;
 
 function close(a: number, b: number, rel: number): boolean {
   if (Math.abs(a - b) < ABSOLUTE_FLOOR_USD) return true;

@@ -1,4 +1,5 @@
 import { deriveArchitecture } from './architecture';
+import { MATERIAL_DEBT_USD } from './financing';
 import { withDerivedInputs } from './defaults';
 import {
   clamp,
@@ -394,6 +395,25 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       principal = Math.min(debtBalance, scheduledPrincipal);
       debtService = interest + principal;
       debtBalance -= principal;
+
+      /**
+       * A balance below a dollar is what is left of the subtraction, not a loan.
+       *
+       * `principal` is `min(balance, scheduled)`, so the final repayment should
+       * clear the facility exactly — and in decimal it does. In binary floating
+       * point it leaves a residue, 1.49e-8 on the case that exposed this, and
+       * that residue is a positive number for every year afterwards. Everything
+       * downstream testing `debtBalance > 0` then believes the facility is still
+       * outstanding: `scheduledMaturity` reported a loan repaid in year 2 as
+       * running to year 29, which moved the covenant window, the loan-life cash
+       * test and every ratio drawn from it.
+       *
+       * Snapped here rather than guarded at each reader, because there is no
+       * number of guards that makes a wrong balance right, and the recalculated
+       * workbook — which cancels to an exact zero — was the thing that showed
+       * the engine carrying one.
+       */
+      if (debtBalance < MATERIAL_DEBT_USD) debtBalance = 0;
       repaymentYearsLeft -= 1;
 
       // A mini-perm is drawn short and refinanced until the amortisation profile
@@ -807,11 +827,28 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         .map((p) => p.cfads / p.interest);
       return covers.length ? Math.min(...covers) : null;
     })(),
+    /**
+     * Peak gross debt over **stabilised** EBITDA, which is what the criterion
+     * this feeds is documented to be.
+     *
+     * It used to be the maximum of each year's own debt-to-EBITDA, which is a
+     * different and more punitive measure: it picks whichever operating year
+     * combined the most debt with the least earnings, so a facility still
+     * leasing up reports leverage it never actually carries at run rate. The
+     * covenant `maxDebtToEbitda` describes itself as a ceiling on peak gross
+     * debt over stabilised contracted EBITDA, and the workbook computed exactly
+     * that, so the engine was the side disagreeing with both.
+     *
+     * Found by recalculating the workbook: 0.79x against the sheet's 0.59x on
+     * the same case.
+     */
     peakDebtToEbitda: (() => {
-      const levered = periods
-        .filter((p) => p.debtBalance > 0 && p.ebitda > 0 && p.year >= codYear)
-        .map((p) => p.debtBalance / p.ebitda);
-      return levered.length ? Math.max(...levered) : null;
+      const peak = Math.max(
+        0,
+        ...periods.filter((p) => p.year >= codYear).map((p) => p.debtBalance),
+      );
+      const stabilisedEbitda = periods[Math.max(0, stabilised - 1)]?.ebitda ?? 0;
+      return peak > 0 && stabilisedEbitda > 0 ? peak / stabilisedEbitda : null;
     })(),
     effectivePriceUsdPerKwMonth: effectivePrice,
     // Revenue yield: contracted annual rent over total funded cost. Distinct

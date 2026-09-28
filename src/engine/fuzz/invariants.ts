@@ -224,12 +224,23 @@ function b2DebtService(results: ModelResults): Violation[] {
   return [];
 }
 
-/** B3 — the debt balance rolls forward. A balance that does not roll is invented. */
+/**
+ * B3 — the debt balance rolls forward. A balance that does not roll is invented.
+ *
+ * With one exception, which is deliberate and has to be stated here or this
+ * invariant contradicts the engine: a rolled-forward balance below a dollar is
+ * snapped to zero, because the final repayment clears the facility in decimal
+ * and leaves a residue in binary. Without that snap the residue is a positive
+ * balance forever and everything reading `debtBalance > 0` believes the loan is
+ * still outstanding. So the identity holds exactly, or the balance is zero and
+ * the figure it replaced was immaterial. Anything else is a balance from nowhere.
+ */
 function b3DebtRollForward(results: ModelResults): Violation[] {
   let previous = 0;
   for (const p of results.periods) {
     const expected = previous + p.debtDrawn - p.principal;
-    if (!close(p.debtBalance, expected, 1e-6)) {
+    const snapped = p.debtBalance === 0 && expected < 1 && expected > -1;
+    if (!snapped && !close(p.debtBalance, expected, 1e-6)) {
       return [{ id: 'B3', detail: `year ${p.year} balance ${p.debtBalance} against ${previous} + ${p.debtDrawn} - ${p.principal} = ${expected}` }];
     }
     previous = p.debtBalance;

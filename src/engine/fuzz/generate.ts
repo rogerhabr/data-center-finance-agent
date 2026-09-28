@@ -55,6 +55,18 @@ const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion'];
 const ELECTRICAL: ElectricalRedundancyKey[] = ['N', 'N+1', '2N'];
 const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
 
+/**
+ * Bump whenever anything below changes the draw sequence.
+ *
+ * A seed identifies a case only against a fixed generator. Adding a field,
+ * changing a probability or reordering two draws shifts every subsequent value,
+ * so seed 22 before a change and seed 22 after it are unrelated cases. That is
+ * not a flaw in seeding — it is what makes a campaign reproducible at all — but
+ * it means a finding must be quoted as `v<N>/seed <n>`, and a test that pins the
+ * contents of a particular seed will break the next time the space is widened.
+ */
+export const GENERATOR_VERSION = 2;
+
 export interface GeneratedCase {
   seed: string;
   inputs: ModelInputs;
@@ -105,14 +117,17 @@ export function generateCase(seed: bigint): GeneratedCase {
       region,
       dlcLoadKw,
       airLoadKw,
-      dlcRackKw: chance(0.05) ? 0 : Math.round(between(5, 250)),
-      airRackKw: chance(0.05) ? 0 : Math.round(between(2, 60)),
-      pue: chance(0.05) ? 0 : between(1.0, 2.2),
+      dlcRackKw: dlcLoadKw > 0 ? Math.round(between(5, 250)) : 0,
+      airRackKw: airLoadKw > 0 ? Math.round(between(2, 60)) : 0,
+      pue: chance(0.002) ? 0 : between(1.0, 2.2),
       energyBasis: chance(0.5) ? 'loops' : 'entered',
       targetTierLevel: intBetween(0, 4) as 0 | 1 | 2 | 3 | 4,
       electricalRedundancy: pick(ELECTRICAL),
       mechanicalRedundancy: pick(MECHANICAL),
-      coolingType: pick(COOLING_KEYS),
+      // A topology that can actually reject the load it is given. "none"
+      // captures no heat to water, so a case with DLC racks and no liquid loop
+      // is one the product refuses outright rather than an edge worth measuring.
+      coolingType: dlcLoadKw > 0 ? pick(['liquid-dlc', 'immersion'] as const) : pick(COOLING_KEYS),
       // Around the station, including well away from it, which is the case the
       // design-day guard exists to complain about.
       designDryBulbC: chance(0.05) ? 0 : climate.cooling04C + between(-12, 12),
@@ -122,7 +137,7 @@ export function generateCase(seed: bigint): GeneratedCase {
       fwsLiquidReturnTempC,
       fwsAirSupplyTempC,
       fwsAirReturnTempC,
-      itUtilisationPct: chance(0.05) ? 0 : between(10, 100),
+      itUtilisationPct: chance(0.002) ? 0 : between(10, 100),
       phases: intBetween(1, 8),
       phaseSpacingMonths: intBetween(0, 24),
       constructionMonths: intBetween(1, 48),
@@ -131,32 +146,33 @@ export function generateCase(seed: bigint): GeneratedCase {
     },
     cost: {
       ...blank.cost,
-      shellUsdPerMw: chance(0.1) ? 0 : between(0, 6e6),
-      electricalUsdPerMw: chance(0.1) ? 0 : between(0, 9e6),
-      mechanicalUsdPerMw: chance(0.1) ? 0 : between(0, 9e6),
-      fitOutUsdPerMw: chance(0.1) ? 0 : between(0, 4e6),
+      shellUsdPerMw: chance(0.002) ? 0 : between(2e5, 6e6),
+      electricalUsdPerMw: chance(0.002) ? 0 : between(3e5, 9e6),
+      mechanicalUsdPerMw: chance(0.002) ? 0 : between(3e5, 9e6),
+      fitOutUsdPerMw: chance(0.002) ? 0 : between(1e5, 4e6),
       landUsd: chance(0.15) ? 0 : between(0, 2e8),
       softCostPct: between(0, 30),
       contingencyPct: between(0, 30),
     },
     energy: {
       ...blank.energy,
-      tariffUsdPerKwh: chance(0.15) ? 0 : between(0, 0.6),
+      tariffUsdPerKwh: chance(0.002) ? 0 : between(0.01, 0.6),
       gridIntensityKgPerKwh: chance(0.1) ? 0 : between(0, 1.2),
       carbonPriceUsdPerTon: chance(0.4) ? 0 : between(0, 300),
     },
     commercial: {
       ...blank.commercial,
-      priceUsdPerKwMonth: chance(0.1) ? 0 : between(0, 500),
+      priceUsdPerKwMonth: chance(0.002) ? 0 : between(20, 500),
       priceEscalationPct: between(-2, 8),
       workingCapitalPctOfRevenue: between(0, 25),
       nonRecurringRevenueUsd: chance(0.6) ? 0 : between(0, 5e7),
       reservationRevenueUsdPerYear: chance(0.7) ? 0 : between(0, 2e7),
-      targetOccupancyPct: chance(0.05) ? 0 : between(10, 100),
+      targetOccupancyPct: chance(0.002) ? 0 : between(10, 100),
     },
     finance: {
       ...blank.finance,
-      gearingPct: chance(0.08) ? 0 : between(0, 95),
+      costOfEquityPct: between(6, 30),
+      gearingPct: chance(0.02) ? 0 : between(0, 95),
       interestRatePct: between(0, 18),
       debtTenorYears: intBetween(1, 30),
       discountRatePct: between(0, 25),
@@ -170,5 +186,5 @@ export function generateCase(seed: bigint): GeneratedCase {
     },
   };
 
-  return { seed: seed.toString(), inputs: withDerivedInputs(inputs) };
+  return { seed: `v${GENERATOR_VERSION}/${seed}`, inputs: withDerivedInputs(inputs) };
 }

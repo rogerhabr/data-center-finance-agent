@@ -95,12 +95,23 @@ function a3bDirectTotal(results: ModelResults): Violation[] {
     : [{ id: 'A3b', detail: `directTotal ${c.directTotal} against shell+elec+mech+fitout ${parts}` }];
 }
 
-/** A4 — the funding identity. Every dollar spent came from equity or from debt. */
+/**
+ * A4 — the funding identity. Every dollar *spent* came from equity or from debt.
+ *
+ * Against the capex actually incurred inside the horizon, not `capex.total`. The
+ * first version of this invariant compared to the total and reported 259 failures
+ * per 2,000 cases, all of them the invariant's fault rather than the engine's: a
+ * case whose build programme runs past its horizon — seven phases inside five
+ * years — never incurs the whole cost, so the funding correctly covers only what
+ * was spent. An invariant that fires on correct behaviour is worse than no
+ * invariant, because it buries the real findings in noise.
+ */
 function a4Funding(results: ModelResults): Violation[] {
   const funded = results.equityFunded + results.debtFunded;
-  return close(funded, results.capex.total, 1e-6)
+  const spent = results.periods.reduce((a, p) => a + p.capex, 0);
+  return close(funded, spent, 1e-6)
     ? []
-    : [{ id: 'A4', detail: `equity ${results.equityFunded} + debt ${results.debtFunded} = ${funded} against capex ${results.capex.total}` }];
+    : [{ id: 'A4', detail: `equity ${results.equityFunded} + debt ${results.debtFunded} = ${funded} against capex incurred ${spent}` }];
 }
 
 function a5Pue(results: ModelResults): Violation[] {
@@ -135,24 +146,42 @@ function a6FreeCooling(results: ModelResults): Violation[] {
 }
 
 /**
- * A7 — the blend sits between its endpoints.
+ * A7 — the blend is the harmonic mean it claims to be.
  *
- * Free cooling can only help, and it cannot help more than running on fans alone.
- * An inverted harmonic blend passes every structural check and quietly improves
- * the energy line, which is exactly the kind of defect that reaches a lender.
+ * This began as a bounds check: effective COP between the mechanical COP and the
+ * free-cooling COP. That was too weak to be worth having. Swapping the two weights
+ * in the harmonic blend — the single likeliest defect in this line — leaves the
+ * result inside those bounds for every free fraction, because at 0 it returns the
+ * free COP and at 1 the mechanical one, both of which are legal values. A
+ * mutation doing exactly that passed 3,000 cases without a murmur.
+ *
+ * So the invariant asserts the relation rather than its range. Energy is hours
+ * divided by COP, so the blend must be harmonic and weighted the right way round,
+ * and that is a computation this check can do for itself from the reported
+ * fraction. The bounds are kept as well, because they still catch a COP that has
+ * left the physical range entirely.
  */
 function a7CopBlend(results: ModelResults): Violation[] {
   const bad: Violation[] = [];
   const th = results.architecture.thermal;
-  for (const [name, mech, eff] of [
-    ['liquid', th.liquidChillerCop, th.liquidEffectiveCop],
-    ['air', th.airChillerCop, th.airEffectiveCop],
+  for (const [name, mech, eff, free] of [
+    ['liquid', th.liquidChillerCop, th.liquidEffectiveCop, th.liquidFreeCoolingFraction],
+    ['air', th.airChillerCop, th.airEffectiveCop, th.airFreeCoolingFraction],
   ] as const) {
-    if (eff < mech - 1e-9) {
+    if (eff < mech - 1e-6) {
       bad.push({ id: 'A7', detail: `${name} effective COP ${eff} below mechanical ${mech}` });
     }
-    if (eff > FREE_COOLING_COP + 1e-9) {
+    if (eff > FREE_COOLING_COP + 1e-6) {
       bad.push({ id: 'A7', detail: `${name} effective COP ${eff} above free-cooling ${FREE_COOLING_COP}` });
+    }
+    if (mech > 0 && free >= 0 && free <= 1) {
+      const expected = 1 / ((1 - free) / mech + free / FREE_COOLING_COP);
+      if (!close(eff, expected, 1e-9)) {
+        bad.push({
+          id: 'A7',
+          detail: `${name} effective COP ${eff} against harmonic blend of ${mech} and ${FREE_COOLING_COP} at free ${free} = ${expected}`,
+        });
+      }
     }
   }
   return bad;

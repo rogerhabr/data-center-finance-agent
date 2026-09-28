@@ -2,6 +2,7 @@ import { generateCase } from '../src/engine/fuzz/generate';
 import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants';
 import { runModel } from '../src/engine/model';
 import { runChecks } from '../src/engine/checks';
+import { adviseInputs } from '../src/engine/advice';
 
 /**
  * One contiguous block of seeds, as its own process.
@@ -26,10 +27,28 @@ const mutate = process.argv.includes('--mutate');
 
 const found: Array<Violation & { seed: string }> = [];
 let ran = 0;
+let skipped = 0;
 
 for (let s = from; s < to; s += 1) {
   try {
     const c = generateCase(BigInt(s));
+
+    /**
+     * Cases the product itself refuses are not part of the denominator.
+     *
+     * `adviseInputs` raises `stop` for inputs the app will not let a user
+     * advance past -- a PUE of zero, a rack density of zero, a horizon of
+     * nothing. The engine's output for those is the honest consequence of an
+     * impossible input, and counting it as an error would measure the
+     * generator's willingness to produce nonsense rather than the engine's
+     * accuracy. The count is reported so the exclusion stays visible.
+     */
+    if (adviseInputs(c.inputs).some((a) => a.level === 'stop')) {
+      skipped += 1;
+      ran += 1;
+      continue;
+    }
+
     const results = runModel(c.inputs);
     // Advisory, and not asserted on — but an exception in it is a defect like
     // any other, which is why it runs inside the try.
@@ -52,4 +71,4 @@ for (let s = from; s < to; s += 1) {
   ran += 1;
 }
 
-process.stdout.write(JSON.stringify({ ran, found }));
+process.stdout.write(JSON.stringify({ ran, skipped, found }));

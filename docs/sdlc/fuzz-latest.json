@@ -1,33 +1,19 @@
 {
-  "ran": 2000,
-  "failing": 362,
-  "rate": 0.181,
-  "seconds": 5.153,
+  "ran": 3000,
+  "skipped": 59,
+  "scored": 2941,
+  "failing": 2941,
+  "rate": 1,
+  "seconds": 6.219,
   "offset": 1,
   "mutate": false,
   "byInvariant": {
-    "A5": {
-      "cases": 53,
+    "A6": {
+      "cases": 2941,
       "example": {
-        "seed": "6",
-        "id": "A5",
-        "detail": "effectivePue 0 is below 1"
-      }
-    },
-    "A4": {
-      "cases": 259,
-      "example": {
-        "seed": "8",
-        "id": "A4",
-        "detail": "equity 69161373.07916114 + debt 40270576.426542096 = 109431949.50570324 against capex 218359239.50241297"
-      }
-    },
-    "B7": {
-      "cases": 58,
-      "example": {
-        "seed": "22",
-        "id": "B7",
-        "detail": "year 6 revenue: months sum to 1112492982.4473076, period says 1129539547.6251235"
+        "seed": "1",
+        "id": "A6",
+        "detail": "liquid bands sum to 8710, not 8760"
       }
     }
   }

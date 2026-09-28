@@ -552,7 +552,24 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       const drawn = gearing * capexMonth;
       // Connection and setup fees are earned on handover, so they land on the
       // month the last phase reaches commercial operation, not spread.
-      const nonRecurring = m === finalCodMonth ? nonRecurringRevenue : 0;
+      //
+      // Clamped into codYear, and that clamp is load-bearing. The annual series
+      // books this in `codYear = ceil(finalCodMonth / 12)`, while month index
+      // `finalCodMonth` belongs to year `floor(finalCodMonth / 12) + 1`. Those
+      // agree everywhere except when final COD lands exactly on a twelve-month
+      // boundary — end of one year and start of the next being the same instant.
+      // There they differ by a year, and because this branch only fires while
+      // `year === codYear`, the month index was never reached and the revenue
+      // disappeared from the monthly series altogether. Not misplaced: gone.
+      //
+      // That mattered more than a presentation slip, because the returns are
+      // struck on the monthly series while the cash flow statement is annual. A
+      // case with connection fees showed them in the P&L and left them out of the
+      // equity IRR. Found by the fuzz harness at seed 22, where a 36-month build
+      // in 7 phases 6 months apart puts final COD at month 72 and lost $17.0M of
+      // $25.8bn — small in the total and entirely absent from the return.
+      const codMonthIndex = Math.min(finalCodMonth, codYear * MONTHS - 1);
+      const nonRecurring = m === codMonthIndex ? nonRecurringRevenue : 0;
       // Cash tax settles after the period it is assessed on. Year end is the
       // earliest defensible month and never front-runs the liability.
       const taxMonth = i === MONTHS - 1 ? tax : 0;

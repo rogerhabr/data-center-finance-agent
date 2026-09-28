@@ -62,13 +62,15 @@ async function block(from, to, mutate) {
   );
 
   const ran = results.reduce((a, r) => a + r.ran, 0);
+  const skipped = results.reduce((a, r) => a + (r.skipped ?? 0), 0);
+  const scored = ran - skipped;
   const found = results.flatMap((r) => r.found);
   const seconds = (Date.now() - started) / 1000;
 
   // A case can break several invariants at once; the rate is over failing cases,
   // not over violations, or one bad case would look like several.
   const failingSeeds = new Set(found.map((f) => f.seed));
-  const rate = failingSeeds.size / ran;
+  const rate = scored > 0 ? failingSeeds.size / scored : 0;
 
   const byId = new Map();
   for (const f of found) {
@@ -77,6 +79,8 @@ async function block(from, to, mutate) {
   }
 
   console.log(`ran        ${ran.toLocaleString()} cases in ${seconds.toFixed(1)}s  (${Math.round(ran / seconds).toLocaleString()}/s)`);
+  console.log(`skipped    ${skipped.toLocaleString()} the product refuses (stop-level advice)`);
+  console.log(`scored     ${scored.toLocaleString()} cases`);
   console.log(`failing    ${failingSeeds.size.toLocaleString()} cases`);
   console.log(`rate       ${rate.toExponential(3)}   target < 1e-6`);
   console.log(`accuracy   ${((1 - rate) * 100).toFixed(6)}%\n`);
@@ -96,7 +100,7 @@ async function block(from, to, mutate) {
     'docs/sdlc/fuzz-latest.json',
     JSON.stringify(
       {
-        ran, failing: failingSeeds.size, rate, seconds,
+        ran, skipped, scored, failing: failingSeeds.size, rate, seconds,
         offset: OFFSET, mutate,
         byInvariant: Object.fromEntries([...byId].map(([id, l]) => [id, { cases: new Set(l.map((f) => f.seed)).size, example: l[0] }])),
       },

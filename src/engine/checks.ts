@@ -1,3 +1,4 @@
+import { MIN_FUNDING_DENOMINATOR } from './model';
 import { CDU_APPROACH_C } from './thermal';
 import {
   AIR_DESIGN,
@@ -297,6 +298,39 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     status: perMw < lo || perMw > hi ? 'warn' : 'pass',
     value: `${money(perMw)}/MW`,
     detail: `Benchmark ${money(lo)}–${money(hi)}/MW turnkey. Regional index ${c.regionalCostIndex.toFixed(2)} applied to ${money(results.capex.directTotal)} direct cost.`,
+  });
+
+  /**
+   * Does the financing close at all?
+   *
+   * Funded cost is the fixed point of `total = base + idc(total) + fee(total)`,
+   * and the loop gain is what one dollar of funded cost adds back to itself
+   * through that circle. Below one the series converges and the funded cost is
+   * `base / (1 - gain)`. At one there is no finite answer: every dollar borrowed
+   * generates a dollar of interest and fees before the first revenue, so the
+   * structure cannot be funded on these terms at all. The engine floors the
+   * denominator to keep the arithmetic finite, which produces an enormous
+   * number rather than an error — so something has to say what happened, or a
+   * reader sees a capex per MW in the billions and assumes a unit slip.
+   *
+   * Warned above 0.5 as well, because a gain of 0.9 means capitalised financing
+   * is nine times the cash cost of the building. That is arithmetically fine and
+   * commercially meaningless.
+   */
+  const loopGain = results.capex.financingLoopGain;
+  const gainStatus: CheckStatus =
+    loopGain >= 1 - MIN_FUNDING_DENOMINATOR ? 'fail' : loopGain > 0.5 ? 'warn' : 'pass';
+  checks.push({
+    id: 'capex-financing-closes',
+    label: 'Construction financing converges',
+    status: gainStatus,
+    value: `gain ${loopGain.toFixed(3)}`,
+    detail:
+      gainStatus === 'fail'
+        ? `Interest and fees on ${f.gearingPct.toFixed(0)}% gearing at ${f.interestRatePct.toFixed(2)}% over ${results.capex.avgOutstandingYears.toFixed(1)} years of drawdown add back at least a dollar per dollar funded. There is no finite funded cost on these terms — shorten the programme, cut gearing, or fund the interest with equity. The figures shown are floored, not solved.`
+        : gainStatus === 'warn'
+          ? `Capitalised financing is ${(loopGain / Math.max(1 - loopGain, 1e-9)).toFixed(1)}x the cash cost of the works, over ${results.capex.avgOutstandingYears.toFixed(1)} years of drawdown. Arithmetically sound, commercially extreme.`
+          : `Financing adds ${(loopGain * 100).toFixed(1)}% per dollar funded over ${results.capex.avgOutstandingYears.toFixed(1)} years of drawdown; the solve converges.`,
   });
 
   // A covenant is written against the stabilised asset, not against the ramp.

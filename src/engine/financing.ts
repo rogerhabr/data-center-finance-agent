@@ -295,6 +295,23 @@ export function runFinancing(inputs: ModelInputs, results: ModelResults): Financ
 /** How far past a threshold counts as marginal rather than clear. */
 const MARGIN = 0.05;
 
+/**
+ * Relative tolerance on a covenant test, shared with the workbook.
+ *
+ * Exported because the sheet writes the same comparison as a formula. It carried
+ * no tolerance at all, so a ratio sitting on its threshold cleared in the app and
+ * read BREACH in the workbook, and the breach count differed by one on cases
+ * where nothing was actually breached. A tolerance applied on one side of a
+ * parity check is not a tolerance, it is a divergence.
+ *
+ * Basis: `derived`. It is a floating-point tolerance, not a commercial one — a
+ * lender enforces a covenant to two or three decimal places, not to nine. It is
+ * sized to swallow the last bits of a double reached by two different orders of
+ * operations, and it is relative because these are ratios, years and percentages
+ * on wildly different scales.
+ */
+export const COVENANT_EPSILON_RELATIVE = 1e-9;
+
 function judge(
   value: number | null,
   threshold: number,
@@ -317,7 +334,7 @@ function judge(
    * and percentages with wildly different scales and an absolute epsilon would
    * mean something different for each.
    */
-  const epsilon = Math.abs(threshold) * 1e-9;
+  const epsilon = Math.abs(threshold) * COVENANT_EPSILON_RELATIVE;
   const clears =
     sense === 'min' ? value >= threshold - epsilon : value <= threshold + epsilon;
   if (!clears) return 'fail';

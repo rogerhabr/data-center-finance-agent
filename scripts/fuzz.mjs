@@ -7,15 +7,30 @@
  * contiguous block of seeds.
  *
  *   npm run fuzz                    100k cases, the default sweep
- *   npm run fuzz -- --n 1000000     the full campaign
+ *   npm run fuzz -- --n 3200000     enough to demonstrate the target
  *   npm run fuzz -- --seed 12345    re-run one case and print its violations
  *   npm run fuzz -- --mutate        prove the harness can fail (see below)
+ *
+ * The default sweep does **not** demonstrate one in a million and no longer says
+ * it does. Zero failures in n scored cases bounds the rate below 3/n at 95%, so
+ * 100k bounds it at about 3e-5 — thirty times the target. The run prints the
+ * bound it supports and how many cases the target would need; the gate for
+ * merging is that no case failed, which is a different and weaker statement.
  *
  * Seeds are contiguous integers rather than random draws, so a campaign is
  * reproducible in full and an interrupted one can be resumed at an offset.
  * SplitMix64 decorrelates adjacent seeds, which is why numbering them 1..N does
  * not produce correlated cases.
  */
+/**
+ * The failure rate the plan targets: fewer than one scored case per million.
+ *
+ * Basis: `derived` — it is a stated engineering goal in docs/sdlc/01-plan.md, not
+ * a measured quantity. The bound a run supports is measured; this is what it is
+ * measured against.
+ */
+const TARGET_RATE = 1e-6;
+
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cpus } from 'node:os';
@@ -82,8 +97,34 @@ async function block(from, to, mutate) {
   console.log(`skipped    ${skipped.toLocaleString()} the product refuses (stop-level advice)`);
   console.log(`scored     ${scored.toLocaleString()} cases`);
   console.log(`failing    ${failingSeeds.size.toLocaleString()} cases`);
-  console.log(`rate       ${rate.toExponential(3)}   target < 1e-6`);
-  console.log(`accuracy   ${((1 - rate) * 100).toFixed(6)}%\n`);
+  /**
+   * The bound the run actually supports, not the point estimate.
+   *
+   * `rate < 1e-6` was the pass test, and with no failures the rate is exactly
+   * zero, so ten clean cases satisfied it as well as ten million. Zero events in
+   * n trials bounds the rate below 3/n at 95% — the rule of three — and that is
+   * the number a reviewer is entitled to. With failures observed the bound is a
+   * one-sided normal approximation, which is looser than exact but never
+   * flattering.
+   *
+   * A hundred thousand scored cases bound the rate at about 3e-5. Claiming 1e-6
+   * from them is claiming thirty times what was measured.
+   */
+  const bound95 =
+    scored === 0
+      ? Number.POSITIVE_INFINITY
+      : failingSeeds.size === 0
+        ? 3 / scored
+        : rate + 1.645 * Math.sqrt((rate * (1 - rate)) / scored);
+  const neededScored = Math.ceil(3 / TARGET_RATE);
+
+  console.log(`rate       ${rate.toExponential(3)}   target < ${TARGET_RATE.toExponential(0)}`);
+  console.log(
+    `bound      < ${bound95.toExponential(3)} at 95% ` +
+      `(${failingSeeds.size === 0 ? 'rule of three' : 'normal approximation'} on ${scored.toLocaleString()} scored)`,
+  );
+  console.log(`supports   1 in ${bound95 > 0 && Number.isFinite(bound95) ? Math.floor(1 / bound95).toLocaleString() : '0'}`);
+  console.log(`accuracy   ${((1 - rate) * 100).toFixed(6)}% observed, >= ${((1 - Math.min(1, bound95)) * 100).toFixed(6)}% at 95%\n`);
 
   if (byId.size) {
     console.log('by invariant:\n');
@@ -108,8 +149,23 @@ async function block(from, to, mutate) {
     ),
   );
 
-  const pass = !mutate && rate < 1e-6;
-  console.log(mutate
-    ? (found.length ? 'MUTATE: the checker saw the corruption. The harness can fail.' : 'MUTATE: NOTHING SEEN — the harness is blind and its zeros mean nothing.')
-    : (pass ? 'PASS — below 1e-6' : `not yet — ${failingSeeds.size} failing cases to account for`));
+  // Clean means no failing case was found, which is the gate for merging. It is
+  // not the same as having demonstrated the target, and the message says which
+  // of the two this run did.
+  const clean = !mutate && failingSeeds.size === 0 && scored > 0;
+  const pass = clean || (!mutate && rate < TARGET_RATE);
+  const verdict = mutate
+    ? (found.length
+        ? 'MUTATE: the checker saw the corruption. The harness can fail.'
+        : 'MUTATE: NOTHING SEEN — the harness is blind and its zeros mean nothing.')
+    : scored === 0
+      ? 'NOTHING SCORED — every case was refused, so this run measured nothing at all.'
+      : bound95 < TARGET_RATE
+        ? `PASS — below ${TARGET_RATE.toExponential(0)} at 95% on ${scored.toLocaleString()} scored cases.`
+        : clean
+          ? `CLEAN, BOUND ${bound95.toExponential(2)} — no failing case in ${scored.toLocaleString()} scored, ` +
+            `which bounds the rate at 1 in ${Math.floor(1 / bound95).toLocaleString()}, not 1 in ${Math.floor(1 / TARGET_RATE).toLocaleString()}. ` +
+            `Demonstrating the target needs about ${neededScored.toLocaleString()} scored cases: npm run fuzz -- --n ${Math.ceil(neededScored / Math.max(0.5, scored / Math.max(1, ran))).toLocaleString('en-US', { useGrouping: false })}`
+          : `not yet — ${failingSeeds.size} failing cases to account for`;
+  console.log(verdict);
   process.exit(mutate ? (found.length ? 0 : 1) : (pass ? 0 : 1));

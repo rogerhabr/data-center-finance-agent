@@ -65,7 +65,7 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * it means a finding must be quoted as `v<N>/seed <n>`, and a test that pins the
  * contents of a particular seed will break the next time the space is widened.
  */
-export const GENERATOR_VERSION = 3;
+export const GENERATOR_VERSION = 4;
 
 export interface GeneratedCase {
   seed: string;
@@ -158,6 +158,12 @@ export function generateCase(seed: bigint): GeneratedCase {
       // indirects check actually tests. Capped at 30 it passed every case.
       softCostPct: chance(0.05) ? between(40, 130) : between(0, 35),
       contingencyPct: chance(0.05) ? between(40, 130) : between(0, 35),
+      // An open-book build-up that already carries financing cost. Left out of
+      // the draw until v4, which meant the workbook charged interest during
+      // construction on cases where the engine suppressed it and no parity run
+      // ever compared the two. A UI switch nothing generates is a switch
+      // nothing tests.
+      capexIncludesFinancingCosts: chance(0.12),
     },
     energy: {
       ...blank.energy,

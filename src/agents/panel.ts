@@ -50,6 +50,9 @@ const OWNER: Record<string, Discipline> = {
 
   'indirects-plausible': 'financial',
   'capex-benchmark': 'financial',
+  // Whether the funded cost has a finite solution at all. The programme drives
+  // the drawdown period, but gearing and the rate are the analyst's terms.
+  'capex-financing-closes': 'financial',
   'dscr-covenant': 'financial',
   gearing: 'financial',
   'price-vs-levelised-cost': 'financial',

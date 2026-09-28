@@ -2,7 +2,11 @@ import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { withDerivedInputs } from '../engine/defaults';
 import { monthsOnlineInYear } from '../engine/finance';
-import { S_CURVE_STEEPNESS, spendShape } from '../engine/model';
+import {
+  MIN_FUNDING_DENOMINATOR,
+  S_CURVE_STEEPNESS,
+  spendShape,
+} from '../engine/model';
 import {
   AIR_DESIGN,
   COOLING,
@@ -639,7 +643,12 @@ export function buildWorkbook(
   capexSheet.blank();
   capexSheet.section('FINANCING COST DURING CONSTRUCTION');
   const baseCost = c.total - c.interestDuringConstruction - c.arrangementFee;
-  const avgYears = avgOutstandingYears(inputs, baseCost);
+  // Read from the engine rather than re-derived. The copy that stood here
+  // assumed a flat spend curve and did not clamp land to the base cost, so it
+  // agreed with the engine only because the S-curve happens to share its first
+  // moment with a flat line.
+  const avgYears = c.avgOutstandingYears;
+  const loopGain = c.financingLoopGain;
   const rowAvgYears = capexSheet.scalar(
     'Average drawdown outstanding to final COD',
     'years',
@@ -650,10 +659,44 @@ export function buildWorkbook(
       note: 'Weighted on the monthly drawdown profile at generation time. Regenerate after changing phasing.',
     },
   );
+  // The rate interest during construction is actually charged at, which is zero
+  // when the build-up already carries financing cost. Written as a row rather
+  // than folded into the formulas below so a reader can see why IDC is nil.
+  const rowIdcRate = capexSheet.scalar(
+    'Rate charged on construction drawings',
+    '%',
+    `IF(${IN.capexIncludesFinancingCosts}="Yes",0,${pct(IN.interestRatePct)})`,
+    inputs.cost.capexIncludesFinancingCosts ? 0 : inputs.finance.interestRatePct / 100,
+    { fmt: FMT.pct2 },
+  );
+  // Interest during construction is charged on debt, debt is a share of funded
+  // cost, and funded cost includes the interest. The loop gain is what one
+  // dollar of funded cost adds back to itself through that circle; the funded
+  // cost is the limit of the series, `base / (1 - gain)`.
+  const rowLoopGain = capexSheet.scalar(
+    'Financing loop gain',
+    'x',
+    `${pct(IN.gearingPct)}*(C${rowIdcRate}*C${rowAvgYears}+${pct(IN.arrangementFeePct)})`,
+    loopGain,
+    {
+      fmt: FMT.num2,
+      note: 'Financing cost added per dollar of funded cost. At one the structure does not close: every dollar borrowed generates a dollar of interest and fees before revenue.',
+    },
+  );
+  // Floored on the same value as `MIN_FUNDING_DENOMINATOR` in the engine. A gain
+  // at or above one has no finite fixed point, and an unfloored division returns
+  // a negative funded cost, which reads as a credit rather than as a refusal.
+  const rowDenominator = capexSheet.scalar(
+    'Funding denominator',
+    'x',
+    `MAX(1-C${rowLoopGain},${MIN_FUNDING_DENOMINATOR})`,
+    Math.max(1 - loopGain, MIN_FUNDING_DENOMINATOR),
+    { fmt: FMT.num2, note: 'Floored, so a structure that does not close reports an obviously enormous cost rather than a negative one.' },
+  );
   const rowTotal = capexSheet.scalar(
     'Total funded cost',
     'USD',
-    `C${rowBase}/(1-${pct(IN.gearingPct)}*(${pct(IN.interestRatePct)}*C${rowAvgYears}+${pct(IN.arrangementFeePct)}))`,
+    `C${rowBase}/C${rowDenominator}`,
     c.total,
     { bold: true },
   );
@@ -678,16 +721,28 @@ export function buildWorkbook(
     result: results.effectivePriceUsdPerKwMonth,
   } as ExcelJS.CellFormulaValue;
 
+  // Split as the residual of the funded cost, weighted by what each contributes
+  // to the loop gain, exactly as the engine does. Charging each on the debt
+  // directly gives the same answer wherever the denominator is not floored, and
+  // breaks the check row below wherever it is.
+  const rowFinancing = capexSheet.scalar(
+    'Financing cost during construction',
+    'USD',
+    `C${rowTotal}-C${rowBase}`,
+    c.interestDuringConstruction + c.arrangementFee,
+  );
+  const idcWeight = `C${rowIdcRate}*C${rowAvgYears}`;
   const rowIdc = capexSheet.scalar(
     'Interest during construction',
     'USD',
-    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.interestRatePct)}*C${rowAvgYears}`,
+    `IF(${idcWeight}+${pct(IN.arrangementFeePct)}>0,` +
+      `C${rowFinancing}*(${idcWeight})/(${idcWeight}+${pct(IN.arrangementFeePct)}),0)`,
     c.interestDuringConstruction,
   );
   const rowFee = capexSheet.scalar(
     'Arrangement fee',
     'USD',
-    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.arrangementFeePct)}`,
+    `C${rowFinancing}-C${rowIdc}`,
     c.arrangementFee,
   );
   capexSheet.scalar(
@@ -1836,21 +1891,6 @@ function additionsInYear(inputs: ModelInputs, pool: number, year: number): numbe
   return (pool / t.phases) * count;
 }
 
-function avgOutstandingYears(inputs: ModelInputs, baseCost: number): number {
-  const t = inputs.technical;
-  const finalCod = t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths;
-  if (baseCost <= 0) return 0;
-  let weighted = inputs.cost.landUsd * finalCod;
-  const perPhase = (baseCost - inputs.cost.landUsd) / t.phases;
-  const monthly = t.constructionMonths > 0 ? perPhase / t.constructionMonths : perPhase;
-  for (let p = 0; p < t.phases; p += 1) {
-    const start = p * t.phaseSpacingMonths;
-    for (let m = 0; m < t.constructionMonths; m += 1) {
-      weighted += monthly * Math.max(0, finalCod - (start + m));
-    }
-  }
-  return weighted / baseCost / 12;
-}
 
 /**
  * Equal principal per year over the tenor. The engine amortises straight-line;
@@ -2364,6 +2404,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: 'text',
       fmt: FMT.text,
       note: 'S-curve bills little on mobilisation, peaks through structure and MEP, and tails off in commissioning. Anything else draws a straight line.',
+    },
+    {
+      row: 118,
+      label: 'Cost build-up already includes financing cost',
+      value: inputs.cost.capexIncludesFinancingCosts ? 'Yes' : 'No',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Yes suppresses interest during construction, because an open-book build-up that already carries it would otherwise count it twice. The arrangement fee is still charged.',
     },
     {
       row: 99,

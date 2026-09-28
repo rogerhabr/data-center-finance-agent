@@ -1,5 +1,35 @@
 import { deriveArchitecture } from './architecture';
 import { MATERIAL_DEBT_USD } from './financing';
+
+/**
+ * Floor on `1 - loopGain` when solving the funded cost.
+ *
+ * At a gain of one the fixed point is infinite: the financing does not close.
+ * One per cent keeps the arithmetic finite and the result obviously wrong,
+ * which is what a case that cannot be funded should look like.
+ *
+ * Basis: `derived`, and not a modelled quantity. It is a numerical guard on a
+ * pole, and the only requirements on it are that it be small enough that a
+ * floored funded cost is unmistakable — a hundred times the works cost — and
+ * large enough to stay well clear of underflow. It carries no financial meaning
+ * and nothing should be calibrated against it. The workbook floors on the same
+ * value, so the two sides agree in the floored regime as well as outside it.
+ */
+export const MIN_FUNDING_DENOMINATOR = 0.01;
+
+/**
+ * Financing cost added per dollar of funded cost, through the circle where IDC
+ * is charged on debt, debt is a share of funded cost, and funded cost includes
+ * the IDC. Exported because the workbook writes the same solve as formulas, and
+ * a second copy of this expression would be free to drift from this one.
+ */
+export function fundingLoopGain(inputs: ModelInputs, avgOutstandingYears: number): number {
+  const idcRate = inputs.cost.capexIncludesFinancingCosts ? 0 : inputs.finance.interestRatePct / 100;
+  return (
+    (inputs.finance.gearingPct / 100) *
+    (idcRate * avgOutstandingYears + inputs.finance.arrangementFeePct / 100)
+  );
+}
 import { withDerivedInputs } from './defaults';
 import {
   clamp,
@@ -63,27 +93,54 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
   const avgOutstandingYears = baseCost > 0 ? weightedMonths / baseCost / MONTHS : 0;
 
   const rate = f.interestRatePct / 100;
-  const gearing = f.gearingPct / 100;
   const feeRate = f.arrangementFeePct / 100;
 
-  let total = baseCost;
   // An open-book capex build-up usually already carries financing costs inside
   // its soft costs. Adding interest during construction on top of that counts it
   // twice, so the flag suppresses it rather than leaving the user to net it off.
   const idcRate = c.capexIncludesFinancingCosts ? 0 : rate;
-  let idc = 0;
-  let fee = 0;
-  for (let i = 0; i < 25; i += 1) {
-    const debt = gearing * total;
-    fee = debt * feeRate;
-    idc = debt * idcRate * avgOutstandingYears;
-    const next = baseCost + idc + fee;
-    if (Math.abs(next - total) < 1) {
-      total = next;
-      break;
-    }
-    total = next;
-  }
+
+  /**
+   * Funded cost solved in closed form rather than iterated.
+   *
+   * Interest during construction is charged on debt, debt is a share of funded
+   * cost, and funded cost includes the interest — a fixed point. It used to be
+   * reached by iterating `total = base + idc(total) + fee(total)` twenty-five
+   * times and stopping, which is a geometric sequence with ratio `loopGain`
+   * below. That is fine while the gain is small and silently wrong when it is
+   * not: at a gain of 0.955 the residual after twenty-five passes is still 31%,
+   * so the engine returned a number 31% short of the fixed point it was solving
+   * for and reported it as the answer. The workbook, which has always solved
+   * this in closed form, was 44% higher on such a case.
+   *
+   * The closed form is the limit of that sequence: `base / (1 - loopGain)`.
+   *
+   * **When the gain reaches one the structure does not close.** Every dollar
+   * borrowed then generates at least a dollar of interest and fees before the
+   * first revenue, so there is no finite funded cost — the true answer is that
+   * the case cannot be financed on these terms, not a large number. The
+   * denominator is floored so the arithmetic stays finite and the figure comes
+   * back visibly enormous rather than infinite or negative, and
+   * `capex-financing-closes` in the checks says plainly what has happened.
+   */
+  const loopGain = fundingLoopGain(inputs, avgOutstandingYears);
+  const denominator = Math.max(1 - loopGain, MIN_FUNDING_DENOMINATOR);
+  const total = baseCost / denominator;
+
+  /**
+   * Split as the residual, so `base + idc + fee` is the total by construction.
+   *
+   * Where the denominator is not floored this is arithmetically identical to
+   * charging each on the debt directly. Where it is floored the two part
+   * company, and taking the residual is what keeps the breakdown adding up to
+   * the figure above it — a capex table whose parts do not sum to its own total
+   * is unreadable, whatever the case.
+   */
+  const financingCost = total - baseCost;
+  const idcWeight = idcRate * avgOutstandingYears;
+  const weightTotal = idcWeight + feeRate;
+  const idc = weightTotal > 0 ? financingCost * (idcWeight / weightTotal) : 0;
+  const fee = weightTotal > 0 ? financingCost - idc : 0;
 
   return {
     land: c.landUsd,
@@ -96,6 +153,8 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
     contingency,
     interestDuringConstruction: idc,
     arrangementFee: fee,
+    avgOutstandingYears,
+    financingLoopGain: loopGain,
     maintainableBase: directTotal + softCost + contingency,
     total,
     usdPerMwIt: mw > 0 ? total / mw : 0,
@@ -841,14 +900,21 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
      *
      * Found by recalculating the workbook: 0.79x against the sheet's 0.59x on
      * the same case.
+     *
+     * The peak is taken over **every** period, not only from COD. It was
+     * restricted to operating years, which excluded the construction drawdown —
+     * the point at which a project facility is by definition at its largest. On
+     * a case where the whole facility was drawn and repaid before COD that
+     * restriction found no debt at all and reported `n/a`, while the workbook
+     * reported 45.19x against a 7.00x ceiling. A measure that returns "not
+     * applicable" for a case carrying forty-five times its earnings in debt is
+     * not conservative, it is silent, and the two sides disagreed about whether
+     * the case breached at all.
      */
     peakDebtToEbitda: (() => {
-      const peak = Math.max(
-        0,
-        ...periods.filter((p) => p.year >= codYear).map((p) => p.debtBalance),
-      );
+      const peak = Math.max(0, ...periods.map((p) => p.debtBalance));
       const stabilisedEbitda = periods[Math.max(0, stabilised - 1)]?.ebitda ?? 0;
-      return peak > 0 && stabilisedEbitda > 0 ? peak / stabilisedEbitda : null;
+      return stabilisedEbitda > 0 ? peak / stabilisedEbitda : null;
     })(),
     effectivePriceUsdPerKwMonth: effectivePrice,
     // Revenue yield: contracted annual rent over total funded cost. Distinct

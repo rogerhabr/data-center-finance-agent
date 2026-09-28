@@ -580,6 +580,20 @@ export interface CapexBreakdown {
   interestDuringConstruction: number;
   arrangementFee: number;
   /**
+   * Average years a construction dollar is outstanding before the final COD,
+   * weighted on the monthly drawdown profile. Exposed rather than left inside
+   * `buildCapex` because the workbook prints it as the row the IDC formula
+   * reads, and it used to re-derive it with a second implementation that
+   * assumed a flat curve and did not clamp land to the base cost.
+   */
+  avgOutstandingYears: number;
+  /**
+   * Financing cost added per dollar of funded cost through the IDC circle. At
+   * one the structure does not close and the funding denominator is floored;
+   * `capex-financing-closes` reports that.
+   */
+  financingLoopGain: number;
+  /**
    * The part of the funded cost that is actually plant: direct cost, soft cost
    * and contingency. Land, interest during construction and the arrangement fee
    * are excluded — you do not maintain capitalised interest, and land is not

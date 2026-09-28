@@ -1,5 +1,9 @@
 import type { ModelInputs, ModelResults } from '../engine/types';
-import { runFinancing, type Criterion } from '../engine/financing';
+import {
+  COVENANT_EPSILON_RELATIVE,
+  runFinancing,
+  type Criterion,
+} from '../engine/financing';
 import { FMT, IN, colLetter, yearCol } from './cells';
 
 /** The row every schedule writes its model-year numbers on. */
@@ -466,7 +470,17 @@ function writeTest(
   value: string,
   threshold: string,
 ): number {
+  // The same relative tolerance the engine judges on. Without it a ratio sitting
+  // exactly on its threshold read BREACH here and Clears in the app, and the
+  // breach count differed by one.
   const comparison = criterion.sense === 'min' ? '>=' : '<=';
+  // Written as a plain decimal, not 1e-9: a formula string is parsed by whatever
+  // opens the file, and exponent notation is not worth relying on there.
+  const eps = COVENANT_EPSILON_RELATIVE.toFixed(12);
+  const tolerant =
+    criterion.sense === 'min'
+      ? `${threshold}*(1-${eps})`
+      : `${threshold}*(1+${eps})`;
   const shown: string =
     criterion.unit === '%'
       ? `${criterion.threshold.toFixed(1)}%`
@@ -479,7 +493,20 @@ function writeTest(
     // has to work out rather than read.
     `${criterion.label} — ${criterion.sense === 'min' ? 'floor' : 'ceiling'} ${shown}`,
     criterion.unit,
-    `IF(${value}="","n/a",IF(${value}${comparison}${threshold},"Clears","BREACH"))`,
+    // Guarded on ISNUMBER, not on `=""`.
+    //
+    // The measure cells above return the text "n/a" when a figure does not
+    // solve — an equity IRR on a series that never turns, for one. A text value
+    // sorts above every number in a spreadsheet, so `"n/a">=15` is TRUE and the
+    // row read **Clears** against its floor: a case with no computable return
+    // showed as clearing its hurdle. ISNUMBER covers the empty string, the text
+    // and an error value in one test.
+    //
+    // The threshold is guarded too, because `judge` treats a non-positive
+    // threshold as no covenant at all, and without this the sheet tested against
+    // zero and called a negative measure a breach.
+    `IF(OR(NOT(ISNUMBER(${value})),${threshold}<=0),"n/a",` +
+      `IF(${value}${comparison}${tolerant},"Clears","BREACH"))`,
     criterion.status === 'n/a' ? 'n/a' : criterion.status === 'fail' ? 'BREACH' : 'Clears',
     {
       fmt: FMT.text,

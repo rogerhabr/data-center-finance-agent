@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../defaults';
 import { runModel } from '../model';
 import { criteriaSummary, runFinancing } from '../financing';
+import { generateCase } from '../fuzz/generate';
+import { adviseInputs } from '../advice';
 import type { ModelInputs } from '../types';
 
 const at = (over: Partial<ModelInputs['finance']> = {}): ModelInputs => {
@@ -133,5 +135,89 @@ describe('the thresholds decide the verdict and nothing else', () => {
     const none: ModelInputs = { ...base, criteria: { ...base.criteria, minIcr: 0 } };
     const p = runFinancing(none, runModel(none));
     expect(p.criteria.find((c) => c.id === 'icr')?.status).toBe('n/a');
+  });
+});
+
+/**
+ * Peak gross debt, over every period rather than only the operating ones.
+ *
+ * The covenant describes itself as a ceiling on peak gross debt over stabilised
+ * contracted EBITDA. The engine took its peak from COD onwards, which excludes
+ * the construction drawdown — the point at which a project facility is by
+ * definition at its largest. On a case whose facility was fully repaid before
+ * the first COD that found no debt at all and returned `null`, so the criterion
+ * reported "not applicable" while the workbook, taking its maximum over the
+ * whole row, reported 45.19x against a 7.00x ceiling.
+ *
+ * This scans the generated corpus rather than pinning a seed, and it states how
+ * many cases it actually exercised, because a scan that finds nothing passes
+ * exactly like a scan that finds everything correct.
+ */
+describe('peak debt to EBITDA', () => {
+  it('takes the peak over every period, including construction', () => {
+    let scored = 0;
+    let peaksBeforeCod = 0;
+    const wrong: string[] = [];
+
+    for (let s = 1n; s <= 400n; s += 1n) {
+      const { seed, inputs } = generateCase(s);
+      if (adviseInputs(inputs).some((a) => a.level === 'stop')) continue;
+      scored += 1;
+      const results = runModel(inputs);
+      const codYear = Math.floor(inputs.technical.constructionMonths / 12) + 1;
+      const overAll = Math.max(0, ...results.periods.map((p) => p.debtBalance));
+      const fromCod = Math.max(
+        0,
+        ...results.periods.filter((p) => p.year >= codYear).map((p) => p.debtBalance),
+      );
+      if (overAll > fromCod * (1 + 1e-12)) peaksBeforeCod += 1;
+
+      // The stabilised year's own earnings, which is what the criterion is
+      // written against — not any year that happens to be profitable.
+      const stabilisedEbitdaOf = (r: typeof results) =>
+        r.periods[Math.max(0, r.stabilisedYear - 1)]?.ebitda ?? 0;
+
+      if (results.peakDebtToEbitda === null) {
+        // Only ever null for want of earnings to divide by, never for want of
+        // debt: a facility drawn and repaid in construction still carries the
+        // leverage it carried.
+        if (overAll > 0 && stabilisedEbitdaOf(results) > 0) {
+          wrong.push(`${seed} reported n/a with ${overAll.toExponential(2)} of debt`);
+        }
+        continue;
+      }
+      // The denominator read independently off the stabilised period, not
+      // recovered from the answer — dividing the answer back out would make this
+      // true whatever the numerator was.
+      const stabilisedEbitda = stabilisedEbitdaOf(results);
+      if (stabilisedEbitda <= 0) {
+        wrong.push(`${seed} reported a ratio on ${stabilisedEbitda} of stabilised EBITDA`);
+        continue;
+      }
+      const expected = overAll / stabilisedEbitda;
+      if (Math.abs(results.peakDebtToEbitda - expected) > Math.abs(expected) * 1e-9 + 1e-12) {
+        wrong.push(
+          `${seed} reported ${results.peakDebtToEbitda} against ${expected} on the whole-row peak`,
+        );
+      }
+    }
+
+    // The denominator, printed. Without this the assertion below passes just as
+    // happily on a scan where no case peaked in construction at all.
+    expect(scored, 'no case was scored — the scan proved nothing').toBeGreaterThan(300);
+    expect(
+      peaksBeforeCod,
+      `${scored} cases scored but none peaked before COD, so this scan cannot detect the filter coming back`,
+    ).toBeGreaterThan(5);
+    expect(wrong).toEqual([]);
+  });
+
+  it('reports null only when there are no stabilised earnings', () => {
+    const geared = runModel(at({ gearingPct: 70 }));
+    expect(geared.peakDebtToEbitda).not.toBeNull();
+
+    // No debt at all: still a number, because zero leverage is a measurement.
+    const ungeared = runModel(at({ gearingPct: 0 }));
+    expect(ungeared.peakDebtToEbitda).toBe(0);
   });
 });

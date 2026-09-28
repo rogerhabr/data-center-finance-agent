@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../defaults';
 import { effectiveAnnual, irr, xirr } from '../finance';
-import { runModel, spendShape } from '../model';
+import { buildCapex, runModel, spendShape } from '../model';
 import type { ModelInputs } from '../types';
 
 /**
@@ -47,22 +47,67 @@ describe('construction spend curve', () => {
     expect(s[0]).toBeCloseTo(s[s.length - 1], 12);
   });
 
-  it('spends the same total either way, and defers it on the S-curve', () => {
-    const flat = runModel(clone((i) => { i.technical.capexCurve = 'even'; }));
-    const curved = runModel(clone((i) => { i.technical.capexCurve = 'sCurve'; }));
+  /**
+   * The S-curve holds spend back early and catches up late. It does **not** move
+   * the weighted average month of spend, and a test that claimed it did stood
+   * here for a while, passing on 3.6e-15 of floating-point noise.
+   *
+   * The reason is the test four lines above: the shape is symmetric about the
+   * midpoint of the build. A distribution symmetric about its midpoint has its
+   * first moment *at* that midpoint, whatever its shape — so both curves centre
+   * on month (M-1)/2 exactly. Deferral lives in the cumulative curve, not in the
+   * mean, and that is what this measures instead.
+   */
+  it('holds back the first third and catches up in the last', () => {
+    for (const months of [12, 22, 36]) {
+      const even = spendShape(months, 'even');
+      const s = spendShape(months, 'sCurve');
+      const cumulativeTo = (shape: number[], fraction: number) =>
+        shape.slice(0, Math.round(months * fraction)).reduce((a, b) => a + b, 0);
+
+      // By the one-third point the S-curve has billed roughly half what a flat
+      // line would — 17.5% against 33.3% at twelve and thirty-six months.
+      expect(cumulativeTo(s, 1 / 3)).toBeLessThan(cumulativeTo(even, 1 / 3) * 0.6);
+      // And by two-thirds it is ahead, because the same money must still land.
+      expect(cumulativeTo(s, 2 / 3)).toBeGreaterThan(cumulativeTo(even, 2 / 3));
+      // The mid-build peak is more than twice the flat monthly draw, which is
+      // what sizes the facility's peak drawdown.
+      expect(Math.max(...s)).toBeGreaterThan(Math.max(...even) * 2);
+    }
+  });
+
+  it('spends the same total either way, and reprofiles the annual draw', () => {
+    const flatInputs = clone((i) => { i.technical.capexCurve = 'even'; });
+    const curvedInputs = clone((i) => { i.technical.capexCurve = 'sCurve'; });
+    const flat = runModel(flatInputs);
+    const curved = runModel(curvedInputs);
 
     const spend = (r: typeof flat) => r.monthly.reduce((a, m) => a + m.capex, 0);
-    // Same money. The S-curve is a timing statement, not a cost statement — and
-    // the base cost is identical, so any difference here is a leak.
+    // Same money. The S-curve is a timing statement, not a cost statement, and
+    // for a *symmetric* curve that holds all the way to the funded total —
+    // shifting the curve's centre to 0.35 moves this by 1.3%, because IDC is
+    // driven by the first moment. So a failure here means either a leak in the
+    // drawdown or a curve that is no longer symmetric; check which before
+    // widening the tolerance.
     expect(spend(curved) / spend(flat)).toBeCloseTo(1, 6);
 
-    // Weighted average month of spend is later under the S-curve, because the
-    // front of the programme bills less than a flat line would.
-    const centroid = (r: typeof flat) => {
-      const total = spend(r);
-      return r.monthly.reduce((a, m) => a + m.capex * m.month, 0) / total;
-    };
-    expect(centroid(curved)).toBeGreaterThan(centroid(flat));
+    // The curve is not inert: the annual buckets move by millions even though
+    // the total does not. Without this the test above could pass on a curve
+    // that was never applied.
+    const annual = (r: typeof flat) => r.periods.slice(0, 4).map((p) => p.capex);
+    const moved = annual(curved).map((v, y) => Math.abs(v - annual(flat)[y]!));
+    expect(Math.max(...moved)).toBeGreaterThan(1e6);
+
+    /**
+     * And interest during construction is *identical* on either curve. This
+     * looks like a bug and is not: IDC here is the drawn balance integrated over
+     * time, which is linear in the first moment of spend, and the two curves
+     * share that moment exactly. A reviewer who expects the S-curve to cut IDC
+     * is expecting an asymmetric curve.
+     */
+    expect(buildCapex(curvedInputs).interestDuringConstruction).toBe(
+      buildCapex(flatInputs).interestDuringConstruction,
+    );
   });
 });
 

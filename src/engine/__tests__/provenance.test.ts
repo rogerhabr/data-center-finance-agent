@@ -122,13 +122,19 @@ describe('what the model is standing on', () => {
    */
   it('reports the current mix, so a regression in it is visible in a diff', () => {
     const t = tally(ENTRIES);
-    expect(t.total).toBe(206);
+    // Moved from 206 by the programme and procurement timing block: six estimates
+    // and one derived figure. Every one of the six is a *share* of a duration the
+    // user sets rather than a prediction of one, which is why they are honest
+    // estimates and not missing citations — the contractor's programme and the
+    // client's procurement procedure replace them wholesale.
+    expect(t.total).toBe(213);
     expect(t.published).toBe(21);
-    expect(t.derived).toBe(2);
-    expect(t.estimated).toBe(183);
+    expect(t.derived).toBe(3);
+    expect(t.estimated).toBe(189);
     // Grid intensity is the one column read straight off a published dataset,
-    // 20 regions of it plus Northern Virginia's national-average stand-in.
-    expect(t.verified).toBe(22);
+    // 20 regions of it plus Northern Virginia's national-average stand-in, plus
+    // the template's own critical path which is recomputed from the template.
+    expect(t.verified).toBe(23);
   });
 
   it('has grid intensity verified for every region, since that source is reachable', () => {

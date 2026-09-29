@@ -1,0 +1,310 @@
+import { describe, expect, it } from 'vitest';
+import { defaultInputs } from '../defaults';
+import { runModel } from '../model';
+import {
+  MIN_DEFENSIBLE_DSCR_COVENANT,
+  coverShortfall,
+  gearingForCovenant,
+  sizeDebt,
+  withSizedDebt,
+} from '../debtSizing';
+import { REGIONS } from '../reference';
+import type { RegionKey } from '../types';
+import type { ModelInputs } from '../types';
+
+/**
+ * The prompt the Financing section raises when the debt is too large, as data.
+ *
+ * It is extracted from the component that renders it so it can be tested without a
+ * browser, and because the two remedies it offers are a judgement worth arguing with
+ * on its own: one of them is "keep the gearing and judge it against what the structure
+ * achieves", and that is only a remedy while what it achieves is something a lender
+ * would write down.
+ */
+
+const base = defaultInputs('dubai');
+const at = (over: Partial<ModelInputs['finance']>): ModelInputs => ({
+  ...base,
+  finance: { ...base.finance, ...over },
+});
+
+const shortfallFor = (inputs: ModelInputs) => {
+  const results = runModel(inputs);
+  return coverShortfall(inputs, results.minDscrStabilised, inputs.finance.gearingPct <= 0);
+};
+
+describe('the cover shortfall the section offers to fix', () => {
+  /*
+   * The unsized case, which is what a user creates by typing the ceiling into the
+   * gearing field. It used to be what the model shipped, and the figures here were
+   * pinned at 65% and 1.11x — the ceiling at the time. When the ceiling became the
+   * case's own gearing covenant the pins went stale, which is the argument for taking
+   * the entered gearing from the case rather than restating it as a literal.
+   */
+  it('is raised on a case geared to its own ceiling, which does not clear its covenant', () => {
+    const s = shortfallFor(base);
+    expect(s).not.toBeNull();
+    expect(s!.current).toBe(base.finance.gearingPct);
+    expect(s!.current).toBe(base.criteria.maxGearingPct);
+    // Below the covenant, which is the whole reason a shortfall is raised at all.
+    expect(s!.covenant).toBe(base.finance.dscrCovenant);
+    expect(s!.cover).toBeLessThan(s!.covenant);
+    // And the remedy is a real number, materially below what was entered.
+    expect(s!.supported).toBeLessThan(s!.current);
+    expect(s!.supported).toBeGreaterThan(0);
+    // Sizing and the shortfall answer the same question, so they must agree.
+    expect(s!.supported).toBe(sizeDebt(base).gearingPct);
+  });
+
+  it('is silent when the structure clears', () => {
+    // No prompt to raise, so none is raised. A balloon that stayed up after its own
+    // condition resolved would teach people to ignore balloons.
+    expect(shortfallFor(at({ gearingPct: 40 }))).toBeNull();
+  });
+
+  it('is silent on an all-equity case, where no cover ratio applies', () => {
+    expect(shortfallFor(at({ gearingPct: 0 }))).toBeNull();
+  });
+
+  it('is silent when no covenant is set, rather than testing against zero', () => {
+    expect(shortfallFor(at({ dscrCovenant: 0 }))).toBeNull();
+  });
+
+  it('offers a gearing that actually clears the covenant it was given', () => {
+    let checked = 0;
+    const off: string[] = [];
+    for (const covenant of [1.1, 1.2, 1.3, 1.45, 1.6]) {
+      const inputs = at({ dscrCovenant: covenant });
+      const s = shortfallFor(inputs);
+      if (s === null) continue;
+      checked += 1;
+      // Take the remedy and confirm it works. An offer that does not resolve the
+      // thing it was offered for is worse than no offer.
+      const fixed = runModel({ ...inputs, finance: { ...inputs.finance, gearingPct: s.supported } });
+      const cover = fixed.minDscrStabilised;
+      if (cover !== null && cover < covenant) {
+        off.push(`covenant ${covenant}: ${s.supported}% still only reaches ${cover.toFixed(3)}x`);
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(4);
+    expect(off).toEqual([]);
+  });
+
+  it('never offers to gear a breached case up', () => {
+    // Offering more debt on the strength of a breach would be the model arguing the
+    // wrong way.
+    for (const gearing of [55, 65, 75, 85]) {
+      const s = shortfallFor(at({ gearingPct: gearing }));
+      if (s === null) continue;
+      expect(s.supported).toBeLessThanOrEqual(gearing);
+    }
+  });
+
+  /**
+   * And a recorded finding: the ceiling that expresses that intent cannot bind.
+   *
+   * Cover falls monotonically as gearing rises, so a structure that breaches at the
+   * entered gearing breaches worse above it, and the search returns something lower
+   * whatever ceiling it is handed. A mutation raising the ceiling to 95 changed no
+   * answer. The property above still holds — it is just held by the monotonicity of
+   * the model rather than by the ceiling.
+   *
+   * This pins that, so a change which broke the monotonicity is told the ceiling has
+   * become the only thing stopping the section proposing more debt to fix too much.
+   */
+  it('records that the ceiling is held by monotonicity, not by itself', () => {
+    let checked = 0;
+    for (const gearing of [66, 70, 75, 80, 85]) {
+      const inputs = at({ gearingPct: gearing });
+      const s = shortfallFor(inputs);
+      if (s === null) continue;
+      checked += 1;
+      // The fact the ceiling rests on: more gearing is never more cover.
+      const higher = runModel({ ...inputs, finance: { ...inputs.finance, gearingPct: gearing + 5 } });
+      expect(
+        higher.minDscrStabilised ?? 0,
+        `cover rose from ${gearing}% to ${gearing + 5}% — the ceiling is now load-bearing`,
+      ).toBeLessThanOrEqual(s.cover + 1e-9);
+    }
+    expect(checked).toBeGreaterThan(3);
+  });
+});
+
+describe('the covenant remedy is withheld when it would be indefensible', () => {
+  /**
+   * The defect this exists for.
+   *
+   * The balloon's second option is "set the covenant to what the structure achieves".
+   * At 75% gearing the reference case achieves 0.96x, and the first version duly
+   * offered a covenant of 0.95x — which is not a covenant. Below 1.00x the cash flow
+   * does not cover the debt service at all, so the offer amounted to relabelling an
+   * unfundable structure as a compliant one.
+   */
+  it('offers a covenant to move to while the structure at least covers its service', () => {
+    const s = shortfallFor(at({ dscrCovenant: 1.6 }));
+    expect(s).not.toBeNull();
+    expect(s!.cover).toBeGreaterThanOrEqual(MIN_DEFENSIBLE_DSCR_COVENANT);
+    expect(s!.achievable).not.toBeNull();
+    // Rounded down, so the offered covenant is one the structure actually clears.
+    expect(s!.achievable!).toBeLessThanOrEqual(s!.cover);
+    // Checked against the same arithmetic rather than by multiplying back up:
+    // 1.10 * 100 is 110.00000000000001, so `x * 100 === Math.floor(x * 100)` fails
+    // on a number that is correctly rounded to a hundredth.
+    expect(s!.achievable!).toBe(Math.floor(s!.cover * 100) / 100);
+  });
+
+  it('withholds it when the structure cannot cover its service at all', () => {
+    const s = shortfallFor(at({ gearingPct: 75 }));
+    expect(s).not.toBeNull();
+    // 0.96x: the asset does not pay its own debt service out of operations.
+    expect(s!.cover).toBeLessThan(MIN_DEFENSIBLE_DSCR_COVENANT);
+    expect(s!.achievable).toBeNull();
+    // And the other remedy is still there, because there is still a way out.
+    expect(s!.supported).toBeLessThan(75);
+  });
+
+  it('puts the boundary at one, and on the right side of it', () => {
+    let below = 0;
+    let above = 0;
+    for (const gearing of [66, 68, 70, 72, 74, 76, 78, 80]) {
+      const s = shortfallFor(at({ gearingPct: gearing }));
+      if (s === null) continue;
+      if (s.cover < MIN_DEFENSIBLE_DSCR_COVENANT) {
+        below += 1;
+        expect(s.achievable, `${gearing}% covers ${s.cover.toFixed(3)}x`).toBeNull();
+      } else {
+        above += 1;
+        expect(s.achievable, `${gearing}% covers ${s.cover.toFixed(3)}x`).not.toBeNull();
+      }
+    }
+    // The denominator: the sweep has to straddle the boundary or it proves nothing.
+    expect(below, 'no case in the sweep fell below 1.00x').toBeGreaterThan(0);
+    expect(above, 'no case in the sweep stayed above 1.00x').toBeGreaterThan(0);
+  });
+});
+
+describe('the sizing search underneath it', () => {
+  it('leaves a comfortable case at the ceiling it was given', () => {
+    expect(gearingForCovenant(at({ dscrCovenant: 1.0 }), 65)).toBe(65);
+  });
+
+  it('is monotone: a tighter covenant never supports more debt', () => {
+    const sizes = [1.1, 1.3, 1.5, 1.8, 2.2].map((c) => gearingForCovenant(at({ dscrCovenant: c }), 65));
+    for (let i = 1; i < sizes.length; i += 1) {
+      expect(sizes[i]!).toBeLessThanOrEqual(sizes[i - 1]!);
+    }
+    expect(sizes[sizes.length - 1]!).toBeLessThan(sizes[0]!);
+  });
+});
+
+/**
+ * Sizing the debt, which is the step whose absence made the shipped case open broken.
+ *
+ * The gearing default was carried as a funded position when it is a ceiling. At 65%
+ * every one of the 21 regional bases lands between 0.73x and 1.16x against a 1.30x
+ * covenant — the whole table breaches — so the figure described no region, and the
+ * panel reported a breach the reader had neither caused nor could sensibly arbitrate.
+ */
+describe('sizing the debt to the cover ratio', () => {
+  const regions = Object.keys(REGIONS) as RegionKey[];
+
+  /*
+   * A sizing cap and a maximum-gearing covenant are one quantity — the most this deal
+   * may carry — and they were held separately until they disagreed: sizing capped at
+   * 65% while the Financing section judged the position against a 70% ceiling. The
+   * screen then showed two ceilings and a reader could reconcile neither.
+   */
+  it('takes its ceiling from the covenant the case is judged against, not a constant', () => {
+    const i = defaultInputs('dubai');
+    expect(i.criteria.maxGearingPct).toBeGreaterThan(0);
+    // The pre-sizing placeholder is that same ceiling, not a second copy of it.
+    expect(i.finance.gearingPct).toBe(i.criteria.maxGearingPct);
+    expect(sizeDebt(i).ceilingPct).toBe(i.criteria.maxGearingPct);
+  });
+
+  it('follows the covenant when the case moves it, with no constant left behind', () => {
+    const i = defaultInputs('dubai');
+    const loosened = { ...i, criteria: { ...i.criteria, maxGearingPct: 40 } };
+    const sizing = sizeDebt(loosened);
+    // Dubai's cover supports 56%, so a 40% covenant can only be what binds.
+    expect(sizing.ceilingPct).toBe(40);
+    expect(sizing.gearingPct).toBe(40);
+    expect(sizing.bound).toBe('ceiling');
+  });
+
+  /*
+   * The invariant that must hold however the economics move. Asserting the reverse —
+   * that every region breaches at the ceiling — would pin today's defect instead, and
+   * would fire spuriously the day a tariff improves enough to clear at 65%.
+   */
+  it('leaves every region clearing its own covenant', () => {
+    for (const region of regions) {
+      const sized = withSizedDebt(defaultInputs(region));
+      const covenant = sized.finance.dscrCovenant;
+      const cover = runModel(sized).minDscrStabilised;
+      // Neither half can be allowed to make this pass by being absent: a null cover
+      // or a zero covenant would satisfy the comparison while measuring nothing.
+      expect(covenant, `${region} has no covenant to size against`).toBeGreaterThan(0);
+      expect(cover, `${region} has no cover to measure`).not.toBeNull();
+      expect(cover ?? 0, `${region} sized to ${sized.finance.gearingPct}%`).toBeGreaterThanOrEqual(
+        covenant,
+      );
+    }
+  });
+
+  it('never funds more than the case would pass its own gearing covenant at', () => {
+    for (const region of regions) {
+      const i = defaultInputs(region);
+      expect(sizeDebt(i).gearingPct).toBeLessThanOrEqual(i.criteria.maxGearingPct);
+    }
+  });
+
+  it('says the covenant bound it when the cash flow cannot carry the ceiling', () => {
+    const i = defaultInputs('dubai');
+    const sizing = sizeDebt(i);
+    expect(sizing.bound).toBe('covenant');
+    expect(sizing.gearingPct).toBeLessThan(i.criteria.maxGearingPct);
+    expect(sizing.covenant).toBe(defaultInputs('dubai').finance.dscrCovenant);
+  });
+
+  it('says the ceiling bound it when the cover test has nothing to say', () => {
+    // No covenant is no cover test, so the ceiling is the only constraint left.
+    const i = defaultInputs('dubai');
+    const sizing = sizeDebt({ ...i, finance: { ...i.finance, dscrCovenant: 0 } });
+    expect(sizing.bound).toBe('ceiling');
+    expect(sizing.gearingPct).toBe(i.criteria.maxGearingPct);
+  });
+
+  it('honours a ceiling below what the covenant would allow', () => {
+    const i = defaultInputs('singapore');
+    // Singapore supports 58.3%, the most of any region, so 30% can only be the ceiling.
+    expect(gearingForCovenant(i, i.criteria.maxGearingPct)).toBeGreaterThan(30);
+    const sizing = sizeDebt(i, 30);
+    expect(sizing.gearingPct).toBe(30);
+    expect(sizing.bound).toBe('ceiling');
+  });
+
+  it('changes the gearing and nothing else', () => {
+    const before = defaultInputs('dubai');
+    const after = withSizedDebt(before);
+    expect(after.finance.gearingPct).not.toBe(before.finance.gearingPct);
+    expect({ ...after.finance, gearingPct: 0 }).toEqual({ ...before.finance, gearingPct: 0 });
+    expect(after.technical).toEqual(before.technical);
+    expect(after.commercial).toEqual(before.commercial);
+    expect(after.cost).toEqual(before.cost);
+  });
+
+  it('agrees with the shortfall the Financing section would have reported', () => {
+    // The two are the same question asked from opposite ends: what does the covenant
+    // support. They must not be allowed to answer it differently.
+    const i = defaultInputs('dubai');
+    const shortfall = coverShortfall(i, runModel(i).minDscrStabilised, false);
+    expect(shortfall).not.toBeNull();
+    expect(shortfall?.supported).toBe(sizeDebt(i).gearingPct);
+  });
+
+  it('leaves nothing for the Financing section to prompt about once sized', () => {
+    const sized = withSizedDebt(defaultInputs('dubai'));
+    expect(coverShortfall(sized, runModel(sized).minDscrStabilised, false)).toBeNull();
+  });
+});

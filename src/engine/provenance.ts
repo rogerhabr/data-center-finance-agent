@@ -1,3 +1,4 @@
+import { nvidiaProvenance } from './nvidia/requirements';
 /**
  * Where every reference value came from.
  *
@@ -403,13 +404,19 @@ const FINANCE: Provenance[] = [
   },
   {
     id: 'financing.defaultCriteria',
-    label: 'Default gearing, tenor, DSCR covenant and hurdle',
+    label: 'Gearing ceiling, tenor, DSCR covenant and hurdle',
     basis: 'estimated',
     source: 'Project finance precedent; lender term sheets',
     method:
-      'Judgement defaults standing in for a term sheet. They are the reason a 6.5 MW case ' +
-      'reports a 0.73x DSCR: the structure is generic, not sized to the case. Settle them ' +
-      'from an actual term sheet, or from published project finance precedent for ' +
+      'Judgement defaults standing in for a term sheet. This entry used to record that ' +
+      'they were the reason a 6.5 MW case reported a 0.73x DSCR — a generic structure, not ' +
+      'sized to the case. The sizing is now done: a case is funded at the lower of the 65% ' +
+      'ceiling and what its own covenant supports, so the gearing on any real case is ' +
+      'derived rather than assumed, and the figure varies from 38.4% to 58.3% across the ' +
+      'regional bases where one constant used to stand. What remains estimated is this set ' +
+      'itself — the ceiling, the covenant, the tenor and the margin the sizing is done ' +
+      'against, and 65% is round, which is the confession that no mandate sets it. Settle ' +
+      'the set from an actual term sheet, or from published project finance precedent for ' +
       'comparable digital infrastructure.',
     verified: false,
     verifyAt: 'Lender term sheet; published DC project finance precedent',
@@ -479,9 +486,139 @@ const LOSSES: Provenance[] = [
   },
 ];
 
+
+/**
+ * Programme and procurement timing.
+ *
+ * Every figure here is an `estimated` *share* of a duration the user sets, not a
+ * prediction of one. The baseline programme distributes a construction window the
+ * case already carries; the procurement log distributes the gap between today and
+ * the day the programme needs the plant. So the quantity a reviewer should argue
+ * with is the window and the lead time, both of which are inputs, and these shares
+ * are how the work is laid out inside them.
+ *
+ * Nobody publishes "how long does superstructure take on a 30 MW data centre" or
+ * "how long is a switchgear tender", because both are functions of the site, the
+ * market, the contractor and the client's own approval chain. Claiming a citation
+ * for either would be the unfalsifiable-looking kind of dishonesty this registry
+ * exists to prevent. The route to settling them is not a publication, it is the
+ * contractor's own programme and the client's own procurement procedure, and both
+ * replace these wholesale rather than refining them.
+ */
+const PROGRAMME: Provenance[] = [
+  {
+    id: 'baseline.TEMPLATE_WINDOW_MONTHS',
+    label: 'Construction window the programme template is authored against',
+    basis: 'estimated',
+    source: 'None',
+    method:
+      'Eighteen months, the duration a new-build data centre shell, core and fit-out is ' +
+      'commonly programmed to, and the window the activity durations were laid out for. It is ' +
+      'a reference and not a constraint: the generator reads constructionMonths off the case ' +
+      'and scales every duration and lag to it, reporting the factor.',
+    verified: false,
+    verifyAt: "The contractor's own programme, which replaces the template entirely",
+  },
+  {
+    id: 'baseline.TEMPLATE_CRITICAL_PATH_DAYS',
+    label: 'Working days of work on the template driving path',
+    basis: 'derived',
+    source: 'Computed from the template, reproduced by a test',
+    method:
+      'The durations and lags in TEMPLATE were chosen so the forward pass occupies indices 0 ' +
+      'to 389 and lands ready-for-service on index 390. 390 and not 391 because an eighteen-' +
+      'month span holds 391 working days counted inclusively and the last of them is ready-' +
+      'for-service itself, which is the day after the last day worked. A test recomputes it ' +
+      'from the template rather than trusting the constant.',
+    verified: true,
+    verifiedOn: '2026-09-28',
+  },
+  {
+    id: 'baseline.TEMPLATE.durations',
+    label: 'Activity durations in the baseline programme template',
+    basis: 'estimated',
+    source: 'None. Structure follows conventional WBS practice and the five-level commissioning model',
+    method:
+      'Seventeen summary activities, each an estimated share of the construction window. The ' +
+      'structure is defensible and stated: a deliverable-oriented breakdown at roughly the ' +
+      "level of detail AACE International's RP 37R-06 calls a Level 2 management schedule, " +
+      'with the L1-L5 commissioning sequence the industry uses and ASHRAE Guideline 0 and ' +
+      'Standard 202 describe. The durations are not. Long-lead manufacture is set to gate the ' +
+      'electrical and mechanical installation, which is the real condition of data centre ' +
+      'delivery rather than an artefact of the layout.',
+    verified: false,
+    verifyAt: "The contractor's own programme; AACE RP 37R-06 for the level of detail",
+  },
+  {
+    id: 'calendar.HOURS_PER_WORK_DAY',
+    label: 'Hours in a P6 working day',
+    basis: 'estimated',
+    source: "Believed to be Primavera P6's default 'Standard 5 Day Workweek' global calendar",
+    method:
+      'Eight hours a day, five days a week. This repository has always divided .xer durations by ' +
+      'eight to report days, and the writer now shares the constant with the reader so the two ' +
+      'cannot disagree. It was first written here as `published`, which was wrong: Oracle\u2019s ' +
+      'documentation is not reachable from this sandbox, the reference export in the test fixture ' +
+      'carries no CALENDAR table to read it off, and the only evidence to hand was a prior comment ' +
+      'in this repository asserting it. A convention the code has always assumed is not a citation. ' +
+      'The figure is very likely right and the label says what is actually known about it.',
+    verified: false,
+    verifyAt: 'Oracle Primavera P6 documentation, Global Calendars; or any real .xer CALENDAR row',
+  },
+  {
+    id: 'tarps.TENDER_CYCLE_DAYS',
+    label: 'Working days from requisition to purchase order',
+    basis: 'estimated',
+    source: 'None',
+    method:
+      'Sixty working days in five stages: ten to finalise a specification and bid list, twenty ' +
+      'for the tender period, ten for technical evaluation, ten for commercial evaluation and ' +
+      'recommendation, ten for approval and order. Split rather than given as one number ' +
+      'because the stages have different owners \u2014 engineering, procurement and the client \u2014 ' +
+      'and a single twelve weeks hides which of the three is late. A client with a standing ' +
+      'framework needs a fraction of it; one with a board gate needs more.',
+    verified: false,
+    verifyAt: "The client's own procurement procedure and delegated authority thresholds",
+  },
+  {
+    id: 'tarps.TRANSIT_DAYS',
+    label: 'Working days ex works to on site',
+    basis: 'estimated',
+    source: 'None',
+    method:
+      'Twenty working days: containerised sea freight to a Gulf port, customs clearance and ' +
+      'inland haulage. Kept separate from manufacturing time because it is the part a buyer ' +
+      'can buy back with money when a programme is in trouble \u2014 air freight is days.',
+    verified: false,
+    verifyAt: 'Freight forwarder quotation for the actual origin, port and incoterm',
+  },
+  {
+    id: 'tarps.FAT_POSITION_IN_MANUFACTURE',
+    label: 'Where the factory acceptance test falls in the manufacturing window',
+    basis: 'estimated',
+    source: 'None',
+    method:
+      'Four fifths of the way from order to shipment. The exact point matters less than that ' +
+      'it is inside the window: a programme that schedules the factory test after despatch has ' +
+      'witnessed nothing. The vendor states the real date in the manufacturing schedule.',
+    verified: false,
+    verifyAt: "The awarded vendor's manufacturing and inspection test plan",
+  },
+];
+
 /** Every provenance entry the model claims. */
 export function allProvenance(regionKeys: readonly string[]): Provenance[] {
-  return [...THERMAL, ...LOSSES, ...FINANCE, ...regionEntries(regionKeys)];
+  return [
+    ...THERMAL,
+    ...LOSSES,
+    ...FINANCE,
+    ...PROGRAMME,
+    ...regionEntries(regionKeys),
+    // Vendor requirements that have actually been read. Unread ones carry no figure and
+    // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
+    // with estimates nobody made.
+    ...nvidiaProvenance(),
+  ];
 }
 
 /** The fields every region must account for. Used by the audit and its test. */

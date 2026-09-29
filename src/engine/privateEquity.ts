@@ -66,6 +66,82 @@ export interface PrivateEquityAnalysis {
   grossIrrPct: number | null;
   holdYears: number;
 
+  // ------------------------------------------------- the ILPA decomposition
+  /**
+   * Capital drawn. The denominator of all three ratios below.
+   *
+   * Same figure as `equityInvested`, named as the reporting templates name it,
+   * because a monitoring team reading a ratio wants to know what it divided by
+   * without having to map vocabularies.
+   */
+  paidIn: number;
+  /**
+   * Total value to paid-in: everything the equity gets back, over what it put in.
+   *
+   * The same number as `grossMoic`. It carries both names because a sponsor says
+   * MOIC and an LP's monitoring template says TVPI, and a model that only speaks
+   * one of them makes the reader do the translation.
+   */
+  tvpi: number | null;
+  /**
+   * Distributions to paid-in **from operations alone** — before any sale.
+   *
+   * The distinction the reporting templates exist to force, and the one this model
+   * could not previously make. "2.1x" is not one number: it is cash a buyer has
+   * already paid for, plus a mark on an asset nobody has bought. An LP who is told
+   * only the total cannot tell a deal that has returned its capital in cash from
+   * one that needs an exit to return anything, and those carry entirely different
+   * risk.
+   *
+   * In a forecast nothing is realised yet, so the split that matters is not
+   * realised against unrealised but **operations against sale**: this is what the
+   * asset pays out while it is held, and `rvpi` is what depends on somebody buying
+   * it.
+   */
+  dpi: number | null;
+  /** Residual value to paid-in: the part of the return that is the exit. */
+  rvpi: number | null;
+  /**
+   * Share of everything the equity receives that comes from the sale, %.
+   *
+   * The question a monitoring team asks of a development deal in one number: how
+   * much of this return needs a buyer to show up. A stabilised asset on long leases
+   * answers low; a merchant build answers high, and should say so.
+   */
+  exitDependencePct: number | null;
+
+  // -------------------------------------------------------- covenant cushion
+  /**
+   * How far cash available for debt service can fall before the covenant binds, %.
+   *
+   * The standard credit cushion, and exact rather than solved: at the binding year
+   * `1 - covenant / DSCR`. A DSCR of 1.45x against a 1.30x covenant is not "0.15x
+   * of headroom" to anybody who has to act on it — it is a little over ten per cent
+   * of cash flow, which is the number that gets compared against how wrong the
+   * revenue assumption might be.
+   *
+   * Null when there is no debt service to cover, which is different from zero
+   * cushion.
+   */
+  cfadsHeadroomPct: number | null;
+  /**
+   * The same measure against the lock-up level rather than the sizing covenant.
+   *
+   * On a case sized to its covenant the covenant cushion is zero by construction, so
+   * this is the one that carries information: how far cash can fall before
+   * distributions stop reaching equity. Null when there is no lock-up level set or no
+   * debt service to cover — not zero, which would mean it is already there.
+   */
+  lockupHeadroomPct: number | null;
+  /** The lock-up cushion in cash, at the binding year. */
+  lockupHeadroomUsd: number | null;
+  /** The lock-up level the cushion above is measured to, so the finding can name it. */
+  lockupDscr: number;
+  /** The same cushion in money, at the binding year. */
+  cfadsHeadroomUsd: number | null;
+  /** The year the cushion is thinnest, which is the year to argue about. */
+  bindingCovenantYear: number | null;
+
   // ------------------------------------------------------- the promote
   preferredReturnPct: number;
   carriedInterestPct: number;
@@ -73,6 +149,20 @@ export interface PrivateEquityAnalysis {
   preferredReturnDue: number;
   lpProceeds: number;
   gpPromote: number;
+  /**
+   * After the promote — and after the promote only.
+   *
+   * "Net" here means net of the preferred return and the carry. It is **not** a
+   * limited partner's net return: a fund's management fee and its operating
+   * expenses sit below the promote and are not modelled, because they are
+   * properties of a fund rather than of an asset. Attributing them to one asset
+   * needs the fee base across every other asset in the vehicle, the commitment
+   * schedule and any fee offsets, none of which this model has or should invent.
+   *
+   * So an LP's own net return is lower again by the fee load, and the panel says so
+   * where it reports this rather than leaving the reader to assume. Naming the
+   * headline "Net to LP" — which it was — was a claim the model cannot support.
+   */
   netMoic: number | null;
   netIrrPct: number | null;
   /** Points of IRR the promote takes off the top. */
@@ -83,6 +173,35 @@ export interface PrivateEquityAnalysis {
   // ------------------------------------------------------- the bridge
   valueCreated: number;
   bridge: BridgeLine[];
+
+  // ------------------------------------------------------- the lease book
+  /**
+   * Weighted average unexpired lease term at the exit, in years.
+   *
+   * What a buyer is actually paying for. An exit multiple capitalises contracted
+   * income, so the length of that contract at the moment of sale is not a detail —
+   * it is most of the argument. A ten-year lease sold in year ten has a WALE of
+   * nothing: the buyer is acquiring an asset whose entire income is expiring, and
+   * paying eighteen times earnings for it needs explaining.
+   *
+   * Weighted by contracted capacity across the phases, because each phase's lease
+   * runs from its own COD and so they expire at different times. A phase whose lease
+   * has already run out contributes no weight and no term.
+   *
+   * Null on a rolling book — `leaseTermYears` of zero — where capacity re-lets
+   * indefinitely and there is no expiry to average. That is different from zero,
+   * which means everything has expired.
+   */
+  waleYearsAtExit: number | null;
+  /**
+   * Share of capacity still under contract at the exit, %.
+   *
+   * The companion figure, because a WALE can look respectable while most of the book
+   * has already gone: three phases expired and one with eight years left averages
+   * eight years over the one that is left. This says how much of the asset that
+   * average covers.
+   */
+  contractedAtExitPct: number | null;
 
   // ------------------------------------------------- development spread
   /** Implied by the exit multiple: the inverse, as a yield. */
@@ -98,6 +217,9 @@ export interface PrivateEquityAnalysis {
   /** Fall that takes the levered return below the preferred, %. */
   priceFallToPreferredPct: number | null;
 }
+
+/** Months in a year. The phase dates and the lease terms are both in months. */
+const MONTHS = 12;
 
 const finite = (v: number | null | undefined): v is number =>
   v !== null && v !== undefined && Number.isFinite(v);
@@ -186,50 +308,144 @@ export function splitPromote(
  * tax, the reserve, the exit — is path dependent, and the only honest way to ask
  * "when does this break" is to run the case until it does.
  */
-function priceFallTo(
-  inputs: ModelInputs,
-  broken: (r: ModelResults) => boolean,
-): number | null {
-  const entered =
-    inputs.commercial.pricingMode === 'yield'
-      ? runModel(inputs).effectivePriceUsdPerKwMonth
-      : inputs.commercial.priceUsdPerKwMonth;
-  if (!(entered > 0)) return null;
+/**
+ * The case re-run at a fraction of its contracted rate, remembered.
+ *
+ * Three break-evens are solved per panel — the covenant, the equity value and the
+ * preferred return — and each one bisects the *same* price axis. The cache used to
+ * live inside each solve, so the three of them re-ran the model at 0, at 1 and at
+ * 0.5 independently: identical work, three times over, and every solve's first
+ * probes are always those same points.
+ *
+ * Hoisting the memo to the pass makes the three solves share every factor either
+ * of them has already priced. It is a memo on a pure function of one number, so it
+ * cannot change an answer — a test asserts the results are identical to the
+ * unshared version.
+ */
+class PriceLadder {
+  private readonly runs = new Map<number, ModelResults>();
 
-  const at = (factor: number): ModelResults =>
-    runModel({
-      ...inputs,
+  /** The rate every factor is a fraction of. */
+  readonly entered: number;
+
+  /** Model runs actually performed, which is the thing being reduced. */
+  runCount = 0;
+
+  constructor(private readonly inputs: ModelInputs) {
+    /**
+     * A yield-priced case has to be run once to discover the rate its target
+     * implies, and that run is deliberately *not* cached as factor 1.
+     *
+     * Factor 1 means "the case at its entered rate, priced", and for a yield case
+     * that is a price-mode run at the solved rate rather than the yield-mode run
+     * that solved it. The two are the same case and should agree to the last bit,
+     * but "should agree" is not a reason to substitute one for the other inside a
+     * break-even solve — so every factor including 1 goes down the same path, and
+     * the discovery run is an extra run for yield cases exactly as it was before.
+     */
+    if (inputs.commercial.pricingMode === 'yield') {
+      this.runCount += 1;
+      this.entered = runModel(inputs).effectivePriceUsdPerKwMonth;
+    } else {
+      this.entered = inputs.commercial.priceUsdPerKwMonth;
+    }
+  }
+
+  /** The model at `factor` times the entered rate, run once per distinct factor. */
+  runAt(factor: number): ModelResults {
+    const hit = this.runs.get(factor);
+    if (hit !== undefined) return hit;
+    this.runCount += 1;
+    const out = runModel({
+      ...this.inputs,
       commercial: {
-        ...inputs.commercial,
-        pricingMode: 'price',
-        priceUsdPerKwMonth: entered * factor,
+        ...this.inputs.commercial,
+        pricingMode: 'price' as const,
+        priceUsdPerKwMonth: this.entered * factor,
       },
     });
-
-  // Each evaluation is a full re-run of the model, and three break-evens are
-  // solved per panel. Forty iterations resolved the answer to a millionth of a
-  // per cent and cost the panel a tenth of a second for it; sixteen is still
-  // finer than the question — a rate fall is quoted in whole per cent.
-  const cache = new Map<number, boolean>();
-  const brokenAt = (factor: number): boolean => {
-    const hit = cache.get(factor);
-    if (hit !== undefined) return hit;
-    const v = broken(at(factor));
-    cache.set(factor, v);
-    return v;
-  };
-
-  if (brokenAt(1)) return 0;
-  if (!brokenAt(0)) return null;
-
-  let intact = 1;
-  let gone = 0;
-  for (let i = 0; i < 16; i += 1) {
-    const mid = (intact + gone) / 2;
-    if (brokenAt(mid)) gone = mid;
-    else intact = mid;
+    this.runs.set(factor, out);
+    return out;
   }
-  return (1 - (intact + gone) / 2) * 100;
+}
+
+/**
+ * All three break-evens at once, off one set of model runs.
+ *
+ * The covenant, the equity value and the preferred return all break as the rate
+ * falls, they are all monotone in it, and — the part that was being thrown away —
+ * **all three are readable from the same `ModelResults`**. Three independent
+ * bisections re-ran the model sixteen times each for answers that one run could
+ * have given three of, at forty-eight runs and a fifth of a second per panel.
+ *
+ * So this bisects once, on three brackets together: probe the midpoint of whichever
+ * bracket is still widest, run the model there, and narrow *every* bracket that
+ * probe falls inside. A run bought for the covenant tightens the equity answer for
+ * nothing.
+ *
+ * Resolution is a tenth of a percentage point. The panel prints these to a whole
+ * per cent — `toFixed(0)` — so a tenth is already ten times finer than anything a
+ * reader sees, and it makes the printed figure stable rather than merely precise.
+ * The previous sixteen halvings resolved to a millionth of a per cent: precision
+ * nobody asked for, paid for in latency everybody felt.
+ */
+const BREAK_EVEN_TOLERANCE = 1e-3;
+
+interface BreakEven<K extends string> {
+  key: K;
+  broken: (r: ModelResults) => boolean;
+}
+
+function solveBreakEvens<K extends string>(
+  ladder: PriceLadder,
+  tests: ReadonlyArray<BreakEven<K>>,
+): Record<K, number | null> {
+  const out = {} as Record<K, number | null>;
+  if (!(ladder.entered > 0)) {
+    for (const t of tests) out[t.key] = null;
+    return out;
+  }
+
+  // Two runs answer the two questions every bracket starts with: is it already
+  // broken at the entered rate, and does it ever break at all.
+  const atOne = ladder.runAt(1);
+  const atZero = ladder.runAt(0);
+
+  /** Brackets still being narrowed: broken somewhere in (gone, intact]. */
+  const live: Array<{ key: K; broken: (r: ModelResults) => boolean; intact: number; gone: number }> = [];
+  for (const t of tests) {
+    if (t.broken(atOne)) {
+      // Already broken with no fall at all.
+      out[t.key] = 0;
+    } else if (!t.broken(atZero)) {
+      // Never breaks, even free. Null rather than 100: it is not a break-even.
+      out[t.key] = null;
+    } else {
+      out[t.key] = null;
+      live.push({ key: t.key, broken: t.broken, intact: 1, gone: 0 });
+    }
+  }
+
+  while (live.length > 0) {
+    // The widest remaining bracket is the one whose answer is least known, so it
+    // chooses the probe. Every other live bracket gets the run for free.
+    let widest = live[0]!;
+    for (const b of live) if (b.intact - b.gone > widest.intact - widest.gone) widest = b;
+    if (widest.intact - widest.gone <= BREAK_EVEN_TOLERANCE) break;
+
+    const probe = (widest.intact + widest.gone) / 2;
+    const at = ladder.runAt(probe);
+    for (const b of live) {
+      // A probe outside a bracket tells it nothing it does not already know —
+      // monotonicity settled that when the bracket was last narrowed.
+      if (probe <= b.gone || probe >= b.intact) continue;
+      if (b.broken(at)) b.gone = probe;
+      else b.intact = probe;
+    }
+  }
+
+  for (const b of live) out[b.key] = (1 - (b.intact + b.gone) / 2) * 100;
+  return out;
 }
 
 export function runPrivateEquity(
@@ -237,6 +453,8 @@ export function runPrivateEquity(
   results: ModelResults,
 ): PrivateEquityAnalysis {
   const f = inputs.finance;
+  const k = inputs.commercial;
+  const t = inputs.technical;
   const periods = results.periods;
   const exitYear = Math.max(0, Math.round(f.exitYear));
 
@@ -262,9 +480,47 @@ export function runPrivateEquity(
   const pending = equityInvested <= 0 || results.capex.total <= 0;
 
   const exitProceeds = Math.max(0, results.exitEquityValue);
-  // Everything paid out that is not the sale itself.
   const totalProceeds = flows.reduce((a, v) => a + Math.max(0, v), 0);
-  const operatingDistributions = Math.max(0, totalProceeds - exitProceeds);
+
+  /**
+   * Cash the asset paid out while it was held, summed from the operating flows
+   * directly rather than backed out of the total.
+   *
+   * It used to be `totalProceeds - exitProceeds`, clamped at zero, and that is wrong
+   * whenever the exit year's own operating cash flow is negative. `flows` nets the
+   * sale into that year, so the netted distribution is the sale *less* the
+   * shortfall — while `exitProceeds` is the gross sale value. Subtracting the gross
+   * from the netted total understated operating cash, and the clamp hid it at zero.
+   *
+   * On a four-year hold the two disagreed enough to make the residual value 1.06x
+   * against a total value of 1.03x: a part larger than its whole. The identity test
+   * that found it is the one that asserts TVPI is DPI plus RVPI on every case, which
+   * is exactly the reconciliation a reporting template exists to force.
+   *
+   * Summed over the years actually held — `flows` is truncated at the exit, so the
+   * periods after it are not distributions, they are a tail that never happens.
+   */
+  const heldYears = exitYear >= 1 && exitYear < periods.length + 1 ? exitYear : periods.length;
+  const operatingDistributions = periods
+    .slice(0, heldYears)
+    .reduce((a, per) => a + Math.max(0, per.equityCashFlow), 0);
+
+  /**
+   * What the sale contributes, as the residual of the netted total — and it may be
+   * negative.
+   *
+   * Taken as a residual so `dpi + rvpi === tvpi` holds by construction rather than
+   * by two independent sums happening to agree. Where the exit year runs an
+   * operating deficit this is a little less than the gross sale value, and that is
+   * correct: part of the sale went to funding that year rather than to the equity.
+   *
+   * **Not clamped at zero.** Sell an asset for nothing while $219M of debt is
+   * outstanding and the exit *costs* the equity the debt — a negative realisation,
+   * which is the honest number and the one worth seeing. Clamping it produced a DPI
+   * larger than the TVPI it is a part of, which the reconciliation test caught. A
+   * residual value that can only be positive is not a residual, it is a floor.
+   */
+  const realisationProceeds = totalProceeds - operatingDistributions;
 
   // ------------------------------------------------------------- J-curve
   let cumulative = 0;
@@ -295,6 +551,62 @@ export function runPrivateEquity(
   const grossIrrPct = pending ? null : irrOf(flows);
   const grossMoic = equityInvested > 0 ? totalProceeds / equityInvested : null;
   const holdYears = Math.max(0, flows.length - 1);
+
+  /**
+   * The ILPA trio, off the same flows everything else is struck on.
+   *
+   * `dpi` deliberately excludes the exit even though the exit is a distribution:
+   * the split being reported is operations against sale, and folding the sale into
+   * `dpi` would make it equal `tvpi` on every case and say nothing.
+   */
+  const tvpi = grossMoic;
+  const dpi = equityInvested > 0 ? operatingDistributions / equityInvested : null;
+  const rvpi = equityInvested > 0 ? realisationProceeds / equityInvested : null;
+  const exitDependencePct =
+    totalProceeds > 0 ? (realisationProceeds / totalProceeds) * 100 : null;
+
+  /**
+   * The covenant cushion, at the year it is thinnest.
+   *
+   * Measured over stabilised years with debt service, which is the same window the
+   * covenant itself is tested on — including the ramp would report a cushion
+   * against a year the covenant is not enforced in, and every sound case would look
+   * tight.
+   */
+  const covenanted = periods.filter(
+    (per) => per.year >= results.stabilisedYear && per.debtService > 0 && per.dscr !== null,
+  );
+  const binding = covenanted.reduce<(typeof covenanted)[number] | null>(
+    (worst, per) => (worst === null || (per.dscr ?? Infinity) < (worst.dscr ?? Infinity) ? per : worst),
+    null,
+  );
+  const covenantLevel = f.dscrCovenant;
+  /*
+   * How far cash can fall before a given cover level binds.
+   *
+   * Parameterised because one level is not enough. Debt sized to the covenant sits on
+   * it by construction, so the cushion to the *sizing* covenant is zero on every
+   * correctly sized case — definitional, not a discovery, and a finding that fires on
+   * every correct case is worse than no finding at all. What a sponsor actually feels
+   * is the lock-up: the level at which cash stops reaching equity. That one is a real
+   * number on a sized deal and it is the one worth acting on.
+   *
+   * The binding year is the same for both, because the threshold does not change which
+   * year has the lowest ratio — only how much room that year has.
+   */
+  const cushionAt = (level: number) =>
+    binding === null || !(level > 0) || !finite(binding.dscr) || binding.dscr <= 0
+      ? { pct: null, usd: null, year: null }
+      : {
+          // Negative when the level is already breached, which is information
+          // rather than an error: it says how much cash flow is missing.
+          pct: (1 - level / binding.dscr) * 100,
+          usd: binding.cfads - level * binding.debtService,
+          year: binding.year,
+        };
+
+  const cushion = cushionAt(covenantLevel);
+  const lockupCushion = cushionAt(inputs.criteria.lockupDscr);
 
   const distributionYears = flows.slice(1).filter((v) => v > 0).length;
   const cashOnCashPct =
@@ -358,13 +670,56 @@ export function runPrivateEquity(
     ['Reserve released at exit', reserveReleased, 'Cash trapped for the lender, returned on repayment.'],
     ['Tax on the disposal', exitTax, 'Charged on the terminal value before the lender is repaid.'],
   ];
+
+  /**
+   * The line that used to be called "Unattributed", now that it has a name.
+   *
+   * The bridge carried a residual of 2.7% of value created and called it "timing,
+   * working capital and the parts of the cash flow that do not resolve to a value
+   * line". That is the sort of line an investment committee stops on, and rightly:
+   * an attribution with an unexplained remainder has not attributed the thing.
+   *
+   * It turned out to be exactly one quantity. Every other line is struck against the
+   * *capex* the equity funds — `developmentValue` subtracts `capex.total` — but
+   * `valueCreated` is struck against what the equity actually *injected*, and on a
+   * phased build those differ. Phases that reach COD while later phases are still
+   * under construction earn cash inside the build, and that cash nets off the
+   * injection: on the reference case the equity's share of capex is $202.4M and it
+   * only ever had to find $176.3M. The missing $26.1M is the gap, to the cent.
+   *
+   * Signed, because it runs both ways. Positive is early revenue part-funding the
+   * later build — a real source of equity efficiency in a phased scheme, and one a
+   * sponsor should be able to point at. Negative is the equity putting in *more*
+   * than its share of the capex, to fund a ramp deficit or the lender's reserve, and
+   * that is worth seeing just as plainly.
+   */
+  const capexEquityShare = results.capex.total - results.debtFunded;
+  const selfFunding = capexEquityShare - equityInvested;
+  if (Math.abs(selfFunding) > 1) {
+    raw.push([
+      selfFunding > 0 ? 'Early revenue funding the later build' : 'Equity beyond its share of capex',
+      selfFunding,
+      selfFunding > 0
+        ? `The equity's share of the funded cost is ${Math.round(capexEquityShare / 1e6)}M but it only had to inject ${Math.round(equityInvested / 1e6)}M, because phases that reach COD while later phases are still being built pay for part of them. Capital the sponsor never had to find.`
+        : `The equity injected more than its share of the funded cost, to cover a shortfall inside the build or to fund the lender's reserve. It is capital at risk that the capex split does not show.`,
+    ]);
+  }
+
   const explained = raw.reduce((a, [, v]) => a + v, 0);
   const residual = valueCreated - explained;
-  if (Math.abs(residual) > Math.max(1, Math.abs(valueCreated) * 0.005)) {
+  /**
+   * A far tighter tolerance now that the bridge reconciles.
+   *
+   * It was half a per cent of value created, which was wide enough to hide the
+   * $26.1M above. At five hundredths of a per cent anything genuinely unexplained
+   * shows up as its own line again rather than being absorbed silently — which is
+   * the point of having a residual at all.
+   */
+  if (Math.abs(residual) > Math.max(1, Math.abs(valueCreated) * 0.0005)) {
     raw.push([
       'Unattributed',
       residual,
-      'What the bridge does not account for: timing, working capital and the parts of the cash flow that do not resolve to a value line.',
+      'What the bridge still does not account for. It should be near nothing; anything material here is a line nobody has identified yet.',
     ]);
   }
   const bridge: BridgeLine[] = raw.map(([label, usd, why]) => ({
@@ -374,6 +729,45 @@ export function runPrivateEquity(
     why,
   }));
 
+  /**
+   * The lease book at the exit date.
+   *
+   * Reconstructed from the same three inputs the COD dates come from rather than read
+   * off the period series: the periods carry contracted capacity per year, which
+   * cannot say *when* each tranche expires, and the expiry profile is the whole
+   * question here.
+   */
+  const leaseBook = (() => {
+    if (!(k.leaseTermYears > 0) || exitYear < 1) {
+      // A rolling book has no expiry to average, and no exit means no date to
+      // measure at. Null rather than zero: nothing has expired, there is simply
+      // nothing to report.
+      return { wale: null as number | null, contractedPct: null as number | null };
+    }
+    const phases = Math.max(1, Math.round(t.phases));
+    const spacing = Math.max(0, Math.round(t.phaseSpacingMonths));
+    const construction = Math.max(0, Math.round(t.constructionMonths));
+    const exitMonth = exitYear * MONTHS;
+    const termMonths = k.leaseTermYears * MONTHS;
+
+    let weighted = 0;
+    let live = 0;
+    for (let phase = 0; phase < phases; phase += 1) {
+      const cod = construction + phase * spacing;
+      const remainingMonths = Math.max(0, cod + termMonths - exitMonth);
+      if (remainingMonths <= 0) continue;
+      // Equal capacity per phase, so the weight is the share of phases still let.
+      weighted += remainingMonths / MONTHS;
+      live += 1;
+    }
+    return {
+      // No live lease means no unexpired term. Zero is the answer, and it is the
+      // alarming one — not a division by zero to be hidden.
+      wale: live === 0 ? 0 : weighted / live,
+      contractedPct: (live / phases) * 100,
+    };
+  })();
+
   // -------------------------------------------------- development spread
   const exitCapRatePct = finite(exitMultiple) && exitMultiple > 0 ? 100 / exitMultiple : null;
   const developmentSpreadBps = finite(exitCapRatePct)
@@ -382,19 +776,38 @@ export function runPrivateEquity(
 
   // ------------------------------------------------------------ downside
   const covenant = f.dscrCovenant;
+  /**
+   * One solve for all three, off one ladder of model runs.
+   *
+   * The covenant test is only asked when there is debt service to cover; asking it
+   * on an all-equity case would report a rate fall to a covenant that does not
+   * apply. It is dropped from the solve rather than answered null afterwards, so it
+   * does not spend runs narrowing a bracket nobody reads.
+   */
   const downside = pending
     ? { covenantPct: null, zeroEquityPct: null, preferredPct: null }
-    : {
-        covenantPct:
-          covenant > 0 && results.hasDebtService
-            ? priceFallTo(inputs, (r) => (r.minDscrStabilised ?? Infinity) < covenant)
-            : null,
-        zeroEquityPct: priceFallTo(inputs, (r) => r.exitEquityValue <= 0),
-        preferredPct: priceFallTo(
-          inputs,
-          (r) => (r.equityIrrWithTvPct ?? -Infinity) < f.preferredReturnPct,
-        ),
-      };
+    : (() => {
+        const ladder = new PriceLadder(inputs);
+        const tests: Array<BreakEven<'covenantPct' | 'zeroEquityPct' | 'preferredPct'>> = [
+          { key: 'zeroEquityPct', broken: (r) => r.exitEquityValue <= 0 },
+          {
+            key: 'preferredPct',
+            broken: (r) => (r.equityIrrWithTvPct ?? -Infinity) < f.preferredReturnPct,
+          },
+        ];
+        if (covenant > 0 && results.hasDebtService) {
+          tests.unshift({
+            key: 'covenantPct',
+            broken: (r) => (r.minDscrStabilised ?? Infinity) < covenant,
+          });
+        }
+        const solved = solveBreakEvens(ladder, tests);
+        return {
+          covenantPct: solved.covenantPct ?? null,
+          zeroEquityPct: solved.zeroEquityPct ?? null,
+          preferredPct: solved.preferredPct ?? null,
+        };
+      })();
 
   return {
     pending,
@@ -421,8 +834,21 @@ export function runPrivateEquity(
     belowPreferred: promote.belowPreferred,
     valueCreated,
     bridge,
+    waleYearsAtExit: leaseBook.wale,
+    contractedAtExitPct: leaseBook.contractedPct,
     exitCapRatePct,
     developmentSpreadBps,
+    paidIn: equityInvested,
+    tvpi,
+    dpi,
+    rvpi,
+    exitDependencePct,
+    cfadsHeadroomPct: cushion.pct,
+    cfadsHeadroomUsd: cushion.usd,
+    lockupHeadroomPct: lockupCushion.pct,
+    lockupHeadroomUsd: lockupCushion.usd,
+    lockupDscr: inputs.criteria.lockupDscr,
+    bindingCovenantYear: cushion.year,
     priceFallToCovenantPct: downside.covenantPct,
     priceFallToZeroEquityPct: downside.zeroEquityPct,
     priceFallToPreferredPct: downside.preferredPct,

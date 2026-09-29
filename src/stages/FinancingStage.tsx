@@ -1,5 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { AssumptionRow, InfoHint } from '../components/fields';
+import { ActionBalloon } from '../components/ActionBalloon';
+import { MIN_DEFENSIBLE_DSCR_COVENANT, coverShortfall } from '../engine/debtSizing';
 import {
   GROUP_LABEL,
   criteriaSummary,
@@ -54,6 +56,27 @@ export function FinancingStage({ inputs, results, patch, editOn }: Props) {
   const position = useMemo(() => runFinancing(inputs, results), [inputs, results]);
   const summary = useMemo(() => criteriaSummary(position.criteria), [position.criteria]);
   const c = inputs.criteria;
+  const [coverDismissed, setCoverDismissed] = useState(false);
+
+  /**
+   * The one breach on this page the model can offer to fix.
+   *
+   * A cover ratio short of its covenant is not an opinion — the debt is simply too
+   * large for the cash flow, and the size of debt that would clear is computable.
+   * Every other criterion on the page needs a judgement the model does not have.
+   *
+   * The shipped reference case lands here: 65% gearing gives 1.11x against a 1.30x
+   * covenant, and the terms support 56%. Reporting that and leaving the reader to
+   * work out the 56% is leaving the job half done.
+   *
+   * The decision itself lives in the engine, so it can be tested without a browser
+   * and so the two remedies are computed once rather than in the markup that offers
+   * them. Only computed when there is a breach, because it bisects the model.
+   */
+  const shortfall = useMemo(
+    () => coverShortfall(inputs, results.minDscrStabilised, position.ungeared),
+    [inputs, results.minDscrStabilised, position.ungeared],
+  );
 
   const verdict =
     summary.tested === 0
@@ -83,6 +106,68 @@ export function FinancingStage({ inputs, results, patch, editOn }: Props) {
             : `Debt repaid in year ${position.loanMaturityYear}, project to year ${position.projectEndYear}. Every figure below is read off the cash flows — only the thresholds are entered.`}
         </small>
       </div>
+
+      {/*
+        The prompt, above the table rather than inside it.
+        
+        A reader who sees "Breaches" in a row wants to know what to do about it, and
+        the answer is the same whichever row they were looking at. It sits between the
+        verdict and the detail because that is the order the question arrives in.
+      */}
+      {shortfall !== null && !coverDismissed ? (
+        <ActionBalloon
+          tone="fail"
+          heading="The debt is larger than this cash flow supports"
+          actions={[
+            {
+              label: `Size the debt to ${shortfall.supported.toFixed(1)}%`,
+              detail: `the most this cash flow carries at a ${shortfall.covenant.toFixed(2)}× covenant`,
+              onClick: () => patch('finance', 'gearingPct', shortfall.supported),
+            },
+            /**
+             * Offered only when what the structure achieves is a covenant somebody
+             * could write. Below 1.00x the cash flow does not cover the service at
+             * all, and "judge it against what it achieves" would be offering to
+             * relabel an unfundable structure as a compliant one.
+             */
+            ...(shortfall.achievable !== null
+              ? [
+                  {
+                    label: `Set the covenant to ${shortfall.achievable.toFixed(2)}×`,
+                    detail: 'keep the gearing and judge it against what it achieves',
+                    onClick: () => patch('finance', 'dscrCovenant', shortfall.achievable as number),
+                  },
+                ]
+              : []),
+          ]}
+          onDismiss={() => setCoverDismissed(true)}
+        >
+          <p>
+            At <b>{shortfall.current.toFixed(0)}% gearing</b> the minimum stabilised cover is{' '}
+            <b>{shortfall.cover.toFixed(2)}×</b> against a{' '}
+            <b>{shortfall.covenant.toFixed(2)}×</b> covenant. A lender sizes the debt to the
+            cover ratio rather than agreeing a gearing and hoping, so on these terms the facility
+            would be written at about <b>{shortfall.supported.toFixed(1)}%</b> — not{' '}
+            {shortfall.current.toFixed(0)}%.
+          </p>
+          {shortfall.achievable !== null ? (
+            <p>
+              Both routes out are legitimate and they are not the same decision. Taking debt out
+              changes the structure and the equity return with it; moving the covenant changes the
+              policy the structure is judged against, which is a conversation with the lender rather
+              than a change to the model. Neither is the model&apos;s to choose.
+            </p>
+          ) : (
+            <p>
+              There is only one route out here. Moving the covenant is not offered, because what this
+              structure achieves — <b>{shortfall.cover.toFixed(2)}×</b> — is below{' '}
+              {MIN_DEFENSIBLE_DSCR_COVENANT.toFixed(2)}×, and a covenant under one is not a
+              covenant: it says the asset cannot pay its own debt service out of operations. The debt
+              has to come down.
+            </p>
+          )}
+        </ActionBalloon>
+      ) : null}
 
       {/* ------------------------------------------------------ the criteria */}
       {ORDER.map((group) => {

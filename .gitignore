@@ -21,3 +21,10 @@ dist-artifact/
 # repository's history.
 *.xer
 *.xml.p6
+
+# NVIDIA DSX and other vendor reference documents. Somebody else's intellectual
+# property, usually confidential, and permanent once committed. The figures
+# extracted from them live in src/engine/nvidia/requirements.ts with a citation;
+# the documents themselves stay on the machine that needs them.
+reference/nvidia-dsx/*
+!reference/nvidia-dsx/README.md

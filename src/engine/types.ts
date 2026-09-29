@@ -70,6 +70,27 @@ export type CapexCurve = 'even' | 'sCurve';
  */
 export type DiscountBasis = 'wacc' | 'entered';
 
+/**
+ * What the cover ratios divide by.
+ *
+ * LLCR and PLCR are a present value of cash over debt outstanding, and lenders
+ * do not all define "outstanding" the same way. The difference only shows in a
+ * year the facility is still drawing, but in that year it is the difference
+ * between a ratio and no ratio at all, so it is a term-sheet question rather
+ * than an arithmetic one and belongs to the user.
+ *
+ * `atPeriodStart` is the market default: the balance brought forward, which is
+ * last year's close. LLCR is an operating-period covenant, first tested at the
+ * first repayment date, so during construction the balance brought forward is
+ * zero, the ratio is undefined, and the model reports nothing rather than
+ * inventing cover.
+ *
+ * `includingDrawdown` adds the year's own drawdown, which produces a ratio in
+ * the drawdown year against the facility as drawn. Some term sheets test cover
+ * from financial close on that basis.
+ */
+export type CoverDenominator = 'atPeriodStart' | 'includingDrawdown';
+
 /** Whether recharged energy is shown as agency (net) or as principal (gross). */
 export type EnergyRechargeBasis = 'net' | 'gross';
 
@@ -406,6 +427,16 @@ export interface FinanceInputs {
    */
   discountRateBasis: DiscountBasis;
   /**
+   * What LLCR and PLCR divide by. See `CoverDenominator`.
+   *
+   * Exists because the engine used to hold two answers at once: `openingDebt`
+   * documented itself as last year's close and then special-cased the first year
+   * to add that year's drawdown back, so one quantity had two definitions and the
+   * workbook formula agreed with neither consistently. Making it an input settles
+   * that by asking rather than by choosing.
+   */
+  coverDenominator: CoverDenominator;
+  /**
    * Cost of equity, %. The only term of the WACC the model cannot already see:
    * gearing, the cost of debt and the tax rate are all inputs in their own right.
    */
@@ -548,6 +579,20 @@ export interface CapexBreakdown {
   contingency: number;
   interestDuringConstruction: number;
   arrangementFee: number;
+  /**
+   * Average years a construction dollar is outstanding before the final COD,
+   * weighted on the monthly drawdown profile. Exposed rather than left inside
+   * `buildCapex` because the workbook prints it as the row the IDC formula
+   * reads, and it used to re-derive it with a second implementation that
+   * assumed a flat curve and did not clamp land to the base cost.
+   */
+  avgOutstandingYears: number;
+  /**
+   * Financing cost added per dollar of funded cost through the IDC circle. At
+   * one the structure does not close and the funding denominator is floored;
+   * `capex-financing-closes` reports that.
+   */
+  financingLoopGain: number;
   /**
    * The part of the funded cost that is actually plant: direct cost, soft cost
    * and contingency. Land, interest during construction and the arrangement fee

@@ -184,6 +184,29 @@ for (const w of WIDTHS) {
     await page.waitForTimeout(260);
     const found = await page.evaluate(AUDIT);
     for (const f of found) findings.push({ width: w, stage: name, ...f });
+
+    /**
+     * Tabbed panels, because a stage is not one page any more.
+     *
+     * Procurement shows Commercial or TARPS, and only one of them is in the DOM
+     * at a time. Clicking the stage and measuring measured the default tab and
+     * reported the stage clean — while the TARPS matrix, the widest table in the
+     * application, had never been rendered. A detector that never sees half a
+     * page reports zero findings exactly like a clean one.
+     */
+    const tabs = await page.locator('.tabRow button').all();
+    for (let i = 0; i < tabs.length; i += 1) {
+      // Re-query each time: clicking re-renders the panel and detaches handles.
+      const fresh = await page.locator('.tabRow button').all();
+      if (!fresh[i]) break;
+      const tabName = ((await fresh[i].textContent()) ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
+      await fresh[i].click();
+      await page.mouse.move(2, 700);
+      await page.waitForTimeout(260);
+      for (const f of await page.evaluate(AUDIT)) {
+        findings.push({ width: w, stage: `${name} / ${tabName}`, ...f });
+      }
+    }
   }
 }
 

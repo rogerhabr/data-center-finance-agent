@@ -363,10 +363,15 @@ describe('exit year beyond the horizon', () => {
     return () => buildWorkbook(i, r, runChecks(i, r));
   };
 
+  // Two full workbooks, each computing the whole sensitivity pack before it is
+  // written. This one was left on the default five seconds when its neighbour below
+  // was given thirty, and it duly failed in a full suite run while a fuzz campaign
+  // held all four cores — passing on its own moments later. A test whose result
+  // depends on what else the machine is doing reports nothing either way.
   it('exports rather than throwing when the exit is past the last period', () => {
     expect(build(10, 15)).not.toThrow();
     expect(build(20, 25)).not.toThrow();
-  });
+  }, 30_000);
 
   // Three full workbooks, and each one now computes the whole sensitivity pack
   // before it is written. The default five seconds was never generous for that.
@@ -918,5 +923,106 @@ describe('an entered terminal value survives the round trip into Excel', () => {
     // Struck on the sheet's own cells, so it follows a recalculation rather
     // than reporting what was true at generation time.
     expect(cell.formula).toMatch(/C\d+\/C\d+/);
+  });
+});
+
+/**
+ * The financing solve, as formulas.
+ *
+ * The sheet has always solved the funded-cost fixed point in closed form. Three
+ * things it did not do: read the switch that suppresses interest during
+ * construction, floor the denominator the way the engine does, or take IDC and
+ * the fee as residuals of the funded cost. The first was a live defect — a user
+ * who ticked the box in the UI got an app figure and a workbook figure differing
+ * by the whole of IDC — and it went unmeasured because the case generator never
+ * set the flag, so no parity run ever compared the two.
+ */
+describe('the funded-cost solve reaches the sheet', () => {
+  const rebuild = async (mut: (i: ModelInputs) => void) => {
+    const i: ModelInputs = JSON.parse(JSON.stringify(inputs));
+    mut(i);
+    const r = runModel(i);
+    const wb = buildWorkbook(i, r, runChecks(i, r));
+    const rl = new ExcelJS.Workbook();
+    await rl.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+    return { i, r, rl };
+  };
+  /** CAPEX scalars live in column C, and a cached zero comes back as undefined. */
+  const capexValue = (rl: ExcelJS.Workbook, label: string): number => {
+    const ws = rl.getWorksheet('CAPEX');
+    if (!ws) throw new Error('missing CAPEX sheet');
+    for (let r = 1; r <= ws.rowCount; r += 1) {
+      if (String(ws.getCell(`A${r}`).value ?? '').trim() !== label) continue;
+      const v = ws.getCell(`C${r}`).value as number | { result?: number } | null;
+      if (typeof v === 'number') return v;
+      return (v as { result?: number } | null)?.result ?? 0;
+    }
+    throw new Error(`CAPEX row "${label}" not found`);
+  };
+  const formulaOf = (rl: ExcelJS.Workbook, sheetName: string, label: string): string => {
+    const ws = rl.getWorksheet(sheetName);
+    if (!ws) throw new Error(`missing sheet ${sheetName}`);
+    for (let r = 1; r <= ws.rowCount; r += 1) {
+      if (String(ws.getCell(`A${r}`).value ?? '').trim() !== label) continue;
+      const v = ws.getCell(`C${r}`).value as { formula?: string } | null;
+      return v?.formula ?? '';
+    }
+    throw new Error(`row "${label}" not found on ${sheetName}`);
+  };
+
+  it('suppresses interest when the build-up already carries financing cost', async () => {
+    const { r, rl } = await rebuild((i) => {
+      i.cost.capexIncludesFinancingCosts = true;
+    });
+    expect(r.capex.interestDuringConstruction).toBe(0);
+    expect(capexValue(rl, 'Rate charged on construction drawings')).toBe(0);
+    expect(capexValue(rl, 'Interest during construction')).toBe(0);
+    // Still charged: the arrangement fee is cash, not capitalised interest.
+    expect(capexValue(rl, 'Arrangement fee')).toBeCloseTo(r.capex.arrangementFee, 6);
+    // And the switch is on the Inputs sheet, so a reader can flip it and
+    // recalculate rather than having to regenerate the file.
+    expect(
+      rl.getWorksheet('Inputs')?.getCell('B118').value,
+    ).toBe('Yes');
+    expect(formulaOf(rl, 'CAPEX', 'Rate charged on construction drawings')).toContain('B$118');
+  });
+
+  it('charges interest when it does not', async () => {
+    const { r, rl } = await rebuild(() => {});
+    expect(r.capex.interestDuringConstruction).toBeGreaterThan(0);
+    expect(capexValue(rl, 'Interest during construction')).toBeCloseTo(
+      r.capex.interestDuringConstruction,
+      6,
+    );
+    expect(rl.getWorksheet('Inputs')?.getCell('B118').value).toBe('No');
+  });
+
+  it('floors the funding denominator on the same value the engine does', async () => {
+    const { r, rl } = await rebuild((i) => {
+      i.technical.constructionMonths = 48;
+      i.technical.phases = 8;
+      i.technical.phaseSpacingMonths = 12;
+      i.finance.gearingPct = 95;
+      i.finance.interestRatePct = 20;
+    });
+    expect(r.capex.financingLoopGain).toBeGreaterThan(1);
+    expect(capexValue(rl, 'Financing loop gain')).toBeCloseTo(r.capex.financingLoopGain, 9);
+    expect(capexValue(rl, 'Funding denominator')).toBeCloseTo(0.01, 12);
+    // Not negative. An unfloored division here returned minus six billion, which
+    // a reader would take for a credit rather than a refusal.
+    expect(capexValue(rl, 'Total funded cost')).toBeGreaterThan(0);
+    expect(formulaOf(rl, 'CAPEX', 'Funding denominator')).toContain('MAX(');
+  });
+
+  it('keeps the sheet drawdown rows reading the engine average, not their own', async () => {
+    const { r, rl } = await rebuild((i) => {
+      i.technical.capexCurve = 'sCurve';
+      i.technical.phases = 4;
+      i.technical.phaseSpacingMonths = 9;
+    });
+    expect(capexValue(rl, 'Average drawdown outstanding to final COD')).toBeCloseTo(
+      r.capex.avgOutstandingYears,
+      12,
+    );
   });
 });

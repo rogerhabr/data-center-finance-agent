@@ -2,7 +2,11 @@ import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { withDerivedInputs } from '../engine/defaults';
 import { monthsOnlineInYear } from '../engine/finance';
-import { S_CURVE_STEEPNESS, spendShape } from '../engine/model';
+import {
+  MIN_FUNDING_DENOMINATOR,
+  S_CURVE_STEEPNESS,
+  spendShape,
+} from '../engine/model';
 import {
   AIR_DESIGN,
   COOLING,
@@ -433,7 +437,23 @@ export function buildWorkbook(
     'IT energy consumed',
     'MWh',
     (y) => `${yearCol(y)}${rowEnContracted}*${pct(IN.itUtilisationPct)}*8760`,
-    (y) => P(y).energyMwh / inputs.technical.pue,
+    /**
+     * Divided by the PUE the energy was actually computed with, not the one on
+     * the input form.
+     *
+     * `energyMwh` is facility energy, accumulated month by month as
+     * `contracted x utilisation x effectivePue x hours`. Dividing it by
+     * `technical.pue` recovers IT energy only when those two are the same
+     * number, which they are only on the `entered` basis. On the `loops` basis
+     * the engine derives PUE from the cooling design, and this row was then out
+     * by the ratio between them -- 33% on a case where the loops implied 1.39
+     * against 2.07 entered.
+     *
+     * Found by recalculating the workbook: the formula beside this cell is
+     * `contracted x utilisation x 8760`, which is right and carries no PUE at
+     * all, so the two disagreed on every case using loops.
+     */
+    (y) => P(y).energyMwh / results.effectivePue,
     { fmt: FMT.num },
   );
   const rowFacilityMwh = energy.series(
@@ -494,7 +514,8 @@ export function buildWorkbook(
     'Water consumption',
     'm3',
     (y) => `${yearCol(y)}${rowItMwh}*$C$${rowWue}`,
-    (y) => (P(y).energyMwh / inputs.technical.pue) * cooling.wueLitresPerKwh,
+    // Same correction: water tracks IT energy, so it inherited the same error.
+    (y) => (P(y).energyMwh / results.effectivePue) * cooling.wueLitresPerKwh,
     { fmt: FMT.num },
   );
 
@@ -622,7 +643,12 @@ export function buildWorkbook(
   capexSheet.blank();
   capexSheet.section('FINANCING COST DURING CONSTRUCTION');
   const baseCost = c.total - c.interestDuringConstruction - c.arrangementFee;
-  const avgYears = avgOutstandingYears(inputs, baseCost);
+  // Read from the engine rather than re-derived. The copy that stood here
+  // assumed a flat spend curve and did not clamp land to the base cost, so it
+  // agreed with the engine only because the S-curve happens to share its first
+  // moment with a flat line.
+  const avgYears = c.avgOutstandingYears;
+  const loopGain = c.financingLoopGain;
   const rowAvgYears = capexSheet.scalar(
     'Average drawdown outstanding to final COD',
     'years',
@@ -633,10 +659,44 @@ export function buildWorkbook(
       note: 'Weighted on the monthly drawdown profile at generation time. Regenerate after changing phasing.',
     },
   );
+  // The rate interest during construction is actually charged at, which is zero
+  // when the build-up already carries financing cost. Written as a row rather
+  // than folded into the formulas below so a reader can see why IDC is nil.
+  const rowIdcRate = capexSheet.scalar(
+    'Rate charged on construction drawings',
+    '%',
+    `IF(${IN.capexIncludesFinancingCosts}="Yes",0,${pct(IN.interestRatePct)})`,
+    inputs.cost.capexIncludesFinancingCosts ? 0 : inputs.finance.interestRatePct / 100,
+    { fmt: FMT.pct2 },
+  );
+  // Interest during construction is charged on debt, debt is a share of funded
+  // cost, and funded cost includes the interest. The loop gain is what one
+  // dollar of funded cost adds back to itself through that circle; the funded
+  // cost is the limit of the series, `base / (1 - gain)`.
+  const rowLoopGain = capexSheet.scalar(
+    'Financing loop gain',
+    'x',
+    `${pct(IN.gearingPct)}*(C${rowIdcRate}*C${rowAvgYears}+${pct(IN.arrangementFeePct)})`,
+    loopGain,
+    {
+      fmt: FMT.num2,
+      note: 'Financing cost added per dollar of funded cost. At one the structure does not close: every dollar borrowed generates a dollar of interest and fees before revenue.',
+    },
+  );
+  // Floored on the same value as `MIN_FUNDING_DENOMINATOR` in the engine. A gain
+  // at or above one has no finite fixed point, and an unfloored division returns
+  // a negative funded cost, which reads as a credit rather than as a refusal.
+  const rowDenominator = capexSheet.scalar(
+    'Funding denominator',
+    'x',
+    `MAX(1-C${rowLoopGain},${MIN_FUNDING_DENOMINATOR})`,
+    Math.max(1 - loopGain, MIN_FUNDING_DENOMINATOR),
+    { fmt: FMT.num2, note: 'Floored, so a structure that does not close reports an obviously enormous cost rather than a negative one.' },
+  );
   const rowTotal = capexSheet.scalar(
     'Total funded cost',
     'USD',
-    `C${rowBase}/(1-${pct(IN.gearingPct)}*(${pct(IN.interestRatePct)}*C${rowAvgYears}+${pct(IN.arrangementFeePct)}))`,
+    `C${rowBase}/C${rowDenominator}`,
     c.total,
     { bold: true },
   );
@@ -661,16 +721,28 @@ export function buildWorkbook(
     result: results.effectivePriceUsdPerKwMonth,
   } as ExcelJS.CellFormulaValue;
 
+  // Split as the residual of the funded cost, weighted by what each contributes
+  // to the loop gain, exactly as the engine does. Charging each on the debt
+  // directly gives the same answer wherever the denominator is not floored, and
+  // breaks the check row below wherever it is.
+  const rowFinancing = capexSheet.scalar(
+    'Financing cost during construction',
+    'USD',
+    `C${rowTotal}-C${rowBase}`,
+    c.interestDuringConstruction + c.arrangementFee,
+  );
+  const idcWeight = `C${rowIdcRate}*C${rowAvgYears}`;
   const rowIdc = capexSheet.scalar(
     'Interest during construction',
     'USD',
-    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.interestRatePct)}*C${rowAvgYears}`,
+    `IF(${idcWeight}+${pct(IN.arrangementFeePct)}>0,` +
+      `C${rowFinancing}*(${idcWeight})/(${idcWeight}+${pct(IN.arrangementFeePct)}),0)`,
     c.interestDuringConstruction,
   );
   const rowFee = capexSheet.scalar(
     'Arrangement fee',
     'USD',
-    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.arrangementFeePct)}`,
+    `C${rowFinancing}-C${rowIdc}`,
     c.arrangementFee,
   );
   capexSheet.scalar(
@@ -747,6 +819,30 @@ export function buildWorkbook(
     (y) => P(y).capex,
     { total: true },
   );
+  /**
+   * Funded against the capex actually incurred, not against the whole estimate.
+   *
+   * These two scalars are written above, before the annual spend row exists, so
+   * their formulas are completed here — the same way the cumulative row below
+   * is laid out first and filled once its own address is known.
+   *
+   * They used to read `total x gearing`. The engine instead accumulates what is
+   * actually drawn inside the horizon, and the two part company whenever the
+   * build programme outlives the model: five phases twenty-one months apart on a
+   * seven-year horizon puts final commercial operation in year ten, so nearly a
+   * third of the estimate is never spent and cannot be funded. On that case the
+   * sheet claimed 2.86bn of debt against the engine's 2.21bn, and the gearing,
+   * facility size, scheduled principal and equity multiple all followed it.
+   */
+  sheets.CAPEX.getCell(`C${rowDebtFunded}`).value = {
+    formula: `SUM(${yearCol(1)}${rowCapex}:${yearCol(horizon)}${rowCapex})*${pct(IN.gearingPct)}`,
+    result: results.debtFunded,
+  };
+  sheets.CAPEX.getCell(`C${rowEquityFunded}`).value = {
+    formula: `SUM(${yearCol(1)}${rowCapex}:${yearCol(horizon)}${rowCapex})-C${rowDebtFunded}`,
+    result: results.equityFunded,
+  };
+
   // Cumulative capex chains off its own previous column, so the row is laid out
   // first and the self-referencing formulas are written once the row is known.
   const rowCumCapex = capexSheet.series(
@@ -953,11 +1049,25 @@ export function buildWorkbook(
       `MIN(${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw},${yearCol(y)}${rowSchedService})`,
     (y) => P(y).principal,
   );
+  /**
+   * Snapped to zero below a dollar, exactly as the engine snaps it.
+   *
+   * The final repayment clears the facility in decimal and leaves a residue in
+   * binary, and a residue is a positive balance to everything that reads it. The
+   * engine had this and it made a loan repaid in year two look like it ran to
+   * year twenty-nine; snapping there fixed the engine and left the sheet doing
+   * the raw arithmetic, so the asymmetry simply changed sides — the workbook
+   * then reported a minimum LLCR of -1.5e13 from dividing by its own leftover.
+   *
+   * Both implementations apply the same materiality rule now. A rule applied on
+   * one side of a parity check is not a rule, it is a difference.
+   */
   const rowClosing = debtSheet.series(
     'Closing balance',
     'USD',
     (y) =>
-      `${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw}-${yearCol(y)}${rowPrincipal}`,
+      `IF(${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw}-${yearCol(y)}${rowPrincipal}<1,0,` +
+      `${yearCol(y)}${rowOpening}+${yearCol(y)}${rowDraw}-${yearCol(y)}${rowPrincipal})`,
     (y) => P(y).debtBalance,
     { total: true },
   );
@@ -1205,8 +1315,23 @@ export function buildWorkbook(
   const rowProjectCf = cash.series(
     'Project cash flow',
     'USD',
+    /**
+     * Working capital is in this line, and it used to be missing from it.
+     *
+     * The engine's `projectCashFlow` deducts the year's working capital
+     * outflow; the formula here did not, so the two disagreed by exactly that
+     * figure in every year carrying one. Found by recalculating the workbook:
+     * 168 of 290 remaining cell disagreements were this single omitted term,
+     * and because the unlevered cash flow feeds the project NPV and the exit
+     * bridge, the error ran on into the returns.
+     *
+     * Cash trapped in receivables is cash the project does not have. Leaving it
+     * out overstates the unlevered return of a growing book, which is precisely
+     * the case this model is usually asked about.
+     */
     (y) =>
-      `-${yearCol(y)}${rowCfCapex}+${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowUnleveredTax}-${yearCol(y)}${rowSustaining}`,
+      `-${yearCol(y)}${rowCfCapex}+${yearCol(y)}${rowEbitda}-${yearCol(y)}${rowUnleveredTax}` +
+      `-${yearCol(y)}${rowSustaining}-${yearCol(y)}${rowNwc}`,
     (y) => P(y).projectCashFlow,
     { total: true },
   );
@@ -1305,13 +1430,27 @@ export function buildWorkbook(
   );
   returns.blank();
   returns.section('CASH FLOWS TO THE EXIT');
+  /**
+   * A case with no exit runs to the horizon; it does not stop at year zero.
+   *
+   * `exitYear` of 0 is a legitimate state meaning no sale is modelled, and the
+   * engine reads it that way — it takes the whole series and adds no terminal
+   * value. These rows read it as an exit in year zero, so `y > exitYear` was
+   * true of every year and the entire block came back blank. NPV over an empty
+   * range is 0, COUNTIF of an empty range is 0, SUMIF likewise: the workbook
+   * showed no project NPV, no equity multiple and no breakeven year for a case
+   * the app returned all four for.
+   *
+   * Gated on there being an exit at all now, in the formula and in the cached
+   * figure beside it, which had the same fault.
+   */
   const rowProjFlow = returns.series(
     'Project cash flow including exit',
     'USD',
     (y) =>
-      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEvPostTax},0))`,
+      `IF(AND($C$${rowExitYear}>=1,${y}>$C$${rowExitYear}),"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEvPostTax},0))`,
     (y) =>
-      y > exitYear
+      exitYear >= 1 && y > exitYear
         ? ''
         : P(y).projectCashFlow + (y === exitYear ? results.exitEnterpriseValuePostTax : 0),
   );
@@ -1319,15 +1458,17 @@ export function buildWorkbook(
     'Equity cash flow including exit',
     'USD',
     (y) =>
-      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEquity},0))`,
+      `IF(AND($C$${rowExitYear}>=1,${y}>$C$${rowExitYear}),"",Cashflow!${yearCol(y)}${rowEquityCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEquity},0))`,
     (y) =>
-      y > exitYear ? '' : P(y).equityCashFlow + (y === exitYear ? results.exitEquityValue : 0),
+      exitYear >= 1 && y > exitYear
+        ? ''
+        : P(y).equityCashFlow + (y === exitYear ? results.exitEquityValue : 0),
   );
   const rowCumEq = returns.series(
     'Cumulative equity cash flow',
     'USD',
     (y) => `IF(${yearCol(y)}${rowEqFlow}="","",SUM($C$${rowEqFlow}:${yearCol(y)}${rowEqFlow}))`,
-    (y) => (y > exitYear ? '' : cumulativeEquity(results, exitYear, y)),
+    (y) => (exitYear >= 1 && y > exitYear ? '' : cumulativeEquity(results, exitYear, y)),
   );
   // The same two series without the sale proceeds, so the workbook can state the
   // return with and without the terminal value the way a credit committee asks
@@ -1349,33 +1490,47 @@ export function buildWorkbook(
   returns.section('HEADLINE METRICS');
   const projRange = `$C$${rowProjFlow}:$${last}$${rowProjFlow}`;
   const eqRange = `$C$${rowEqFlow}:$${last}$${rowEqFlow}`;
+  /**
+   * A starting guess, for the same reason XIRR below needs one.
+   *
+   * IRR is a polynomial root, and a cash flow series that changes sign more than
+   * once has more than one. Excel and LibreOffice both start from 0.1 unless
+   * told otherwise, and on a series with two roots that default can land on a
+   * different one from the engine's solver — 1547% against -4.43% on a case
+   * here, with the present value at either rate effectively zero. The engine's
+   * own rate names the branch; the formula still solves from the cells, so
+   * editing an input still moves the answer.
+   */
+  const guessOf = (rate: number | null | undefined) =>
+    rate === null || rate === undefined || !Number.isFinite(rate) ? '' : `,${(rate / 100).toFixed(6)}`;
+
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
   const rowMetricUnleveredNoTv = returns.scalar(
     'Unlevered IRR (without TV)',
     '%',
-    `IFERROR(IRR(${projRangeNoTv})*100,"n/a")`,
+    `IFERROR(IRR(${projRangeNoTv}${guessOf(results.projectIrrNoTvPct)})*100,"n/a")`,
     results.projectIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
   const rowMetricUnleveredTv = returns.scalar(
     'Unlevered IRR (with TV)',
     '%',
-    `IFERROR(IRR(${projRange})*100,"n/a")`,
+    `IFERROR(IRR(${projRange}${guessOf(results.projectIrrWithTvPct)})*100,"n/a")`,
     results.projectIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
   const rowMetricLeveredNoTv = returns.scalar(
     'Levered IRR (without TV)',
     '%',
-    `IFERROR(IRR(${eqRangeNoTv})*100,"n/a")`,
+    `IFERROR(IRR(${eqRangeNoTv}${guessOf(results.equityIrrNoTvPct)})*100,"n/a")`,
     results.equityIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
   const rowMetricLeveredTv = returns.scalar(
     'Levered IRR (with TV)',
     '%',
-    `IFERROR(IRR(${eqRange})*100,"n/a")`,
+    `IFERROR(IRR(${eqRange}${guessOf(results.equityIrrWithTvPct)})*100,"n/a")`,
     results.equityIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
@@ -1385,19 +1540,38 @@ export function buildWorkbook(
   // genuinely differ, and the gap is the timing assumption made visible.
   const monthlyLast = MONTHLY_FIRST_ROW + Math.max(0, results.monthly.length - 1);
   const monthlyDates = `Monthly!$${monthlyCol('date')}$${MONTHLY_FIRST_ROW}:$${monthlyCol('date')}$${monthlyLast}`;
-  const monthlyXirr = (key: 'projectCashFlow' | 'equityCashFlow') =>
-    `IFERROR(XIRR(Monthly!$${monthlyCol(key)}$${MONTHLY_FIRST_ROW}:$${monthlyCol(key)}$${monthlyLast},${monthlyDates})*100,"n/a")`;
+  /**
+   * XIRR is given a starting guess, and it has to be.
+   *
+   * A cash flow series that changes sign more than once has more than one rate
+   * at which its net present value is zero, and every one of them is a real
+   * root. On one generated case the equity series changes sign twice: the engine
+   * returns -4.43% and LibreOffice, starting from its default guess of 0.1,
+   * walked up to 1547%. Discounting the flows at either rate gives a present
+   * value of essentially zero, so neither solver is wrong — the function simply
+   * does not have one answer, and the two were reporting different branches of
+   * it.
+   *
+   * The guess is the engine's own rate, which selects the branch without fixing
+   * the result: the formula still solves from the cash flows in the sheet, so
+   * editing an input moves the answer. What it no longer does is silently pick a
+   * different root from the one the app displayed for the same case.
+   *
+   * Where the engine has no rate the guess is omitted and the default stands.
+   */
+  const monthlyXirr = (key: 'projectCashFlow' | 'equityCashFlow', rate: number | null | undefined) =>
+    `IFERROR(XIRR(Monthly!$${monthlyCol(key)}$${MONTHLY_FIRST_ROW}:$${monthlyCol(key)}$${monthlyLast},${monthlyDates}${guessOf(rate)})*100,"n/a")`;
   returns.scalar(
     'Unlevered XIRR (with TV, dated monthly)',
     '%',
-    monthlyXirr('projectCashFlow'),
+    monthlyXirr('projectCashFlow', results.projectReturnTiming.xirrPct),
     results.projectReturnTiming.xirrPct ?? 0,
     { fmt: FMT.pct1 },
   );
   returns.scalar(
     'Levered XIRR (with TV, dated monthly)',
     '%',
-    monthlyXirr('equityCashFlow'),
+    monthlyXirr('equityCashFlow', results.equityReturnTiming.xirrPct),
     results.equityReturnTiming.xirrPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
@@ -1419,7 +1593,16 @@ export function buildWorkbook(
     'Years to cumulative equity breakeven',
     'years',
     `COUNTIF(${`$C$${rowCumEq}:$${last}$${rowCumEq}`},"<0")`,
-    results.equityPaybackYears === null ? 0 : Math.ceil(results.equityPaybackYears),
+    /**
+     * Counted the same way the formula counts, which is what the note promises.
+     *
+     * This cached `ceil(equityPaybackYears)`, a fractional payback rounded up,
+     * against a formula counting whole years that close negative. Those differ
+     * by one whenever the cumulative turns positive partway through a year —
+     * eleven year-ends in deficit and a payback of 11.3 give 11 and 12. The note
+     * says whole years, so whole years is what both sides now report.
+     */
+    results.periods.filter((_, i) => cumulativeEquity(results, exitYear, i + 1) < 0).length,
     { fmt: FMT.num, note: 'Whole years with negative cumulative equity cash flow.' },
   );
   returns.scalar(
@@ -1462,6 +1645,7 @@ export function buildWorkbook(
     dsraBalanceRow: rowDsraClose,
     ebitdaRow: rowEbitda,
     debtOpeningRow: rowOpening,
+    debtDrawRow: rowDraw,
     debtClosingRow: rowClosing,
     debtPrincipalRow: rowPrincipal,
     equityIrrWithTvRow: rowMetricLeveredTv,
@@ -1707,21 +1891,6 @@ function additionsInYear(inputs: ModelInputs, pool: number, year: number): numbe
   return (pool / t.phases) * count;
 }
 
-function avgOutstandingYears(inputs: ModelInputs, baseCost: number): number {
-  const t = inputs.technical;
-  const finalCod = t.constructionMonths + (t.phases - 1) * t.phaseSpacingMonths;
-  if (baseCost <= 0) return 0;
-  let weighted = inputs.cost.landUsd * finalCod;
-  const perPhase = (baseCost - inputs.cost.landUsd) / t.phases;
-  const monthly = t.constructionMonths > 0 ? perPhase / t.constructionMonths : perPhase;
-  for (let p = 0; p < t.phases; p += 1) {
-    const start = p * t.phaseSpacingMonths;
-    for (let m = 0; m < t.constructionMonths; m += 1) {
-      weighted += monthly * Math.max(0, finalCod - (start + m));
-    }
-  }
-  return weighted / baseCost / 12;
-}
 
 /**
  * Equal principal per year over the tenor. The engine amortises straight-line;
@@ -2235,6 +2404,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: 'text',
       fmt: FMT.text,
       note: 'S-curve bills little on mobilisation, peaks through structure and MEP, and tails off in commissioning. Anything else draws a straight line.',
+    },
+    {
+      row: 118,
+      label: 'Cost build-up already includes financing cost',
+      value: inputs.cost.capexIncludesFinancingCosts ? 'Yes' : 'No',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Yes suppresses interest during construction, because an open-book build-up that already carries it would otherwise count it twice. The arrangement fee is still charged.',
     },
     {
       row: 99,

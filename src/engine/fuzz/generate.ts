@@ -1,0 +1,231 @@
+import { blankInputs, withDerivedInputs } from '../defaults';
+import { REGIONS } from '../reference';
+import type {
+  CoolingKey,
+  ElectricalRedundancyKey,
+  MechanicalRedundancyKey,
+  ModelInputs,
+  RegionKey,
+} from '../types';
+
+/**
+ * Model cases drawn from the whole declared input space.
+ *
+ * Every case comes from a 64-bit seed through a deterministic PRNG, so a failure
+ * is reported as a seed that reproduces it exactly. A fuzz finding nobody can
+ * reproduce is an anecdote, and the first thing anyone asks of a property failure
+ * is to see it again.
+ *
+ * The generator deliberately reaches the edges rather than a band of plausible
+ * cases. A 0.1 MW hall and a 500 MW campus are both structurally valid, and a
+ * defect is likelier at the ends than in the middle where every example anybody
+ * has typed by hand already lives.
+ *
+ * It also generates absences on purpose — no tariff, no cost basis, no horizon.
+ * The model is built to report those as unpriced rather than as zero, so they are
+ * part of the space under test, not noise to be filtered out of it.
+ */
+
+/**
+ * SplitMix64, as a deterministic source.
+ *
+ * Chosen because it is a few lines, passes the usual statistical batteries, and
+ * seeds independently per case — a linear congruential generator would correlate
+ * across the low bits of adjacent seeds, which matters when cases are numbered
+ * 1..10^6 rather than drawn at random.
+ */
+export function rng(seed: bigint): () => number {
+  let state = BigInt.asUintN(64, seed);
+  const GOLDEN = 0x9e3779b97f4a7c15n;
+  const M1 = 0xbf58476d1ce4e5b9n;
+  const M2 = 0x94d049bb133111ebn;
+  return () => {
+    state = BigInt.asUintN(64, state + GOLDEN);
+    let z = state;
+    z = BigInt.asUintN(64, (z ^ (z >> 30n)) * M1);
+    z = BigInt.asUintN(64, (z ^ (z >> 27n)) * M2);
+    z = BigInt.asUintN(64, z ^ (z >> 31n));
+    // Top 53 bits, which is exactly the mantissa a double can hold.
+    return Number(z >> 11n) / 2 ** 53;
+  };
+}
+
+const REGION_KEYS = Object.keys(REGIONS) as RegionKey[];
+const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion'];
+const ELECTRICAL: ElectricalRedundancyKey[] = ['N', 'N+1', '2N'];
+const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
+
+/**
+ * Bump whenever anything below changes the draw sequence.
+ *
+ * A seed identifies a case only against a fixed generator. Adding a field,
+ * changing a probability or reordering two draws shifts every subsequent value,
+ * so seed 22 before a change and seed 22 after it are unrelated cases. That is
+ * not a flaw in seeding — it is what makes a campaign reproducible at all — but
+ * it means a finding must be quoted as `v<N>/seed <n>`, and a test that pins the
+ * contents of a particular seed will break the next time the space is widened.
+ */
+export const GENERATOR_VERSION = 5;
+
+export interface GeneratedCase {
+  seed: string;
+  inputs: ModelInputs;
+}
+
+/**
+ * One case from one seed.
+ *
+ * Built on `blankInputs` rather than `defaultInputs` so that nothing arrives
+ * pre-filled with a sensible figure the generator did not choose. Every value
+ * below is either drawn or deliberately left at its blank state.
+ */
+export function generateCase(seed: bigint): GeneratedCase {
+  const r = rng(seed);
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length) % xs.length];
+  const between = (lo: number, hi: number) => lo + r() * (hi - lo);
+  const intBetween = (lo: number, hi: number) => Math.floor(between(lo, hi + 1));
+  /** True with probability p. Used to generate absences as often as values. */
+  const chance = (p: number) => r() < p;
+
+  const region = pick(REGION_KEYS);
+  const climate = REGIONS[region].climate;
+
+  // Load. Log-uniform across four orders of magnitude so the small halls are as
+  // well represented as the campuses; uniform sampling would put almost every
+  // case above 100 MW and never test a 200 kW room.
+  const totalKw = 10 ** between(2, 5.7); // 0.1 MW to ~500 MW
+  const liquidShare = chance(0.1) ? 0 : chance(0.1) ? 1 : between(0, 1);
+  const dlcLoadKw = Math.round(totalKw * liquidShare);
+  const airLoadKw = Math.round(totalKw * (1 - liquidShare));
+
+  // Loop temperatures, including orderings that give a negative approach. The
+  // engine has to cope with those rather than divide by them.
+  const fwsLiquidSupplyTempC = between(5, 45);
+  const fwsLiquidReturnTempC = fwsLiquidSupplyTempC + (chance(0.05) ? between(-8, 0) : between(1, 20));
+  const tcsSupplyTempC = fwsLiquidSupplyTempC + (chance(0.05) ? between(-6, 0) : between(0.5, 8));
+  const tcsReturnTempC = tcsSupplyTempC + between(1, 20);
+  const fwsAirSupplyTempC = between(4, 25);
+  const fwsAirReturnTempC = fwsAirSupplyTempC + between(1, 15);
+
+  const blank = blankInputs(region);
+
+  const inputs: ModelInputs = {
+    ...blank,
+    technical: {
+      ...blank.technical,
+      projectName: `fuzz-${seed}`,
+      region,
+      dlcLoadKw,
+      airLoadKw,
+      // Up to 400 kW so a rack can breach the cooling envelope it sits in --
+      // 250 kW for direct-to-chip, 300 for immersion. Capped at 250 the
+      // density check could never fire, and passed 198 of 198 cases.
+      dlcRackKw: dlcLoadKw > 0 ? Math.round(between(5, 400)) : 0,
+      airRackKw: airLoadKw > 0 ? Math.round(between(2, 60)) : 0,
+      pue: chance(0.002) ? 0 : between(1.0, 2.2),
+      energyBasis: chance(0.5) ? 'loops' : 'entered',
+      targetTierLevel: intBetween(0, 4) as 0 | 1 | 2 | 3 | 4,
+      electricalRedundancy: pick(ELECTRICAL),
+      mechanicalRedundancy: pick(MECHANICAL),
+      // A topology that can actually reject the load it is given. "none"
+      // captures no heat to water, so a case with DLC racks and no liquid loop
+      // is one the product refuses outright rather than an edge worth measuring.
+      coolingType: dlcLoadKw > 0 ? pick(['liquid-dlc', 'immersion'] as const) : pick(COOLING_KEYS),
+      // Around the station, including well away from it, which is the case the
+      // design-day guard exists to complain about.
+      designDryBulbC: chance(0.05) ? 0 : climate.cooling04C + between(-12, 12),
+      tcsSupplyTempC,
+      tcsReturnTempC,
+      fwsLiquidSupplyTempC,
+      fwsLiquidReturnTempC,
+      fwsAirSupplyTempC,
+      fwsAirReturnTempC,
+      itUtilisationPct: chance(0.002) ? 0 : between(10, 100),
+      phases: intBetween(1, 8),
+      phaseSpacingMonths: intBetween(0, 24),
+      constructionMonths: intBetween(1, 48),
+      capexCurve: pick(['even', 'sCurve'] as const),
+      horizonYears: intBetween(1, 40),
+    },
+    cost: {
+      ...blank.cost,
+      shellUsdPerMw: chance(0.002) ? 0 : between(2e5, 6e6),
+      electricalUsdPerMw: chance(0.002) ? 0 : between(3e5, 9e6),
+      mechanicalUsdPerMw: chance(0.002) ? 0 : between(3e5, 9e6),
+      fitOutUsdPerMw: chance(0.002) ? 0 : between(1e5, 4e6),
+      landUsd: chance(0.15) ? 0 : between(0, 2e8),
+      // Reaching past 40% and occasionally past 100%, which are the bands the
+      // indirects check actually tests. Capped at 30 it passed every case.
+      softCostPct: chance(0.05) ? between(40, 130) : between(0, 35),
+      contingencyPct: chance(0.05) ? between(40, 130) : between(0, 35),
+      // An open-book build-up that already carries financing cost. Left out of
+      // the draw until v4, which meant the workbook charged interest during
+      // construction on cases where the engine suppressed it and no parity run
+      // ever compared the two. A UI switch nothing generates is a switch
+      // nothing tests.
+      capexIncludesFinancingCosts: chance(0.12),
+    },
+    energy: {
+      ...blank.energy,
+      tariffUsdPerKwh: chance(0.002) ? 0 : between(0.01, 0.6),
+      gridIntensityKgPerKwh: chance(0.1) ? 0 : between(0, 1.2),
+      carbonPriceUsdPerTon: chance(0.4) ? 0 : between(0, 300),
+    },
+    commercial: {
+      ...blank.commercial,
+      priceUsdPerKwMonth: chance(0.002) ? 0 : between(20, 500),
+      priceEscalationPct: between(-2, 8),
+      workingCapitalPctOfRevenue: between(0, 25),
+      nonRecurringRevenueUsd: chance(0.6) ? 0 : between(0, 5e7),
+      reservationRevenueUsdPerYear: chance(0.7) ? 0 : between(0, 2e7),
+      targetOccupancyPct: chance(0.002) ? 0 : between(10, 100),
+    },
+    finance: {
+      ...blank.finance,
+      costOfEquityPct: between(6, 30),
+      gearingPct: chance(0.02) ? 0 : between(0, 95),
+      interestRatePct: between(0, 18),
+      debtTenorYears: intBetween(1, 30),
+      discountRatePct: between(0, 25),
+      taxRatePct: between(0, 50),
+      shellDepreciationYears: intBetween(1, 50),
+      meDepreciationYears: intBetween(1, 40),
+      arrangementFeePct: between(0, 3),
+      commitmentFeePct: between(0, 2),
+      dscrCovenant: between(1, 2),
+      dsraMonthsOfDebtService: intBetween(0, 12),
+    },
+    /*
+     * The covenant package, which was fixed on every case until now.
+     *
+     * `blankInputs` fills criteria from `defaultCriteria()`, so 3.2M cases ran against
+     * one lock-up, one gearing ceiling and one leverage cap. Every threshold in the
+     * set was tested at exactly one value, and nothing in the corpus could ever have
+     * found a covenant read from the wrong field or judged in the wrong direction,
+     * because the values that would expose it were never drawn.
+     *
+     * Drawn last so the sequence above is untouched: v4/seed n and v5/seed n are the
+     * same case in every other respect, which makes any change in the campaign's
+     * counts attributable to this block alone.
+     *
+     * Zero is drawn deliberately, at about one case in fifty per threshold. A
+     * threshold of zero is how the model says "no covenant here", and `judge` returns
+     * n/a for it — a branch nothing exercised before.
+     */
+    criteria: {
+      ...blank.criteria,
+      lockupDscr: chance(0.02) ? 0 : between(1, 2),
+      minIcr: chance(0.02) ? 0 : between(1, 4),
+      minLlcr: chance(0.02) ? 0 : between(1, 3),
+      minPlcr: chance(0.02) ? 0 : between(1, 3),
+      maxGearingPct: chance(0.02) ? 0 : between(20, 95),
+      maxDebtToEbitda: chance(0.02) ? 0 : between(2, 15),
+      minReserveTailYears: chance(0.02) ? 0 : intBetween(1, 10),
+      maxWeightedAverageLifeYears: chance(0.02) ? 0 : between(3, 20),
+      minEquityIrrPct: chance(0.02) ? 0 : between(5, 30),
+      minDevelopmentYieldPct: chance(0.02) ? 0 : between(4, 20),
+    },
+  };
+
+  return { seed: `v${GENERATOR_VERSION}/${seed}`, inputs: withDerivedInputs(inputs) };
+}

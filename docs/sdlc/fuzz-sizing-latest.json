@@ -1,0 +1,17 @@
+{
+  "ran": 30000,
+  "skipped": 1535,
+  "scored": 28465,
+  "failing": 0,
+  "rate": 0,
+  "seconds": 901.581,
+  "offset": 1,
+  "mutate": false,
+  "mode": "sizing",
+  "generator": 5,
+  "bound95": 0.00010539258738802038,
+  "supports": 9488,
+  "commit": "c36bf7f65dd424714e5038264cb985626c0325df",
+  "at": "2026-09-29T07:21:42.593Z",
+  "byInvariant": {}
+}

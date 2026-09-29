@@ -11,10 +11,12 @@ import type { ModelInputs, RegionKey } from './engine/types';
 const STORE_KEY = 'dcfa.savedModels.v1';
 
 export type Stage =
+  | 'populate'
   | 'architecture'
   | 'cost'
   | 'assumptions'
-  | 'delivery'
+  | 'programme'
+  | 'procurement'
   | 'financing'
   | 'sensitivity'
   | 'review'
@@ -40,25 +42,35 @@ export const PHASES: Array<{ key: Phase; label: string; blurb: string }> = [
 ];
 
 export const STAGES: Array<{ key: Stage; index: string; label: string; phase: Phase }> = [
-  { key: 'architecture', index: '01', label: 'Architecture', phase: 'build' },
-  { key: 'cost', index: '02', label: 'Cost basis', phase: 'build' },
-  { key: 'assumptions', index: '03', label: 'Assumptions', phase: 'build' },
-  // Delivery sits with the inputs rather than the outputs: a programme and a
-  // BOQ are things the case is built on, not things read off it. It comes after
-  // the cost basis because every package reconciles against a capex line, and
-  // before Sensitivity because a slipped programme is one of the things worth
-  // flexing.
-  { key: 'delivery', index: '04', label: 'Delivery', phase: 'commit' },
+  // First, because it is the stage that removes the work. Four decisions here
+  // populate the eighty-odd fields the next three stages would otherwise ask for
+  // one at a time, and every one of them arrives with its basis attached.
+  { key: 'populate', index: '01', label: 'New project', phase: 'build' },
+  { key: 'architecture', index: '02', label: 'Architecture', phase: 'build' },
+  { key: 'cost', index: '03', label: 'Cost basis', phase: 'build' },
+  { key: 'assumptions', index: '04', label: 'Assumptions', phase: 'build' },
+  /**
+   * The programme and procurement are two stages, not one.
+   *
+   * They were one "Delivery" page because a lead time is only a number until it is
+   * measured against a date somebody else owns. That is still true, and it is why
+   * the procurement dates are worked backwards from the programme rather than kept
+   * beside it — but it is an argument for the two being *joined*, not for their
+   * being the same page. They are argued over by different people, they answer
+   * different questions, and one page could show neither of them properly.
+   */
+  { key: 'programme', index: '05', label: 'Programme', phase: 'commit' },
+  { key: 'procurement', index: '06', label: 'Procurement', phase: 'commit' },
   // The criteria read a finished debt schedule, so they sit after the
   // assumptions that build one — and before Sensitivity, because the first
   // question after "does it clear the covenants" is "by how much".
-  { key: 'financing', index: '05', label: 'Financing', phase: 'commit' },
-  { key: 'sensitivity', index: '06', label: 'Sensitivity', phase: 'test' },
-  { key: 'review', index: '07', label: 'Review', phase: 'test' },
+  { key: 'financing', index: '07', label: 'Financing', phase: 'commit' },
+  { key: 'sensitivity', index: '08', label: 'Sensitivity', phase: 'test' },
+  { key: 'review', index: '09', label: 'Review', phase: 'test' },
   // The panel reads the finished case, so it sits after Review and before the
   // workbook — the last thing anyone looks at before the file leaves the room.
-  { key: 'panel', index: '08', label: 'Expert panel', phase: 'argue' },
-  { key: 'export', index: '09', label: 'Excel model', phase: 'argue' },
+  { key: 'panel', index: '10', label: 'Expert panel', phase: 'argue' },
+  { key: 'export', index: '11', label: 'Excel model', phase: 'argue' },
 ];
 
 export interface SavedModel {
@@ -158,6 +170,11 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     ...fallback.finance,
     ...saved.finance,
     discountRateBasis: saved.finance?.discountRateBasis ?? ('entered' as const),
+    // A case saved before this input existed ran on the old special case, which
+    // added the drawdown back in year 1. Hydrating it to the market default
+    // would silently change its covenant output, so an older save keeps the
+    // behaviour it was built with and the user can move it deliberately.
+    coverDenominator: saved.finance?.coverDenominator ?? ('includingDrawdown' as const),
     // And the debt reserve. A model saved before it existed was built with no
     // cash trapped, so inheriting the reference case's six months would move its
     // equity return on the next open without anyone asking.

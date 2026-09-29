@@ -157,6 +157,10 @@ export const IN = {
   interestRatePct: 'Inputs!$B$105',
   exitEbitdaMultiple: 'Inputs!$B$106',
   gearingPct: 'Inputs!$B$107',
+  // Whether the cost build-up already carries financing cost. The engine zeroes
+  // the IDC rate when it does; the sheet has to read the same switch or a ticked
+  // box silently charges interest twice in the workbook and once in the app.
+  capexIncludesFinancingCosts: 'Inputs!$B$118',
 } as const;
 
 /**

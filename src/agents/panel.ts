@@ -11,11 +11,20 @@ import {
   overallTierLevel,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
+import { analyseNvidiaRequirements, type NvidiaAnalysis } from '../engine/nvidia/analyse';
+import { AI_PLATFORMS } from '../engine/platforms';
 import { buildCapex } from '../engine/model';
 import { readProgramme } from '../pmo/pmo';
 import { runProcurement } from '../procurement/engine';
 import { formatContestValue, runContests, type Contest } from './contest';
-import { procurementFindings, procurementSummary, procurementVerdict } from '../procurement/agent';
+import {
+  procurementFindings,
+  procurementSummary,
+  procurementVerdict,
+  tarpsFindings,
+} from '../procurement/agent';
+import { buildTarps } from '../procurement/tarps';
+import { buildBaseline } from '../pmo/baseline';
 import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
 
 /**
@@ -50,6 +59,9 @@ const OWNER: Record<string, Discipline> = {
 
   'indirects-plausible': 'financial',
   'capex-benchmark': 'financial',
+  // Whether the funded cost has a finite solution at all. The programme drives
+  // the drawdown period, but gearing and the rate are the analyst's terms.
+  'capex-financing-closes': 'financial',
   'dscr-covenant': 'financial',
   gearing: 'financial',
   'price-vs-levelised-cost': 'financial',
@@ -265,6 +277,16 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   // scope is actually going to cost once somebody has quoted it.
   const pmoReading = readProgramme(inputs, results);
   const position = runProcurement(inputs, buildCapex(inputs), inputs.programme);
+  /**
+   * The tracking schedule, so the buyer's card carries dates as well as money.
+   *
+   * Built off the generated baseline rather than the imported snapshot, because the
+   * snapshot is a summary with no activity dates in it — it cannot say when the
+   * electrical installation starts, and that is what a package has to be on site
+   * for. An imported programme still moves these dates, through the phase COD the
+   * baseline is calibrated to.
+   */
+  const tarps = buildTarps(position.packages, buildBaseline(inputs));
 
   const programmeToProcurement: Handoff = {
     id: 'pmo-to-procurement',
@@ -363,6 +385,43 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const inboundTo = (d: Discipline) => handoffs.filter((h) => h.to === d);
   const outboundFrom = (d: Discipline) => handoffs.filter((h) => h.from === d);
 
+  const nvidiaElectrical = nvidiaFindings(inputs, ['electrical']);
+  // Mechanical owns the coolant itself: filtration, chemistry and the wetted materials
+  // are a mechanical scope question here, not a separate trade.
+  const nvidiaMechanical = nvidiaFindings(inputs, ['mechanical', 'plumbing']);
+  // Weight, clearances and the integrated systems test land on delivery, because they
+  // are programme and site constraints before they are engineering ones.
+  const nvidiaDelivery = nvidiaFindings(inputs, ['structural', 'commissioning']);
+
+  /*
+   * One list per discipline, built once.
+   *
+   * Each of these was written out twice — once for `findings` and once inside
+   * `verdictOf(...)` — so the card and the verdict were computed from two copies of the
+   * same expression. That is the shape of a defect rather than a defect on its own, and
+   * it produced one: a finding added to the mechanical card was left out of the
+   * mechanical verdict, so a breached vendor requirement would have printed as a failing
+   * row above a verdict that ignored it. No test caught it, and none could easily, because
+   * the disciplines are already conditional for other reasons on any case worth testing.
+   *
+   * Binding the list to a name makes the two agree by construction, and stops
+   * `electricalFindings` and the rest being computed twice on every pass of a panel that
+   * runs on a debounce behind the keyboard.
+   */
+  const electricalList = [
+    ...contested('electrical'),
+    ...owned('electrical'),
+    ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible),
+    ...nvidiaElectrical,
+  ];
+  const mechanicalList = [
+    ...contested('mechanical'),
+    ...owned('mechanical'),
+    ...mechanicalFindings(a, t),
+    ...nvidiaMechanical,
+  ];
+  const pmoList = [...contested('pmo'), ...pmoReading.findings, ...nvidiaDelivery];
+
   const electricalAgent: AgentReport = {
     discipline: 'electrical',
     name: 'Electrical engineering',
@@ -376,10 +435,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Incoming capacity', value: `${a.transformerCapacityMva.toFixed(1)} MVA`, note: '0.95 pf' },
       { label: 'Tier supported', value: TIER_LABELS[supportedTier], note: `${electrical.label.split(' — ')[0]} electrical` },
     ],
-    findings: [...contested('electrical'), ...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)],
+    findings: electricalList,
     consumes: inboundTo('electrical'),
     produces: outboundFrom('electrical'),
-    verdict: verdictOf([...contested('electrical'), ...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)], pending),
+    verdict: verdictOf(electricalList, pending),
     summary: pending
       ? 'Waiting on an IT load and a design PUE.'
       : `${electrical.label.split(' — ')[0]} installs ${electrical.factor.toFixed(2)}× critical plant and supports ` +
@@ -411,16 +470,29 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${(a.thermal.overheadSaved * 100).toFixed(0)}% of facility overhead`,
       },
     ],
-    findings: [...contested('mechanical'), ...owned('mechanical'), ...mechanicalFindings(a, t)],
+    findings: mechanicalList,
     consumes: inboundTo('mechanical'),
     produces: outboundFrom('mechanical'),
-    verdict: verdictOf([...contested('mechanical'), ...owned('mechanical'), ...mechanicalFindings(a, t)], pending),
+    verdict: verdictOf(mechanicalList, pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
       : `${num(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
         `${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered, with ` +
         `${num(a.thermal.liquidFreeCooling.effectiveHours)} free-cooling hours at ${region.label}'s design conditions.`,
   };
+
+  /**
+   * Struck once, read twice.
+   *
+   * The card and the verdict both need this list, and each used to call for its own
+   * copy — the whole of the private-equity finding set computed twice per panel, and
+   * two lists that had to agree by construction rather than by being the same list.
+   */
+  const financialFindings: AgentFinding[] = [
+    ...contested('financial'),
+    ...owned('financial'),
+    ...peFindings(pe, inputs, results),
+  ];
 
   const financialAgent: AgentReport = {
     discipline: 'financial',
@@ -443,7 +515,17 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             : `${pe.holdYears}-year hold`,
       },
       {
-        label: 'Net to LP',
+        /**
+         * "After the promote", not "net to LP".
+         *
+         * It was labelled the second, and that is a claim this model cannot make. A
+         * limited partner's net return is after the fund's management fee and its
+         * expenses as well as the carry, and none of those are here — they are
+         * properties of a fund, not of an asset, and computing them for one asset
+         * needs the fee base across all of the others. Somebody reading "net to LP"
+         * would take it as net of everything and be wrong by the fee load.
+         */
+        label: 'After the promote',
         value:
           pe.netIrrPct === null
             ? 'needs an exit'
@@ -452,7 +534,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
           pe.netIrrPct === null
             ? 'gross of promote until there is a return to split'
             : pe.carriedInterestPct > 0
-              ? `after ${pe.preferredReturnPct}% pref, ${pe.carriedInterestPct}% carry`
+              ? `after ${pe.preferredReturnPct}% pref and ${pe.carriedInterestPct}% carry — before any fund fee`
               : 'no promote set — this is the gross figure',
       },
       {
@@ -493,10 +575,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             : `first in year ${pe.firstDistributionYear}`,
       },
     ],
-    findings: [...contested('financial'), ...owned('financial'), ...peFindings(pe, results)],
+    findings: financialFindings,
     consumes: inboundTo('financial'),
     produces: outboundFrom('financial'),
-    verdict: verdictOf([...contested('financial'), ...owned('financial'), ...peFindings(pe, results)], pending),
+    verdict: verdictOf(financialFindings, pending),
     summary: pending
       ? 'Waiting on a cost basis and a load to price.'
       : `${money(pe.equityInvested)} of equity at risk returns ${pe.grossMoic?.toFixed(2) ?? 'n/a'}× gross, ` +
@@ -571,10 +653,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             note: 'every long-lead order is sized to this',
           },
         ],
-    findings: [...contested('pmo'), ...pmoReading.findings],
+    findings: pmoList,
     consumes: inboundTo('pmo'),
     produces: outboundFrom('pmo'),
-    verdict: weakest([verdictOf(contested('pmo'), pending), pmoReading.verdict]),
+    verdict: weakest([verdictOf(pmoList, pending), pmoReading.verdict]),
     summary: pmoReading.summary,
   };
 
@@ -613,7 +695,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${position.alerts.filter((a) => a.level === 'critical').length} critical`,
       },
     ],
-    findings: [...contested('procurement'), ...procurementFindings(position)],
+    findings: [...contested('procurement'), ...procurementFindings(position), ...tarpsFindings(tarps)],
     consumes: inboundTo('procurement'),
     produces: outboundFrom('procurement'),
     verdict: weakest([verdictOf(contested('procurement'), pending), procurementVerdict(position, pending)]),
@@ -782,7 +864,134 @@ function bridgeLead(pe: PrivateEquityAnalysis): string {
  * whether it is earned by building or by leverage, how deep the J-curve goes,
  * and how much has to go wrong before the equity is gone.
  */
-function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFinding[] {
+/**
+ * The band a development spread is defensible in, basis points.
+ *
+ * Both `estimated`, and they are the two sides of one question: is the return
+ * coming from building the asset, or from an assumption about what somebody will
+ * pay for it.
+ *
+ * Below the floor the development risk is being taken for nothing — that side was
+ * already checked. Above the ceiling the case is underwritten on multiple
+ * expansion: building at a yield far above the exit cap rate doubles the equity on
+ * the sale assumption alone, and an investment committee will ask why the buyer is
+ * expected to accept a yield the seller would not. The reference case sits at 1071
+ * bps and passed, because the check had a floor and no ceiling.
+ *
+ * Nobody publishes "the largest defensible development spread", so these are
+ * judgement. The floor is the order of the reward normally quoted for taking
+ * development rather than acquisition risk; the ceiling is where the value bridge
+ * stops being mostly about earnings and becomes mostly about the multiple, which on
+ * this model's own bridge happens around four hundred basis points.
+ */
+const DEVELOPMENT_SPREAD_FLOOR_BPS = 150;
+const DEVELOPMENT_SPREAD_CEILING_BPS = 400;
+
+/**
+ * Share of the equity return that may come from the sale before it is flagged, %.
+ *
+ * `estimated`. A stabilised asset on long leases returns much of its capital as
+ * cash during the hold; a merchant build returns almost all of it on the day it is
+ * sold, and those are not the same risk however similar the multiple. Two thirds is
+ * where the return stops being a yield with an exit attached and becomes an exit
+ * with a yield attached.
+ */
+const EXIT_DEPENDENCE_CEILING_PCT = 67;
+
+/**
+ * Unexpired lease term at the exit that a buyer's multiple can rest on, years.
+ *
+ * Both `estimated`, and they are about what somebody else will pay. An exit multiple
+ * capitalises contracted income, so the length of that contract at the moment of sale
+ * is most of the argument for the multiple — a buyer pays a premium for long
+ * contracted income and discounts heavily for income they have to go and re-let.
+ *
+ * Below the floor the income is effectively at re-letting risk and the multiple is a
+ * claim about the letting market rather than about the asset. Below the warning level
+ * it is a conversation. Nobody publishes "the shortest WALE that supports a given
+ * multiple" because it is a function of the market on the day, so these are judgement
+ * — but the direction is not in doubt, and the case that matters is a ten-year lease
+ * sold in year ten, where the figure is close to nothing and nothing in the model
+ * previously said so.
+ */
+/**
+ * Cover this close to its covenant is sitting on it, in percent of CFADS.
+ *
+ * Not a tolerance on a comparison — a statement about what the structure is. Debt
+ * sized to a cover ratio lands on that ratio, a tenth of a point of gearing above it
+ * at most, so a cushion inside this band means the deal is sized to its covenant.
+ *
+ * That distinction is what stops this finding firing on every correct case. On a
+ * covenant-sized deal the cushion to any fixed level is `1 - level / covenant` —
+ * 7.7% for a 1.20x lock-up under a 1.30x covenant — which is arithmetic on the two
+ * thresholds and says nothing whatever about the asset. Cushion only carries
+ * information once gearing is deliberately below what the covenant supports, and
+ * then this band is not met and the number is judged on its merits.
+ *
+ * Basis: `derived`. One per cent of CFADS is below the 0.1 point of gearing the
+ * sizing search rounds by, so it cannot classify a deliberately de-levered case as
+ * a sized one.
+ */
+const ON_ITS_COVENANT_PCT = 1;
+
+const WALE_AT_EXIT_FLOOR_YEARS = 3;
+const WALE_AT_EXIT_COMFORTABLE_YEARS = 5;
+
+/**
+ * What the NVIDIA register says about this design, as one finding per discipline.
+ *
+ * Silent unless the case has actually selected an NVIDIA platform: a register of NVIDIA
+ * MEP requirements has nothing to say about an air-cooled hall running somebody else's
+ * accelerators, and a panel that raises it anyway teaches the reader to skip it.
+ *
+ * One finding rather than seventeen. The panel is a room of specialists arguing about a
+ * case, not a requirements tracker, so each discipline gets the count and the verdict and
+ * `npm run audit:nvidia -- --list` carries the detail. What the finding must never do is
+ * read as satisfied while requirements are unread — the analysis returns `null` for
+ * compliance in that state precisely so that this cannot claim otherwise.
+ */
+function nvidiaFindings(
+  inputs: ModelInputs,
+  disciplines: readonly NvidiaAnalysis['findings'][number]['discipline'][],
+): AgentFinding[] {
+  if (!inputs.technical.platformId.startsWith('nvidia-')) return [];
+  const analysis = analyseNvidiaRequirements(inputs);
+  const mine = analysis.findings.filter((f) => disciplines.includes(f.discipline));
+  if (mine.length === 0) return [];
+
+  const breaches = mine.filter((f) => f.outcome === 'breaches');
+  const unassessable = mine.filter((f) => f.outcome === 'unassessable');
+  const meets = mine.filter((f) => f.outcome === 'meets').length;
+  const platform = AI_PLATFORMS.find((x) => x.id === inputs.technical.platformId);
+
+  return [
+    {
+      id: 'nvidia-requirements',
+      label: `NVIDIA MEP requirements for ${platform?.label ?? 'the selected platform'}`,
+      status: breaches.length > 0 ? 'fail' : unassessable.length > 0 ? 'warn' : 'pass',
+      value:
+        breaches.length > 0
+          ? `${breaches.length} of ${mine.length} breached`
+          : unassessable.length > 0
+            ? `${unassessable.length} of ${mine.length} unchecked`
+            : `${meets} of ${mine.length} met`,
+      detail:
+        breaches.length > 0
+          ? `${breaches.map((f) => f.detail).join(' ')} A vendor requirement this design does not meet is a change to the design, not a note on it.`
+          : unassessable.length > 0
+            ? `Compliance is unknown, not assumed: ${unassessable.length} of these requirements have not been read from the NVIDIA documents. ` +
+              `They are named in the register with the document and section that settles each one — run the NVIDIA audit to list them. ` +
+              `Until they are read this design has not been checked against the vendor's requirements, whatever else on this page passes.`
+            : `All ${mine.length} requirements for this discipline are read from the NVIDIA documents and met by this design.`,
+    },
+  ];
+}
+
+function peFindings(
+  pe: PrivateEquityAnalysis,
+  inputs: ModelInputs,
+  results: ModelResults,
+): AgentFinding[] {
   if (pe.pending) return [];
   const pc = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(1)}%`);
   const out: AgentFinding[] = [];
@@ -797,7 +1006,7 @@ function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFind
         : `${pc(pe.netIrrPct)} net vs ${pc(pe.grossIrrPct)} gross`,
     detail: pe.belowPreferred
       ? `The case does not clear its ${pe.preferredReturnPct}% preferred return, so the ${pe.carriedInterestPct}% carry never vests and the capital is short of its hurdle by ${moneyOf(pe.preferredReturnDue - Math.max(0, pe.totalProceeds - pe.equityInvested))}.`
-      : `The promote takes ${pe.promoteDragPts === null ? 'nothing it can measure' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives.`,
+      : `The promote takes ${pe.promoteDragPts === null ? 'nothing it can measure' : `${pe.promoteDragPts.toFixed(1)} points`} off the top — ${moneyOf(pe.gpPromote)} of ${moneyOf(pe.totalProceeds)} distributed. Gross returns are not what the capital receives. Note this is after the promote only: a fund's management fee and expenses sit below it and are not modelled here, so a limited partner's own net return is lower again by the fee load.`,
   });
 
   const fromBuilding = pe.bridge.find((b) => b.label.startsWith('Building below'));
@@ -816,25 +1025,169 @@ function peFindings(pe: PrivateEquityAnalysis, results: ModelResults): AgentFind
       '. A return earned by building is repeatable; one earned by leverage is a function of the debt market on the day.',
   });
 
+  const spread = pe.developmentSpreadBps;
   out.push({
     id: 'pe-development-spread',
     label: 'Development spread over the exit',
+    /**
+     * Checked at both ends. It used to be checked at one, and the reference case
+     * sat at 1071 bps and passed — a spread that wide is not a well-rewarded build,
+     * it is a sale assumption doing the work of one.
+     */
     status:
-      pe.developmentSpreadBps === null
+      spread === null
         ? 'note'
-        : pe.developmentSpreadBps < 0
+        : spread < 0
           ? 'fail'
-          : pe.developmentSpreadBps < 150
+          : spread < DEVELOPMENT_SPREAD_FLOOR_BPS || spread > DEVELOPMENT_SPREAD_CEILING_BPS
             ? 'warn'
             : 'pass',
-    value: pe.developmentSpreadBps === null ? 'no exit set' : `${Math.round(pe.developmentSpreadBps)} bps`,
+    value: spread === null ? 'no exit set' : `${Math.round(spread)} bps`,
     detail:
-      pe.developmentSpreadBps === null
+      spread === null
         ? 'No exit is set, so there is no cap rate to build a spread against.'
-        : pe.developmentSpreadBps < 0
+        : spread < 0
           ? `Building at ${results.yieldOnCostPct.toFixed(1)}% on cost to sell at ${pe.exitCapRatePct?.toFixed(1)}% destroys value on the day it stabilises. The development risk is being taken for nothing.`
-          : `${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate. This spread is the entire reason to build rather than buy, and it is the first thing to disappear if either the cost or the exit moves.`,
+          : spread > DEVELOPMENT_SPREAD_CEILING_BPS
+            ? `Building at ${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate is ${Math.round(spread)} bps of spread, well past the ${DEVELOPMENT_SPREAD_CEILING_BPS} bps this model treats as defensible. The equity is then underwritten on multiple expansion rather than on the building: expect to be asked why a buyer accepts a yield the seller would not. The value bridge above shows how much of the return this single assumption carries.`
+            : `${results.yieldOnCostPct.toFixed(1)}% on cost against a ${pe.exitCapRatePct?.toFixed(1)}% exit cap rate. This spread is the entire reason to build rather than buy, and it is the first thing to disappear if either the cost or the exit moves.`,
   });
+
+  /**
+   * Where the return actually comes from, as the reporting templates ask it.
+   *
+   * A multiple on its own does not distinguish a deal that has returned its capital
+   * in cash from one that needs a buyer to return anything, and those carry entirely
+   * different risk. This is that split.
+   */
+  if (pe.tvpi !== null && pe.dpi !== null && pe.rvpi !== null) {
+    out.push({
+      id: 'pe-dpi-rvpi',
+      label: 'Cash returned against value still to be realised',
+      status:
+        pe.exitDependencePct === null
+          ? 'note'
+          : pe.exitDependencePct > EXIT_DEPENDENCE_CEILING_PCT
+            ? 'warn'
+            : 'pass',
+      value: `${pe.tvpi.toFixed(2)}x = ${pe.dpi.toFixed(2)}x cash + ${pe.rvpi.toFixed(2)}x exit`,
+      detail:
+        pe.exitDependencePct === null
+          ? 'Nothing is returned on this case, so there is no split to report.'
+          : pe.exitDependencePct > EXIT_DEPENDENCE_CEILING_PCT
+            ? `${pe.exitDependencePct.toFixed(0)}% of everything the equity receives arrives on the day the asset is sold. Operations return ${pe.dpi.toFixed(2)}x of the ${pe.tvpi.toFixed(2)}x; the rest is a mark until a buyer pays it. That is a merchant build dressed as a yield investment, and the exit assumption deserves the same scrutiny as the whole of the rest of the case.`
+            : `Operations return ${pe.dpi.toFixed(2)}x of the ${pe.tvpi.toFixed(2)}x without selling anything, leaving ${pe.rvpi.toFixed(2)}x on the exit — ${pe.exitDependencePct.toFixed(0)}% of the total.`,
+    });
+  }
+
+  /**
+   * What the buyer is actually buying.
+   *
+   * The exit multiple is the single largest line in the value bridge on most cases,
+   * and it capitalises contracted income. How long that income is contracted for at
+   * the moment of sale is therefore not a detail about the lease schedule — it is the
+   * main support for the multiple, and it was not reported anywhere.
+   */
+  if (pe.waleYearsAtExit === null) {
+    out.push({
+      id: 'pe-wale-at-exit',
+      label: 'Lease term left at the exit',
+      status: 'note',
+      value: 'rolling book',
+      detail:
+        'No lease term is set, so capacity re-lets indefinitely and there is no expiry to ' +
+        'average. That removes expiry risk and it also removes the contracted term a buyer pays ' +
+        'a premium for: the exit multiple then rests on the letting market rather than on a ' +
+        'signed income stream. Set a term to see what a buyer would actually be acquiring.',
+    });
+  } else {
+    /*
+     * Judged on the figure that is displayed, not on the underlying float.
+     *
+     * The reference case runs 2.96 years, which prints as "3.0 years". Testing the
+     * float against a 3-year floor put a fail next to a number that reads as clearing
+     * it, and a reader who cannot reconcile the status with the value stops trusting
+     * both. Since the thresholds are themselves estimated judgement, the difference
+     * between 2.96 and 3.00 is noise and the contradiction is not: decide on what the
+     * reader can see, so the figure on screen always justifies the verdict beside it.
+     */
+    const wale = Math.round(pe.waleYearsAtExit * 10) / 10;
+    const contracted = pe.contractedAtExitPct ?? 0;
+    out.push({
+      id: 'pe-wale-at-exit',
+      label: 'Lease term left at the exit',
+      status:
+        wale < WALE_AT_EXIT_FLOOR_YEARS
+          ? 'fail'
+          : wale < WALE_AT_EXIT_COMFORTABLE_YEARS
+            ? 'warn'
+            : 'pass',
+      value: `${wale.toFixed(1)} years · ${contracted.toFixed(0)}% let`,
+      detail:
+        contracted <= 0
+          ? `Every lease has expired by the exit in year ${inputs.finance.exitYear}. The asset is being sold empty and valued at ${inputs.finance.exitEbitdaMultiple.toFixed(0)}x earnings it no longer contractually earns. Either the hold is longer than the leases or the exit is in the wrong year.`
+          : wale < WALE_AT_EXIT_FLOOR_YEARS
+            ? `Only ${wale.toFixed(1)} years of contracted term is left across the ${contracted.toFixed(0)}% still let. A buyer paying ${inputs.finance.exitEbitdaMultiple.toFixed(0)}x is paying for income they have to re-let almost immediately, and will price that. This is the assumption to test before the multiple.`
+            : wale < WALE_AT_EXIT_COMFORTABLE_YEARS
+              ? `${wale.toFixed(1)} years of contracted term left on ${contracted.toFixed(0)}% of the capacity. Enough to sell, short enough that the buyer prices the re-letting risk into the multiple rather than accepting ${inputs.finance.exitEbitdaMultiple.toFixed(0)}x on trust.`
+              : `${wale.toFixed(1)} years of contracted term left on ${contracted.toFixed(0)}% of the capacity — long enough that the exit multiple rests on signed income rather than on the letting market.`,
+    });
+  }
+
+  /**
+   * The covenant cushion in the terms it is acted on.
+   *
+   * "1.45x against a 1.30x covenant" is not a cushion anybody can use. Eleven per
+   * cent of cash flow is, because it can be compared against how wrong the revenue
+   * assumption might be.
+   */
+  /*
+   * Measured to the lock-up, not to the sizing covenant.
+   *
+   * Debt sized to its covenant sits on that covenant by construction, so the cushion
+   * to it is zero on every correctly sized case. Warning on that was warning on the
+   * definition: once the shipped case was sized the finding read "0%" and warned, and
+   * it would have done so on every sized case forever. A check that fires on correct
+   * behaviour is worse than no check, because it trains the reader to skip it.
+   *
+   * The lock-up is the level with a consequence a sponsor feels — cash stops reaching
+   * equity — and it sits below the sizing covenant, so on a sized deal it is a real
+   * number. A breach of the sizing covenant is still a failure, and still reported
+   * here, because at that point the debt does not work at all.
+   */
+  if (pe.cfadsHeadroomPct !== null) {
+    const breached = pe.cfadsHeadroomPct < 0;
+    const lockup = pe.lockupHeadroomPct;
+    // Sized to its covenant, so the cushion is the gap between the two levels rather
+    // than anything the asset earned. Reported, not warned about.
+    const onItsCovenant = !breached && pe.cfadsHeadroomPct < ON_ITS_COVENANT_PCT;
+    out.push({
+      id: 'pe-covenant-cushion',
+      label: 'Cash flow cushion before distributions stop',
+      status: breached
+        ? 'fail'
+        : lockup === null
+          ? 'note'
+          : lockup < 0
+            ? 'fail'
+            : onItsCovenant
+              ? 'note'
+              : lockup < 10
+                ? 'warn'
+                : 'pass',
+      value: lockup === null ? 'no lock-up set' : `${lockup.toFixed(0)}% to lock-up`,
+      detail: breached
+        ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
+        : lockup === null
+          ? `No lock-up level is set, so there is nothing to measure the cushion to. Cover clears the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant by ${pe.cfadsHeadroomPct.toFixed(0)}% in year ${pe.bindingCovenantYear}, but the level that actually traps cash has not been stated.`
+          : lockup < 0
+            ? `Distributions are already trapped. Cover in year ${pe.bindingCovenantYear} is ${Math.abs(lockup).toFixed(0)}% — ${moneyOf(Math.abs(pe.lockupHeadroomUsd ?? 0))} — below the ${pe.lockupDscr.toFixed(2)}x lock-up, so no cash reaches equity in that year even though the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant itself is met. A lock-up set above the covenant it sits under does that, and it is worth checking which of the two levels is wrong.`
+            : `Cash available for debt service can fall ${lockup.toFixed(0)}% — ${moneyOf(pe.lockupHeadroomUsd ?? 0)} — in year ${pe.bindingCovenantYear} before the ${pe.lockupDscr.toFixed(2)}x lock-up traps distributions. ` +
+            (onItsCovenant
+              ? `The debt is sized to the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant, so cover sits on it and that ${lockup.toFixed(0)}% is the gap between the two levels rather than anything this asset earned — it would read the same on any case sized the same way. Headroom is bought by gearing below what the covenant supports, and costs return to buy.`
+              : `Cushion to the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant is ${pe.cfadsHeadroomPct.toFixed(0)}%, so this case is geared below what its cover supports and the cushion is real rather than structural. Compare it against how wrong the contracted revenue could be, not against the ratio itself.`),
+    });
+  }
 
   out.push({
     id: 'pe-j-curve',

@@ -1,4 +1,5 @@
 import { defaultInputs } from './defaults';
+import { withSizedDebt } from './debtSizing';
 import type { ModelInputs } from './types';
 
 /**
@@ -45,11 +46,22 @@ export interface StarterCase {
  * because four phases charge four sets of phase-level indirects against the same
  * 6.5 MW.
  *
- * **What it does not fix.** On the standing $170/kW/month and the default
- * gearing this case does not service its debt — minimum DSCR lands near 0.7×.
- * That is a real result at this scale, not a defect in the case: 6.5 MW carries
- * the land, the shell and the incoming HV of a site several times its size. The
- * financial agent blocks it on exactly that, which is what it is for.
+ * **The debt is sized, not assumed.** This comment used to say the case did not
+ * service its debt — minimum DSCR near 0.7× — and that this was a real result at
+ * this scale rather than a defect in the case. That was two things run together,
+ * and only one of them was true.
+ *
+ * The cover was low because the debt had never been sized. The case carried the 65%
+ * ceiling as though it were a funded position, and at 65% every one of the 21
+ * regional bases breaches a 1.30× covenant, so the figure said nothing about Kuwait
+ * or about 6.5 MW. Sized to its own covenant this case funds at 45.6% and clears at
+ * 1.30×, which is what a lender would actually write.
+ *
+ * **What sizing does not fix.** The real result at this scale survives it: 6.5 MW
+ * carries the land, the shell and the incoming HV of a site several times its size,
+ * so on the standing $170/kW/month the case still does not create value, and the
+ * financial agent still blocks it. That finding is now the only one on the case,
+ * instead of being one of two with the louder of the pair self-inflicted.
  */
 const kuwaitGoogliquid: StarterCase = {
   id: 'kuwait-googliquid',
@@ -57,7 +69,12 @@ const kuwaitGoogliquid: StarterCase = {
   summary: '6.5 MW · 80% direct-to-chip liquid, 20% air · Kuwait City',
   build: () => {
     const base = defaultInputs('kuwait-city');
-    return {
+    /*
+     * Sized last, because cover depends on every other figure being in place.
+     * Sizing the regional default and then dropping a 6.5 MW load into it would
+     * size the debt for a case that does not exist.
+     */
+    return withSizedDebt({
       ...base,
       technical: {
         ...base.technical,
@@ -70,7 +87,7 @@ const kuwaitGoogliquid: StarterCase = {
         phases: 1,
         phaseSpacingMonths: 0,
       },
-    };
+    });
   },
 };
 

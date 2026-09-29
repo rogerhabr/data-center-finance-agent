@@ -160,3 +160,54 @@ describe('Kuwait GOOGLIQUID is the case that was asked for', () => {
     expect(r.architecture.annualEnergyMwh).toBeLessThan(impliedMwh * 1.2);
   });
 });
+
+/**
+ * A case that ships with the model must not open in breach of itself.
+ *
+ * The Kuwait case did, for the whole of its life: it carried the 65% gearing ceiling
+ * as a funded position and reported 0.90x against its own 1.30x covenant, so the
+ * first thing a reader saw was a failure they had not caused. Two of the four panel
+ * failures on it were that one defect counted twice, and the doc comment defended it
+ * as a real result of the 6.5 MW scale. It was not: sized, the case funds at 45.6%
+ * and clears at 1.30x, and the genuine finding — that the scale does not create
+ * value — is still there, now on its own.
+ */
+describe('every shipped case is funded at what its cover ratio supports', () => {
+  it('clears its own covenant, on every starter case', () => {
+    for (const starter of STARTER_CASES) {
+      const inputs = starter.build();
+      const covenant = inputs.finance.dscrCovenant;
+      const cover = runModel(inputs).minDscrStabilised;
+      // A case with no covenant, or no debt service to cover, would satisfy the
+      // comparison below while proving nothing. Both are ruled out first.
+      expect(covenant, `${starter.name} has no covenant`).toBeGreaterThan(0);
+      expect(cover, `${starter.name} has no cover`).not.toBeNull();
+      expect(cover ?? 0, `${starter.name} at ${inputs.finance.gearingPct}% gearing`).toBeGreaterThanOrEqual(covenant);
+    }
+  });
+
+  it('is sized below its own gearing covenant rather than parked on it', () => {
+    for (const starter of STARTER_CASES) {
+      const inputs = starter.build();
+      expect(inputs.finance.gearingPct).toBeGreaterThan(0);
+      expect(inputs.criteria.maxGearingPct).toBeGreaterThan(0);
+      expect(inputs.finance.gearingPct).toBeLessThan(inputs.criteria.maxGearingPct);
+    }
+  });
+
+  it('reports no covenant breach anywhere on the panel', () => {
+    for (const starter of STARTER_CASES) {
+      const inputs = starter.build();
+      const report = runPanel(inputs, runModel(inputs));
+      const fails = report.agents.flatMap((a) => a.findings.filter((f) => f.status === 'fail'));
+      // The case is still blocked on its economics, which is correct and is not this
+      // test's business. What must be gone is the self-inflicted pair.
+      expect(fails.length).toBeGreaterThan(0);
+      for (const f of fails) {
+        expect(f.label, `${starter.name}: ${f.label} is still failing`).not.toMatch(
+          /DSCR above covenant|cushion to the covenant/i,
+        );
+      }
+    }
+  });
+});

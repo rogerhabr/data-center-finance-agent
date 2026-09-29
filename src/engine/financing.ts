@@ -1,4 +1,6 @@
-import type { CriteriaInputs, ModelInputs, ModelResults, PeriodResult } from './types';
+import type { CriteriaInputs, ModelInputs, ModelResults, PeriodResult,
+  CoverDenominator,
+} from './types';
 
 /**
  * The financing criteria a project is actually judged against.
@@ -52,6 +54,14 @@ export interface CoverYear {
   year: number;
   dscr: number | null;
   icr: number | null;
+  /**
+   * What the ratios below divided by, exposed rather than recomputed.
+   *
+   * The covenant sheet needs this number to cache beside its formula, and it
+   * derived its own version for a while — which is how the two came to disagree.
+   * One definition, computed once, read by everyone who needs it.
+   */
+  opening: number;
   llcr: number | null;
   plcr: number | null;
   debtBalance: number;
@@ -112,10 +122,21 @@ const finite = (v: number | null | undefined): v is number =>
  * The reserve counts in the numerator. It is cash already set aside for exactly
  * this purpose, and leaving it out understates cover by the whole balance.
  */
+/**
+ * Below this, a debt balance is a rounding artefact rather than money.
+ *
+ * Used as the divisor guard on the cover ratios. Deliberately a dollar and not
+ * an epsilon: the question is not whether the number is distinguishable from
+ * zero in floating point, it is whether there is a loan to write a covenant
+ * against.
+ */
+export const MATERIAL_DEBT_USD = 1;
+
 export function coverSeries(
   periods: readonly PeriodResult[],
   interestRatePct: number,
   projectEndYear: number,
+  coverDenominator: CoverDenominator = 'atPeriodStart',
 ): CoverYear[] {
   // Capped at the project end. The facility is repaid out of the sale, so a
   // loan whose amortisation schedule runs past the exit does not actually run
@@ -124,8 +145,29 @@ export function coverSeries(
   const maturity = Math.min(scheduledMaturity(periods), projectEndYear);
 
   return periods.map((p, index) => {
-    const opening = openingDebt(periods, index);
+    const opening = openingDebt(periods, index, coverDenominator);
     const icr = p.interest > 0 ? p.cfads / p.interest : null;
+
+    /**
+     * Is there actually debt outstanding, or only the ghost of it?
+     *
+     * These ratios divide a present value by the opening balance, so the guard
+     * below decides whether the division is meaningful. It used to be
+     * `opening > 0`, which is true of a balance of $0.0000004 — and an
+     * amortisation schedule that has just repaid in full does not land on
+     * exactly zero, it lands on a floating-point residue of that size. Dividing
+     * a present value by it produced a loan life cover ratio of -8.4e14, a
+     * finite number that passed every non-finite check and appeared on the
+     * covenant sheet as the minimum LLCR.
+     *
+     * Found by comparing the workbook against the engine: the spreadsheet
+     * formula is written `IF(OR(C12<=0,...),"")` against a cell that holds a
+     * literal zero, so the sheet was protected where the engine was not.
+     *
+     * One dollar is the floor. A facility with less than a dollar outstanding is
+     * repaid, and no covenant is written against it.
+     */
+    const materiallyOutstanding = opening > MATERIAL_DEBT_USD;
 
     // From this year to the end of the window, inclusive. A ratio struck at the
     // start of year t is covered by the cash of year t onward.
@@ -135,12 +177,13 @@ export function coverSeries(
 
     return {
       year: p.year,
+      opening,
       dscr: p.dscr,
       icr,
-      llcr: opening > 0 && toMaturity.length > 0
+      llcr: materiallyOutstanding && toMaturity.length > 0
         ? (pv(toMaturity, interestRatePct) + reserve) / opening
         : null,
-      plcr: opening > 0 && toProjectEnd.length > 0
+      plcr: materiallyOutstanding && toProjectEnd.length > 0
         ? (pv(toProjectEnd, interestRatePct) + reserve) / opening
         : null,
       debtBalance: p.debtBalance,
@@ -160,9 +203,30 @@ function scheduledMaturity(periods: readonly PeriodResult[]): number {
   return 0;
 }
 
-/** Debt outstanding at the start of a year, which is last year's close. */
-function openingDebt(periods: readonly PeriodResult[], index: number): number {
-  if (index === 0) return periods[0].debtBalance + periods[0].principal;
+/**
+ * Debt outstanding for the year, as the cover ratios divide by it.
+ *
+ * Which is not one question. Under `atPeriodStart` it is the balance brought
+ * forward, which is last year's close and is zero in the first year — so a
+ * facility still drawing has no cover ratio, which is correct: LLCR is an
+ * operating-period covenant, first tested at the first repayment date. Under
+ * `includingDrawdown` the year's own drawdown is added back, giving a ratio
+ * against the facility as drawn from financial close.
+ *
+ * This used to be neither choice and both at once: the function documented
+ * itself as last year's close and then special-cased the first year to add the
+ * drawdown, so one quantity had two definitions and the workbook agreed with
+ * neither consistently. Comparing the recalculated workbook against the engine
+ * is what surfaced it.
+ */
+function openingDebt(
+  periods: readonly PeriodResult[],
+  index: number,
+  basis: CoverDenominator,
+): number {
+  if (index === 0) {
+    return basis === 'includingDrawdown' ? periods[0].debtBalance + periods[0].principal : 0;
+  }
   return periods[index - 1].debtBalance;
 }
 
@@ -187,7 +251,7 @@ export function runFinancing(inputs: ModelInputs, results: ModelResults): Financ
   const exit = Math.max(0, Math.round(f.exitYear));
   const projectEndYear = exit >= 1 && exit <= horizon ? exit : horizon;
 
-  const cover = coverSeries(periods, f.interestRatePct, projectEndYear);
+  const cover = coverSeries(periods, f.interestRatePct, projectEndYear, f.coverDenominator);
   const scheduledIndex = scheduledMaturity(periods);
   const scheduledMaturityYear = scheduledIndex > 0 ? periods[scheduledIndex - 1].year : 0;
   // When the schedule outlives the project the balance is cleared by the sale,
@@ -229,7 +293,24 @@ export function runFinancing(inputs: ModelInputs, results: ModelResults): Financ
 }
 
 /** How far past a threshold counts as marginal rather than clear. */
-const MARGIN = 0.05;
+export const MARGIN = 0.05;
+
+/**
+ * Relative tolerance on a covenant test, shared with the workbook.
+ *
+ * Exported because the sheet writes the same comparison as a formula. It carried
+ * no tolerance at all, so a ratio sitting on its threshold cleared in the app and
+ * read BREACH in the workbook, and the breach count differed by one on cases
+ * where nothing was actually breached. A tolerance applied on one side of a
+ * parity check is not a tolerance, it is a divergence.
+ *
+ * Basis: `derived`. It is a floating-point tolerance, not a commercial one — a
+ * lender enforces a covenant to two or three decimal places, not to nine. It is
+ * sized to swallow the last bits of a double reached by two different orders of
+ * operations, and it is relative because these are ratios, years and percentages
+ * on wildly different scales.
+ */
+export const COVENANT_EPSILON_RELATIVE = 1e-9;
 
 function judge(
   value: number | null,
@@ -238,7 +319,24 @@ function judge(
   applicable: boolean,
 ): CriterionStatus {
   if (!applicable || !finite(value) || threshold <= 0) return 'n/a';
-  const clears = sense === 'min' ? value >= threshold : value <= threshold;
+
+  /**
+   * A covenant is not breached by the last bit of a double.
+   *
+   * A weighted average life computed as a sum of products over a sum came to
+   * 10.000000000000004 against a ten-year ceiling, and a bare `<=` called that a
+   * breach. Four parts in a thousand million million is not a term a lender
+   * enforces, and the workbook — which reaches the same figure by a different
+   * order of operations — cleared it, so the two implementations disagreed about
+   * whether the case passed at all.
+   *
+   * The tolerance is relative to the threshold, because these are ratios, years
+   * and percentages with wildly different scales and an absolute epsilon would
+   * mean something different for each.
+   */
+  const epsilon = Math.abs(threshold) * COVENANT_EPSILON_RELATIVE;
+  const clears =
+    sense === 'min' ? value >= threshold - epsilon : value <= threshold + epsilon;
   if (!clears) return 'fail';
   const headroom = sense === 'min' ? value / threshold - 1 : 1 - value / threshold;
   return headroom <= MARGIN ? 'marginal' : 'pass';
@@ -442,7 +540,26 @@ export function defaultCriteria(): CriteriaInputs {
     minIcr: 2.0,
     minLlcr: 1.4,
     minPlcr: 1.5,
-    maxGearingPct: 70,
+    /*
+     * One ceiling, doing both jobs.
+     *
+     * This is the maximum-gearing covenant the case is judged against, and it is also
+     * the cap `sizeDebt` will not take a sized position above — because funding a
+     * position that breaches the covenant it is judged by is not a position. The two
+     * were held separately, 65% for sizing and 70% here, and they diverged in the only
+     * place it shows: the Financing section reported a sized 45.6% against a 70%
+     * ceiling while the sizing had used 65%, and a reader could reconcile neither
+     * figure with the other. Unified at the sizing policy's own 65%.
+     *
+     * It does not bind on any shipped case and is not expected to. Cover is what binds,
+     * everywhere: the covenant supports 38.4% at Salalah to 58.3% at Singapore, so this
+     * ceiling has room above every one of them. That is the right way round — a policy
+     * cap should be the constraint of last resort, not the one doing the work.
+     *
+     * Basis: `estimated`, under `financing.defaultCriteria` in the provenance registry.
+     * 65 is round, which is the confession that no mandate sets it.
+     */
+    maxGearingPct: 65,
     maxDebtToEbitda: 7,
     minReserveTailYears: 2,
     maxWeightedAverageLifeYears: 10,

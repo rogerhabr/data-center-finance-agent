@@ -191,3 +191,50 @@ describe('the sheet agrees with the engine', () => {
     expect(formulaAt(`C${rowOf('Criteria breached')}`)).toContain('COUNTIF');
   });
 });
+
+/**
+ * Every verdict row, and the two ways one could read "Clears" without clearing.
+ *
+ * The measure rows above return the text `"n/a"` when a figure does not solve —
+ * an equity IRR on a series that never turns, for one. Text sorts above every
+ * number in a spreadsheet, so `"n/a">=15` evaluated TRUE and the row read
+ * **Clears** against its floor. A case with no computable return showed as
+ * clearing its hurdle, and because the verdicts are text the numeric parity
+ * sweep never compared them; the only thing that caught it was the breach count
+ * being one out.
+ *
+ * The second is a threshold of zero, which `judge` treats as no covenant at all
+ * while the sheet happily tested against it.
+ */
+describe('a verdict cannot clear on a value that is not a number', () => {
+  it('guards every test row on ISNUMBER and on a positive threshold', () => {
+    const verdicts: Array<{ label: string; formula: string }> = [];
+    ws.eachRow((r) => {
+      const label = String(r.getCell('A').value ?? '');
+      if (!/ — (floor|ceiling) /.test(label)) return;
+      const v = r.getCell('C').value as { formula?: string } | null;
+      verdicts.push({ label, formula: v?.formula ?? '' });
+    });
+
+    // The denominator. Eleven criteria are written; a loop that found none would
+    // pass every assertion below.
+    expect(verdicts.length, 'no verdict rows were found').toBe(position.criteria.length);
+
+    for (const { label, formula } of verdicts) {
+      expect(formula, `${label} has no formula`).not.toBe('');
+      expect(formula, `${label} would clear on the text "n/a"`).toContain('ISNUMBER(');
+      expect(formula, `${label} tests against a non-positive threshold`).toContain('<=0');
+      expect(formula, `${label} lost its BREACH branch`).toContain('BREACH');
+      // The tolerance the engine judges on, mirrored. Without it a ratio sitting
+      // on its threshold cleared in the app and breached here.
+      expect(formula, `${label} carries no tolerance`).toMatch(/\*\(1[-+]0\.000000001000\)/);
+    }
+  });
+
+  it('counts the verdicts it wrote, not a number it was handed', () => {
+    const row = rowOf('Criteria breached');
+    const v = ws.getCell(`C${row}`).value as { formula?: string; result?: number } | null;
+    expect(v?.formula, 'the breach count is hard-coded').toContain('COUNTIF(');
+    expect(v?.result).toBe(position.criteria.filter((x) => x.status === 'fail').length);
+  });
+});

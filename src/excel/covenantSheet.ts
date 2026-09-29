@@ -1,5 +1,9 @@
 import type { ModelInputs, ModelResults } from '../engine/types';
-import { runFinancing, type Criterion } from '../engine/financing';
+import {
+  COVENANT_EPSILON_RELATIVE,
+  runFinancing,
+  type Criterion,
+} from '../engine/financing';
 import { FMT, IN, colLetter, yearCol } from './cells';
 
 /** The row every schedule writes its model-year numbers on. */
@@ -30,6 +34,7 @@ export interface CovenantSource {
   dscrRow: number;
   dsraBalanceRow: number;
   debtOpeningRow: number;
+  debtDrawRow: number;
   debtClosingRow: number;
   debtPrincipalRow: number;
   /** EBITDA on the Cashflow sheet, for the leverage measure. */
@@ -104,13 +109,36 @@ export function buildCovenantSheet(
     },
   );
 
-  // Counted rather than looked up: the facility is outstanding from year one
-  // until it is not, so the count of years carrying a balance is the year it
-  // clears. A MATCH would break the moment a year of zero draw appeared.
+  /**
+   * Counted rather than looked up: the facility is outstanding from year one
+   * until it is not, so the count of years carrying a balance is the year it
+   * clears. A MATCH would break the moment a year of zero draw appeared.
+   *
+   * Counted over the closing balance **or** the year's debt service, which is
+   * what that reasoning is actually true of.
+   *
+   * Two corrections, both found by recalculating the sheet against the engine.
+   * It used to count the opening balance, which is zero in year one because
+   * nothing is brought forward into it, so the count started a year late. And
+   * counting a balance alone misses the final year of the loan, where the
+   * closing balance is zero precisely because the last payment cleared it —
+   * that year is still a year of the facility, and the engine's maturity index
+   * includes it. Together they left the sheet a year short whenever the loan
+   * cleared before the horizon, which then gated the loan-life cash test and
+   * every ratio drawn from it.
+   *
+   * And it is a MAX over the model-year row rather than a count, because a count
+   * equals the last year only while the condition runs unbroken from year one.
+   * A facility that draws late leaves early years with neither a balance nor a
+   * payment, and the count then falls short by however many of those there were.
+   * Taking the largest model year that carries either is the engine's own
+   * definition written out.
+   */
   const rowScheduledMaturity = sheet.scalar(
     'Debt schedule would clear in year',
     'year',
-    `COUNTIF(Debt!${range(src.debtOpeningRow, 1)},">0")`,
+    `SUMPRODUCT(MAX(((Debt!${range(src.debtClosingRow, 1)}>0)+` +
+      `(Cashflow!${range(src.debtServiceRow, 1)}>0)>0)*${range(4, 1)}))`,
     position.scheduledMaturityYear,
     {
       fmt: FMT.num,
@@ -142,11 +170,40 @@ export function buildCovenantSheet(
     (y) => at(y).cfads,
   );
 
+  /**
+   * Debt outstanding for the year, as the cover ratios below measure it.
+   *
+   * The formula used to be a plain `Debt!<col><opening>`, which is the balance
+   * *before* the year's drawdown. The cached figure beside it was the engine's
+   * `openingDebt`, which for year 1 alone adds that drawdown back. So the two
+   * disagreed on every case: the app showed the drawn facility and the
+   * recalculated workbook showed nothing, and it propagated into the loan-life
+   * cash test, LLCR, minimum LLCR, LLCR at close and the breach count.
+   *
+   * The formula now expresses what the engine computes. For year 1 that is
+   * opening plus drawdown; for later years the opening balance already is the
+   * previous close, so nothing changes there.
+   *
+   * **The underlying inconsistency is not fixed here and is not mine to fix.**
+   * `openingDebt` documents itself as "last year's close" and then special-cases
+   * year 1 to include that year's drawdown, so the engine uses two definitions
+   * of one quantity. Without the special case a first-year LLCR would divide by
+   * zero and be correctly suppressed by the guard; with it, year 1 reports a
+   * ratio. Which behaviour is wanted is a covenant-modelling decision. What is
+   * not a decision is that the two implementations must agree, which is what
+   * this change restores.
+   */
   const rowOpening = sheet.series(
     'Debt outstanding at the start of the year',
     'USD',
-    (y) => DEBT(src.debtOpeningRow, y),
-    (y) => (y === 1 ? at(1).debtBalance + results.periods[0].principal : cover[y - 2].debtBalance),
+    // Follows the case's own choice of denominator, so the sheet and the engine
+    // are never expressing two different covenant definitions at once.
+    (y) =>
+      y === 1 && inputs.finance.coverDenominator === 'includingDrawdown'
+        ? `${DEBT(src.debtOpeningRow, y)}+${DEBT(src.debtDrawRow, y)}`
+        : DEBT(src.debtOpeningRow, y),
+    // The engine's own figure, not a second derivation of it.
+    (y) => cover[y - 1].opening,
   );
 
   const rowInterest = sheet.series(
@@ -175,15 +232,23 @@ export function buildCovenantSheet(
   sheet.blank();
   sheet.section('THE TWO WINDOWS, AS CASH ROWS — SO NPV OVER A FIXED RANGE IS EXACT');
 
+  /**
+   * Inside the loan life means inside the window, not "had a balance that year".
+   *
+   * The formula also required the year's opening balance to be positive, which
+   * the cached figure beside it did not. Those are different questions: a year
+   * can sit inside the loan life with nothing brought forward into it — year one
+   * under the market cover basis is exactly that, since the facility has not
+   * drawn yet. The extra condition zeroed that year's cash, and because this row
+   * is the NPV range the loan-life ratio is struck over, it moved LLCR for every
+   * year as well.
+   */
   const rowLoanLifeCash = sheet.series(
     'Cash inside the loan life',
     'USD',
     (y) =>
-      `IF(AND(${yearCol(y)}${rowOpening}>0,${yearCol(y)}$${HEADER_ROW}<=C${rowMaturity}),${yearCol(y)}${rowCfads},0)`,
-    (y) => {
-      const inside = at(y).debtBalance > 0 || y <= position.loanMaturityYear;
-      return inside && y <= position.loanMaturityYear ? at(y).cfads : 0;
-    },
+      `IF(${yearCol(y)}$${HEADER_ROW}<=C${rowMaturity},${yearCol(y)}${rowCfads},0)`,
+    (y) => (y <= position.loanMaturityYear ? at(y).cfads : 0),
   );
 
   const rowProjectLifeCash = sheet.series(
@@ -405,7 +470,17 @@ function writeTest(
   value: string,
   threshold: string,
 ): number {
+  // The same relative tolerance the engine judges on. Without it a ratio sitting
+  // exactly on its threshold read BREACH here and Clears in the app, and the
+  // breach count differed by one.
   const comparison = criterion.sense === 'min' ? '>=' : '<=';
+  // Written as a plain decimal, not 1e-9: a formula string is parsed by whatever
+  // opens the file, and exponent notation is not worth relying on there.
+  const eps = COVENANT_EPSILON_RELATIVE.toFixed(12);
+  const tolerant =
+    criterion.sense === 'min'
+      ? `${threshold}*(1-${eps})`
+      : `${threshold}*(1+${eps})`;
   const shown: string =
     criterion.unit === '%'
       ? `${criterion.threshold.toFixed(1)}%`
@@ -418,7 +493,20 @@ function writeTest(
     // has to work out rather than read.
     `${criterion.label} — ${criterion.sense === 'min' ? 'floor' : 'ceiling'} ${shown}`,
     criterion.unit,
-    `IF(${value}="","n/a",IF(${value}${comparison}${threshold},"Clears","BREACH"))`,
+    // Guarded on ISNUMBER, not on `=""`.
+    //
+    // The measure cells above return the text "n/a" when a figure does not
+    // solve — an equity IRR on a series that never turns, for one. A text value
+    // sorts above every number in a spreadsheet, so `"n/a">=15` is TRUE and the
+    // row read **Clears** against its floor: a case with no computable return
+    // showed as clearing its hurdle. ISNUMBER covers the empty string, the text
+    // and an error value in one test.
+    //
+    // The threshold is guarded too, because `judge` treats a non-positive
+    // threshold as no covenant at all, and without this the sheet tested against
+    // zero and called a negative measure a breach.
+    `IF(OR(NOT(ISNUMBER(${value})),${threshold}<=0),"n/a",` +
+      `IF(${value}${comparison}${tolerant},"Clears","BREACH"))`,
     criterion.status === 'n/a' ? 'n/a' : criterion.status === 'fail' ? 'BREACH' : 'Clears',
     {
       fmt: FMT.text,

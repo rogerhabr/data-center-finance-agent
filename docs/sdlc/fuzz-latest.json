@@ -4,13 +4,13 @@
   "scored": 3038277,
   "failing": 0,
   "rate": 0,
-  "seconds": 2613.253,
+  "seconds": 2775.246,
   "offset": 1,
   "mutate": false,
-  "generator": 4,
+  "generator": 5,
   "bound95": 9.874017411842304e-7,
   "supports": 1012759,
-  "commit": "99fcd09a8fc0ae30c516dc7a99da306f64570113",
-  "at": "2026-09-29T04:54:35.002Z",
+  "commit": "469ed725c73fc286af157b4b9eb1beaf4f87a53c",
+  "at": "2026-09-29T06:37:47.346Z",
   "byInvariant": {}
 }

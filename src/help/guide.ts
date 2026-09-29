@@ -2,6 +2,12 @@
  * The usage guide. Written for someone who knows data centres and project
  * finance but has not used this tool — so it explains the tool's conventions,
  * not the underlying disciplines.
+ *
+ * The stage numbers here are the ones in `STAGES` in `src/state.ts`, and there is
+ * a test that holds them to it. They have been wrong before: this guide described
+ * six stages and numbered Architecture 01 for some time after the flow grew to
+ * eleven and Architecture became 02, so a reader following it was hunting for
+ * fields on the wrong page.
  */
 
 export interface GuideSection {
@@ -18,42 +24,68 @@ export const GUIDE: GuideSection[] = [
   {
     heading: 'What this is',
     body: [
-      'An engineering-led project finance model for data centre developments. You describe the facility — load, cooling, redundancy, climate — and the model derives the plant, the energy, the cost and the returns from it, then exports a ten-sheet Excel workbook where every schedule is a live formula reading from one Inputs sheet.',
-      'Nothing is assumed on your behalf. A new case starts completely empty, and the model tells you when an answer cannot be computed rather than filling a gap with a plausible number.',
+      'An engineering-led project finance model for data centre developments. You describe the facility — load, cooling, redundancy, climate — and the model derives the plant, the energy, the cost, the programme, the procurement and the returns from it, then exports a linked Excel workbook where every schedule is a live formula reading from one Inputs sheet.',
+      'Nothing is assumed on your behalf. A new case starts completely empty, and where an answer cannot be computed the model says so instead of filling the gap with a plausible number. That distinction runs through everything here: a missing measurement is reported as unknown, never as zero.',
+      'Every reference figure carries its basis — read from a publication, derived from physics, or an estimate — and the estimates are labelled wherever they appear rather than only in a commit message. `npm run audit:provenance` fails on a value that has no recorded basis at all.',
     ],
   },
   {
-    heading: 'The six stages, in order',
+    heading: 'The eleven stages, in order',
     steps: [
       {
-        title: '01 Architecture — what you are building',
+        title: '01 New project — let the model fill it in',
         detail:
-          'Enter the DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank.',
+          'Four decisions — region, load, cooling split and target tier — and the populate agent writes roughly eighty fields from them: the architecture, a cost basis from regional benchmarks, the commercial terms, the energy and operating build-up, a first programme and a first procurement schedule. Every field it writes carries its basis and a note on what would settle it, so you can see which figures are benchmarks standing in for a priced position. Skip this stage and fill the fields yourself if you have a real brief.',
       },
       {
-        title: '02 Cost basis — what it costs',
+        title: '02 Architecture — what you are building',
         detail:
-          'Four direct costs in USD per MW, then indirects as percentages. The build-up multiplies your rates by the IT load from stage 01, and states the multiplier at the top of the panel so a total is always traceable back to a rate.',
+          'The DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank. Selecting a platform fills the load split from a published rack specification.',
       },
       {
-        title: '03 Assumptions — what it earns and how it is funded',
+        title: '03 Cost basis — what it costs',
         detail:
-          'Commercial terms, energy and operating cost, then financing. Debt / equity, interest, tenor, tax, depreciation, discount rate and the exit all live here. This is the stage people miss: with occupancy at zero the case earns nothing however high the price.',
+          'Four direct costs in USD per MW, then indirects as percentages. The build-up multiplies your rates by the IT load from 02 and states the multiplier at the top, so a total is always traceable back to a rate. Capitalised interest and the arrangement fee are solved in closed form rather than iterated, because the funded cost depends on the debt and the debt depends on the funded cost.',
       },
       {
-        title: '04 Sensitivity — what breaks it',
+        title: '04 Assumptions — what it earns, what it costs to run, how it is funded',
         detail:
-          'Pick a metric and two inputs to vary. Axis values follow the model automatically until you type your own; clear a box to hand it back to auto. The break-even solver answers "what price clears 15%?" directly.',
+          'Commercial terms, energy and operating cost, then financing and returns: debt/equity, interest, tenor, fees, tax, depreciation, the discount rate and the exit. This is the stage people miss: with occupancy at zero the case earns nothing however high the price. Lease term 0 is a real answer — a rolling book with no expiry — and is not a missing input.',
       },
       {
-        title: '05 Review — does it stand up',
+        title: '05 Programme — when it lands',
         detail:
-          'Every return measure, the cash flow profile, and the engineering and credit checks. A check that fails names the value it tested, so you can trace the verdict back to an input.',
+          'A Primavera P6 baseline, built for you to argue with rather than from scratch. Seventeen activities on a critical path method network with real relationships and lags, calibrated so the programme’s commercial operation dates match the ones the cash flow already uses. Export it as an XER and open it in P6; import your contractor’s programme and the model reads that instead. Float, the driving path and any negative float against a must-finish-by date are reported.',
       },
       {
-        title: '06 Excel model — take it away',
+        title: '06 Procurement — what has to be bought, and by when',
         detail:
-          'Ten linked sheets. Change a cell on Inputs and every schedule recalculates, because the workbook carries formulas rather than pasted values.',
+          'Two halves. The commercial side is packages, budgets, quotes and awards. The tracking side is TARPS — a tracking and reporting procurement schedule — which works backwards from each package’s install date through shipment, factory acceptance, manufacture, award, evaluation and tender to the day the requisition has to be raised. A package whose requisition date has already passed is reported with the float it has lost.',
+      },
+      {
+        title: '07 Financing — what a lender will test it against',
+        detail:
+          'The lender’s view of the structure you entered on 04. The cover series year by year, the funded position, and the covenant package a credit committee judges it against: DSCR, the distribution lock-up, interest cover, loan life and project life cover, leverage, gearing, reserve tail, debt life and the return floors. Each threshold is yours to edit. Where the structure breaches one, the page offers both remedies rather than picking for you — resize the debt to what the cash flow carries, or move the covenant to what the structure achieves.',
+      },
+      {
+        title: '08 Sensitivity — what breaks it',
+        detail:
+          'Pick a metric and two inputs to vary. Axis values follow the model until you type your own; clear a box to hand it back to auto. The break-even solver answers "what price clears 15%?" directly, and the downside pack reports how far each assumption can move before a covenant binds.',
+      },
+      {
+        title: '09 Review — does it stand up',
+        detail:
+          'Every return measure, the cash flow profile, and the engineering and credit checks. A check that fails names the value it tested, so the verdict traces back to an input.',
+      },
+      {
+        title: '10 Expert panel — five specialists argue about it',
+        detail:
+          'Electrical, mechanical, private equity, delivery and procurement each read the same case from their own discipline, and disagree where the case is inconsistent. Each names what it needs from the others, so a contested figure — a PUE the two engineers compute differently — is shown as a disagreement with what the gap costs, rather than silently resolved. Where a discipline can name a remedy, it offers it.',
+      },
+      {
+        title: '11 Excel model — take it away',
+        detail:
+          'Linked sheets. Change a cell on Inputs and every schedule recalculates, because the workbook carries formulas rather than pasted values. The workbook is held to the same answers as the engine by a parity harness that recalculates it and compares every cell.',
       },
     ],
   },
@@ -64,9 +96,10 @@ export const GUIDE: GuideSection[] = [
       'Construction costs are rates per MW. The funded cost build-up multiplies them by the IT load, so a $2M/MW shell on 10 MW is $20M.',
       'Land is a total in USD. It is the one cost that is not a rate.',
       'Soft cost and contingency are percentages of cost, not amounts. Typing 1500000 there means one and a half million percent.',
-      'Zero is a real answer in two places: lease term 0 means an evergreen contract with no expiry, and exit year 0 means hold to the horizon. Neither is a missing input.',
-      'Critical IT load, facility load, rack counts, installed plant and PUE floor are derived. If one looks wrong, the input behind it is what to change.',
+      'Zero is a real answer in three places: lease term 0 means a rolling book with no expiry, exit year 0 means hold to the horizon, and a covenant threshold of 0 means there is no covenant of that kind. None of the three is a missing input.',
+      'Critical IT load, facility load, rack counts, installed plant, the PUE floor and the funded gearing are derived. If one looks wrong, the input behind it is what to change.',
       'Loop temperatures are yours. Changing the cooling topology will not overwrite them; there is an explicit button to seed typical values if you want them.',
+      'A figure the model cannot compute reads n/a, never 0. No tariff means the energy cost is unknown; no quote means the package is unpriced, not free.',
     ],
   },
   {
@@ -75,16 +108,40 @@ export const GUIDE: GuideSection[] = [
       'Four IRRs are quoted, not one, because a case can look strong on one and fail on another. Levered includes debt, unlevered does not; "with TV" includes the sale proceeds, "without TV" is operations alone. A case that only clears the hurdle with terminal value is a case that depends on selling well.',
       'Development yield — stabilised EBITDA over total funded cost — is the cleanest comparison between schemes, because it carries no financing or exit assumption at all.',
       'Compare levelised revenue against levelised cost, never against the year-one contract price. The two levelised figures are struck on the same NPV basis; the headline price is not.',
+      'The panel reports the return after the promote as well as before it, decomposed the way a monitoring team reads one: paid-in, TVPI, DPI and RVPI, with the share of the return that depends on the exit stated separately. A high TVPI that is nearly all RVPI has not returned anything yet.',
+      'The value bridge accounts for the whole gain with nothing left over — every line is named, including the one that used to be an unexplained residual.',
+    ],
+  },
+  {
+    heading: 'What a lender will test, and how the model reads it',
+    points: [
+      'Debt is sized to the cover ratio, not chosen. You enter a gearing on 04 Assumptions; where the cover test will not carry it, 07 Financing says so and offers the figure the cash flow does support. A case the populate agent wrote is already sized, and the note beside the gearing names which of the two tests bound it.',
+      'A covenant the model could not evaluate is reported as untested, not as cleared. A case whose horizon ends before the debt amortises has no stabilised cover to measure, and saying nothing would let it read as compliant.',
+      'A case sized to its covenant sits on it: the cushion to that covenant is nil by construction, which is what sizing means rather than a defect. The cushion that carries information is the one to the lock-up, and headroom above it is bought by gearing below what cover supports.',
+      'Cover, leverage, reserve tail, debt life, gearing and the return floors are each judged against a threshold you can edit. A threshold of zero switches that test off and is reported as not applicable rather than as a pass.',
+      'Where a structure breaches a covenant the model offers both remedies — resize the debt, or move the covenant to what the structure achieves — because which is right is a commercial decision, not an arithmetic one. It will not offer a covenant below 1.00x, where the cash flow no longer covers its own service.',
     ],
   },
   {
     heading: 'When a number looks wrong',
     points: [
-      'A total ten times your rate: check the IT load on 01 Architecture. The cost build-up names the multiplier it used.',
+      'A total ten times your rate: check the IT load on 02 Architecture. The cost build-up names the multiplier it used.',
       'A whole sensitivity grid reading n/a: the page says why. Usually stabilised occupancy is zero, or the lease expires long before the horizon with no exit set.',
       'Rows in the sensitivity grid that are all identical: the exit year caps them. Past the exit the extra lease years are never reached.',
       'Capex far outside the benchmark band: check that soft cost and contingency are percentages.',
+      'Gearing lower than you expected on a populated case: the cover test cut it. The field’s own note states the covenant it was sized to and what the ceiling would have cleared.',
+      'A covenant showing as marginal on a case you have just sized: expected. Sizing lands cover on the covenant, so there is no headroom left against it.',
       'The export refusing to generate: the banner states the reason and nothing is written to disk.',
+      'A failed check you cannot place: open the guided resolution beside it. It walks the specific inputs that drive that value, in the order that resolves it.',
+    ],
+  },
+  {
+    heading: 'How much of this is measured',
+    body: [
+      'The engine is run against randomised cases and checked against stated invariants rather than expected values, because nobody knows what a case they have not looked at should produce. The last campaign scored over three million cases with no invariant violated, which bounds the failure rate below one in a million at 95% confidence — and the record states the bound it supports rather than the rate it observed, because zero failures in ten cases and zero in ten million are not the same claim.',
+      'The debt sizing has a bounded run of its own, because it costs sixteen model runs a case. It supports a weaker bound, and says so.',
+      'Every clean result here was mutation-tested: the source is deliberately broken, one change at a time, to confirm each test catches its own mutation. A test suite that has never been shown to fail is not evidence.',
+      'The workbook is recalculated and compared cell by cell against the engine, so a figure on screen and the same figure in Excel cannot disagree quietly.',
     ],
   },
   {

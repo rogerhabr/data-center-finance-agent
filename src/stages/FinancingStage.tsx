@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { AssumptionRow, InfoHint } from '../components/fields';
 import { ActionBalloon } from '../components/ActionBalloon';
+import { ResolutionBalloon } from '../components/ResolutionBalloon';
+import { resolveCriterion, type ResolutionStep } from '../help/resolve';
 import { MIN_DEFENSIBLE_DSCR_COVENANT, coverShortfall } from '../engine/debtSizing';
 import {
   GROUP_LABEL,
@@ -55,6 +57,12 @@ function threshold(c: Criterion): string {
 export function FinancingStage({ inputs, results, patch, editOn }: Props) {
   const position = useMemo(() => runFinancing(inputs, results), [inputs, results]);
   const summary = useMemo(() => criteriaSummary(position.criteria), [position.criteria]);
+  /*
+   * Which failing row has its guided resolution open, by criterion id. One at a time:
+   * two balloons open beside two rows of the same table is a second thing to read, not
+   * an answer to either.
+   */
+  const [helpFor, setHelpFor] = useState<string | null>(null);
   const c = inputs.criteria;
   const [coverDismissed, setCoverDismissed] = useState(false);
 
@@ -189,20 +197,56 @@ export function FinancingStage({ inputs, results, patch, editOn }: Props) {
                 </thead>
                 <tbody>
                   {rows.map((x) => (
-                    <tr key={x.id} className={`is-${x.status.replace('/', '')}`}>
-                      <td>
-                        <b>{x.label}</b>
-                        <small>{x.detail}</small>
-                      </td>
-                      <td className="criteriaValue">{show(x.value, x.unit)}</td>
-                      <td>{threshold(x)}</td>
-                      <td>
-                        <span className={`criteriaBadge is-${x.status.replace('/', '')}`}>
-                          {STATUS_LABEL[x.status]}
-                        </span>
-                      </td>
-                      <td className="criteriaBasis">{x.basis}</td>
-                    </tr>
+                    <Fragment key={x.id}>
+                      <tr className={`is-${x.status.replace('/', '')}`}>
+                        <td>
+                          <b>{x.label}</b>
+                          <small>{x.detail}</small>
+                          {/*
+                            Offered only on a breach. A marginal criterion clears, and a
+                            passing one has nothing to resolve — putting the trigger on
+                            either would turn it into furniture.
+                          */}
+                          {x.status === 'fail' ? (
+                            <button
+                              type="button"
+                              className="resolutionTrigger"
+                              aria-expanded={helpFor === x.id}
+                              onClick={() => setHelpFor(helpFor === x.id ? null : x.id)}
+                            >
+                              {helpFor === x.id ? 'Hide the steps' : 'How to resolve this'}
+                            </button>
+                          ) : null}
+                        </td>
+                        <td className="criteriaValue">{show(x.value, x.unit)}</td>
+                        <td>{threshold(x)}</td>
+                        <td>
+                          <span className={`criteriaBadge is-${x.status.replace('/', '')}`}>
+                            {STATUS_LABEL[x.status]}
+                          </span>
+                        </td>
+                        <td className="criteriaBasis">{x.basis}</td>
+                      </tr>
+                      {helpFor === x.id ? (
+                        <tr className="resolutionRow">
+                          <td colSpan={5}>
+                            <ResolutionBalloon
+                              label={x.label}
+                              resolution={resolveCriterion(x, inputs, results)}
+                              onApply={(step: ResolutionStep) => {
+                                if (!step.apply) return;
+                                patch(step.apply.section, step.apply.field, step.apply.value);
+                                // Closed on apply: the condition it described is gone, and a
+                                // prompt that outlives its own resolution teaches people to
+                                // ignore prompts.
+                                setHelpFor(null);
+                              }}
+                              onClose={() => setHelpFor(null)}
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

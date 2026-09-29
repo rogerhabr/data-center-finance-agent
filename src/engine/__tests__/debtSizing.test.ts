@@ -5,7 +5,11 @@ import {
   MIN_DEFENSIBLE_DSCR_COVENANT,
   coverShortfall,
   gearingForCovenant,
+  sizeDebt,
+  withSizedDebt,
 } from '../debtSizing';
+import { REGIONS } from '../reference';
+import type { RegionKey } from '../types';
 import type { ModelInputs } from '../types';
 
 /**
@@ -30,16 +34,26 @@ const shortfallFor = (inputs: ModelInputs) => {
 };
 
 describe('the cover shortfall the section offers to fix', () => {
-  it('is raised on the shipped reference case, which does not clear its own covenant', () => {
-    // The finding that prompted this: 65% gearing, 1.11x against 1.30x.
+  /*
+   * The unsized case, which is what a user creates by typing the ceiling into the
+   * gearing field. It used to be what the model shipped, and the figures here were
+   * pinned at 65% and 1.11x — the ceiling at the time. When the ceiling became the
+   * case's own gearing covenant the pins went stale, which is the argument for taking
+   * the entered gearing from the case rather than restating it as a literal.
+   */
+  it('is raised on a case geared to its own ceiling, which does not clear its covenant', () => {
     const s = shortfallFor(base);
     expect(s).not.toBeNull();
-    expect(s!.current).toBe(65);
-    expect(s!.cover).toBeCloseTo(1.11, 2);
-    expect(s!.covenant).toBe(1.3);
-    // And the remedy is a real number, below what was entered.
+    expect(s!.current).toBe(base.finance.gearingPct);
+    expect(s!.current).toBe(base.criteria.maxGearingPct);
+    // Below the covenant, which is the whole reason a shortfall is raised at all.
+    expect(s!.covenant).toBe(base.finance.dscrCovenant);
+    expect(s!.cover).toBeLessThan(s!.covenant);
+    // And the remedy is a real number, materially below what was entered.
     expect(s!.supported).toBeLessThan(s!.current);
-    expect(s!.supported).toBeCloseTo(56, 0);
+    expect(s!.supported).toBeGreaterThan(0);
+    // Sizing and the shortfall answer the same question, so they must agree.
+    expect(s!.supported).toBe(sizeDebt(base).gearingPct);
   });
 
   it('is silent when the structure clears', () => {
@@ -180,5 +194,117 @@ describe('the sizing search underneath it', () => {
       expect(sizes[i]!).toBeLessThanOrEqual(sizes[i - 1]!);
     }
     expect(sizes[sizes.length - 1]!).toBeLessThan(sizes[0]!);
+  });
+});
+
+/**
+ * Sizing the debt, which is the step whose absence made the shipped case open broken.
+ *
+ * The gearing default was carried as a funded position when it is a ceiling. At 65%
+ * every one of the 21 regional bases lands between 0.73x and 1.16x against a 1.30x
+ * covenant — the whole table breaches — so the figure described no region, and the
+ * panel reported a breach the reader had neither caused nor could sensibly arbitrate.
+ */
+describe('sizing the debt to the cover ratio', () => {
+  const regions = Object.keys(REGIONS) as RegionKey[];
+
+  /*
+   * A sizing cap and a maximum-gearing covenant are one quantity — the most this deal
+   * may carry — and they were held separately until they disagreed: sizing capped at
+   * 65% while the Financing section judged the position against a 70% ceiling. The
+   * screen then showed two ceilings and a reader could reconcile neither.
+   */
+  it('takes its ceiling from the covenant the case is judged against, not a constant', () => {
+    const i = defaultInputs('dubai');
+    expect(i.criteria.maxGearingPct).toBeGreaterThan(0);
+    // The pre-sizing placeholder is that same ceiling, not a second copy of it.
+    expect(i.finance.gearingPct).toBe(i.criteria.maxGearingPct);
+    expect(sizeDebt(i).ceilingPct).toBe(i.criteria.maxGearingPct);
+  });
+
+  it('follows the covenant when the case moves it, with no constant left behind', () => {
+    const i = defaultInputs('dubai');
+    const loosened = { ...i, criteria: { ...i.criteria, maxGearingPct: 40 } };
+    const sizing = sizeDebt(loosened);
+    // Dubai's cover supports 56%, so a 40% covenant can only be what binds.
+    expect(sizing.ceilingPct).toBe(40);
+    expect(sizing.gearingPct).toBe(40);
+    expect(sizing.bound).toBe('ceiling');
+  });
+
+  /*
+   * The invariant that must hold however the economics move. Asserting the reverse —
+   * that every region breaches at the ceiling — would pin today's defect instead, and
+   * would fire spuriously the day a tariff improves enough to clear at 65%.
+   */
+  it('leaves every region clearing its own covenant', () => {
+    for (const region of regions) {
+      const sized = withSizedDebt(defaultInputs(region));
+      const covenant = sized.finance.dscrCovenant;
+      const cover = runModel(sized).minDscrStabilised;
+      // Neither half can be allowed to make this pass by being absent: a null cover
+      // or a zero covenant would satisfy the comparison while measuring nothing.
+      expect(covenant, `${region} has no covenant to size against`).toBeGreaterThan(0);
+      expect(cover, `${region} has no cover to measure`).not.toBeNull();
+      expect(cover ?? 0, `${region} sized to ${sized.finance.gearingPct}%`).toBeGreaterThanOrEqual(
+        covenant,
+      );
+    }
+  });
+
+  it('never funds more than the case would pass its own gearing covenant at', () => {
+    for (const region of regions) {
+      const i = defaultInputs(region);
+      expect(sizeDebt(i).gearingPct).toBeLessThanOrEqual(i.criteria.maxGearingPct);
+    }
+  });
+
+  it('says the covenant bound it when the cash flow cannot carry the ceiling', () => {
+    const i = defaultInputs('dubai');
+    const sizing = sizeDebt(i);
+    expect(sizing.bound).toBe('covenant');
+    expect(sizing.gearingPct).toBeLessThan(i.criteria.maxGearingPct);
+    expect(sizing.covenant).toBe(defaultInputs('dubai').finance.dscrCovenant);
+  });
+
+  it('says the ceiling bound it when the cover test has nothing to say', () => {
+    // No covenant is no cover test, so the ceiling is the only constraint left.
+    const i = defaultInputs('dubai');
+    const sizing = sizeDebt({ ...i, finance: { ...i.finance, dscrCovenant: 0 } });
+    expect(sizing.bound).toBe('ceiling');
+    expect(sizing.gearingPct).toBe(i.criteria.maxGearingPct);
+  });
+
+  it('honours a ceiling below what the covenant would allow', () => {
+    const i = defaultInputs('singapore');
+    // Singapore supports 58.3%, the most of any region, so 30% can only be the ceiling.
+    expect(gearingForCovenant(i, i.criteria.maxGearingPct)).toBeGreaterThan(30);
+    const sizing = sizeDebt(i, 30);
+    expect(sizing.gearingPct).toBe(30);
+    expect(sizing.bound).toBe('ceiling');
+  });
+
+  it('changes the gearing and nothing else', () => {
+    const before = defaultInputs('dubai');
+    const after = withSizedDebt(before);
+    expect(after.finance.gearingPct).not.toBe(before.finance.gearingPct);
+    expect({ ...after.finance, gearingPct: 0 }).toEqual({ ...before.finance, gearingPct: 0 });
+    expect(after.technical).toEqual(before.technical);
+    expect(after.commercial).toEqual(before.commercial);
+    expect(after.cost).toEqual(before.cost);
+  });
+
+  it('agrees with the shortfall the Financing section would have reported', () => {
+    // The two are the same question asked from opposite ends: what does the covenant
+    // support. They must not be allowed to answer it differently.
+    const i = defaultInputs('dubai');
+    const shortfall = coverShortfall(i, runModel(i).minDscrStabilised, false);
+    expect(shortfall).not.toBeNull();
+    expect(shortfall?.supported).toBe(sizeDebt(i).gearingPct);
+  });
+
+  it('leaves nothing for the Financing section to prompt about once sized', () => {
+    const sized = withSizedDebt(defaultInputs('dubai'));
+    expect(coverShortfall(sized, runModel(sized).minDscrStabilised, false)).toBeNull();
   });
 });

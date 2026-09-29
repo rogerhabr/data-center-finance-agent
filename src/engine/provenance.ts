@@ -403,13 +403,19 @@ const FINANCE: Provenance[] = [
   },
   {
     id: 'financing.defaultCriteria',
-    label: 'Default gearing, tenor, DSCR covenant and hurdle',
+    label: 'Gearing ceiling, tenor, DSCR covenant and hurdle',
     basis: 'estimated',
     source: 'Project finance precedent; lender term sheets',
     method:
-      'Judgement defaults standing in for a term sheet. They are the reason a 6.5 MW case ' +
-      'reports a 0.73x DSCR: the structure is generic, not sized to the case. Settle them ' +
-      'from an actual term sheet, or from published project finance precedent for ' +
+      'Judgement defaults standing in for a term sheet. This entry used to record that ' +
+      'they were the reason a 6.5 MW case reported a 0.73x DSCR — a generic structure, not ' +
+      'sized to the case. The sizing is now done: a case is funded at the lower of the 65% ' +
+      'ceiling and what its own covenant supports, so the gearing on any real case is ' +
+      'derived rather than assumed, and the figure varies from 38.4% to 58.3% across the ' +
+      'regional bases where one constant used to stand. What remains estimated is this set ' +
+      'itself — the ceiling, the covenant, the tenor and the margin the sizing is done ' +
+      'against, and 65% is round, which is the confession that no mandate sets it. Settle ' +
+      'the set from an actual term sheet, or from published project finance precedent for ' +
       'comparable digital infrastructure.',
     verified: false,
     verifyAt: 'Lender term sheet; published DC project finance precedent',

@@ -540,7 +540,26 @@ export function defaultCriteria(): CriteriaInputs {
     minIcr: 2.0,
     minLlcr: 1.4,
     minPlcr: 1.5,
-    maxGearingPct: 70,
+    /*
+     * One ceiling, doing both jobs.
+     *
+     * This is the maximum-gearing covenant the case is judged against, and it is also
+     * the cap `sizeDebt` will not take a sized position above — because funding a
+     * position that breaches the covenant it is judged by is not a position. The two
+     * were held separately, 65% for sizing and 70% here, and they diverged in the only
+     * place it shows: the Financing section reported a sized 45.6% against a 70%
+     * ceiling while the sizing had used 65%, and a reader could reconcile neither
+     * figure with the other. Unified at the sizing policy's own 65%.
+     *
+     * It does not bind on any shipped case and is not expected to. Cover is what binds,
+     * everywhere: the covenant supports 38.4% at Salalah to 58.3% at Singapore, so this
+     * ceiling has room above every one of them. That is the right way round — a policy
+     * cap should be the constraint of last resort, not the one doing the work.
+     *
+     * Basis: `estimated`, under `financing.defaultCriteria` in the provenance registry.
+     * 65 is round, which is the confession that no mandate sets it.
+     */
+    maxGearingPct: 65,
     maxDebtToEbitda: 7,
     minReserveTailYears: 2,
     maxWeightedAverageLifeYears: 10,

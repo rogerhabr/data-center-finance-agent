@@ -77,6 +77,59 @@ export function gearingForCovenant(base: ModelInputs, ceiling: number): number {
   return Math.floor(lo * 10) / 10;
 }
 
+export interface DebtSizing {
+  /** What the case is funded at: the lower of the ceiling and what the cover test allows. */
+  gearingPct: number;
+  /** The ceiling the answer was not allowed to exceed: the case's maximum-gearing covenant. */
+  ceilingPct: number;
+  /**
+   * Which of the two tests set the answer.
+   *
+   * A lender's credit paper states this, because the two mean different things. Bound
+   * by the covenant is a cash flow that cannot carry more debt. Bound by the ceiling
+   * is a cash flow that could, and a policy that declined to.
+   */
+  bound: 'ceiling' | 'covenant';
+  /** The covenant sized against. Zero means there was no cover test to size to. */
+  covenant: number;
+}
+
+/**
+ * Size the debt to the cover ratio, and say which test bound it.
+ *
+ * This is the step whose absence made the shipped starter case open in breach of its
+ * own covenant. The populate agent already did it; nothing else did, so a case built
+ * from the regional defaults carried a 65% ceiling as though it were a funded
+ * position, and the panel correctly reported a breach the user had not caused and
+ * could not be expected to arbitrate.
+ *
+ * Costs about sixteen runs of the model — around 80ms on a full case. That is nothing
+ * once, where a case is created, and far too much on every keystroke, which is why
+ * this is called at case creation rather than inside `runModel`.
+ */
+export function sizeDebt(inputs: ModelInputs, ceilingPct?: number): DebtSizing {
+  // The case's own maximum-gearing covenant is the ceiling, so a sized position can
+  // never breach the very covenant the Financing section judges it against.
+  const ceiling = ceilingPct ?? inputs.criteria.maxGearingPct;
+  const gearingPct = gearingForCovenant(inputs, ceiling);
+  return {
+    gearingPct,
+    ceilingPct: ceiling,
+    // `gearingForCovenant` returns the ceiling unchanged exactly when the ceiling
+    // clears, so equality is the covenant conceding rather than a near miss.
+    bound: gearingPct >= ceiling ? 'ceiling' : 'covenant',
+    covenant: inputs.finance.dscrCovenant,
+  };
+}
+
+/** The same case, funded at what its cover ratio supports. */
+export function withSizedDebt(inputs: ModelInputs, ceilingPct?: number): ModelInputs {
+  return {
+    ...inputs,
+    finance: { ...inputs.finance, gearingPct: sizeDebt(inputs, ceilingPct).gearingPct },
+  };
+}
+
 /**
  * A DSCR covenant below this is not a covenant, it is an insolvent structure.
  *

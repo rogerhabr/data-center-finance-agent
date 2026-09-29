@@ -17,7 +17,7 @@ import {
   TIER_LABELS,
 } from '../engine/reference';
 import { buildCapex, runModel } from '../engine/model';
-import { gearingForCovenant } from '../engine/debtSizing';
+import { sizeDebt } from '../engine/debtSizing';
 import { standardBoq } from '../procurement/boq';
 import { deriveArchitecture } from '../engine/architecture';
 import { TEMPLATE_WINDOW_MONTHS } from '../pmo/baseline';
@@ -574,8 +574,8 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
 
   // Size the debt to the covenant now the whole case exists, since cover depends
   // on the revenue, the opex and the capex all being in place.
-  const GEARING_CEILING = 65;
-  const gearingPct = gearingForCovenant(inputs, GEARING_CEILING);
+  const sizing = sizeDebt(inputs);
+  const gearingPct = sizing.gearingPct;
   inputs.finance = { ...inputs.finance, gearingPct };
 
   add({
@@ -584,10 +584,10 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     value: `${gearingPct.toFixed(1)}%`,
     basis: 'derived',
     source:
-      gearingPct >= GEARING_CEILING
-        ? `The ${GEARING_CEILING}% judgement default, which this case's ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant supports`
-        : `Sized to the ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant: ${GEARING_CEILING}% would clear only ` +
-          `${(runModel({ ...inputs, finance: { ...inputs.finance, gearingPct: GEARING_CEILING } }).minDscrStabilised ?? 0).toFixed(2)}x`,
+      sizing.bound === 'ceiling'
+        ? `The ${sizing.ceilingPct}% ceiling, which this case's ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant supports`
+        : `Sized to the ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant: ${sizing.ceilingPct}% would clear only ` +
+          `${(runModel({ ...inputs, finance: { ...inputs.finance, gearingPct: sizing.ceilingPct } }).minDscrStabilised ?? 0).toFixed(2)}x`,
     check:
       'Sized to the cover ratio, which is how a lender does it \u2014 but the covenant, the tenor and the ' +
       'margin are all still judgement defaults. Replace the whole set from the term sheet.',

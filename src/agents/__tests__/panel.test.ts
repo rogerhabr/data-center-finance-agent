@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blankInputs, defaultInputs } from '../../engine/defaults';
 import { runChecks } from '../../engine/checks';
 import { runModel } from '../../engine/model';
+import { withSizedDebt } from '../../engine/debtSizing';
 import { runPanel } from '../panel';
 import { DISCIPLINES } from '../types';
 import type { ModelInputs } from '../../engine/types';
@@ -319,5 +320,93 @@ describe('the lease term left at the exit', () => {
     const f = waleFinding(10);
     expect(f.status).toBe('warn');
     expect(f.detail).toMatch(/re-letting risk/i);
+  });
+});
+
+/**
+ * The cushion, after sizing made the old one vacuous.
+ *
+ * It measured how far cash could fall before the DSCR covenant bound. Once the debt
+ * is sized to that covenant the answer is zero on every case, by construction, and the
+ * finding warned on all of them — a check that fires on correct behaviour, which is
+ * worse than no check because it teaches the reader to skip it.
+ *
+ * Measuring to the lock-up alone does not fix it either: on a covenant-sized deal that
+ * cushion is `1 - lockup / covenant`, arithmetic on two thresholds that would read the
+ * same on every case. So the finding separates the two situations — sized to its
+ * covenant, where the cushion is structural and is reported; and geared below what
+ * cover supports, where the cushion was bought and can be judged.
+ */
+describe('the cushion before distributions stop', () => {
+  const cushionFor = (over: Partial<ModelInputs['finance']> = {}, criteria: Partial<ModelInputs['criteria']> = {}) => {
+    const d = defaultInputs('dubai');
+    const inputs: ModelInputs = {
+      ...d,
+      finance: { ...d.finance, ...over },
+      criteria: { ...d.criteria, ...criteria },
+    };
+    const found = runPanel(inputs, runModel(inputs))
+      .agents.flatMap((a) => a.findings)
+      .find((f) => f.id === 'pe-covenant-cushion');
+    expect(found, 'no pe-covenant-cushion finding').toBeDefined();
+    return found!;
+  };
+
+  it('does not warn about a deal sized to its own covenant', () => {
+    const sized = withSizedDebt(defaultInputs('dubai'));
+    const f = cushionFor({ gearingPct: sized.finance.gearingPct });
+    expect(f.status).toBe('note');
+    expect(f.detail).toMatch(/sized to the/i);
+    // The reason it is a note and not a pass: the figure is not about this asset.
+    expect(f.detail).toMatch(/would read the same on any case sized the same way/i);
+  });
+
+  it('judges the cushion on its merits once the case is geared below what cover supports', () => {
+    const f = cushionFor({ gearingPct: 30 });
+    expect(f.status).toBe('pass');
+    expect(f.detail).toMatch(/real rather than structural/i);
+    const shown = Number(/(-?[\d.]+)% to lock-up/.exec(f.value)?.[1]);
+    expect(shown).toBeGreaterThan(10);
+  });
+
+  /*
+   * The distinction that makes the finding worth having: a structural cushion and an
+   * earned one of the same size must not read alike. At the sized gearing the cushion
+   * is 1 - 1.20/1.30 = 7.7%; a case geared low enough to earn 7.7% of real headroom
+   * would be warned about, because at that point it is thin rather than definitional.
+   */
+  it('reports a structural cushion differently from an earned one', () => {
+    const sized = withSizedDebt(defaultInputs('dubai'));
+    const structural = cushionFor({ gearingPct: sized.finance.gearingPct });
+    const earned = cushionFor({ gearingPct: 50 });
+    expect(structural.status).toBe('note');
+    expect(earned.status).not.toBe('note');
+    expect(structural.detail).not.toBe(earned.detail);
+  });
+
+  it('still fails a structure that breaches the covenant outright', () => {
+    // The unsized ceiling, which is what the shipped case used to carry.
+    const d = defaultInputs('dubai');
+    const f = cushionFor({ gearingPct: d.criteria.maxGearingPct });
+    expect(f.status).toBe('fail');
+    expect(f.detail).toMatch(/does not clear its own covenant/i);
+  });
+
+  it('fails, and says distributions are already trapped, when the lock-up sits above the covenant', () => {
+    const sized = withSizedDebt(defaultInputs('dubai'));
+    const f = cushionFor({ gearingPct: sized.finance.gearingPct }, { lockupDscr: 1.45 });
+    expect(f.status).toBe('fail');
+    expect(f.detail).toMatch(/already trapped/i);
+    // Not phrased as room remaining, which is what a shared branch would have said.
+    expect(f.detail).not.toMatch(/can fall -/);
+  });
+
+  it('notes, rather than scores, a case with no lock-up level to measure to', () => {
+    const sized = withSizedDebt(defaultInputs('dubai'));
+    const f = cushionFor({ gearingPct: sized.finance.gearingPct }, { lockupDscr: 0 });
+    expect(f.status).toBe('note');
+    expect(f.value).toMatch(/no lock-up set/i);
+    // Absent is not zero: it must not claim the cushion is exhausted.
+    expect(f.detail).toMatch(/has not been stated/i);
   });
 });

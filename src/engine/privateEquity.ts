@@ -124,6 +124,19 @@ export interface PrivateEquityAnalysis {
    * cushion.
    */
   cfadsHeadroomPct: number | null;
+  /**
+   * The same measure against the lock-up level rather than the sizing covenant.
+   *
+   * On a case sized to its covenant the covenant cushion is zero by construction, so
+   * this is the one that carries information: how far cash can fall before
+   * distributions stop reaching equity. Null when there is no lock-up level set or no
+   * debt service to cover — not zero, which would mean it is already there.
+   */
+  lockupHeadroomPct: number | null;
+  /** The lock-up cushion in cash, at the binding year. */
+  lockupHeadroomUsd: number | null;
+  /** The lock-up level the cushion above is measured to, so the finding can name it. */
+  lockupDscr: number;
   /** The same cushion in money, at the binding year. */
   cfadsHeadroomUsd: number | null;
   /** The year the cushion is thinnest, which is the year to argue about. */
@@ -568,16 +581,32 @@ export function runPrivateEquity(
     null,
   );
   const covenantLevel = f.dscrCovenant;
-  const cushion =
-    binding === null || !(covenantLevel > 0) || !finite(binding.dscr) || binding.dscr <= 0
+  /*
+   * How far cash can fall before a given cover level binds.
+   *
+   * Parameterised because one level is not enough. Debt sized to the covenant sits on
+   * it by construction, so the cushion to the *sizing* covenant is zero on every
+   * correctly sized case — definitional, not a discovery, and a finding that fires on
+   * every correct case is worse than no finding at all. What a sponsor actually feels
+   * is the lock-up: the level at which cash stops reaching equity. That one is a real
+   * number on a sized deal and it is the one worth acting on.
+   *
+   * The binding year is the same for both, because the threshold does not change which
+   * year has the lowest ratio — only how much room that year has.
+   */
+  const cushionAt = (level: number) =>
+    binding === null || !(level > 0) || !finite(binding.dscr) || binding.dscr <= 0
       ? { pct: null, usd: null, year: null }
       : {
-          // Negative when the covenant is already breached, which is information
+          // Negative when the level is already breached, which is information
           // rather than an error: it says how much cash flow is missing.
-          pct: (1 - covenantLevel / binding.dscr) * 100,
-          usd: binding.cfads - covenantLevel * binding.debtService,
+          pct: (1 - level / binding.dscr) * 100,
+          usd: binding.cfads - level * binding.debtService,
           year: binding.year,
         };
+
+  const cushion = cushionAt(covenantLevel);
+  const lockupCushion = cushionAt(inputs.criteria.lockupDscr);
 
   const distributionYears = flows.slice(1).filter((v) => v > 0).length;
   const cashOnCashPct =
@@ -816,6 +845,9 @@ export function runPrivateEquity(
     exitDependencePct,
     cfadsHeadroomPct: cushion.pct,
     cfadsHeadroomUsd: cushion.usd,
+    lockupHeadroomPct: lockupCushion.pct,
+    lockupHeadroomUsd: lockupCushion.usd,
+    lockupDscr: inputs.criteria.lockupDscr,
     bindingCovenantYear: cushion.year,
     priceFallToCovenantPct: downside.covenantPct,
     priceFallToZeroEquityPct: downside.zeroEquityPct,

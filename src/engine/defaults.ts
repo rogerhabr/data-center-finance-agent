@@ -159,6 +159,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
   const basis = derivedCostBasis(region, 'liquid-dlc', 'N+1', 'N+1');
+  // Held before the return so the pre-sizing gearing can be the gearing covenant
+  // itself rather than a second copy of it.
+  const criteria = defaultCriteria();
 
   return {
     technical: {
@@ -247,10 +250,30 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       opexEscalationPct: 3,
     },
     procurement: defaultProcurement(),
-    criteria: defaultCriteria(),
+    criteria,
     programme: null,
     finance: {
-      gearingPct: 65,
+      /*
+       * The ceiling, not a position, and pending sizing.
+       *
+       * Debt on a project financing is sized *to* the cover ratio: a gearing is an
+       * answer, not an input. This is only the point beyond which the answer is not
+       * allowed to go, and it is the gearing covenant on `criteria` rather than a
+       * number of its own — a sizing cap and a maximum-gearing covenant are the same
+       * quantity, "the most this deal may carry", and holding them separately is how
+       * they came to disagree. They did: sizing was capped at 65% while the Financing
+       * section reported the position against a 70% ceiling, so the two figures on
+       * screen could not be reconciled by the person reading them.
+       *
+       * Carrying a ceiling here as though it were funded is what made the shipped
+       * case open in breach of its own covenant. At the ceiling every one of the 21
+       * regional bases lands between 0.73x and 1.16x against a 1.30x covenant — the
+       * whole table breaches — so the figure described no region. What the covenant
+       * supports runs from 38.4% at Salalah to 58.3% at Singapore, which is why no
+       * constant can stand in for it and why `sizeDebt` must be run on a case before
+       * the case means anything.
+       */
+      gearingPct: criteria.maxGearingPct,
       interestRatePct: 7.25,
       debtTenorYears: 12,
       arrangementFeePct: 1.25,

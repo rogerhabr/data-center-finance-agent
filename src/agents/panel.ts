@@ -875,6 +875,26 @@ const EXIT_DEPENDENCE_CEILING_PCT = 67;
  * sold in year ten, where the figure is close to nothing and nothing in the model
  * previously said so.
  */
+/**
+ * Cover this close to its covenant is sitting on it, in percent of CFADS.
+ *
+ * Not a tolerance on a comparison — a statement about what the structure is. Debt
+ * sized to a cover ratio lands on that ratio, a tenth of a point of gearing above it
+ * at most, so a cushion inside this band means the deal is sized to its covenant.
+ *
+ * That distinction is what stops this finding firing on every correct case. On a
+ * covenant-sized deal the cushion to any fixed level is `1 - level / covenant` —
+ * 7.7% for a 1.20x lock-up under a 1.30x covenant — which is arithmetic on the two
+ * thresholds and says nothing whatever about the asset. Cushion only carries
+ * information once gearing is deliberately below what the covenant supports, and
+ * then this band is not met and the number is judged on its merits.
+ *
+ * Basis: `derived`. One per cent of CFADS is below the 0.1 point of gearing the
+ * sizing search rounds by, so it cannot classify a deliberately de-levered case as
+ * a sized one.
+ */
+const ON_ITS_COVENANT_PCT = 1;
+
 const WALE_AT_EXIT_FLOOR_YEARS = 3;
 const WALE_AT_EXIT_COMFORTABLE_YEARS = 5;
 
@@ -1032,16 +1052,51 @@ function peFindings(
    * cent of cash flow is, because it can be compared against how wrong the revenue
    * assumption might be.
    */
+  /*
+   * Measured to the lock-up, not to the sizing covenant.
+   *
+   * Debt sized to its covenant sits on that covenant by construction, so the cushion
+   * to it is zero on every correctly sized case. Warning on that was warning on the
+   * definition: once the shipped case was sized the finding read "0%" and warned, and
+   * it would have done so on every sized case forever. A check that fires on correct
+   * behaviour is worse than no check, because it trains the reader to skip it.
+   *
+   * The lock-up is the level with a consequence a sponsor feels — cash stops reaching
+   * equity — and it sits below the sizing covenant, so on a sized deal it is a real
+   * number. A breach of the sizing covenant is still a failure, and still reported
+   * here, because at that point the debt does not work at all.
+   */
   if (pe.cfadsHeadroomPct !== null) {
+    const breached = pe.cfadsHeadroomPct < 0;
+    const lockup = pe.lockupHeadroomPct;
+    // Sized to its covenant, so the cushion is the gap between the two levels rather
+    // than anything the asset earned. Reported, not warned about.
+    const onItsCovenant = !breached && pe.cfadsHeadroomPct < ON_ITS_COVENANT_PCT;
     out.push({
       id: 'pe-covenant-cushion',
-      label: 'Cash flow cushion to the covenant',
-      status: pe.cfadsHeadroomPct < 0 ? 'fail' : pe.cfadsHeadroomPct < 10 ? 'warn' : 'pass',
-      value: `${pe.cfadsHeadroomPct.toFixed(0)}%`,
-      detail:
-        pe.cfadsHeadroomPct < 0
-          ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
-          : `Cash available for debt service can fall ${pe.cfadsHeadroomPct.toFixed(0)}% — ${moneyOf(pe.cfadsHeadroomUsd ?? 0)} — in year ${pe.bindingCovenantYear} before the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant binds. That is the number to compare against how wrong the contracted revenue could be, not the ratio itself.`,
+      label: 'Cash flow cushion before distributions stop',
+      status: breached
+        ? 'fail'
+        : lockup === null
+          ? 'note'
+          : lockup < 0
+            ? 'fail'
+            : onItsCovenant
+              ? 'note'
+              : lockup < 10
+                ? 'warn'
+                : 'pass',
+      value: lockup === null ? 'no lock-up set' : `${lockup.toFixed(0)}% to lock-up`,
+      detail: breached
+        ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
+        : lockup === null
+          ? `No lock-up level is set, so there is nothing to measure the cushion to. Cover clears the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant by ${pe.cfadsHeadroomPct.toFixed(0)}% in year ${pe.bindingCovenantYear}, but the level that actually traps cash has not been stated.`
+          : lockup < 0
+            ? `Distributions are already trapped. Cover in year ${pe.bindingCovenantYear} is ${Math.abs(lockup).toFixed(0)}% — ${moneyOf(Math.abs(pe.lockupHeadroomUsd ?? 0))} — below the ${pe.lockupDscr.toFixed(2)}x lock-up, so no cash reaches equity in that year even though the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant itself is met. A lock-up set above the covenant it sits under does that, and it is worth checking which of the two levels is wrong.`
+            : `Cash available for debt service can fall ${lockup.toFixed(0)}% — ${moneyOf(pe.lockupHeadroomUsd ?? 0)} — in year ${pe.bindingCovenantYear} before the ${pe.lockupDscr.toFixed(2)}x lock-up traps distributions. ` +
+            (onItsCovenant
+              ? `The debt is sized to the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant, so cover sits on it and that ${lockup.toFixed(0)}% is the gap between the two levels rather than anything this asset earned — it would read the same on any case sized the same way. Headroom is bought by gearing below what the covenant supports, and costs return to buy.`
+              : `Cushion to the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant is ${pe.cfadsHeadroomPct.toFixed(0)}%, so this case is geared below what its cover supports and the cushion is real rather than structural. Compare it against how wrong the contracted revenue could be, not against the ratio itself.`),
     });
   }
 

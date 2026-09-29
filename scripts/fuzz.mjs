@@ -74,6 +74,15 @@ async function block(from, to, mutate, sizing) {
     process.exit(one.found.length ? 1 : 0);
   }
 
+  /** The commit the workers will load their modules from, captured before any of them start. */
+  const startedAt = (() => {
+    try {
+      return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    } catch {
+      return null;
+    }
+  })();
+
   const workers = Math.max(1, Math.min(cpus().length, 8));
   const per = Math.ceil(N / workers);
   const started = Date.now();
@@ -159,14 +168,16 @@ async function block(from, to, mutate, sizing) {
    * bound it supports, the commit it was taken against and when.
    */
   const generators = [...new Set(results.map((r) => r.generator).filter((v) => v !== undefined))];
-  const commit = (() => {
-    try {
-      return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    } catch {
-      // Not a checkout, or no git. Absent is honest; a placeholder would not be.
-      return null;
-    }
-  })();
+  /*
+   * Read at the start of the run, not here.
+   *
+   * It used to be read where the record is written, which is wrong for any run long enough
+   * to matter: block 1 of a sizing campaign took four hours, four commits landed while it
+   * ran, and the record named the last of them though the workers had loaded their modules
+   * from the first. A record that misattributes what it measured is worse than one with no
+   * commit at all, because it looks checkable.
+   */
+  const commit = startedAt;
 
   mkdirSync('docs/sdlc', { recursive: true });
   writeFileSync(

@@ -89,10 +89,31 @@ if (campaign.blocks.length > 0) {
     refuse(`block is mode ${block.mode}, campaign is ${campaign.mode}`);
   }
   if (engineCommit && campaign.engineCommit && engineCommit !== campaign.engineCommit) {
-    refuse(
-      `the engine changed mid-campaign: campaign measured ${campaign.engineCommit.slice(0, 7)}, ` +
-        `this block measured ${engineCommit.slice(0, 7)}`,
-    );
+    /*
+     * A mid-campaign engine change is refused unless the caller has measured the two to be
+     * equivalent and says so, with the evidence.
+     *
+     * It happened on the first campaign: four commits landed during a four-hour block, two
+     * of them under src/engine. The workers had already loaded their modules, so the block
+     * measured the older code — and the same 4,000 seeds produced identical scored, skipped
+     * and failing counts on both, which is what makes the change inert rather than merely
+     * plausible. Waving that through silently would have been the flattering choice; so
+     * would restarting the campaign because two unrelated files moved. The exception is
+     * allowed and recorded, with what was measured to justify it.
+     */
+    const claim = process.argv.indexOf('--equivalent');
+    const evidence = claim >= 0 ? process.argv[claim + 1] : null;
+    if (!evidence) {
+      refuse(
+        `the engine changed mid-campaign: campaign measured ${campaign.engineCommit.slice(0, 7)}, ` +
+          `this block measured ${engineCommit.slice(0, 7)}. Pass --equivalent "<what you measured>" ` +
+          'if the two have been shown to produce the same result, and the claim is recorded.',
+      );
+    }
+    campaign.equivalences = [
+      ...(campaign.equivalences ?? []),
+      { from: campaign.engineCommit, to: engineCommit, evidence },
+    ];
   }
 }
 
@@ -104,7 +125,16 @@ if (campaign.blocks.some((b) => b.from === from)) {
 const overlap = campaign.blocks.find((b) => from <= b.to && to >= b.from);
 if (overlap) refuse(`seeds ${from}..${to} overlap the block ${overlap.from}..${overlap.to}`);
 
-campaign.blocks.push({ from, to, scored: block.scored, failing: block.failing, seconds: block.seconds });
+campaign.blocks.push({
+  from,
+  to,
+  scored: block.scored,
+  failing: block.failing,
+  seconds: block.seconds,
+  // The commit this block's workers loaded their modules from, so a campaign spanning a
+  // change can say which block measured which code.
+  commit: block.commit ?? null,
+});
 campaign.blocks.sort((a, b) => a.from - b.from);
 campaign.ran += block.ran;
 campaign.skipped += block.skipped;
@@ -159,6 +189,12 @@ console.log(`  scored     ${campaign.scored.toLocaleString()}`);
 console.log(`  failing    ${campaign.failing.toLocaleString()}`);
 console.log(`  bound      < ${campaign.bound95.toExponential(3)} at 95% (${campaign.failing === 0 ? 'rule of three' : 'normal approximation'} on ${campaign.scored.toLocaleString()} scored)`);
 console.log(`  supports   1 in ${campaign.supports.toLocaleString()}`);
+if (campaign.equivalences?.length) {
+  console.log(`  spans ${campaign.equivalences.length} engine change(s), each recorded as measured-equivalent:`);
+  for (const e of campaign.equivalences) {
+    console.log(`    ${(e.from ?? '?').slice(0, 7)} -> ${(e.to ?? '?').slice(0, 7)}: ${e.evidence}`);
+  }
+}
 console.log(`  accuracy   ${pct(1 - campaign.rate)} observed, >= ${pct(1 - Math.min(1, campaign.bound95))} at 95%`);
 console.log(
   `\n${

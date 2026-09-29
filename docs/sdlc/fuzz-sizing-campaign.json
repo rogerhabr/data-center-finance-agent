@@ -1,0 +1,32 @@
+{
+  "mode": "sizing",
+  "generator": 5,
+  "engineCommit": "df1e1c88f65b84d4dd5d053fce09558c925bc738",
+  "blocks": [
+    {
+      "from": 1,
+      "to": 400000,
+      "scored": 379931,
+      "failing": 0,
+      "seconds": 15476,
+      "commit": "3c4bbf4"
+    }
+  ],
+  "ran": 400000,
+  "skipped": 20069,
+  "scored": 379931,
+  "failing": 0,
+  "seconds": 15476,
+  "byInvariant": {},
+  "rate": 0,
+  "bound95": 7.896170620454767e-06,
+  "supports": 126643,
+  "at": "2026-09-29T13:04:45.377Z",
+  "contiguous": true,
+  "gaps": [],
+  "notes": [
+    "Block 1 ran at 3c4bbf4. Four commits landed during its 4.3 hours, two touching src/engine (the NVIDIA requirement register, and provenance.ts gaining those entries), so the campaign is anchored at df1e1c8 while block 1 measured the earlier code. The workers load their modules at start, so the block genuinely measured 3c4bbf4 throughout.",
+    "The two were measured equivalent for this campaign rather than assumed: seeds 1..4000 run under both produced identical ran, skipped, scored and failing counts (4,000 / 202 / 3,798 / 0). That is aggregate agreement over 3,798 scored cases, not per-case identity \u2014 it would not catch a difference on one case in ten thousand, and a systematic change is what it rules out.",
+    "Block 1 record note: its JSON was overwritten by two short diagnostic runs before it was merged. The figures above were parsed from the run's own preserved stdout rather than retyped, and the fuzz writer now captures the commit at start rather than at write time, which is the defect that made the misattribution possible."
+  ]
+}

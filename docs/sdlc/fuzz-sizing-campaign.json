@@ -1,7 +1,7 @@
 {
   "mode": "sizing",
   "generator": 5,
-  "engineCommit": "df1e1c88f65b84d4dd5d053fce09558c925bc738",
+  "engineCommit": "31390fb6bdc6aa00f70cc1af4f695a6bc0092c3e",
   "blocks": [
     {
       "from": 1,
@@ -10,23 +10,38 @@
       "failing": 0,
       "seconds": 15476,
       "commit": "3c4bbf4"
+    },
+    {
+      "from": 400001,
+      "to": 800000,
+      "scored": 379653,
+      "failing": 0,
+      "seconds": 13204.675,
+      "commit": "31390fb6bdc6aa00f70cc1af4f695a6bc0092c3e"
     }
   ],
-  "ran": 400000,
-  "skipped": 20069,
-  "scored": 379931,
+  "ran": 800000,
+  "skipped": 40416,
+  "scored": 759584,
   "failing": 0,
-  "seconds": 15476,
+  "seconds": 28680.675,
   "byInvariant": {},
   "rate": 0,
-  "bound95": 7.896170620454767e-06,
-  "supports": 126643,
-  "at": "2026-09-29T13:04:45.377Z",
+  "bound95": 0.000003949530269199983,
+  "supports": 253194,
+  "at": "2026-09-29T19:00:32.991Z",
   "contiguous": true,
   "gaps": [],
   "notes": [
     "Block 1 ran at 3c4bbf4. Four commits landed during its 4.3 hours, two touching src/engine (the NVIDIA requirement register, and provenance.ts gaining those entries), so the campaign is anchored at df1e1c8 while block 1 measured the earlier code. The workers load their modules at start, so the block genuinely measured 3c4bbf4 throughout.",
-    "The two were measured equivalent for this campaign rather than assumed: seeds 1..4000 run under both produced identical ran, skipped, scored and failing counts (4,000 / 202 / 3,798 / 0). That is aggregate agreement over 3,798 scored cases, not per-case identity \u2014 it would not catch a difference on one case in ten thousand, and a systematic change is what it rules out.",
+    "The two were measured equivalent for this campaign rather than assumed: seeds 1..4000 run under both produced identical ran, skipped, scored and failing counts (4,000 / 202 / 3,798 / 0). That is aggregate agreement over 3,798 scored cases, not per-case identity — it would not catch a difference on one case in ten thousand, and a systematic change is what it rules out.",
     "Block 1 record note: its JSON was overwritten by two short diagnostic runs before it was merged. The figures above were parsed from the run's own preserved stdout rather than retyped, and the fuzz writer now captures the commit at start rather than at write time, which is the defect that made the misattribution possible."
+  ],
+  "equivalences": [
+    {
+      "from": "df1e1c88f65b84d4dd5d053fce09558c925bc738",
+      "to": "31390fb6bdc6aa00f70cc1af4f695a6bc0092c3e",
+      "evidence": "src/engine and scripts/fuzz-worker.ts are byte-identical between df1e1c8 and 31390fb (git diff empty); the only change in the measured set is fuzz.mjs moving its git rev-parse before the workers start, which alters no generated or scored case"
+    }
   ]
 }

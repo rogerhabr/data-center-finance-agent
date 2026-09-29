@@ -18,6 +18,7 @@ import { PopulateStage } from './stages/PopulateStage';
 import { ProgrammeStage } from './stages/ProgrammeStage';
 import { ProcurementStage } from './stages/ProcurementStage';
 import { FinancingStage } from './stages/FinancingStage';
+import { applyAxis } from './engine/sensitivity';
 import { StageBoundary } from './components/StageBoundary';
 import { ExportStage } from './stages/ExportStage';
 import { ReviewStage } from './stages/ReviewStage';
@@ -574,7 +575,15 @@ export default function App() {
             <ProcurementStage inputs={inputs} results={results} patch={patch} />
           ) : null}
           {stage === 'financing' && !blank ? (
-            <FinancingStage inputs={inputs} results={results} patch={patch} editOn={editOn} />
+            <FinancingStage
+              inputs={inputs}
+              results={results}
+              patch={patch}
+              editOn={editOn}
+              // Through applyAxis so a guided step lands every field the axis owns, not
+              // just the one it is named after.
+              onApplyAxis={(axis, value) => setInputs((current) => applyAxis(current, axis, value))}
+            />
           ) : null}
           {stage === 'sensitivity' && !blank ? (
             <SensitivityStage inputs={inputs} state={sensitivity} onAxesChange={setSensitivity} />

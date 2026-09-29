@@ -11,6 +11,7 @@ import {
   type Criterion,
   type CriterionGroup,
 } from '../engine/financing';
+import type { SensitivityAxis } from '../engine/sensitivity';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { usd } from '../format';
 import type { FieldEdit } from '../collab';
@@ -20,6 +21,14 @@ interface Props {
   inputs: ModelInputs;
   results: ModelResults;
   patch: Patch;
+  /**
+   * Applies a guided-resolution step, which moves a sensitivity axis rather than a field.
+   *
+   * An axis carries couplings a field patch cannot: the lease price also sets the pricing
+   * mode, and without it a case priced in yield mode would ignore the change entirely and
+   * the button would appear broken.
+   */
+  onApplyAxis: (axis: SensitivityAxis, value: number) => void;
   editOn: (section: string, key: string) => FieldEdit | undefined;
 }
 
@@ -54,7 +63,7 @@ function threshold(c: Criterion): string {
   return `${word} ${show(c.threshold, c.unit)}`;
 }
 
-export function FinancingStage({ inputs, results, patch, editOn }: Props) {
+export function FinancingStage({ inputs, results, patch, editOn, onApplyAxis }: Props) {
   const position = useMemo(() => runFinancing(inputs, results), [inputs, results]);
   const summary = useMemo(() => criteriaSummary(position.criteria), [position.criteria]);
   /*
@@ -235,7 +244,7 @@ export function FinancingStage({ inputs, results, patch, editOn }: Props) {
                               resolution={resolveCriterion(x, inputs, results)}
                               onApply={(step: ResolutionStep) => {
                                 if (!step.apply) return;
-                                patch(step.apply.section, step.apply.field, step.apply.value);
+                                onApplyAxis(step.apply.axis, step.apply.value);
                                 // Closed on apply: the condition it described is gone, and a
                                 // prompt that outlives its own resolution teaches people to
                                 // ignore prompts.

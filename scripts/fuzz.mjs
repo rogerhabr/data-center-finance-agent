@@ -10,6 +10,13 @@
  *   npm run fuzz -- --n 3200000     enough to demonstrate the target
  *   npm run fuzz -- --seed 12345    re-run one case and print its violations
  *   npm run fuzz -- --mutate        prove the harness can fail (see below)
+ *   npm run fuzz:sizing             3k cases through the debt sizing, bounded
+ *
+ * Sizing has a mode rather than invariants in the main sweep because it costs sixteen
+ * model runs a case: folding it in would put a 3.2M campaign out of reach, and it would
+ * put two denominators into one rate. It gets its own record and its own bound, and the
+ * bound is a weak one by construction — a few thousand cases is what a function costing
+ * sixteen runs each can be asked for, and the run says so rather than implying better.
  *
  * The default sweep does **not** demonstrate one in a million and no longer says
  * it does. Zero failures in n scored cases bounds the rate below 3/n at 95%, so
@@ -40,9 +47,10 @@ import { execFileSync } from 'node:child_process';
 const run = promisify(execFile);
 
 /** One block, as its own `tsx` process. Returns what it found. */
-async function block(from, to, mutate) {
+async function block(from, to, mutate, sizing) {
   const args = ['tsx', 'scripts/fuzz-worker.ts', '--from', String(from), '--to', String(to)];
   if (mutate) args.push('--mutate');
+  if (sizing) args.push('--sizing');
   const { stdout } = await run('npx', args, { maxBuffer: 256 * 1024 * 1024 });
   return JSON.parse(stdout.trim().split('\n').pop());
 }
@@ -52,13 +60,15 @@ async function block(from, to, mutate) {
     return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
   };
   const mutate = process.argv.includes('--mutate');
+  const sizing = process.argv.includes('--sizing');
   const single = arg('seed', null);
-  const N = Number(arg('n', '100000'));
+  // Sizing runs a fraction of the cases because each one costs about fifty model runs.
+  const N = Number(arg('n', sizing ? '3000' : '100000'));
   const OFFSET = Number(arg('offset', '1'));
 
   if (single) {
     // One case, in full, for reproducing a reported failure.
-    const one = await block(Number(single), Number(single) + 1, false);
+    const one = await block(Number(single), Number(single) + 1, false, sizing);
     console.log(`seed ${single}: ${one.found.length} violation(s)`);
     for (const v of one.found) console.log(`  [${v.id}] ${v.detail}`);
     process.exit(one.found.length ? 1 : 0);
@@ -67,13 +77,13 @@ async function block(from, to, mutate) {
   const workers = Math.max(1, Math.min(cpus().length, 8));
   const per = Math.ceil(N / workers);
   const started = Date.now();
-  console.log(`\nfuzzing ${N.toLocaleString()} cases across ${workers} workers, seeds ${OFFSET}..${OFFSET + N - 1}${mutate ? '  [MUTATE: corrupting 1 in 1000]' : ''}\n`);
+  console.log(`\n${sizing ? 'sizing ' : 'fuzzing '}${N.toLocaleString()} cases across ${workers} workers, seeds ${OFFSET}..${OFFSET + N - 1}${mutate ? '  [MUTATE: corrupting 1 in 1000]' : ''}\n`);
 
   const results = await Promise.all(
     Array.from({ length: workers }, (_, i) => {
       const from = OFFSET + i * per;
       const to = Math.min(OFFSET + N, from + per);
-      return block(from, to, mutate);
+      return block(from, to, mutate, sizing);
     }),
   );
 
@@ -160,11 +170,13 @@ async function block(from, to, mutate) {
 
   mkdirSync('docs/sdlc', { recursive: true });
   writeFileSync(
-    'docs/sdlc/fuzz-latest.json',
+    // Its own file. Writing a 3k sizing run over the 3.2M campaign's record would
+    // replace a strong bound with a weak one and lose which was which.
+    sizing ? 'docs/sdlc/fuzz-sizing-latest.json' : 'docs/sdlc/fuzz-latest.json',
     JSON.stringify(
       {
         ran, skipped, scored, failing: failingSeeds.size, rate, seconds,
-        offset: OFFSET, mutate,
+        offset: OFFSET, mutate, mode: sizing ? 'sizing' : 'engine',
         /*
          * Which generator produced these seeds.
          *
@@ -201,7 +213,7 @@ async function block(from, to, mutate) {
         : clean
           ? `CLEAN, BOUND ${bound95.toExponential(2)} — no failing case in ${scored.toLocaleString()} scored, ` +
             `which bounds the rate at 1 in ${Math.floor(1 / bound95).toLocaleString()}, not 1 in ${Math.floor(1 / TARGET_RATE).toLocaleString()}. ` +
-            `Demonstrating the target needs about ${neededScored.toLocaleString()} scored cases: npm run fuzz -- --n ${Math.ceil(neededScored / Math.max(0.5, scored / Math.max(1, ran))).toLocaleString('en-US', { useGrouping: false })}`
+            `Demonstrating the target needs about ${neededScored.toLocaleString()} scored cases: npm run fuzz${sizing ? ':sizing' : ''} -- --n ${Math.ceil(neededScored / Math.max(0.5, scored / Math.max(1, ran))).toLocaleString('en-US', { useGrouping: false })}`
           : `not yet — ${failingSeeds.size} failing cases to account for`;
   console.log(verdict);
   process.exit(mutate ? (found.length ? 0 : 1) : (pass ? 0 : 1));

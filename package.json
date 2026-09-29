@@ -16,6 +16,7 @@
     "audit:landing": "node scripts/audit-landing.mjs",
     "audit:provenance": "node scripts/audit-provenance.mjs",
     "fuzz": "node --import tsx scripts/fuzz.mjs",
+    "fuzz:sizing": "node --import tsx scripts/fuzz.mjs --sizing",
     "parity": "npx tsx scripts/parity-worker.ts",
     "fuzz:panel": "npx tsx scripts/panel-worker.ts",
     "parity:triage": "npx tsx scripts/parity-triage.ts"

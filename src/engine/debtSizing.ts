@@ -41,15 +41,23 @@ export function gearingForCovenant(base: ModelInputs, ceiling: number): number {
   const clears = (gearingPct: number): boolean => {
     const cover = runModel({ ...base, finance: { ...base.finance, gearingPct } }).minDscrStabilised;
     /**
-     * Absent cover is infinite cover, and this branch never runs.
+     * Absent cover is not a breach — and this branch is live, which was news.
      *
-     * `minDscrStabilised` is null only when there is no debt service to cover,
-     * which happens only at zero gearing — and the search never probes zero: its
-     * first call is the ceiling and every later one a midpoint. So the null arm is
-     * a type requirement rather than a live branch, and a mutation turning it into
-     * `?? 0` changes no result. It is written the long way round so a reader can
-     * see which of the two it is, and `records that the absent-cover arm is
-     * unreachable` in the tests pins it as a finding.
+     * It was documented here as unreachable, on the reasoning that
+     * `minDscrStabilised` is null only at zero gearing and the search never probes
+     * zero. That holds for a well-formed case and it is false in general: cover is
+     * null whenever there is no *stabilised* period carrying debt service, which a
+     * case whose horizon ends before amortisation begins manages at any gearing at
+     * all. The bounded sizing run found it on its first 200 cases — seed v5/21 draws
+     * $10bn of debt, `hasDebtService` false, 0 stabilised periods of 7 — and the arm
+     * decides the answer on about 15% of generated cases rather than none.
+     *
+     * Returning true is still right: no measurable cover is not evidence of bad
+     * cover, and reading it as zero would collapse every such case to all-equity.
+     * But it means the search can hand back the ceiling because it never managed to
+     * test the covenant, which is a different fact from a covenant that was tested
+     * and cleared — so `sizeDebt` now reports which of the two happened rather than
+     * letting them print alike.
      */
     if (cover === null) return true;
     return cover >= covenant;
@@ -83,13 +91,20 @@ export interface DebtSizing {
   /** The ceiling the answer was not allowed to exceed: the case's maximum-gearing covenant. */
   ceilingPct: number;
   /**
-   * Which of the two tests set the answer.
+   * Which test set the answer.
    *
-   * A lender's credit paper states this, because the two mean different things. Bound
-   * by the covenant is a cash flow that cannot carry more debt. Bound by the ceiling
-   * is a cash flow that could, and a policy that declined to.
+   * A lender's credit paper states this, because they mean different things. Bound by
+   * the covenant is a cash flow that cannot carry more debt. Bound by the ceiling is a
+   * cash flow that could, and a policy that declined to.
+   *
+   * `untested` is the third, and it is not a constraint at all: the case has no
+   * stabilised period carrying debt service, so the cover ratio could not be computed
+   * and the covenant was never actually applied. The answer is the ceiling by default
+   * rather than by argument. It was previously indistinguishable from a covenant that
+   * had been tested and cleared, which let a case be sized to 92% gearing on the
+   * strength of a measurement nobody could take. A missing measurement is not a pass.
    */
-  bound: 'ceiling' | 'covenant';
+  bound: 'ceiling' | 'covenant' | 'untested';
   /** The covenant sized against. Zero means there was no cover test to size to. */
   covenant: number;
 }
@@ -112,13 +127,22 @@ export function sizeDebt(inputs: ModelInputs, ceilingPct?: number): DebtSizing {
   // never breach the very covenant the Financing section judges it against.
   const ceiling = ceilingPct ?? inputs.criteria.maxGearingPct;
   const gearingPct = gearingForCovenant(inputs, ceiling);
+  const covenant = inputs.finance.dscrCovenant;
+  /*
+   * One extra run of the model, to find out whether the covenant was testable at the
+   * answer. Six per cent on top of the search's sixteen, for the difference between
+   * "the cover test allowed this" and "there was no cover test to run".
+   */
+  const cover = runModel({ ...inputs, finance: { ...inputs.finance, gearingPct } })
+    .minDscrStabilised;
+  const untested = covenant > 0 && gearingPct > 0 && cover === null;
   return {
     gearingPct,
     ceilingPct: ceiling,
     // `gearingForCovenant` returns the ceiling unchanged exactly when the ceiling
     // clears, so equality is the covenant conceding rather than a near miss.
-    bound: gearingPct >= ceiling ? 'ceiling' : 'covenant',
-    covenant: inputs.finance.dscrCovenant,
+    bound: untested ? 'untested' : gearingPct >= ceiling ? 'ceiling' : 'covenant',
+    covenant,
   };
 }
 

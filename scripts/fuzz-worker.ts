@@ -1,5 +1,10 @@
 import { generateCase, GENERATOR_VERSION } from '../src/engine/fuzz/generate';
 import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants';
+import {
+  checkSizing,
+  checkSizingContext,
+  sizingContextFor,
+} from '../src/engine/fuzz/sizingInvariants';
 import { runModel } from '../src/engine/model';
 import { runChecks } from '../src/engine/checks';
 import { adviseInputs } from '../src/engine/advice';
@@ -24,6 +29,15 @@ const arg = (name: string, fallback: string): string => {
 const from = Number(arg('from', '1'));
 const to = Number(arg('to', '1000'));
 const mutate = process.argv.includes('--mutate');
+/**
+ * Sizing mode: check the debt the model sized, rather than the figures it computed.
+ *
+ * A mode of its own rather than extra invariants in the main sweep, because sizing
+ * costs sixteen model runs a case — it would put a 3.2M campaign out of reach, and it
+ * would blur two denominators into one, so the rate would be over cases that measured
+ * two quite different things.
+ */
+const sizing = process.argv.includes('--sizing');
 
 const found: Array<Violation & { seed: string }> = [];
 let ran = 0;
@@ -54,10 +68,29 @@ for (let s = from; s < to; s += 1) {
     // any other, which is why it runs inside the try.
     runChecks(c.inputs, results);
 
-    let violations = checkInvariants(c.inputs, results);
+    let violations = sizing ? checkSizing(c.inputs) : checkInvariants(c.inputs, results);
     if (mutate && s % 1000 === 0) {
       // Deliberate corruption, so a campaign can prove the checker still sees one.
-      violations = checkInvariants(c.inputs, { ...results, effectivePue: 0.5 });
+      if (sizing) {
+        /*
+         * The corruption goes into the context, because there is no result to spoil:
+         * sizing reads inputs and computes the rest, so any valid input gives a correct
+         * answer. Claiming a sized case at 95% when the covenant supports far less is a
+         * breach S1 must report.
+         */
+        const ctx = sizingContextFor(c.inputs);
+        const overGeared = {
+          ...c.inputs,
+          finance: { ...c.inputs.finance, gearingPct: 95 },
+        };
+        violations = checkSizingContext({
+          ...ctx,
+          sized: () => overGeared,
+          sizedResults: () => runModel(overGeared),
+        });
+      } else {
+        violations = checkInvariants(c.inputs, { ...results, effectivePue: 0.5 });
+      }
     }
     for (const v of violations) found.push({ seed: String(s), ...v });
   } catch (error) {

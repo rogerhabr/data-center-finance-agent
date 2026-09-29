@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GENERATOR_VERSION, generateCase } from '../fuzz/generate';
 import { INVARIANTS, checkInvariants } from '../fuzz/invariants';
+import { SIZING_INVARIANTS, checkSizing } from '../fuzz/sizingInvariants';
 import { defaultCriteria, runFinancing } from '../financing';
-import { withSizedDebt } from '../debtSizing';
+import { sizeDebt, withSizedDebt } from '../debtSizing';
 import { defaultInputs } from '../defaults';
 import { runModel } from '../model';
 import { adviseInputs } from '../advice';
-import type { CriteriaInputs } from '../types';
+import type { CriteriaInputs, ModelInputs } from '../types';
 
 /**
  * What the corpus actually varies.
@@ -232,5 +233,100 @@ describe('the invariant register', () => {
     // A different case must not be handed the cached covenants of the previous one.
     const other = withSizedDebt(defaultInputs('singapore'));
     expect(checkInvariants(other, runModel(other))).toEqual([]);
+  });
+});
+
+/**
+ * The bounded sizing run.
+ *
+ * `sizeDebt` had no randomised coverage at all: it costs sixteen runs of the model per
+ * case, so folding it into the main campaign would turn forty-six minutes into twelve
+ * hours and would put two denominators into one rate. It gets a bounded run of its own,
+ * and it earned it on the first 200 cases by falsifying a claim written into the source
+ * — that the arm reading absent cover as clearing "never runs". It runs on about 14% of
+ * generated cases, and it decides their answer.
+ */
+describe('the sizing invariant register', () => {
+  it('carries every sizing check', () => {
+    const families = SIZING_INVARIANTS.map((i) => i.family);
+    for (const family of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8']) {
+      expect(families, `${family} is not in the register`).toContain(family);
+    }
+    expect(new Set(families).size).toBe(families.length);
+  });
+
+  it('calls every member, not a prefix of it', () => {
+    const called: string[] = [];
+    const probes = SIZING_INVARIANTS.map((check) => ({
+      family: check.family,
+      run: () => {
+        called.push(check.family);
+        return [];
+      },
+    }));
+    checkSizing(withSizedDebt(defaultInputs('dubai')), probes);
+    expect(called).toEqual(SIZING_INVARIANTS.map((c) => c.family));
+    expect(called).toContain('S8');
+  });
+
+  it('finds nothing on the reference case, in every region', () => {
+    for (const region of ['dubai', 'kuwait-city', 'singapore', 'salalah', 'dublin'] as const) {
+      const found = checkSizing(defaultInputs(region));
+      expect(found, `${region}: ${found.map((v) => v.id + ' ' + v.detail).join('; ')}`).toEqual([]);
+    }
+  });
+
+  it('finds nothing on an already sized case, because sizing is a fact about the cash flow', () => {
+    const found = checkSizing(withSizedDebt(defaultInputs('dubai')));
+    expect(found).toEqual([]);
+  });
+});
+
+/**
+ * The label that came out of the falsified claim.
+ *
+ * A case with no stabilised period carrying debt service has no cover ratio, so its
+ * covenant cannot be applied at all and the search returns the ceiling by default. That
+ * used to be indistinguishable from a covenant tested and cleared, which let a case be
+ * sized to 92% gearing on the strength of a measurement nobody could take.
+ */
+describe('a covenant that could not be tested says so', () => {
+  const shortHorizon = (): ModelInputs => {
+    const d = defaultInputs('dubai');
+    // The debt outlives the model, so no period is both stabilised and servicing debt.
+    return {
+      ...d,
+      technical: { ...d.technical, horizonYears: 2, constructionMonths: 22 },
+      finance: { ...d.finance, debtTenorYears: 12, dscrCovenant: 1.3 },
+    };
+  };
+
+  it('reports untested rather than a covenant that cleared', () => {
+    const inputs = shortHorizon();
+    const sized = sizeDebt(inputs);
+    // The premise: there is genuinely no cover to test. Without this the case below
+    // would prove nothing.
+    const at = { ...inputs, finance: { ...inputs.finance, gearingPct: sized.gearingPct } };
+    expect(runModel(at).minDscrStabilised).toBeNull();
+    expect(sized.gearingPct).toBeGreaterThan(0);
+    expect(sized.bound).toBe('untested');
+    // And the covenant is real, so this is not the no-covenant case.
+    expect(sized.covenant).toBeGreaterThan(0);
+  });
+
+  it('still reports a tested covenant as tested', () => {
+    const sized = sizeDebt(defaultInputs('dubai'));
+    expect(sized.bound).toBe('covenant');
+  });
+
+  it('does not claim untested when there is simply no covenant', () => {
+    const d = defaultInputs('dubai');
+    const sized = sizeDebt({ ...d, finance: { ...d.finance, dscrCovenant: 0 } });
+    expect(sized.bound).toBe('ceiling');
+  });
+
+  it('passes its own invariants on an untestable case', () => {
+    // S1 must not call it a breach and S8 must vouch for the label.
+    expect(checkSizing(shortHorizon())).toEqual([]);
   });
 });

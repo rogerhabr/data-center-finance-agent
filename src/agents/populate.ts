@@ -584,11 +584,17 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     value: `${gearingPct.toFixed(1)}%`,
     basis: 'derived',
     source:
-      sizing.bound === 'ceiling'
+      sizing.bound === 'untested'
+        ? `The ${sizing.ceilingPct}% ceiling, because this case has no stabilised period carrying debt service — ` +
+          `its ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant could not be tested at all, so the ceiling is the answer by default rather than by argument`
+        : sizing.bound === 'ceiling'
         ? `The ${sizing.ceilingPct}% ceiling, which this case's ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant supports`
         : `Sized to the ${inputs.finance.dscrCovenant.toFixed(2)}x DSCR covenant: ${sizing.ceilingPct}% would clear only ` +
           `${(runModel({ ...inputs, finance: { ...inputs.finance, gearingPct: sizing.ceilingPct } }).minDscrStabilised ?? 0).toFixed(2)}x`,
     check:
+      (sizing.bound === 'untested'
+        ? 'The cover ratio could not be computed on this case, so nothing was sized to it. Lengthen the horizon past the debt\u2019s amortisation before reading this figure as a sized position. '
+        : '') +
       'Sized to the cover ratio, which is how a lender does it \u2014 but the covenant, the tenor and the ' +
       'margin are all still judgement defaults. Replace the whole set from the term sheet.',
   });

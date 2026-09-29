@@ -1,5 +1,6 @@
 import { checkSummary } from '../engine/checks';
 import { EquityWaterfall } from '../components/EquityWaterfall';
+import { GuidedResolution } from '../components/GuidedResolution';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
 import { num, pct, ratio, usd, years } from '../format';
 
@@ -187,6 +188,12 @@ export function ReviewStage({ inputs, results, checks }: Props) {
               <em>{check.value}</em>
             </b>
             <small>{check.detail}</small>
+            <GuidedResolution
+              issue={{ id: check.id, label: check.label, detail: check.detail }}
+              failed={check.status === 'fail'}
+              inputs={inputs}
+              results={results}
+            />
           </div>
         ))}
       </section>

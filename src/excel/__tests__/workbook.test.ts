@@ -363,10 +363,15 @@ describe('exit year beyond the horizon', () => {
     return () => buildWorkbook(i, r, runChecks(i, r));
   };
 
+  // Two full workbooks, each computing the whole sensitivity pack before it is
+  // written. This one was left on the default five seconds when its neighbour below
+  // was given thirty, and it duly failed in a full suite run while a fuzz campaign
+  // held all four cores — passing on its own moments later. A test whose result
+  // depends on what else the machine is doing reports nothing either way.
   it('exports rather than throwing when the exit is past the last period', () => {
     expect(build(10, 15)).not.toThrow();
     expect(build(20, 25)).not.toThrow();
-  });
+  }, 30_000);
 
   // Three full workbooks, and each one now computes the whole sensitivity pack
   // before it is written. The default five seconds was never generous for that.

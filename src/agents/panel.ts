@@ -11,6 +11,8 @@ import {
   overallTierLevel,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
+import { analyseNvidiaRequirements, type NvidiaAnalysis } from '../engine/nvidia/analyse';
+import { AI_PLATFORMS } from '../engine/platforms';
 import { buildCapex } from '../engine/model';
 import { readProgramme } from '../pmo/pmo';
 import { runProcurement } from '../procurement/engine';
@@ -383,6 +385,43 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
   const inboundTo = (d: Discipline) => handoffs.filter((h) => h.to === d);
   const outboundFrom = (d: Discipline) => handoffs.filter((h) => h.from === d);
 
+  const nvidiaElectrical = nvidiaFindings(inputs, ['electrical']);
+  // Mechanical owns the coolant itself: filtration, chemistry and the wetted materials
+  // are a mechanical scope question here, not a separate trade.
+  const nvidiaMechanical = nvidiaFindings(inputs, ['mechanical', 'plumbing']);
+  // Weight, clearances and the integrated systems test land on delivery, because they
+  // are programme and site constraints before they are engineering ones.
+  const nvidiaDelivery = nvidiaFindings(inputs, ['structural', 'commissioning']);
+
+  /*
+   * One list per discipline, built once.
+   *
+   * Each of these was written out twice — once for `findings` and once inside
+   * `verdictOf(...)` — so the card and the verdict were computed from two copies of the
+   * same expression. That is the shape of a defect rather than a defect on its own, and
+   * it produced one: a finding added to the mechanical card was left out of the
+   * mechanical verdict, so a breached vendor requirement would have printed as a failing
+   * row above a verdict that ignored it. No test caught it, and none could easily, because
+   * the disciplines are already conditional for other reasons on any case worth testing.
+   *
+   * Binding the list to a name makes the two agree by construction, and stops
+   * `electricalFindings` and the rest being computed twice on every pass of a panel that
+   * runs on a debounce behind the keyboard.
+   */
+  const electricalList = [
+    ...contested('electrical'),
+    ...owned('electrical'),
+    ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible),
+    ...nvidiaElectrical,
+  ];
+  const mechanicalList = [
+    ...contested('mechanical'),
+    ...owned('mechanical'),
+    ...mechanicalFindings(a, t),
+    ...nvidiaMechanical,
+  ];
+  const pmoList = [...contested('pmo'), ...pmoReading.findings, ...nvidiaDelivery];
+
   const electricalAgent: AgentReport = {
     discipline: 'electrical',
     name: 'Electrical engineering',
@@ -396,10 +435,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       { label: 'Incoming capacity', value: `${a.transformerCapacityMva.toFixed(1)} MVA`, note: '0.95 pf' },
       { label: 'Tier supported', value: TIER_LABELS[supportedTier], note: `${electrical.label.split(' — ')[0]} electrical` },
     ],
-    findings: [...contested('electrical'), ...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)],
+    findings: electricalList,
     consumes: inboundTo('electrical'),
     produces: outboundFrom('electrical'),
-    verdict: verdictOf([...contested('electrical'), ...owned('electrical'), ...electricalFindings(a, electrical, itLoadMw, coolingDraw, pueImpossible)], pending),
+    verdict: verdictOf(electricalList, pending),
     summary: pending
       ? 'Waiting on an IT load and a design PUE.'
       : `${electrical.label.split(' — ')[0]} installs ${electrical.factor.toFixed(2)}× critical plant and supports ` +
@@ -431,10 +470,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
         note: `${(a.thermal.overheadSaved * 100).toFixed(0)}% of facility overhead`,
       },
     ],
-    findings: [...contested('mechanical'), ...owned('mechanical'), ...mechanicalFindings(a, t)],
+    findings: mechanicalList,
     consumes: inboundTo('mechanical'),
     produces: outboundFrom('mechanical'),
-    verdict: verdictOf([...contested('mechanical'), ...owned('mechanical'), ...mechanicalFindings(a, t)], pending),
+    verdict: verdictOf(mechanicalList, pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
       : `${num(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
@@ -614,10 +653,10 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
             note: 'every long-lead order is sized to this',
           },
         ],
-    findings: [...contested('pmo'), ...pmoReading.findings],
+    findings: pmoList,
     consumes: inboundTo('pmo'),
     produces: outboundFrom('pmo'),
-    verdict: weakest([verdictOf(contested('pmo'), pending), pmoReading.verdict]),
+    verdict: weakest([verdictOf(pmoList, pending), pmoReading.verdict]),
     summary: pmoReading.summary,
   };
 
@@ -897,6 +936,56 @@ const ON_ITS_COVENANT_PCT = 1;
 
 const WALE_AT_EXIT_FLOOR_YEARS = 3;
 const WALE_AT_EXIT_COMFORTABLE_YEARS = 5;
+
+/**
+ * What the NVIDIA register says about this design, as one finding per discipline.
+ *
+ * Silent unless the case has actually selected an NVIDIA platform: a register of NVIDIA
+ * MEP requirements has nothing to say about an air-cooled hall running somebody else's
+ * accelerators, and a panel that raises it anyway teaches the reader to skip it.
+ *
+ * One finding rather than seventeen. The panel is a room of specialists arguing about a
+ * case, not a requirements tracker, so each discipline gets the count and the verdict and
+ * `npm run audit:nvidia -- --list` carries the detail. What the finding must never do is
+ * read as satisfied while requirements are unread — the analysis returns `null` for
+ * compliance in that state precisely so that this cannot claim otherwise.
+ */
+function nvidiaFindings(
+  inputs: ModelInputs,
+  disciplines: readonly NvidiaAnalysis['findings'][number]['discipline'][],
+): AgentFinding[] {
+  if (!inputs.technical.platformId.startsWith('nvidia-')) return [];
+  const analysis = analyseNvidiaRequirements(inputs);
+  const mine = analysis.findings.filter((f) => disciplines.includes(f.discipline));
+  if (mine.length === 0) return [];
+
+  const breaches = mine.filter((f) => f.outcome === 'breaches');
+  const unassessable = mine.filter((f) => f.outcome === 'unassessable');
+  const meets = mine.filter((f) => f.outcome === 'meets').length;
+  const platform = AI_PLATFORMS.find((x) => x.id === inputs.technical.platformId);
+
+  return [
+    {
+      id: 'nvidia-requirements',
+      label: `NVIDIA MEP requirements for ${platform?.label ?? 'the selected platform'}`,
+      status: breaches.length > 0 ? 'fail' : unassessable.length > 0 ? 'warn' : 'pass',
+      value:
+        breaches.length > 0
+          ? `${breaches.length} of ${mine.length} breached`
+          : unassessable.length > 0
+            ? `${unassessable.length} of ${mine.length} unchecked`
+            : `${meets} of ${mine.length} met`,
+      detail:
+        breaches.length > 0
+          ? `${breaches.map((f) => f.detail).join(' ')} A vendor requirement this design does not meet is a change to the design, not a note on it.`
+          : unassessable.length > 0
+            ? `Compliance is unknown, not assumed: ${unassessable.length} of these requirements have not been read from the NVIDIA documents. ` +
+              `They are named in the register with the document and section that settles each one — run the NVIDIA audit to list them. ` +
+              `Until they are read this design has not been checked against the vendor's requirements, whatever else on this page passes.`
+            : `All ${mine.length} requirements for this discipline are read from the NVIDIA documents and met by this design.`,
+    },
+  ];
+}
 
 function peFindings(
   pe: PrivateEquityAnalysis,

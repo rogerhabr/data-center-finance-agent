@@ -1,3 +1,4 @@
+import { nvidiaProvenance } from './nvidia/requirements';
 /**
  * Where every reference value came from.
  *
@@ -607,7 +608,17 @@ const PROGRAMME: Provenance[] = [
 
 /** Every provenance entry the model claims. */
 export function allProvenance(regionKeys: readonly string[]): Provenance[] {
-  return [...THERMAL, ...LOSSES, ...FINANCE, ...PROGRAMME, ...regionEntries(regionKeys)];
+  return [
+    ...THERMAL,
+    ...LOSSES,
+    ...FINANCE,
+    ...PROGRAMME,
+    ...regionEntries(regionKeys),
+    // Vendor requirements that have actually been read. Unread ones carry no figure and
+    // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
+    // with estimates nobody made.
+    ...nvidiaProvenance(),
+  ];
 }
 
 /** The fields every region must account for. Used by the audit and its test. */

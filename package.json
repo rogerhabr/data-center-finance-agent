@@ -15,6 +15,7 @@
     "audit:layout": "node scripts/audit-layout.mjs",
     "audit:landing": "node scripts/audit-landing.mjs",
     "audit:provenance": "node scripts/audit-provenance.mjs",
+    "audit:nvidia": "node scripts/audit-nvidia.mjs",
     "fuzz": "node --import tsx scripts/fuzz.mjs",
     "fuzz:sizing": "node --import tsx scripts/fuzz.mjs --sizing",
     "fuzz:campaign": "node scripts/fuzz-campaign.mjs",

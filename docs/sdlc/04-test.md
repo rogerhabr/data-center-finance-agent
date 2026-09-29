@@ -88,3 +88,27 @@ pinned to seed 22 asserted `finalCodMonth === 72` and failed with 123 the moment
 the generator grew a field. The generator now carries `GENERATOR_VERSION` and
 reports seeds as `v2/12345`, and the regression test constructs its case rather
 than pinning one.
+
+## A campaign too long for one sitting runs as blocks
+
+The sizing sweep costs four bisections a case and each is sixteen runs of the model,
+so it measures about 33 cases a second: a 3.2M campaign is roughly twenty-seven
+hours. A single invocation that long is all-or-nothing — it reports nothing at all if
+it dies at hour twenty-six — so it runs as blocks of contiguous seeds:
+
+```
+npm run fuzz:sizing -- --n 400000 --offset 1        one block, about 3.3 hours
+npm run fuzz:campaign docs/sdlc/fuzz-sizing-campaign.json    merge it into the total
+```
+
+The merge is where the campaign's arithmetic lives, so the totals are code rather
+than something added up by hand. Bounds do not average: the rule of three is applied
+to the summed denominator, never to the blocks and then combined.
+
+It refuses four merges that would each produce a meaningless total — a block from a
+different `GENERATOR_VERSION`, a block whose engine differs from the campaign's, the
+same block twice, and a mutation run. The engine is identified by the last commit
+touching `src` or `scripts`, not by HEAD, because the campaign record is committed
+between blocks and HEAD moves for reasons that change nothing being measured. A
+campaign with a hole in its seed range says so in `contiguous` and `gaps` rather than
+reporting a total that looks whole.

@@ -97,9 +97,18 @@ hours. A single invocation that long is all-or-nothing — it reports nothing at
 it dies at hour thirty-one — so it runs as blocks of contiguous seeds:
 
 ```
-npm run fuzz:sizing -- --n 400000 --offset 1        one block, about 3.3 hours
+npm run fuzz:sizing -- --n 200000 --offset 1        one block, about 2 hours
 npm run fuzz:campaign docs/sdlc/fuzz-sizing-campaign.json    merge it into the total
 ```
+
+**Size the block to the container, not to patience.** Blocks were 400,000 seeds, about
+3.3 hours at the old cost. The session's container was reclaimed twice inside four
+hours, and the second restart killed a 400k block that had printed nothing but its
+header — the run reports only at the end, so a block that dies is a total loss of
+however long it ran. The all-or-nothing argument that justifies blocks at all applies
+to the block itself once the restart interval is the same order as the block time.
+200,000 seeds is about two hours, which halves what a restart costs at the price of
+twice as many merges, and the merge is cheap and refuses the mistakes that matter.
 
 The merge is where the campaign's arithmetic lives, so the totals are code rather
 than something added up by hand. Bounds do not average: the rule of three is applied

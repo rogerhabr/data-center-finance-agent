@@ -4936,7 +4936,7 @@ i {
   background: var(--panel-2, #0f1a22);
   border: 1px solid var(--line-soft);
   border-radius: 3px;
-  color: var(--ink, #e6f0f6);
+  color: var(--text);
   font: inherit;
   font-size: 12px;
 }
@@ -5243,7 +5243,7 @@ i {
   background: var(--panel-2, #0f1a22);
   border: 1px solid var(--line-soft);
   border-radius: 3px;
-  color: var(--ink, #e6f0f6);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
@@ -5338,4 +5338,20 @@ i {
 @media (max-width: 640px) {
   .resolutionBalloon { padding: 12px; }
   .resolutionStepHead { gap: 6px; }
+}
+
+/* ------------------------------------------------------------------- placeholders
+   Unstyled until now, so the colour was whatever the browser derived from the text —
+   measured at 3.59:1 against the field background, below the 4.5:1 that body text
+   wants. A placeholder here is not decoration: on the New project stage it carries the
+   figure the agent will use if nothing is typed, so a reader who cannot read it cannot
+   see what they are about to accept.
+
+   Dimmer than an entered value on purpose, so a hint still reads as a hint — the
+   entered text runs near 15:1 and this sits well below it while staying legible.
+   `opacity: 1` because Firefox applies its own to placeholders and would undo this. */
+input::placeholder,
+textarea::placeholder {
+  color: #93a9ba;
+  opacity: 1;
 }

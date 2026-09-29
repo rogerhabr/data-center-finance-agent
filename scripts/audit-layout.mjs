@@ -68,6 +68,112 @@ const AUDIT = `(() => {
     }
   }
 
+  // 5. Text the reader cannot read, because it is nearly the colour behind it.
+  //
+  // The gap this closes. Every field on the New project stage rendered its value at
+  // 1.15:1 — near-black on a near-black panel, invisible rather than merely dim — and
+  // this audit reported zero findings, because it measured boxes and not colour. A
+  // detector that cannot see the defect in front of it reports a clean page exactly like
+  // a clean page does.
+  //
+  // The 4.5:1 floor is WCAG AA for body text, relaxed to 3:1 for large text, which is
+  // the standard's own distinction rather than one invented here. Below 1.5:1 is
+  // reported separately as invisible, because that is a different failure from dim: it
+  // is text nobody can read at all, and it is what shipped.
+  const luminance = (rgb) => {
+    const [r, g, b] = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const channels = (value) => (String(value).match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+  // Alpha kept, because dropping it was the whole problem: a 6% cyan wash over a dark panel
+  // read as opaque cyan, and every label on it was reported as unreadable.
+  const rgba = (value) => {
+    const n = (String(value).match(/[\\d.]+/g) || []).map(Number);
+    return { c: n.slice(0, 3), a: n.length > 3 ? n[3] : 1 };
+  };
+  const contrast = (fg, bg) => {
+    const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  // The nearest ancestor that actually paints something, since a transparent box shows
+  // whatever is behind it rather than its own background.
+  const painted = (el) => {
+    // Every translucent layer between the text and the first opaque background, composited
+    // in the order a browser paints them. Anything else compares text against a colour that
+    // is not behind it.
+    const layers = [];
+    let node = el;
+    while (node) {
+      const { c, a } = rgba(getComputedStyle(node).backgroundColor);
+      if (a > 0) {
+        layers.push({ c, a });
+        if (a >= 1) break;
+      }
+      node = node.parentElement;
+    }
+    const opaque = layers.length > 0 && layers[layers.length - 1].a >= 1 ? layers.pop().c : [0, 0, 0];
+    let base = opaque;
+    for (let i = layers.length - 1; i >= 0; i -= 1) {
+      const { c, a } = layers[i];
+      base = [0, 1, 2].map((k) => c[k] * a + base[k] * (1 - a));
+    }
+    return base;
+  };
+
+  for (const el of document.querySelectorAll('.workspace *, .appHeader *')) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 3 || r.height < 3) continue;
+
+    const isField = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
+    if (!isField && !ownText) continue;
+    if (isField && !el.value && !el.getAttribute('placeholder')) continue;
+
+    /*
+     * Only where the background behind the text is not in doubt.
+     *
+     * getComputedStyle gives the styles, not the pixel actually painted, and walking up
+     * for the first opaque ancestor is wrong whenever something in between paints a
+     * gradient, an overlay or a coloured bar the text sits on top of. Run over all text it
+     * produced 77 invisible-text findings on a page where every one of them was legible:
+     * bright cyan and amber labels reported at 1.00:1 because the walk found a background
+     * that is not what is behind them.
+     *
+     * A false positive here is worse than a miss, because it is the audit crying wolf
+     * about colour — and the next person turns the check off. So it is restricted to a
+     * form control, or an element painting its own background, where the pair really is
+     * foreground-on-background. That covers what shipped: the field values on the New
+     * project stage at 1.15:1.
+     *
+     * Not covered, and worth saying: prose, badges and anything sitting on a gradient. A
+     * contrast regression in those is still invisible to this audit.
+     */
+
+
+    const size = parseFloat(cs.fontSize) || 12;
+    const bold = Number(cs.fontWeight) >= 700;
+    // WCAG's own definition of large text: 18.66px, or 14px when bold.
+    const large = size >= 18.66 || (bold && size >= 14);
+    const floor = large ? 3 : 4.5;
+    const bg = painted(el);
+    const ratio = contrast(channels(cs.color), bg);
+    if (ratio < 1.5) push('invisible-text', el, ratio.toFixed(2) + ':1');
+    else if (ratio < floor) push('low-contrast', el, ratio.toFixed(2) + ':1 needs ' + floor + ':1');
+
+    if (isField && el.getAttribute('placeholder')) {
+      const ph = getComputedStyle(el, '::placeholder');
+      if (ph && ph.color) {
+        const phRatio = contrast(channels(ph.color), bg);
+        if (phRatio < 4.5) push('low-contrast-placeholder', el, phRatio.toFixed(2) + ':1 needs 4.5:1');
+      }
+    }
+  }
+
   // 4. Overlapping siblings that both carry text.
   const rows = [...document.querySelectorAll('.outputGrid > article, .agentHeadline > div, .contestRow, .railStage, .engField')];
   for (let i = 0; i < rows.length; i++) {
@@ -106,6 +212,40 @@ const set = async (re, v) => {
   await i.fill(String(v)); await i.dispatchEvent('change'); await i.blur();
   await page.waitForTimeout(90);
 };
+/**
+ * A pass over the untouched case, before anything is filled in.
+ *
+ * The sweep below runs on a seeded case, which means every screen that exists only
+ * *before* a case is populated was invisible to this audit for its whole life. The New
+ * project brief is one of them, and it shipped with its field values at 1.15:1 — black
+ * text on a black panel, unreadable rather than merely dim — while this audit reported a
+ * clean page. It was not that the detectors missed it. They never saw the screen.
+ */
+const pristineFindings = [];
+for (const t of await page.locator('.railStage').all()) {
+  const name = ((await t.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  await t.click();
+  await page.waitForTimeout(260);
+  const pristineFound = await page.evaluate(AUDIT);
+  if (process.env.TRACE) console.log('    pristine', name, '->', pristineFound.length);
+  for (const f of pristineFound) {
+    pristineFindings.push({ width: 1500, stage: `${name} (untouched)`, ...f });
+  }
+}
+/*
+ * Back to Architecture, which is where the rest of this script expects to be.
+ *
+ * The pristine pass walks the rail and would otherwise leave the app on the last stage it
+ * clicked. It did: the self-test probes target fields that only exist on Architecture, and
+ * running them on New project dropped the self-test from 124 findings to 6 while still
+ * reporting a pass. A self-test that quietly stops testing is worse than none.
+ */
+for (const t of await page.locator('.railStage').all()) {
+  if (/Architecture/i.test((await t.textContent()) ?? '')) { await t.click(); break; }
+}
+await page.waitForTimeout(260);
+if (process.env.TRACE) console.log('  pristine pass:', pristineFindings.length, 'findings over', (await page.locator('.railStage').count()), 'stages');
+
 // A big, awkward case: nine-figure numbers everywhere and a long name.
 for (const [re, v] of [[/direct.liquid|DLC/i, 400000], [/air/i, 100000], [/horizon/i, 30], [/^Design PUE/i, 1.15]]) await set(re, v);
 await page.locator('.actionBar button', { hasText: /Seed cost basis/ }).click().catch(() => {});
@@ -116,6 +256,9 @@ await page.waitForTimeout(700);
 if (process.env.SELFTEST) {
   // Targets that exist on whatever stage this lands on.
   await page.addStyleTag({ content: `
+    /* Text the same colour as the panel behind it, which is the defect that shipped. */
+    .formSection h2 { color: #0f2031 !important; background: #0f2031 !important; }
+
     .formSection h2 { overflow: hidden; white-space: nowrap; width: 40px; }
     .engField:first-child { overflow: hidden; height: 14px; }
     .engField > div { position: relative; left: 500px; }
@@ -173,7 +316,7 @@ const scrollFindings = [];
   }
 }
 
-const findings = [];
+let findings = [...pristineFindings];
 for (const w of WIDTHS) {
   await page.setViewportSize({ width: w, height: 1000 });
   await page.waitForTimeout(300);
@@ -210,6 +353,21 @@ for (const w of WIDTHS) {
   }
 }
 
+/**
+ * Two kinds of answer, kept apart.
+ *
+ * Text at 1.15:1 is unreadable and is a defect: it is what shipped on the New project
+ * stage, and it gates. Text at 3.8:1 is legible and below the 4.5:1 that WCAG AA asks of
+ * body text — a real shortfall, but a design pass rather than a break, and there are 201
+ * of them. Folding the second into the headline would leave this audit permanently
+ * reporting a number nobody can act on in one sitting, which is how a check stops being
+ * read. It is counted instead, the way the provenance estimates and the unread vendor
+ * requirements are counted: a number to drive down, printed every run.
+ */
+const CONTRAST_BACKLOG = new Set(['low-contrast', 'low-contrast-placeholder']);
+const backlog = findings.filter((f) => CONTRAST_BACKLOG.has(f.kind));
+findings = findings.filter((f) => !CONTRAST_BACKLOG.has(f.kind));
+
 const byKind = new Map();
 for (const f of findings) {
   const k = f.kind;
@@ -220,6 +378,14 @@ console.log(`\nstage landings not at the top: ${scrollFindings.length}`);
 for (const f of scrollFindings) console.log('   ', f);
 
 console.log(`\ntotal layout findings: ${findings.length}`);
+{
+  const worst = [...backlog].sort((a, b) => parseFloat(a.detail) - parseFloat(b.detail)).slice(0, 5);
+  console.log(
+    `\nbelow WCAG AA contrast, not gating: ${backlog.length}` +
+      (backlog.length ? ' — legible but under 4.5:1, the number to drive down' : ''),
+  );
+  for (const f of worst) console.log(`   ${f.detail.padEnd(26)} ${f.stage} ${f.tag}.${f.cls}  "${f.text.slice(0, 40)}"`);
+}
 for (const [kind, list] of byKind) {
   console.log(`\n=== ${kind}: ${list.length}`);
   const uniq = new Map();

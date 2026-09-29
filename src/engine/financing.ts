@@ -293,7 +293,7 @@ export function runFinancing(inputs: ModelInputs, results: ModelResults): Financ
 }
 
 /** How far past a threshold counts as marginal rather than clear. */
-const MARGIN = 0.05;
+export const MARGIN = 0.05;
 
 /**
  * Relative tolerance on a covenant test, shared with the workbook.

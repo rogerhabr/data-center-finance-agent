@@ -65,7 +65,7 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * it means a finding must be quoted as `v<N>/seed <n>`, and a test that pins the
  * contents of a particular seed will break the next time the space is widened.
  */
-export const GENERATOR_VERSION = 4;
+export const GENERATOR_VERSION = 5;
 
 export interface GeneratedCase {
   seed: string;
@@ -194,6 +194,36 @@ export function generateCase(seed: bigint): GeneratedCase {
       commitmentFeePct: between(0, 2),
       dscrCovenant: between(1, 2),
       dsraMonthsOfDebtService: intBetween(0, 12),
+    },
+    /*
+     * The covenant package, which was fixed on every case until now.
+     *
+     * `blankInputs` fills criteria from `defaultCriteria()`, so 3.2M cases ran against
+     * one lock-up, one gearing ceiling and one leverage cap. Every threshold in the
+     * set was tested at exactly one value, and nothing in the corpus could ever have
+     * found a covenant read from the wrong field or judged in the wrong direction,
+     * because the values that would expose it were never drawn.
+     *
+     * Drawn last so the sequence above is untouched: v4/seed n and v5/seed n are the
+     * same case in every other respect, which makes any change in the campaign's
+     * counts attributable to this block alone.
+     *
+     * Zero is drawn deliberately, at about one case in fifty per threshold. A
+     * threshold of zero is how the model says "no covenant here", and `judge` returns
+     * n/a for it — a branch nothing exercised before.
+     */
+    criteria: {
+      ...blank.criteria,
+      lockupDscr: chance(0.02) ? 0 : between(1, 2),
+      minIcr: chance(0.02) ? 0 : between(1, 4),
+      minLlcr: chance(0.02) ? 0 : between(1, 3),
+      minPlcr: chance(0.02) ? 0 : between(1, 3),
+      maxGearingPct: chance(0.02) ? 0 : between(20, 95),
+      maxDebtToEbitda: chance(0.02) ? 0 : between(2, 15),
+      minReserveTailYears: chance(0.02) ? 0 : intBetween(1, 10),
+      maxWeightedAverageLifeYears: chance(0.02) ? 0 : between(3, 20),
+      minEquityIrrPct: chance(0.02) ? 0 : between(5, 30),
+      minDevelopmentYieldPct: chance(0.02) ? 0 : between(4, 20),
     },
   };
 

@@ -1,5 +1,13 @@
 import { FREE_COOLING_COP } from '../thermal';
 import { HOURS_PER_YEAR } from '../climate';
+import {
+  COVENANT_EPSILON_RELATIVE,
+  MARGIN,
+  criteriaSummary,
+  runFinancing,
+  type Criterion,
+  type FinancingPosition,
+} from '../financing';
 import type { ModelInputs, ModelResults } from '../types';
 
 /**
@@ -381,24 +389,284 @@ function b8RatiosArePlausible(results: ModelResults): Violation[] {
 }
 
 /** Every invariant that needs only one run of one case. */
-export function checkInvariants(inputs: ModelInputs, results: ModelResults): Violation[] {
-  return [
-    ...a1NoNonFinite(results),
-    ...a2LoadDerivation(inputs),
-    ...a3CapexTotal(results),
-    ...a3bDirectTotal(results),
-    ...a4Funding(results),
-    ...a5Pue(results),
-    ...a6FreeCooling(results),
-    ...a7CopBlend(results),
-    ...a8Occupancy(results),
-    ...b1Ebitda(results),
-    ...b2DebtService(results),
-    ...b3DebtRollForward(results),
-    ...b4DebtRepaid(results),
-    ...b5Dscr(results),
-    ...b6Dsra(results),
-    ...b7MonthlyReconciles(results),
-    ...b8RatiosArePlausible(results),
-  ];
+/**
+ * C — the covenant package.
+ *
+ * Nothing here was reachable before the generator drew `criteria`. Every threshold in
+ * the set was fixed at its default on all 3.2M cases, so a covenant read from the
+ * wrong field, judged in the wrong direction, or counted twice in the summary could
+ * not have been found: the values that would expose it were never generated.
+ *
+ * These test the wiring rather than the ratios. Each ratio has its own unit tests;
+ * what those cannot see is a criterion that publishes one figure and judges another.
+ */
+
+/**
+ * The covenant package for this case, struck once.
+ *
+ * `runFinancing` is not part of `runModel`, so it has to be computed here. Six checks
+ * read it and the register calls each of them separately, so without this the position
+ * would be struck six times a case, so it is struck once per call and handed to them.
+ *
+ * It was a module-level cache keyed on the arguments, and that was a hazard no test
+ * could see: break the invalidation and every case after the first is judged against
+ * the first one's covenants, which are internally consistent, so every check passes and
+ * the corpus goes quiet while measuring one case 3.2M times. A mutation doing exactly
+ * that survived the whole suite. Nothing outside this module can construct an
+ * inconsistent covenant set, so there is no test to write — the answer is to make the
+ * state unreachable instead, which a per-call closure does by construction.
+ */
+function contextFor(inputs: ModelInputs, results: ModelResults): InvariantContext {
+  let position: FinancingPosition | null = null;
+  const struck = () => {
+    if (position === null) position = runFinancing(inputs, results);
+    return position;
+  };
+  return { inputs, results, position: struck, criteria: () => struck().criteria };
 }
+
+/** The relation a status claims about the value and threshold printed beside it. */
+function clearsOwnThreshold(c: Criterion): boolean {
+  const value = c.value as number;
+  const epsilon = Math.abs(c.threshold) * COVENANT_EPSILON_RELATIVE;
+  return c.sense === 'min' ? value >= c.threshold - epsilon : value <= c.threshold + epsilon;
+}
+
+/**
+ * C1 — a criterion's status agrees with the value and threshold it publishes.
+ *
+ * Asserted only where a status was actually struck. `n/a` is left alone on purpose:
+ * it is also returned for a criterion that does not apply to the case — reserve tail
+ * on an all-equity structure — and the value is finite in some of those. Demanding
+ * that `n/a` implies no value would fire on correct behaviour, which is worse than
+ * not checking at all.
+ */
+function c1StatusMatchesOwnFigures(criteria: readonly Criterion[]): Violation[] {
+  const bad: Violation[] = [];
+  for (const c of criteria) {
+    if (c.status === 'n/a') continue;
+    if (!Number.isFinite(c.value)) {
+      bad.push({ id: 'C1', detail: `criterion ${c.id} is ${c.status} with value ${c.value}` });
+      continue;
+    }
+    if (!(c.threshold > 0)) {
+      bad.push({ id: 'C1', detail: `criterion ${c.id} is ${c.status} against threshold ${c.threshold}` });
+      continue;
+    }
+    const clears = clearsOwnThreshold(c);
+    if (c.status === 'fail' && clears) {
+      bad.push({
+        id: 'C1',
+        detail: `criterion ${c.id} fails on ${c.value} ${c.sense} ${c.threshold}, which it clears`,
+      });
+    }
+    if (c.status !== 'fail' && !clears) {
+      bad.push({
+        id: 'C1',
+        detail: `criterion ${c.id} is ${c.status} on ${c.value} ${c.sense} ${c.threshold}, which it breaches`,
+      });
+    }
+  }
+  return bad;
+}
+
+/**
+ * C2 — marginal means thin, and pass means it is not.
+ *
+ * The boundary, not the comparison. It catches the margin being measured from the
+ * wrong end, which on a `max` covenant reads as comfortable exactly when the case is
+ * nearly in breach.
+ */
+function c2MarginalBoundary(criteria: readonly Criterion[]): Violation[] {
+  const bad: Violation[] = [];
+  for (const c of criteria) {
+    if (c.status !== 'pass' && c.status !== 'marginal') continue;
+    if (!Number.isFinite(c.value) || !(c.threshold > 0)) continue;
+    const value = c.value as number;
+    const headroom = c.sense === 'min' ? value / c.threshold - 1 : 1 - value / c.threshold;
+    const thin = headroom <= MARGIN;
+    if (thin !== (c.status === 'marginal')) {
+      bad.push({
+        id: 'C2',
+        detail: `criterion ${c.id} is ${c.status} with headroom ${(headroom * 100).toFixed(4)}% against a ${(MARGIN * 100).toFixed(0)}% margin`,
+      });
+    }
+  }
+  return bad;
+}
+
+/**
+ * C3 — the summary counts the criteria it summarises.
+ *
+ * The figure the reader sees first is "n of m settled, k failing". It is computed
+ * separately from the list it describes, so the two can drift, and a case where they
+ * disagree shows a clean headline over a failing schedule.
+ */
+function c3SummaryCounts(criteria: readonly Criterion[]): Violation[] {
+  const s = criteriaSummary(criteria);
+  const tested = criteria.filter((c) => c.status !== 'n/a');
+  const failed = tested.filter((c) => c.status === 'fail').length;
+  const marginal = tested.filter((c) => c.status === 'marginal').length;
+  const bad: Violation[] = [];
+  if (s.tested !== tested.length) {
+    bad.push({ id: 'C3', detail: `summary counts ${s.tested} tested against ${tested.length} in the list` });
+  }
+  if (s.failed !== failed) {
+    bad.push({ id: 'C3', detail: `summary counts ${s.failed} failing against ${failed} in the list` });
+  }
+  if (s.marginal !== marginal) {
+    bad.push({ id: 'C3', detail: `summary counts ${s.marginal} marginal against ${marginal} in the list` });
+  }
+  return bad;
+}
+
+/**
+ * C4 — the gearing tested is the gearing funded.
+ *
+ * The covenant is struck on funded cost, not on the percentage that was entered,
+ * because capitalised interest and the arrangement fee sit inside the total. That is
+ * the whole claim the criterion's own detail line makes, and nothing checked it.
+ */
+function c4GearingIsFunded(results: ModelResults, gearingAchievedPct: number): Violation[] {
+  if (!(results.capex.total > 0)) return [];
+  const expected = (results.debtFunded / results.capex.total) * 100;
+  return close(gearingAchievedPct, expected, 1e-9)
+    ? []
+    : [
+        {
+          id: 'C4',
+          detail: `gearing tested ${gearingAchievedPct} against ${expected} funded (debt ${results.debtFunded} of ${results.capex.total})`,
+        },
+      ];
+}
+
+/**
+ * C5 — the two covenants on the same cover ratio cannot disagree about it.
+ *
+ * The DSCR covenant and the lock-up both judge `minDscrStabilised`. Whichever has the
+ * lower threshold is the easier test, so it cannot be the one that fails. It catches
+ * the pair being wired to different values, or their thresholds swapped — a mistake
+ * that reads plausibly in the UI because both rows show a cover ratio.
+ */
+function c5CoverPairOrdered(criteria: readonly Criterion[]): Violation[] {
+  const covenant = criteria.find((c) => c.id === 'dscr-covenant');
+  const lockup = criteria.find((c) => c.id === 'dscr-lockup');
+  if (!covenant || !lockup) {
+    return [{ id: 'C5', detail: 'the cover pair is not both present in the criteria' }];
+  }
+  if (covenant.status === 'n/a' || lockup.status === 'n/a') return [];
+  if (covenant.value !== lockup.value) {
+    return [
+      {
+        id: 'C5',
+        detail: `cover pair judges different figures: covenant on ${covenant.value}, lock-up on ${lockup.value}`,
+      },
+    ];
+  }
+  const easier = lockup.threshold <= covenant.threshold ? lockup : covenant;
+  const harder = easier === lockup ? covenant : lockup;
+  return easier.status === 'fail' && harder.status !== 'fail'
+    ? [
+        {
+          id: 'C5',
+          detail: `${easier.id} fails at ${easier.threshold} while ${harder.id} clears at ${harder.threshold}, on cover ${easier.value}`,
+        },
+      ]
+    : [];
+}
+
+/**
+ * C6 — every criterion is addressed once.
+ *
+ * The list is rendered keyed by id and the covenant sheet looks rows up by it, so a
+ * duplicate silently drops one of the pair from the workbook.
+ */
+function c6IdsUnique(criteria: readonly Criterion[]): Violation[] {
+  const seen = new Set<string>();
+  const bad: Violation[] = [];
+  for (const c of criteria) {
+    if (seen.has(c.id)) bad.push({ id: 'C6', detail: `criterion id ${c.id} appears more than once` });
+    seen.add(c.id);
+  }
+  return bad;
+}
+
+/**
+ * The register of what gets checked, as data.
+ *
+ * It was a literal array of calls inside `checkInvariants`, and a whole family could
+ * be dropped out of it without a single test noticing: the covenant checks were
+ * removed by hand and the suite stayed green, because every test that mentions them
+ * asserts they find nothing on a sound case, and a check that is not running finds
+ * nothing rather well.
+ *
+ * Held as a list so the wiring is a fact about a value that can be read and asserted,
+ * rather than a shape in a function body that can only be verified by eye.
+ */
+/**
+ * What a check is given: the case, and the covenant package on demand.
+ *
+ * `position` and `criteria` are functions so that a register of probes — or a case
+ * where no covenant check runs — never pays for `runFinancing`, and so that the result
+ * cannot outlive the call it was struck for.
+ */
+export interface InvariantContext {
+  inputs: ModelInputs;
+  results: ModelResults;
+  position: () => FinancingPosition;
+  criteria: () => readonly Criterion[];
+}
+
+export interface Invariant {
+  /** The family, matching the ids its violations carry. */
+  family: string;
+  run: (ctx: InvariantContext) => Violation[];
+}
+
+export const INVARIANTS: readonly Invariant[] = [
+  { family: 'A1', run: ({ results }) => a1NoNonFinite(results) },
+  { family: 'A2', run: ({ inputs }) => a2LoadDerivation(inputs) },
+  { family: 'A3', run: ({ results }) => a3CapexTotal(results) },
+  { family: 'A3b', run: ({ results }) => a3bDirectTotal(results) },
+  { family: 'A4', run: ({ results }) => a4Funding(results) },
+  { family: 'A5', run: ({ results }) => a5Pue(results) },
+  { family: 'A6', run: ({ results }) => a6FreeCooling(results) },
+  { family: 'A7', run: ({ results }) => a7CopBlend(results) },
+  { family: 'A8', run: ({ results }) => a8Occupancy(results) },
+  { family: 'B1', run: ({ results }) => b1Ebitda(results) },
+  { family: 'B2', run: ({ results }) => b2DebtService(results) },
+  { family: 'B3', run: ({ results }) => b3DebtRollForward(results) },
+  { family: 'B4', run: ({ results }) => b4DebtRepaid(results) },
+  { family: 'B5', run: ({ results }) => b5Dscr(results) },
+  { family: 'B6', run: ({ results }) => b6Dsra(results) },
+  { family: 'B7', run: ({ results }) => b7MonthlyReconciles(results) },
+  { family: 'B8', run: ({ results }) => b8RatiosArePlausible(results) },
+  { family: 'C1', run: ({ criteria }) => c1StatusMatchesOwnFigures(criteria()) },
+  { family: 'C2', run: ({ criteria }) => c2MarginalBoundary(criteria()) },
+  { family: 'C3', run: ({ criteria }) => c3SummaryCounts(criteria()) },
+  { family: 'C4', run: ({ results, position }) => c4GearingIsFunded(results, position().gearingAchievedPct) },
+  { family: 'C5', run: ({ criteria }) => c5CoverPairOrdered(criteria()) },
+  { family: 'C6', run: ({ criteria }) => c6IdsUnique(criteria()) },
+];
+
+/**
+ * `register` is a seam, not a feature.
+ *
+ * Every check returns nothing on a sound case, so a test comparing the checker's output
+ * against the register's own sum passes whether the checker ran all of them or only the
+ * first seventeen — and truncating it to seventeen, which drops the whole covenant
+ * family, is a mutation that survived the first attempt at this. Taking the register as
+ * an argument lets a test pass probes that record being called, so the completeness of
+ * the iteration is observable without needing a case that trips a check nothing outside
+ * this module can trip.
+ */
+export function checkInvariants(
+  inputs: ModelInputs,
+  results: ModelResults,
+  register: readonly Invariant[] = INVARIANTS,
+): Violation[] {
+  const ctx = contextFor(inputs, results);
+  return register.flatMap((check) => check.run(ctx));
+}
+
+

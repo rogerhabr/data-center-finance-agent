@@ -16,12 +16,16 @@ const WIDTHS = [1500, 1280, 1024, 820, 600, 390];
 const AUDIT = `(() => {
   const out = [];
   const seen = new Set();
-  const push = (kind, el, detail) => {
+  const push = (kind, el, detail, extra) => {
     const cls = String(el.className || '').split(' ').slice(0, 2).join('.');
     const key = kind + '|' + el.tagName + '.' + cls + '|' + detail;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ kind, tag: el.tagName, cls, detail, text: (el.textContent || '').trim().slice(0, 48) });
+    // The extra field carries the colour pair for a contrast finding. Without it the
+    // report names the element but not what is wrong with it, leaving the reader to
+    // reproduce the measurement in devtools before changing a single declaration.
+    // No backticks in here: this function is inside a template literal.
+    out.push({ kind, tag: el.tagName, cls, detail, text: (el.textContent || '').trim().slice(0, 48), ...(extra || {}) });
   };
 
   const inWorkspace = (el) => el.closest('.workspace, .appHeader');
@@ -135,6 +139,21 @@ const AUDIT = `(() => {
     if (isField && !el.value && !el.getAttribute('placeholder')) continue;
 
     /*
+     * Disabled controls are exempt, and this is not a loophole.
+     *
+     * WCAG 1.4.3 excludes inactive user interface components from the contrast minimum,
+     * because a disabled control is meant to read as unavailable and the greying is how it
+     * says so. This audit reported the disabled Populate button at 2.68:1, and it was
+     * listed as a defect to fix until the rule was read: raising it to 4.5:1 would make a
+     * button that does nothing look like one that works.
+     *
+     * Checked on an ancestor too, since disabling a fieldset greys its contents without
+     * setting the attribute on each one.
+     */
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    if (el.closest('fieldset[disabled], [aria-disabled=true]')) continue;
+
+    /*
      * Only where the background behind the text is not in doubt.
      *
      * getComputedStyle gives the styles, not the pixel actually painted, and walking up
@@ -161,15 +180,33 @@ const AUDIT = `(() => {
     const large = size >= 18.66 || (bold && size >= 14);
     const floor = large ? 3 : 4.5;
     const bg = painted(el);
-    const ratio = contrast(channels(cs.color), bg);
-    if (ratio < 1.5) push('invisible-text', el, ratio.toFixed(2) + ':1');
-    else if (ratio < floor) push('low-contrast', el, ratio.toFixed(2) + ':1 needs ' + floor + ':1');
+    /*
+     * Composite the text colour over what is behind it, because a translucent foreground is
+     * not the colour it names.
+     *
+     * The background was already composited through its layers; the foreground was not.
+     * channels() keeps the first three numbers and drops alpha, so a text colour of
+     * rgba(16, 16, 16, 0.3) was measured as opaque near-black and reported far darker than
+     * anything actually painted. The same asymmetry, in the opposite direction, as the bug
+     * that made a 6% cyan wash read as opaque cyan.
+     */
+    const over = (value, behind) => {
+      const { c, a } = rgba(value);
+      return [0, 1, 2].map((k) => c[k] * a + behind[k] * (1 - a));
+    };
+    const ratio = contrast(over(cs.color, bg), bg);
+    const asRgb = (ch) => 'rgb(' + ch.map((v) => Math.round(v)).join(',') + ')';
+    const pair = { fg: cs.color, bg: asRgb(bg) };
+    if (ratio < 1.5) push('invisible-text', el, ratio.toFixed(2) + ':1', pair);
+    else if (ratio < floor) push('low-contrast', el, ratio.toFixed(2) + ':1 needs ' + floor + ':1', pair);
 
     if (isField && el.getAttribute('placeholder')) {
       const ph = getComputedStyle(el, '::placeholder');
       if (ph && ph.color) {
-        const phRatio = contrast(channels(ph.color), bg);
-        if (phRatio < 4.5) push('low-contrast-placeholder', el, phRatio.toFixed(2) + ':1 needs 4.5:1');
+        const phRatio = contrast(over(ph.color, bg), bg);
+        if (phRatio < 4.5) {
+          push('low-contrast-placeholder', el, phRatio.toFixed(2) + ':1 needs 4.5:1', { fg: ph.color, bg: asRgb(bg) });
+        }
       }
     }
   }
@@ -379,12 +416,43 @@ for (const f of scrollFindings) console.log('   ', f);
 
 console.log(`\ntotal layout findings: ${findings.length}`);
 {
-  const worst = [...backlog].sort((a, b) => parseFloat(a.detail) - parseFloat(b.detail)).slice(0, 5);
   console.log(
-    `\nbelow WCAG AA contrast, not gating: ${backlog.length}` +
-      (backlog.length ? ' — legible but under 4.5:1, the number to drive down' : ''),
+    `\nbelow WCAG AA contrast: ${backlog.length}` +
+      (backlog.length ? ' — legible but under 4.5:1, and this now fails the audit' : ' — clear, and gated so it stays that way'),
   );
-  for (const f of worst) console.log(`   ${f.detail.padEnd(26)} ${f.stage} ${f.tag}.${f.cls}  "${f.text.slice(0, 40)}"`);
+  /**
+   * Grouped by the element and the colours, because 376 instances are not 376 defects.
+   *
+   * This printed the five worst instances, which is the least actionable slice of it: the
+   * same button on the same stage appeared five times because the sweep visits five widths,
+   * so the whole report was one element repeated. These findings come from a handful of CSS
+   * rules applied many times over, and the count that matters is how many rules there are —
+   * that is the number a design pass actually works through. `--contrast-all` prints every
+   * group rather than the worst ten.
+   */
+  const groups = new Map();
+  for (const f of backlog) {
+    const key = `${f.tag}.${f.cls}|${f.fg ?? '?'}|${f.bg ?? '?'}`;
+    if (!groups.has(key)) groups.set(key, { ...f, count: 0, stages: new Set() });
+    const g = groups.get(key);
+    g.count += 1;
+    g.stages.add(f.stage);
+  }
+  const ordered = [...groups.values()].sort(
+    (a, b) => parseFloat(a.detail) - parseFloat(b.detail),
+  );
+  console.log(
+    `  ${groups.size} distinct element-and-colour combinations behind those ${backlog.length} instances\n`,
+  );
+  for (const g of process.argv.includes('--contrast-all') ? ordered : ordered.slice(0, 10)) {
+    console.log(
+      `   ${g.detail.padEnd(22)} x${String(g.count).padStart(3)}  ${`${g.tag}.${g.cls}`.padEnd(30)} ` +
+        `${String(g.fg ?? '?').padEnd(22)} on ${String(g.bg ?? '?').padEnd(22)} "${(g.text ?? '').slice(0, 28)}"`,
+    );
+  }
+  if (!process.argv.includes('--contrast-all') && ordered.length > 10) {
+    console.log(`   ... ${ordered.length - 10} more groups; --contrast-all lists them`);
+  }
 }
 for (const [kind, list] of byKind) {
   console.log(`\n=== ${kind}: ${list.length}`);
@@ -401,3 +469,37 @@ for (const [kind, list] of byKind) {
 console.log('\napp errors:', appErrors.length);
 for (const e of appErrors.slice(0, 5)) console.log('  !', e.slice(0, 140));
 await browser.close();
+
+/**
+ * The contrast backlog is now a ratchet, not a counter.
+ *
+ * It was 376 instances and was reported rather than gated, on the reasoning that nobody
+ * could work through that in one sitting and a permanently red check stops being read. That
+ * was right at 376. It is wrong at zero: a number that has reached zero and is not enforced
+ * goes back up silently, and the next person to pick a colour by eye would not hear about
+ * it until someone looked at the report on purpose.
+ *
+ * The floor only moves down. If a change legitimately introduces a shortfall — a new
+ * component mid-design — raise CONTRAST_CEILING deliberately and say why, the way
+ * COVERAGE_FLOOR is raised in audit-resolutions.mjs. Do not raise it to make a build pass.
+ *
+ * Basis: `derived` — it is what the audit measures today, not a target anybody set.
+ */
+const CONTRAST_CEILING = 0;
+if (backlog.length > CONTRAST_CEILING) {
+  console.log(
+    `\nlayout audit failed — ${backlog.length} contrast shortfall(s) against a ceiling of ` +
+      `${CONTRAST_CEILING}.\nRun with --contrast-all to see every element-and-colour group. ` +
+      'Fix the colour, or raise the ceiling deliberately and record the reason.\n',
+  );
+  process.exit(1);
+}
+if (findings.length > 0) {
+  console.log(`\nlayout audit failed — ${findings.length} gating layout finding(s).\n`);
+  process.exit(1);
+}
+console.log(
+  `\nlayout audit passed — no gating layout finding, and no contrast shortfall among the ` +
+    'form controls and self-backgrounded elements this audit can measure. Prose on gradients ' +
+    'is still outside what it checks.\n',
+);

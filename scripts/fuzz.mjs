@@ -55,7 +55,8 @@ const TARGET_RATE = 1e-6;
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cpus } from 'node:os';
-import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -119,6 +120,53 @@ async function block(from, to, mutate, sizing) {
   })();
 
   /**
+   * What the measurement actually depends on, hashed — not the last commit that touched a
+   * directory.
+   *
+   * The checkpoint used to be keyed on `git log -1 -- src scripts`, which is wrong in both
+   * directions.
+   *
+   * It is too broad. A campaign takes days, and in that time there is other work to do on
+   * the application: a stylesheet, a component, a doc. None of it can change what a fuzz
+   * case yields — the worker imports `src/engine/**` and nothing else — but every one of
+   * them moved that commit and invalidated every chunk in flight. The choice it forced was
+   * between never touching the repository for days and throwing the campaign away, which
+   * is not a choice a guard should impose to do a job it can do precisely.
+   *
+   * And it is too narrow, which is the serious half. It reads the git history and never
+   * looks at the working tree, so an *uncommitted* edit to `src/engine/model.ts` was
+   * invisible: the engine could change under a running campaign and the resume would
+   * cheerfully aggregate cases from before and after it. The guard existed to make exactly
+   * that impossible and did not.
+   *
+   * A content hash of the files the worker loads fixes both. It ignores what cannot matter,
+   * it catches what can whether committed or not, and it is checkable — two runs of the
+   * same code produce the same fingerprint. Tests are excluded because they are not loaded
+   * by the worker and adding one must not invalidate a campaign. The git commit is still
+   * recorded, for a reviewer who wants to find the code, but it is not what is gated on.
+   */
+  const engineFingerprint = (() => {
+    const files = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) {
+          if (e.name !== '__tests__') walk(`${dir}/${e.name}`);
+        } else if (/\.(ts|mjs|js)$/.test(e.name) && !e.name.endsWith('.test.ts')) {
+          files.push(`${dir}/${e.name}`);
+        }
+      }
+    };
+    walk('src/engine');
+    files.push('scripts/fuzz-worker.ts');
+    const h = createHash('sha256');
+    for (const f of files.sort()) {
+      h.update(f);
+      h.update(readFileSync(f));
+    }
+    return h.digest('hex').slice(0, 16);
+  })();
+
+  /**
    * Small chunks with a checkpoint, so a killed run keeps what it measured.
    *
    * A run used to hand each worker a quarter of the range and print one line at the
@@ -178,7 +226,7 @@ async function block(from, to, mutate, sizing) {
         torn += 1;
         continue;
       }
-      if (rec.commit !== engineCommit) stale.push(`engine ${String(rec.commit).slice(0, 7)}`);
+      if (rec.engine !== engineFingerprint) stale.push(`engine ${String(rec.engine).slice(0, 12)}`);
       else done.set(key(rec.from, rec.to), rec);
     }
   }
@@ -187,7 +235,7 @@ async function block(from, to, mutate, sizing) {
     console.error(
       `\nrefusing to resume: ${checkpointPath} holds ${stale.length} chunk(s) measured against a ` +
         `different engine (${[...new Set(stale)].join(', ')}), and this run would measure ` +
-        `${String(engineCommit).slice(0, 7)}. Aggregating them would put two engines in one ` +
+        `${engineFingerprint}. Aggregating them would put two engines in one ` +
         `denominator.\n\nRe-run with --restart to discard the checkpoint and measure the range ` +
         `again, which is the honest option and costs only time.\n`,
     );
@@ -284,6 +332,10 @@ async function block(from, to, mutate, sizing) {
         skipped: r.skipped ?? 0,
         found: r.found,
         generator: r.generator,
+        // What is gated on: a hash of src/engine/** and the worker, so an irrelevant
+        // change does not invalidate the chunk and a relevant one cannot hide.
+        engine: engineFingerprint,
+        // Provenance only, so a reviewer can find the code. Not compared.
         commit: engineCommit,
         seconds: (Date.now() - at) / 1000,
       };
@@ -446,6 +498,8 @@ async function block(from, to, mutate, sizing) {
         generator: generators.length === 1 ? generators[0] : generators,
         bound95: Number.isFinite(bound95) ? bound95 : null,
         supports: Number.isFinite(bound95) && bound95 > 0 ? Math.floor(1 / bound95) : null,
+        // The fingerprint every chunk carried, which the campaign merge compares.
+        engine: engineFingerprint,
         commit,
         head: startedAt,
         at: new Date().toISOString(),

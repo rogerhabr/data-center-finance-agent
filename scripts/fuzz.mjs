@@ -256,7 +256,27 @@ async function block(from, to, mutate, sizing) {
       const [f, t] = todo[next];
       next += 1;
       const at = Date.now();
-      const r = await block(f, t, mutate, sizing);
+      /*
+       * One chunk's crash must not take the block down.
+       *
+       * A rejected `block()` used to propagate through `Promise.all` and kill the parent
+       * before the completeness check below, so a single worker dying — out of memory, a
+       * failure to spawn — discarded whatever the other three had in flight and the
+       * "chunks did not complete" path was unreachable. An exception *inside* a case is
+       * already a finding, reported as THROW by the worker; this is the worker process
+       * itself failing, which is not a measurement and must not be recorded as one. The
+       * chunk simply stays unrecorded, so it is missing at the end and a resume re-runs it.
+       */
+      let r;
+      try {
+        r = await block(f, t, mutate, sizing);
+      } catch (error) {
+        console.error(
+          `  chunk seeds ${f.toLocaleString()}..${(t - 1).toLocaleString()} FAILED TO RUN: ` +
+            `${String(error?.message ?? error).slice(0, 200)}`,
+        );
+        continue;
+      }
       const rec = {
         from: f,
         to: t,
@@ -282,8 +302,17 @@ async function block(from, to, mutate, sizing) {
 
   const missing = chunks.filter(([f, t]) => !done.has(key(f, t)));
   if (missing.length > 0) {
+    /*
+     * Exit 3 means "incomplete, resume me", and it is its own code deliberately.
+     *
+     * A block that finished and found a violating case also exits non-zero, so a
+     * supervisor looping on any failure would re-run a complete block for ever: every
+     * retry would find all chunks done, report the same finding, and fail again. The two
+     * outcomes need different codes because the correct response to them is opposite —
+     * one is run it again, the other is stop and read what it found.
+     */
     console.error(`\n${missing.length} chunk(s) did not complete — re-run the same command to finish them\n`);
-    process.exit(1);
+    process.exit(3);
   }
   const results = chunks.map(([f, t]) => done.get(key(f, t)));
 

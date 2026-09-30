@@ -28,3 +28,9 @@ dist-artifact/
 # the documents themselves stay on the machine that needs them.
 reference/nvidia-dsx/*
 !reference/nvidia-dsx/README.md
+
+# Fuzz run checkpoints. A long run records each finished chunk here so a container
+# restart costs the chunks in flight rather than the whole block. They are scratch for
+# one range against one engine — the committed record is docs/sdlc/fuzz-*-latest.json
+# and the campaign total — and they are refused on resume if the engine has moved.
+.fuzz-checkpoints/

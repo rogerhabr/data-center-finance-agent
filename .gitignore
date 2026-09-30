@@ -34,3 +34,7 @@ reference/nvidia-dsx/*
 # one range against one engine — the committed record is docs/sdlc/fuzz-*-latest.json
 # and the campaign total — and they are refused on resume if the engine has moved.
 .fuzz-checkpoints/
+
+# The campaign runner's lock. Held while a campaign is running; the kernel drops it
+# however the holder dies, so it never needs cleaning up by hand.
+.campaign.lock

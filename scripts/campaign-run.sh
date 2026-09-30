@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+#
+# Drive the whole sizing campaign, block after block, unattended.
+#
+# The campaign is about fifty-four hours of measurement and the container it runs in is
+# reclaimed every twenty to forty minutes. Nothing inside the container survives that, so
+# this is written to be started again from nothing, as often as necessary, and to pick up
+# exactly where the last attempt stopped. It is safe to run at any time: if a campaign is
+# already running it says so and exits.
+#
+#   nohup ./scripts/campaign-run.sh >> <log> 2>&1 &
+#
+# Durability has three layers, because each one alone has a hole:
+#
+#   - chunks, every few minutes, into the checkpoint file. Survives a killed run.
+#   - the checkpoint and the campaign record are committed and pushed as each block
+#     merges. Survives the container, and the session: a fresh clone can resume.
+#   - the recurring Routine that starts this script again. Survives the process.
+#
+# It stops rather than continuing on anything that is not an interruption. A block that
+# ends with a violated invariant, a refused checkpoint, or a chunk that fails every
+# attempt is a finding, and the right response to a finding is to read it.
+set -u
+
+cd "$(dirname "$0")/.." || exit 1
+
+# Seeds per block, and the chunk within it. The block is the merge unit; the chunk is what
+# an interruption costs. Both are overridable for a shorter run.
+BLOCK=${BLOCK:-200000}
+CHUNK=${CHUNK:-2000}
+# 3.2M scored is what bounds the rate near one in a million; the record states the bound
+# it actually supports, so stopping early understates rather than overclaims.
+TARGET_SCORED=${TARGET_SCORED:-3200000}
+
+CAMPAIGN=docs/sdlc/fuzz-sizing-campaign.json
+LATEST=docs/sdlc/fuzz-sizing-latest.json
+# Committed, not scratch. A checkpoint under .fuzz-checkpoints/ is gitignored and dies
+# with the container; the campaign needs its progress to outlive both the container and
+# the session, so it lives in the repository and is pushed as each block merges.
+CKDIR=docs/sdlc/fuzz-checkpoints
+BRANCH=claude/project-data-center-finance-hav8la
+
+# One campaign at a time. Two would race on the record and on git.
+#
+# A lock rather than a process search. `pgrep -f campaign-run.sh` matches any shell whose
+# command line merely mentions the script — including the one starting it — so the guard
+# refused to run the campaign at all on the first attempt. A flock is exact, and the
+# kernel drops it however the holder dies, which matters here: the holder is usually
+# killed outright with its container, and a lock needing cleanup would wedge the campaign
+# until somebody noticed.
+LOCK=${LOCK:-.campaign.lock}
+exec 9>"${LOCK}" || exit 1
+if ! flock -n 9; then
+  echo "campaign already running (lock ${LOCK} held)"
+  exit 0
+fi
+
+mkdir -p "${CKDIR}"
+
+scored_so_far() {
+  python3 - "$CAMPAIGN" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+print(json.load(open(p))['scored'] if os.path.exists(p) else 0)
+PY
+}
+
+# One past the highest seed the campaign has already merged, so blocks are contiguous and
+# the merge's own overlap check never has to fire.
+next_offset() {
+  python3 - "$CAMPAIGN" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+if not os.path.exists(p):
+    print(1)
+else:
+    c = json.load(open(p))
+    print(max((b['to'] for b in c.get('blocks', [])), default=0) + 1)
+PY
+}
+
+while true; do
+  scored=$(scored_so_far)
+  if [ "${scored}" -ge "${TARGET_SCORED}" ]; then
+    echo "=== campaign complete: ${scored} scored, target ${TARGET_SCORED} ==="
+    exit 0
+  fi
+
+  offset=$(next_offset)
+  ck="${CKDIR}/sizing-${offset}-${BLOCK}.jsonl"
+  echo "=== block at offset ${offset} (campaign has ${scored} scored) at $(date -u +%H:%M:%S) ==="
+
+  ./scripts/fuzz-until-done.sh --sizing --n "${BLOCK}" --offset "${offset}" \
+    --chunk "${CHUNK}" --checkpoint "${ck}"
+  code=$?
+  if [ "${code}" -ne 0 ]; then
+    echo "=== block at ${offset} ended with exit ${code} — stopping ==="
+    echo "=== this is a finding or a refusal, not an interruption: read the log ==="
+    exit "${code}"
+  fi
+
+  # Merge is the only place the campaign's arithmetic happens, and it refuses a block from
+  # a different generator or engine, a duplicate, an overlap, or a mutation run.
+  if ! node scripts/fuzz-campaign.mjs "${CAMPAIGN}" "${LATEST}"; then
+    echo "=== merge refused the block at ${offset} — stopping ==="
+    exit 1
+  fi
+
+  total=$(scored_so_far)
+  git add "${CAMPAIGN}" "${LATEST}" "${ck}"
+  git commit -q -F - <<EOF
+Record sizing block at offset ${offset}: ${total} scored in the campaign
+
+Merged by scripts/campaign-run.sh, which drives the campaign block by block and commits
+each one as it lands, so progress outlives the container it was measured in.
+
+The block's checkpoint is committed with it. It is what lets a fresh clone resume a
+part-finished block rather than re-measuring it, and it records which engine each chunk
+was taken against, which is what the merge checks before aggregating anything.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CVw6d7ZN1ZyHUdmzDc6DKH
+EOF
+
+  # A failed push is not a reason to stop measuring: the commit is local, the next block
+  # will push it, and the checkpoint on disk is still ahead of it either way.
+  for attempt in 1 2 3 4; do
+    if git push -u origin "${BRANCH}"; then break; fi
+    echo "push attempt ${attempt} failed, retrying"
+    sleep $((2 ** attempt))
+  done
+
+  echo "=== merged block at offset ${offset}; campaign now at ${total} scored ==="
+done

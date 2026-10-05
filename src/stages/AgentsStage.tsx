@@ -4,6 +4,7 @@ import type { AgentReport, Discipline } from '../agents/types';
 import { AgentGraph } from '../components/AgentGraph';
 import { ContestChart } from '../components/ContestChart';
 import { requestNarrative, narrativeAvailability } from '../agents/narrative';
+import { GuidedResolution } from '../components/GuidedResolution';
 import type { ModelInputs, ModelResults } from '../engine/types';
 
 interface Props {
@@ -108,7 +109,13 @@ export function AgentsStage({ inputs, results }: Props) {
 
       <div className="agentGrid">
         {report.agents.map((agent) => (
-          <AgentCard key={agent.discipline} agent={agent} narrative={narratives[agent.discipline]} />
+          <AgentCard
+            key={agent.discipline}
+            agent={agent}
+            narrative={narratives[agent.discipline]}
+            inputs={inputs}
+            results={results}
+          />
         ))}
       </div>
 
@@ -117,7 +124,19 @@ export function AgentsStage({ inputs, results }: Props) {
   );
 }
 
-function AgentCard({ agent, narrative }: { agent: AgentReport; narrative?: string }) {
+function AgentCard({
+  agent,
+  narrative,
+  inputs,
+  results,
+}: {
+  agent: AgentReport;
+  narrative?: string;
+  // Carried down so a failing finding can offer its own resolution. The card reads the
+  // case; it does not change it.
+  inputs: ModelInputs;
+  results: ModelResults;
+}) {
   const fails = agent.findings.filter((f) => f.status === 'fail').length;
   const warns = agent.findings.filter((f) => f.status === 'warn').length;
 
@@ -193,6 +212,18 @@ function AgentCard({ agent, narrative }: { agent: AgentReport; narrative?: strin
               <b>{f.label}</b>
               <em>{f.value}</em>
               <small>{f.detail}</small>
+              {/*
+                No apply handler here: the panel is a reading surface and the stages that
+                own these inputs are elsewhere. Every step names the stage it is on, so the
+                guidance still lands — it just does not change the case from under a reader
+                who came here to read.
+              */}
+              <GuidedResolution
+                issue={{ id: f.id, label: f.label, detail: f.detail }}
+                failed={f.status === 'fail'}
+                inputs={inputs}
+                results={results}
+              />
             </li>
           ))}
         </ul>

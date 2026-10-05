@@ -91,15 +91,24 @@ than pinning one.
 
 ## A campaign too long for one sitting runs as blocks
 
-The sizing sweep costs four bisections a case and each is sixteen runs of the model,
-so it measures about 33 cases a second: a 3.2M campaign is roughly twenty-seven
+The sizing sweep costs four bisections a case and each is about nineteen runs of the
+model, so it measures roughly 28 cases a second: a 3.2M campaign is about thirty-two
 hours. A single invocation that long is all-or-nothing — it reports nothing at all if
-it dies at hour twenty-six — so it runs as blocks of contiguous seeds:
+it dies at hour thirty-one — so it runs as blocks of contiguous seeds:
 
 ```
-npm run fuzz:sizing -- --n 400000 --offset 1        one block, about 3.3 hours
+npm run fuzz:sizing -- --n 200000 --offset 1        one block, about 2 hours
 npm run fuzz:campaign docs/sdlc/fuzz-sizing-campaign.json    merge it into the total
 ```
+
+**Size the block to the container, not to patience.** Blocks were 400,000 seeds, about
+3.3 hours at the old cost. The session's container was reclaimed twice inside four
+hours, and the second restart killed a 400k block that had printed nothing but its
+header — the run reports only at the end, so a block that dies is a total loss of
+however long it ran. The all-or-nothing argument that justifies blocks at all applies
+to the block itself once the restart interval is the same order as the block time.
+200,000 seeds is about two hours, which halves what a restart costs at the price of
+twice as many merges, and the merge is cheap and refuses the mistakes that matter.
 
 The merge is where the campaign's arithmetic lives, so the totals are code rather
 than something added up by hand. Bounds do not average: the rule of three is applied
@@ -112,3 +121,46 @@ touching `src` or `scripts`, not by HEAD, because the campaign record is committ
 between blocks and HEAD moves for reasons that change nothing being measured. A
 campaign with a hole in its seed range says so in `contiguous` and `gaps` rather than
 reporting a total that looks whole.
+
+### What the first sizing campaign found, and why it restarted
+
+It is worth recording, because the campaign paid for itself in block 3 and then had to
+be thrown away — and both halves of that are the point.
+
+Blocks 1 and 2 scored 759,584 cases with nothing failing. Block 3 found three cases
+violating `S1`, the invariant that a sized position clears the covenant it was sized
+to. All three were the same defect. The bisection converged correctly to a gearing it
+had *measured* to clear, and then `Math.floor(lo * 10) / 10` returned a lower gearing
+that had never been tested and did not clear. The rounding was justified by
+monotonicity: less debt is less debt service, so less debt must be more cover.
+
+That premise is false. `minDscrStabilised` is a `Math.min` over the stabilised years,
+and the years do not respond to gearing with the same sign — more debt means more
+interest, which shields more tax, which in some years lifts CFADS by more than it
+lifts that year's service. On generator v5 seed 1,089,098 year 9 sets the minimum
+below 2.667% gearing and *rises* with gearing, year 10 sets it above and falls, and the
+minimum of a rising and a falling branch peaks where they cross. Cover at the solved
+2.685% was 1.3070771 against a 1.3070741 covenant; at the floored 2.6% it was
+1.3070686, which breaches. Taking debt out made the cover ratio worse.
+
+`S1` existed for exactly this. Its doc comment said the search's answer clears by
+construction *if* cover is really monotone in gearing, that monotonicity is a property
+of the model rather than a guarantee about it, and that this was the check that would
+notice it failing. It did, at 1.1M cases.
+
+The fix walks down the tenths and returns the first one measured to clear, so the
+answer is a tested gearing rather than a tested gearing adjusted on an assumption. It
+changes the sized position on affected cases — seed 1,089,098 goes from 2.6% to 2.5% —
+which makes it a real behavioural change and not an equivalence. So 1,139,314 scored
+cases now describe code that does not exist, and the campaign restarts rather than
+merging across the change. The old record is kept at
+`fuzz-sizing-campaign-pre-rounding-fix.json` with its three failures and the reason it
+was superseded, because a campaign that gets deleted when it finds something teaches
+the wrong lesson about running one.
+
+Two claims elsewhere in the repository rested on the same false premise and have been
+corrected rather than removed: the note in `coverShortfall` saying its ceiling could
+not bind, and a test asserting monotonicity as a property of the model. The ceiling is
+load-bearing after all — without it the Financing section could answer too much debt
+by proposing more of it — and the mutation that raised it to 95 and changed no answer
+says only that no reference case sits on such an interval.

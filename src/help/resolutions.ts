@@ -1,0 +1,420 @@
+import { runFinancing } from '../engine/financing';
+import { resolveCriterion, type Resolution, type ResolutionStep } from './resolve';
+import type { ModelInputs, ModelResults } from '../engine/types';
+
+/**
+ * Guided resolution for the engineering checks and the panel's findings.
+ *
+ * The financing criteria had this and nothing else did, which meant the guidance was
+ * available exactly where the reader least needed it — a covenant row already states its
+ * value and its threshold, while "PUE achievable for cooling topology" fails with a
+ * sentence of explanation and no route out.
+ *
+ * One registry serves all three surfaces, because a criterion, a check and a finding are
+ * the same shape to a reader: an id, a label, a status and a detail. Where an id also
+ * names a covenant criterion — `dscr-covenant`, `gearing` — the entry is skipped and the
+ * criterion resolution used instead, so the solved figures reach the panel and the review
+ * page without being written twice. Two sets of steps for one id would diverge.
+ *
+ * What this cannot do is invent a remedy. An id with no entry reports that it has none,
+ * and `npm run audit:resolutions` counts them: coverage is a number to drive up, watched
+ * rather than assumed, the same way the provenance estimates and the unread NVIDIA
+ * requirements are counted.
+ */
+
+export interface Issue {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+interface Ctx {
+  inputs: ModelInputs;
+  results: ModelResults;
+  issue: Issue;
+}
+
+const ARCHITECTURE = '02 Architecture';
+const COST = '03 Cost basis';
+const ASSUMPTIONS = '04 Assumptions';
+const PROGRAMME = '05 Programme';
+const REVIEW = '09 Review';
+
+/** Advice with no figure to apply. Most engineering remedies are of this kind. */
+const step = (action: string, stage: string, why: string): ResolutionStep => ({
+  action,
+  stage,
+  why,
+  apply: null,
+});
+
+/**
+ * The registry.
+ *
+ * Ordered roughly as a reader meets them: the architecture first, because a case whose
+ * thermal design is inconsistent produces cost and returns that are not worth reading.
+ */
+const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
+  // ------------------------------------------------------------------ thermal design
+  'density-vs-cooling': ({ inputs }) => [
+    step(
+      'Reduce DLC rack density',
+      ARCHITECTURE,
+      `The liquid racks are at ${inputs.technical.dlcRackKw} kW, above what this cooling topology captures. Density is the input, not a result — the same load in more racks is the same hall at a density the plant can actually cool.`,
+    ),
+    step(
+      'Or change the Cooling type to one rated for it',
+      ARCHITECTURE,
+      'Each topology carries its own density ceiling and its own capture share. Single-phase immersion takes densities direct-to-chip cannot, and it changes the whole mechanical scope with it.',
+    ),
+  ],
+  'liquid-fraction-vs-topology': () => [
+    step(
+      'Move load between the DLC and air-cooled entries',
+      ARCHITECTURE,
+      'The split you entered implies a liquid capture share the topology does not achieve. Direct-to-chip leaves a real air load behind — network, storage and management — and the residue has to be carried on the air side rather than assumed away.',
+    ),
+    step(
+      'Or select the platform and let it set the split',
+      ARCHITECTURE,
+      'A published rack specification carries its own liquid share, so the split stops being a judgement. It is the one place in the architecture where a vendor figure replaces an assumption outright.',
+    ),
+  ],
+  'pue-vs-topology': ({ inputs }) => [
+    step(
+      `Raise Design PUE above what the topology reaches`,
+      ARCHITECTURE,
+      `You have entered ${inputs.technical.pue.toFixed(3)}, which this cooling design cannot deliver. The mechanical agent computes what the loops and the climate actually give; entering a lower figure does not make the plant more efficient, it makes the energy line wrong in the optimistic direction.`,
+    ),
+    step(
+      'Or improve the loops until the design earns it',
+      ARCHITECTURE,
+      'Raising the facility water supply temperature buys free-cooling hours, and widening the CDU approach lowers the lift the chillers work against. Both move the achievable PUE, and both are real design changes with real consequences for the plant.',
+    ),
+  ],
+  'pue-vs-climate': () => [
+    step(
+      'Raise Design PUE, or the loop temperatures',
+      ARCHITECTURE,
+      'The site is hotter than the entered PUE allows for. A hot ambient costs compressor hours, and the only honest ways out are a higher PUE or a warmer water design that keeps the chillers off for more of the year.',
+    ),
+  ],
+  'pue-vs-loops': () => [
+    step(
+      'Reconcile Design PUE with the loop temperatures',
+      ARCHITECTURE,
+      'The loops as entered imply a different PUE from the one typed in. One of the two is wrong, and the loops are the physical statement — the PUE is a consequence of them.',
+    ),
+  ],
+  'cdu-approach': ({ inputs }) => [
+    step(
+      'Lower FWS supply to the CDU, or raise TCS supply to the cold plates',
+      ARCHITECTURE,
+      `Facility water at ${inputs.technical.fwsLiquidSupplyTempC}°C cannot cool a technology loop supplied at ${inputs.technical.tcsSupplyTempC}°C: heat does not flow that way. The CDU needs a real approach across it, and the check states the minimum this model will accept.`,
+    ),
+  ],
+  'tcs-delta': () => [
+    step(
+      'Raise TCS return above TCS supply',
+      ARCHITECTURE,
+      'A return colder than its supply is a loop running backwards. The delta across the cold plates is what carries the heat away, and it sets the flow the whole secondary side is sized for.',
+    ),
+  ],
+  'fws-air-delta': () => [
+    step(
+      'Raise the FWS return above the FWS supply on the air side',
+      ARCHITECTURE,
+      'Same fault on the CRAH loop: the return has to be warmer than the supply. Until it is, the air-side duty is meaningless.',
+    ),
+  ],
+  'free-cooling': ({ inputs }) => [
+    step(
+      'Raise FWS supply to the CDU',
+      ARCHITECTURE,
+      `A warmer facility loop is free cooling for more of the year, because it needs the ambient to be lower for fewer hours. At ${inputs.technical.fwsLiquidSupplyTempC}°C on a ${inputs.technical.designDryBulbC}°C design day the chillers carry most of the load, and that is an energy cost for the life of the asset.`,
+    ),
+    step(
+      'Check the design ambient against the site',
+      ARCHITECTURE,
+      'Free-cooling hours are computed against the climate, so a design day that is too conservative buys hours the site will not deliver — and one that is too optimistic hides compressor energy you will pay for.',
+    ),
+  ],
+  'mech-design-day': () => [
+    step(
+      'Reseed the design ambient from the regional basis',
+      ARCHITECTURE,
+      'The entered design day does not match the station data for this region. The button on Architecture reseeds it; the figure behind it is an ASHRAE design condition rather than a judgement, so there is rarely a reason to keep a different one.',
+    ),
+  ],
+
+  // ------------------------------------------------------------------- electrical
+  'redundancy-vs-tier': ({ inputs }) => [
+    step(
+      'Raise the weaker of the two redundancies',
+      ARCHITECTURE,
+      `Electrical is ${inputs.technical.electricalRedundancy} and mechanical is ${inputs.technical.mechanicalRedundancy}. A tier is the weaker of the two, not the average, so the cheaper discipline is what caps the case — and raising the stronger one buys nothing at all.`,
+    ),
+    step(
+      'Or lower the Target Uptime tier to what the design supports',
+      ARCHITECTURE,
+      'Claiming a tier the topology does not deliver is the expensive mistake here, because it is discovered by somebody else. Lowering the target is honest and free; building to it is neither.',
+    ),
+  ],
+  'redundancy-balance': () => [
+    step(
+      'Bring the two redundancies within a step of each other',
+      ARCHITECTURE,
+      'Paying for 2N on one discipline while the other runs at N buys tier on neither. The spend on the stronger side is stranded until the weaker one catches up.',
+    ),
+  ],
+  'elec-single-fault': ({ inputs }) => [
+    step(
+      'Raise Electrical redundancy',
+      ARCHITECTURE,
+      `At ${inputs.technical.electricalRedundancy} the hall loses capacity on the design fault. What remains after one failure is the number a tier is actually awarded on, and no amount of installed plant compensates for a topology that cannot lose a module.`,
+    ),
+  ],
+  'air-handler-redundancy': () => [
+    step(
+      'Raise Mechanical redundancy',
+      ARCHITECTURE,
+      'The air side has no spare unit, so a CRAH failure is a hall at reduced capacity. On a liquid-cooled design the residual air load is small but it is not optional — it carries the network and storage that the compute needs.',
+    ),
+  ],
+
+  // ------------------------------------------------------------------------ cost
+  'indirects-plausible': ({ inputs }) => [
+    step(
+      'Check that soft cost and contingency are percentages',
+      COST,
+      `Soft cost reads ${inputs.cost.softCostPct}% and contingency ${inputs.cost.contingencyPct}%. Both are percentages of cost, not amounts — a figure typed as dollars here becomes millions of per cent and the total stops meaning anything.`,
+    ),
+  ],
+  'capex-benchmark': () => [
+    step(
+      'Check the four direct rates per MW',
+      COST,
+      'Funded cost per MW is outside the band this model checks against. The build-up names the multiplier it used, so a total ten times the rate is an IT load in the wrong unit rather than a costing error.',
+    ),
+    step(
+      'Then check the load on Architecture',
+      ARCHITECTURE,
+      'Loads are in kW here. A 10 MW hall entered as 8 + 2 rather than 8000 + 2000 produces a capex per MW three orders out, and every rate below it looks wrong instead.',
+    ),
+  ],
+  'capex-financing-closes': ({ inputs }) => [
+    step(
+      'Reduce Debt / equity, the interest rate, or the fees',
+      ASSUMPTIONS,
+      `Funded cost is solved as a fixed point: the debt funds the cost and the cost includes the interest on the debt. At ${inputs.finance.gearingPct}% gearing, ${inputs.finance.interestRatePct}% interest and ${inputs.finance.arrangementFeePct}% arrangement fee the loop gain approaches one and the series stops converging — the case is not expensive, it is unfundable on these terms.`,
+    ),
+    step(
+      'Or capitalise the financing costs outside the loop',
+      COST,
+      'The cost stage carries a switch for whether financing costs sit inside funded cost. Outside it the fixed point disappears, which is a different commercial statement rather than a workaround — somebody else is paying the interest during construction.',
+    ),
+  ],
+
+  // ------------------------------------------------------------- commercial and returns
+  'price-vs-levelised-cost': () => [
+    step(
+      'Raise the Contract price, or cut the operating cost',
+      ASSUMPTIONS,
+      'Levelised revenue is below levelised cost, so the asset loses money on every megawatt it sells for the whole of the hold. No financing structure and no exit fixes that — it is the deal rather than the structure.',
+    ),
+    step(
+      'Compare the two levelised figures, not the headline price',
+      REVIEW,
+      'Both are struck on the same NPV basis; the year-one contract price is not. A case that looks profitable against the headline and fails here is a case whose escalation does not keep up with its cost.',
+    ),
+  ],
+  'ebitda-margin': () => [
+    step(
+      'Cut the operating cost build-up',
+      ASSUMPTIONS,
+      'Fixed opex per MW and the management fee are the two largest lines on most cases, and the margin is thin enough that the check is flagging it. A margin this low leaves nothing for the cover ratios to work with.',
+    ),
+  ],
+  'irr-vs-hurdle': () => [
+    step(
+      'Test the exit before anything else',
+      ASSUMPTIONS,
+      'Exit year and multiple usually carry more of the return than operations do. The review page quotes the return with and without terminal value for exactly this reason — the gap between them is how much of the case depends on selling well.',
+    ),
+    step(
+      'Then the price and the cost basis',
+      `${ASSUMPTIONS} / ${COST}`,
+      'Development yield carries no financing or exit assumption at all. If the yield is thin the return cannot be rescued by structuring, and one of the two sides of it has to move.',
+    ),
+  ],
+  'discount-vs-wacc': () => [
+    step(
+      'Set the discount rate basis to WACC, or reconcile the two',
+      ASSUMPTIONS,
+      'The discount rate you entered and the WACC the structure implies disagree. Discounting at less than your own cost of capital makes every NPV in the model flattering, which is the least useful direction for it to be wrong in.',
+    ),
+  ],
+  'return-without-terminal-value': () => [
+    step(
+      'Read the return without terminal value as the real one',
+      REVIEW,
+      'The case clears its hurdle only once the sale is counted. That is not a defect, but it is a different risk: operations alone do not earn the hurdle, so the whole return rests on a buyer paying the multiple you assumed.',
+    ),
+    step(
+      'Then lengthen the hold or raise the price',
+      ASSUMPTIONS,
+      'More operating years, or more revenue in each, is what moves a return that currently depends on the exit. The alternative is to accept that this is a trading case rather than a holding one.',
+    ),
+  ],
+
+  // --------------------------------------------------------------- timing and structure
+  'build-inside-horizon': ({ inputs }) => [
+    step(
+      'Extend the Model horizon, or compress the phasing',
+      ARCHITECTURE,
+      `The last phase opens after the model stops. With ${Math.round(inputs.technical.phases)} phases ${Math.round(inputs.technical.phaseSpacingMonths)} months apart and ${Math.round(inputs.technical.constructionMonths)} months of construction, capacity is still coming on stream when the cash flows end — so the model is valuing a building it never finishes.`,
+    ),
+  ],
+  'reaches-stabilised': () => [
+    step(
+      'Shorten the lease-up, or lengthen the lease term',
+      ASSUMPTIONS,
+      'The case never reaches stabilised occupancy before the leases expire, so it is valued on a ramp that never completes. Either it fills faster than entered or the contracts run longer than the fill.',
+    ),
+  ],
+  'tenor-vs-horizon': () => [
+    step(
+      'Shorten the Tenor, or extend the Model horizon',
+      ASSUMPTIONS,
+      'The facility outlives the model, so the cash flows stop before the debt is repaid and every cover ratio is struck on a partial picture. A lender reads the tail as well as the term.',
+    ),
+  ],
+  'debt-repaid-in-horizon': () => [
+    step(
+      'Shorten the Tenor to fit inside the horizon',
+      ASSUMPTIONS,
+      'Debt outstanding at the end of the model is debt the model never shows being repaid. The reserve tail a lender asks for is measured from that repayment, so without it there is nothing to measure.',
+    ),
+  ],
+  'debt-tenor-vs-lease-term': () => [
+    step(
+      'Bring the Tenor inside the lease term',
+      ASSUMPTIONS,
+      'Debt that outlives the contracted income is refinancing risk dressed as amortisation. A lender sizes to the contracted term, not to the asset’s useful life.',
+    ),
+  ],
+  'lease-term-vs-exit': () => [
+    step(
+      'Move the exit inside the lease term',
+      ASSUMPTIONS,
+      'Selling after the leases expire is selling a vacant building at a multiple of income it no longer earns. The panel reports the unexpired term at the exit for this reason — check it before trusting the multiple.',
+    ),
+  ],
+  'dsra-funded': ({ inputs }) => [
+    step(
+      'Reduce the reserve requirement, or find the cash for it',
+      ASSUMPTIONS,
+      `The debt service reserve is sized at ${inputs.finance.dsraMonthsOfDebtService} months of service and the case cannot fund it. The reserve is the first thing a lender funds and the last thing they release, so an unfunded one is not a rounding issue — it is a condition precedent the structure fails.`,
+    ),
+    step(
+      'Then look at cover, which is the same problem',
+      ASSUMPTIONS,
+      'A case that cannot fill its reserve usually cannot service its debt either. Resizing the debt fixes both, and the covenant rows on Financing carry the figure it would take.',
+    ),
+  ],
+  'pmo-baseline-float': () => [
+    step(
+      'Compress the programme, or move the committed date',
+      PROGRAMME,
+      'The baseline finishes after the date the cash flow commits to, so the programme and the model disagree about when revenue starts. The driving path is listed in order — the first activity on it is where the time has to come from.',
+    ),
+    step(
+      'Or import the contractor’s programme',
+      PROGRAMME,
+      'The baseline here is a starting point built to international practice, not a contractor’s plan. Once a real programme exists the model reads that instead, and this check measures against the real dates.',
+    ),
+  ],
+
+  // ------------------------------------------------------------------ private equity
+  'pe-net-of-promote': () => [
+    step(
+      'Reduce the carried interest, or raise the return before it',
+      ASSUMPTIONS,
+      'The promote takes more than the return can carry, so what reaches the limited partner does not clear the hurdle even though the gross return does. Either the split is wrong for this deal or the deal is too thin to split.',
+    ),
+  ],
+  'pe-downside': () => [
+    step(
+      'Resize the debt, which is what buys downside room',
+      ASSUMPTIONS,
+      'The rate can fall very little before a covenant binds, which means the case has no room for the market to move against it. Less debt is the only lever that widens that gap without assuming better revenue.',
+    ),
+  ],
+  'pe-covenant-cushion': () => [
+    step(
+      'Gear below what the cover test supports',
+      ASSUMPTIONS,
+      'On a case sized to its covenant the cushion is nil by construction — that is what sizing to a covenant means. Headroom is bought by taking less debt than the test allows, and it costs return to buy, which is the trade this finding exists to put in front of you.',
+    ),
+  ],
+};
+
+/**
+ * Two disciplines computing the same quantity differently.
+ *
+ * Matched on the prefix because the ids are generated per contested quantity and per
+ * discipline — `contest-pue-mechanical` and the rest — so enumerating them would mean
+ * keeping a list in step with a computation that already knows the answer.
+ */
+function contestSteps(ctx: Ctx): ResolutionStep[] {
+  return [
+    step(
+      'Read both figures before changing either',
+      '10 Expert panel',
+      `${ctx.issue.label} is computed differently by two disciplines from the same case, and the panel states what the gap costs. The disagreement is the finding: resolving it by overwriting one side loses the information that they differ.`,
+    ),
+    step(
+      'Then change the input the weaker figure rests on',
+      ARCHITECTURE,
+      'A contested PUE is usually an entered PUE against a computed one, and the computed side is the physical statement. Changing the entry to match does not improve the design; changing the loops does.',
+    ),
+  ];
+}
+
+/** Every id the registry can advise on, for the coverage audit. */
+export const RESOLVED_IDS: readonly string[] = Object.keys(ENTRIES);
+
+/** Ids handled by prefix rather than exactly. */
+export const RESOLVED_PREFIXES: readonly string[] = ['contest-'];
+
+/**
+ * Guided resolution for a check or a panel finding.
+ *
+ * Delegates to the covenant resolution where the id also names a criterion, so the solved
+ * figures — the price that clears the covenant, the gearing the cover test supports —
+ * appear on the panel and the review page too rather than only on Financing.
+ */
+export function resolveIssue(issue: Issue, inputs: ModelInputs, results: ModelResults): Resolution {
+  const criterion = runFinancing(inputs, results).criteria.find((c) => c.id === issue.id);
+  if (criterion) return resolveCriterion(criterion, inputs, results);
+
+  const ctx: Ctx = { inputs, results, issue };
+  const exact = ENTRIES[issue.id];
+  const steps = exact
+    ? exact(ctx)
+    : RESOLVED_PREFIXES.some((p) => issue.id.startsWith(p))
+      ? contestSteps(ctx)
+      : [];
+
+  return {
+    id: issue.id,
+    gap: issue.detail ?? issue.label,
+    steps,
+    blocked:
+      steps.length > 0
+        ? null
+        : `No guided resolution for ${issue.label} yet. The detail above states what failed and against what; ` +
+          'the inputs behind it are on the stage the value is entered on. This gap is counted by the resolution ' +
+          'audit rather than left to be discovered.',
+  };
+}

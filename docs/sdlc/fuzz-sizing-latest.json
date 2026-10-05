@@ -1,17 +1,26 @@
 {
-  "ran": 30000,
-  "skipped": 1535,
-  "scored": 28465,
-  "failing": 0,
-  "rate": 0,
-  "seconds": 901.581,
-  "offset": 1,
-  "mutate": false,
+  "ran": 6000,
+  "skipped": 292,
+  "scored": 5708,
+  "failing": 4,
+  "rate": 0.000700770847932726,
+  "seconds": 215.478,
+  "offset": 1200001,
+  "mutate": true,
   "mode": "sizing",
   "generator": 5,
-  "bound95": 0.00010539258738802038,
-  "supports": 9488,
-  "commit": "c36bf7f65dd424714e5038264cb985626c0325df",
-  "at": "2026-09-29T07:21:42.593Z",
-  "byInvariant": {}
+  "bound95": 0.0012769528784036086,
+  "supports": 783,
+  "commit": "44aeb77a810b98ccdeae8b636aa1c7a32f62dd35",
+  "at": "2026-09-29T22:58:32.765Z",
+  "byInvariant": {
+    "S1": {
+      "cases": 4,
+      "example": {
+        "seed": "1201000",
+        "id": "S1",
+        "detail": "sized to 37.2% gearing and still breaches: cover 0.7370544768096975 against covenant 1.4442514345945212"
+      }
+    }
+  }
 }

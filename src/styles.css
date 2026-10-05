@@ -16,7 +16,50 @@
   --coral: #ef6a68;
   --text: #eef5f8;
   --muted: #879aab;
-  --muted-2: #6f8497;
+  /*
+   * The dimmer body text, raised from #6f8497 and now the only one of its kind.
+   *
+   * There were two greys a shade apart doing this job: this token, and a literal var(--muted-2)
+   * repeated at fourteen call sites. Both fell short of WCAG AA on the darker panels —
+   * 3.80:1 and 3.35:1 at worst — and when each was solved for the minimum that clears
+   * 4.5:1 they landed on the same colour, #7e91a2 against #7e91a1. Two names for one
+   * quantity, proven by arriving at one answer. The literal is gone and its call sites
+   * point here.
+   *
+   * Basis: `derived`. It is the least lightening of #6f8497, toward white and along its own
+   * hue, that reaches 4.5:1 on the darkest background it is painted on (#24292b, where it
+   * makes 4.53:1). Verified on all eight backgrounds it appears over: 4.53 to 5.83.
+   */
+  --muted-2: #7e91a2;
+  /*
+   * The stage rail's inactive text, one token for what was two literals.
+   *
+   * The phase label was #445d73 at 2.76:1 and the stage number #43607a at 2.80:1 — 171 of
+   * the audit's contrast findings between them, the largest single cause. Both are dim text
+   * on the two darkest surfaces in the app, so they are one quantity and now have one name.
+   *
+   * Basis: `derived`. The least lightening of the darker of the two that clears 4.5:1 on
+   * *both* surfaces it is used over. #6a7e90 cleared #07111d at 4.52:1 and missed #091522
+   * at 4.38:1, which is why this is measured against both rather than the obvious one.
+   * Here it makes 4.66:1 and 4.51:1.
+   */
+  --rail-dim: #6d8092;
+  /*
+   * Failure red, split in two, because one name was doing two incompatible jobs.
+   *
+   * `var(--fail, #b42318)` was written at three call sites and `--fail` was never defined,
+   * so the fallback was what shipped. Two of those sites paint it as text on a dark panel,
+   * where #b42318 is 2.51:1; the third paints it as a background with white text on top,
+   * where it is a perfectly good 6.57:1. No single value serves both — lightening it to
+   * clear 4.5:1 as text drops white-on-it to 3.65:1, and --coral would drop it to 3.03:1.
+   * Measured, not argued, which is what settled it.
+   *
+   * Basis: `derived`. --fail-text is the least lightening of #b42318 that reaches 4.5:1 on
+   * the lighter of the two panels it sits on (#0f2031, 4.53:1; #0c1927, 4.87:1).
+   * --fail-fill keeps the original, which already clears AA for the white text on it.
+   */
+  --fail-text: #cc6961;
+  --fail-fill: #b42318;
   --field: #091522;
   --field-line: #29445c;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -450,7 +493,7 @@ i {
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: #445d73;
+  color: var(--rail-dim);
   cursor: help;
   transition: color 0.18s;
 }
@@ -487,7 +530,7 @@ i {
 
 .railStage b {
   font-size: 11px;
-  color: #43607a;
+  color: var(--rail-dim);
   font-variant-numeric: tabular-nums;
   transition: color 0.15s;
 }
@@ -836,7 +879,7 @@ i {
   display: block;
   margin-top: 3px;
   font-size: 9px;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 
 .assumptionRow input {
@@ -1250,7 +1293,7 @@ i {
 }
 
 .actionPrimary:disabled {
-  color: #9bb0b8;
+  color: #c1ced3;
   background: #405b62;
   cursor: not-allowed;
 }
@@ -2613,7 +2656,7 @@ i {
   display: block;
   margin-top: 3px;
   font-size: 9px;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 
 .hydRow select,
@@ -2913,7 +2956,7 @@ i {
   margin-top: 2px;
   font-size: 9px;
   font-style: normal;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 
 .agentSummary {
@@ -2988,7 +3031,7 @@ i {
 .agentFindings li.is-note { border-left-color: #4a6478; }
 .agentFindings li > b { display: block; font-size: 10px; color: #c2d4e0; }
 .agentFindings li > em { font-size: 10px; font-style: normal; color: var(--cyan); }
-.agentFindings li > small { display: block; font-size: 9px; color: #657b8e; }
+.agentFindings li > small { display: block; font-size: 9px; color: var(--muted-2); }
 
 /* ------------------------------------------------- the working diagram popup */
 .agentModalScrim {
@@ -4936,7 +4979,7 @@ i {
   background: var(--panel-2, #0f1a22);
   border: 1px solid var(--line-soft);
   border-radius: 3px;
-  color: var(--ink, #e6f0f6);
+  color: var(--text);
   font: inherit;
   font-size: 12px;
 }
@@ -4944,7 +4987,7 @@ i {
   display: block;
   margin-top: 4px;
   font-size: 9px;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 .populateOptional {
   display: grid;
@@ -4992,7 +5035,7 @@ i {
 .populateFields td:last-child { text-align: right; }
 .populateFields td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .populateFields td > b { display: block; font-size: 11px; color: #e6f0f6; }
-.populateFields td > small { display: block; margin-top: 2px; font-size: 9px; color: #657b8e; }
+.populateFields td > small { display: block; margin-top: 2px; font-size: 9px; color: var(--muted-2); }
 /* What to do about it, which only estimates carry. */
 .populateFields td > em {
   display: block;
@@ -5013,7 +5056,7 @@ i {
   margin: 8px 0 0;
   font-size: 9px;
   line-height: 1.5;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 .programmeTotals article.is-late > b { color: #ef6a68; }
 .programmeTotals article.is-due > b { color: #e8a84c; }
@@ -5049,13 +5092,13 @@ i {
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   white-space: nowrap;
 }
-.baselineTable td.wbs { font-variant-numeric: tabular-nums; color: #657b8e; }
+.baselineTable td.wbs { font-variant-numeric: tabular-nums; color: var(--muted-2); }
 .baselineTable td > b { display: block; font-size: 11px; color: #e6f0f6; white-space: normal; }
 .baselineTable td > small {
   display: block;
   margin-top: 2px;
   font-size: 9px;
-  color: #657b8e;
+  color: var(--muted-2);
   white-space: normal;
   max-width: 46ch;
 }
@@ -5067,7 +5110,7 @@ i {
 .drivingPath li { margin-bottom: 8px; }
 .drivingPath li > b { display: block; font-size: 10px; color: #c2d4e0; }
 .drivingPath li > em { font-size: 10px; font-style: normal; color: var(--cyan); }
-.drivingPath li > small { display: block; font-size: 9px; color: #657b8e; }
+.drivingPath li > small { display: block; font-size: 9px; color: var(--muted-2); }
 
 /* ------------------------------------------------------- procurement tabs */
 .procurementTabs { padding-bottom: 0; }
@@ -5094,7 +5137,7 @@ i {
   display: block;
   margin-top: 2px;
   font-size: 9px;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 
 /* --------------------------------------------------------------- the TARPS */
@@ -5127,7 +5170,7 @@ i {
 }
 .tarpsTable td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tarpsTable td.sticky > b { display: block; font-size: 10px; color: #e6f0f6; }
-.tarpsTable td.sticky > small { display: block; font-size: 9px; color: #657b8e; }
+.tarpsTable td.sticky > small { display: block; font-size: 9px; color: var(--muted-2); }
 .tarpsRow.is-late td.sticky { border-left: 2px solid #ef6a68; }
 .tarpsRow.is-tight td.sticky { border-left: 2px solid #e8a84c; }
 .tarpsRow.is-onTrack td.sticky { border-left: 2px solid var(--mint); }
@@ -5138,7 +5181,7 @@ i {
 .tarpsCell.is-late { color: #ef6a68; font-weight: 600; }
 .tarpsTable td.is-late { color: #ef6a68; }
 .tarpsNote { text-align: left !important; color: #e8a84c; white-space: normal; }
-.deliveryEmpty { font-size: 11px; color: #657b8e; }
+.deliveryEmpty { font-size: 11px; color: var(--muted-2); }
 
 @media (max-width: 900px) {
   .populateGrid { grid-template-columns: 1fr; }
@@ -5243,7 +5286,7 @@ i {
   background: var(--panel-2, #0f1a22);
   border: 1px solid var(--line-soft);
   border-radius: 3px;
-  color: var(--ink, #e6f0f6);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
@@ -5253,7 +5296,7 @@ i {
   display: block;
   margin-top: 2px;
   font-size: 9px;
-  color: #657b8e;
+  color: var(--muted-2);
 }
 /* Dismissal is quieter than the two real remedies, but it is still a labelled
    choice rather than a cross in a corner. */
@@ -5278,7 +5321,7 @@ i {
   font: inherit;
   font-size: 0.72rem;
   letter-spacing: 0.02em;
-  color: var(--fail, #b42318);
+  color: var(--fail-text);
   background: transparent;
   border: 1px solid currentColor;
   border-radius: 999px;
@@ -5291,7 +5334,7 @@ i {
   margin: 4px 0 0;
   padding: 14px 16px 16px;
   border: 1px solid rgba(180, 35, 24, 0.35);
-  border-left: 3px solid var(--fail, #b42318);
+  border-left: 3px solid var(--fail-text);
   border-radius: 8px;
   background: var(--surfaceRaised, rgba(180, 35, 24, 0.04));
 }
@@ -5322,7 +5365,7 @@ i {
   display: grid; place-items: center;
   font-size: 0.7rem; font-variant-numeric: tabular-nums;
   border-radius: 999px;
-  background: var(--fail, #b42318); color: #fff;
+  background: var(--fail-fill); color: #fff;
 }
 .resolutionStepHead em { font-style: normal; font-size: 0.7rem; letter-spacing: 0.04em; opacity: 0.6; }
 .resolutionSteps small { display: block; margin-top: 6px; font-size: 0.78rem; line-height: 1.5; opacity: 0.8; }
@@ -5338,4 +5381,20 @@ i {
 @media (max-width: 640px) {
   .resolutionBalloon { padding: 12px; }
   .resolutionStepHead { gap: 6px; }
+}
+
+/* ------------------------------------------------------------------- placeholders
+   Unstyled until now, so the colour was whatever the browser derived from the text —
+   measured at 3.59:1 against the field background, below the 4.5:1 that body text
+   wants. A placeholder here is not decoration: on the New project stage it carries the
+   figure the agent will use if nothing is typed, so a reader who cannot read it cannot
+   see what they are about to accept.
+
+   Dimmer than an entered value on purpose, so a hint still reads as a hint — the
+   entered text runs near 15:1 and this sits well below it while staying legible.
+   `opacity: 1` because Firefox applies its own to placeholders and would undo this. */
+input::placeholder,
+textarea::placeholder {
+  color: #93a9ba;
+  opacity: 1;
 }

@@ -1,0 +1,67 @@
+{
+  "mode": "sizing",
+  "generator": 5,
+  "engineCommit": "31390fb6bdc6aa00f70cc1af4f695a6bc0092c3e",
+  "blocks": [
+    {
+      "from": 1,
+      "to": 400000,
+      "scored": 379931,
+      "failing": 0,
+      "seconds": 15476,
+      "commit": "3c4bbf4"
+    },
+    {
+      "from": 400001,
+      "to": 800000,
+      "scored": 379653,
+      "failing": 0,
+      "seconds": 13204.675,
+      "commit": "31390fb6bdc6aa00f70cc1af4f695a6bc0092c3e"
+    },
+    {
+      "from": 800001,
+      "to": 1200000,
+      "scored": 379730,
+      "failing": 3,
+      "seconds": 13159.071,
+      "commit": "44aeb77a810b98ccdeae8b636aa1c7a32f62dd35"
+    }
+  ],
+  "ran": 1200000,
+  "skipped": 60686,
+  "scored": 1139314,
+  "failing": 3,
+  "seconds": 41839.746,
+  "byInvariant": {
+    "S1": {
+      "cases": 3,
+      "example": {
+        "seed": "1089098",
+        "id": "S1",
+        "detail": "sized to 2.6% gearing and still breaches: cover 1.30706862922523 against covenant 1.3070741072063154"
+      }
+    }
+  },
+  "rate": 2.6331634650324667e-06,
+  "bound95": 5.1339839826532615e-06,
+  "supports": 194780,
+  "at": "2026-09-29T19:00:32.991Z",
+  "contiguous": true,
+  "gaps": [],
+  "notes": [
+    "Block 1 ran at 3c4bbf4. Four commits landed during its 4.3 hours, two touching src/engine (the NVIDIA requirement register, and provenance.ts gaining those entries), so the campaign is anchored at df1e1c8 while block 1 measured the earlier code. The workers load their modules at start, so the block genuinely measured 3c4bbf4 throughout.",
+    "The two were measured equivalent for this campaign rather than assumed: seeds 1..4000 run under both produced identical ran, skipped, scored and failing counts (4,000 / 202 / 3,798 / 0). That is aggregate agreement over 3,798 scored cases, not per-case identity \u2014 it would not catch a difference on one case in ten thousand, and a systematic change is what it rules out.",
+    "Block 1 record note: its JSON was overwritten by two short diagnostic runs before it was merged. The figures above were parsed from the run's own preserved stdout rather than retyped, and the fuzz writer now captures the commit at start rather than at write time, which is the defect that made the misattribution possible."
+  ],
+  "equivalences": [
+    {
+      "from": "df1e1c88f65b84d4dd5d053fce09558c925bc738",
+      "to": "31390fb6bdc6aa00f70cc1af4f695a6bc0092c3e",
+      "evidence": "src/engine and scripts/fuzz-worker.ts are byte-identical between df1e1c8 and 31390fb (git diff empty); the only change in the measured set is fuzz.mjs moving its git rev-parse before the workers start, which alters no generated or scored case"
+    }
+  ],
+  "closed": true,
+  "supersededBy": "docs/sdlc/fuzz-sizing-campaign.json",
+  "whySuperseded": "This campaign measured the sizing search before it verified its own rounding. Block 3 found 3 cases violating S1 \u2014 a sized position that still breaches its covenant \u2014 all of the same kind: the bisection converged to a gearing measured to clear, then Math.floor(lo * 10) / 10 returned a lower gearing that was never tested and did not clear. The justification was that cover falls as gearing rises, so less debt is always more cover. It does not: minDscrStabilised is a Math.min over the stabilised years, and the year setting the minimum can switch, because more interest shields more tax and lifts some years CFADS more than it lifts their service. On generator v5 seed 1,089,098 year 9 sets the minimum below 2.667% gearing and rises with it while year 10 sets it above and falls, so cover peaks at the crossing and taking debt out made cover worse. The fix walks down the tenths and returns the first one measured to clear, which changes the sized answer on affected cases (seed 1,089,098 goes 2.6% to 2.5%). That is a real behavioural change, not an equivalence, so these 1,139,314 scored cases describe code that no longer exists and the campaign restarts rather than continuing across it. Kept because it is the measurement that found the defect, and because a campaign that is discarded when it finds something teaches the wrong lesson about running one."
+}

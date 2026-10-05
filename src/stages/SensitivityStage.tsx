@@ -11,6 +11,7 @@ import {
 import { pairIsIncoherent } from '../engine/sensitivityPack';
 import type { ModelInputs } from '../engine/types';
 import { ratio } from '../format';
+import { stageRef, termAxisNote } from './sensitivityNotes';
 
 interface Props {
   inputs: ModelInputs;
@@ -106,19 +107,38 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
 
   const isRatio = state.metric === 'min-dscr';
 
-  // The exit cannot outlive the lease, so varying the lease term moves the exit
-  // with it — but only downwards. Past the exit year the extra lease years are
-  // never reached and every row returns the same number, which reads as a grid
-  // that has stopped responding rather than a case that has already been sold.
-  const cappedByExit = useMemo(() => {
-    const exitYear = inputs.finance.exitYear;
-    if (exitYear < 1) return null;
-    const onTerm =
-      (resolved.rowAxis === 'lease-term' && resolved.rows.some((v) => v > exitYear)) ||
-      (resolved.columnAxis === 'lease-term' && resolved.columns.some((v) => v > exitYear));
-    if (!onTerm) return null;
-    return `Exit year is ${exitYear}, so every lease term beyond ${exitYear} years returns the same number — the cash flows stop at the sale and the extra years are never reached. Raise Exit year on 03 Assumptions, or set it to 0 to hold to the horizon, if you want the longer terms to differ.`;
-  }, [inputs.finance.exitYear, resolved]);
+  /**
+   * Why a lease-term axis moves the chosen metric a little, or not at all.
+   *
+   * Three of the six metrics are structurally flat against lease term, and a flat
+   * column reads as a broken page rather than as a true answer. This says which it
+   * is, per metric, because the reason differs and a single note cannot be right
+   * for all three.
+   *
+   * The note this replaces asserted that *every* term beyond the exit returns the
+   * same number. That was true of the whole page when the exit capitalised earnings
+   * at a flat multiple, and it is now false for the three metrics that price the
+   * exit — so it contradicted the grid beside it, which is worse than silence. It
+   * was also the wrong explanation for development yield, which is flat on every
+   * row including those inside the exit year, for a reason that has nothing to do
+   * with the exit at all.
+   */
+  // Why a lease-term axis moves the chosen metric a little, or not at all. The
+  // reasoning lives in `sensitivityNotes` as a pure function so a test can hold each
+  // branch against what the engine actually does; the note it replaced was never
+  // tested and went stale the moment the exit learned to see the lease.
+  const termNote = useMemo(
+    () =>
+      termAxisNote(
+        inputs,
+        state.metric,
+        resolved.rowAxis,
+        resolved.rows,
+        resolved.columnAxis,
+        resolved.columns,
+      ),
+    [inputs, state.metric, resolved],
+  );
 
   // Every cell varies one input against another; if the unmodified case has no
   // answer, neither will any cell, and the axis values are not the reason. The
@@ -134,7 +154,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
     if (grid.base !== null) {
       const termOnAxis = grid.rowAxis === 'lease-term' || grid.columnAxis === 'lease-term';
       if (termOnAxis && inputs.finance.exitYear < 1) {
-        return `The base case returns ${grid.base.toFixed(1)}${isRatio ? '×' : '%'}, but every lease term on this grid is shorter than the ${inputs.technical.horizonYears}-year model horizon and there is no exit. The building sits empty from lease expiry to the end of the horizon, paying opex against no revenue, so no term here has a solvable return. Set an Exit year on 03 Assumptions, or shorten the horizon to the lease.`;
+        return `The base case returns ${grid.base.toFixed(1)}${isRatio ? '×' : '%'}, but every lease term on this grid is shorter than the ${inputs.technical.horizonYears}-year model horizon and there is no exit. The building sits empty from lease expiry to the end of the horizon, paying opex against no revenue, so no term here has a solvable return. Set an Exit year on ${stageRef('assumptions')}, or shorten the horizon to the lease.`;
       }
       return `The base case returns ${grid.base.toFixed(1)}${isRatio ? '×' : '%'}, but no combination on this grid does. The axis values, not the inputs, are what break it — widen or re-centre them.`;
     }
@@ -150,11 +170,11 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
     if (missing.length) {
       return `Every cell is n/a because the case earns nothing: ${missing.join(' and ')} ${
         missing.length > 1 ? 'are' : 'is'
-      } zero on 03 Assumptions. Varying ${grid.columnLabel.split(' (')[0].toLowerCase()} cannot produce a return on revenue that does not exist.`;
+      } zero on ${stageRef('assumptions')}. Varying ${grid.columnLabel.split(' (')[0].toLowerCase()} cannot produce a return on revenue that does not exist.`;
     }
     if (inputs.cost.shellUsdPerMw + inputs.cost.electricalUsdPerMw + inputs.cost.mechanicalUsdPerMw <= 0)
-      return 'Every cell is n/a because the case has no capex on 02 Cost basis, so there is no investment to earn a return on.';
-    return 'Every cell is n/a: the base case has no solvable return either. Check 03 Assumptions — a metric carrying terminal value also needs an exit year and an exit multiple.';
+      return `Every cell is n/a because the case has no capex on ${stageRef('cost')}, so there is no investment to earn a return on.`;
+    return `Every cell is n/a: the base case has no solvable return either. Check ${stageRef('assumptions')} — a metric carrying terminal value also needs an exit year and an exit multiple.`;
   }, [grid, inputs, isRatio]);
 
   const format = (value: number | null) =>
@@ -326,7 +346,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
             but on its own it reads as a broken page. Naming the input that has
             to change is the difference between the two. */}
         {emptyReason ? <p className="gridNote">{emptyReason}</p> : null}
-        {cappedByExit ? <p className="gridNote">{cappedByExit}</p> : null}
+        {termNote ? <p className="gridNote">{termNote}</p> : null}
         <div className="gridScroll">
           <table className="sensitivityGrid">
             <thead>

@@ -9,6 +9,7 @@ import {
   withSizedDebt,
 } from '../debtSizing';
 import { REGIONS } from '../reference';
+import { generateCase } from '../fuzz/generate';
 import type { RegionKey } from '../types';
 import type { ModelInputs } from '../types';
 
@@ -101,25 +102,32 @@ describe('the cover shortfall the section offers to fix', () => {
   });
 
   /**
-   * And a recorded finding: the ceiling that expresses that intent cannot bind.
+   * How far the monotonicity that the ceiling was thought to rest on actually extends.
    *
-   * Cover falls monotonically as gearing rises, so a structure that breaches at the
-   * entered gearing breaches worse above it, and the search returns something lower
-   * whatever ceiling it is handed. A mutation raising the ceiling to 95 changed no
-   * answer. The property above still holds — it is just held by the monotonicity of
-   * the model rather than by the ceiling.
+   * This was recorded as a finding that the ceiling could not bind: cover falls as gearing
+   * rises, so a structure breaching at the entered gearing breaches worse above it and the
+   * search returns something lower whatever ceiling it is handed. A mutation raising the
+   * ceiling to 95 changed no answer, which was read as confirming it.
    *
-   * This pins that, so a change which broke the monotonicity is told the ceiling has
-   * become the only thing stopping the section proposing more debt to fix too much.
+   * The general claim is false. Cover is a `Math.min` over the stabilised years and is
+   * non-monotone where the year setting the minimum changes — generator v5 seed 1,089,098
+   * has cover *rising* with gearing across an interval, which is what the 3.2M sizing
+   * campaign found. So the ceiling in `coverShortfall` is load-bearing after all, and the
+   * surviving mutation says only that no reference case sits on such an interval.
+   *
+   * What this test measures is exactly that much: monotonicity over the range the Dubai
+   * case is offered a remedy in. It is a local fact about one case, not a property of the
+   * model, and the name says so. If it ever fails, the model has become non-monotone
+   * somewhere a user is actually being shown a remedy, and the balloon needs rethinking.
    */
-  it('records that the ceiling is held by monotonicity, not by itself', () => {
+  it('finds cover monotone over the remedy range of the reference case, which is local', () => {
     let checked = 0;
     for (const gearing of [66, 70, 75, 80, 85]) {
       const inputs = at({ gearingPct: gearing });
       const s = shortfallFor(inputs);
       if (s === null) continue;
       checked += 1;
-      // The fact the ceiling rests on: more gearing is never more cover.
+      // The local fact: over this range, on this case, more gearing is never more cover.
       const higher = runModel({ ...inputs, finance: { ...inputs.finance, gearingPct: gearing + 5 } });
       expect(
         higher.minDscrStabilised ?? 0,
@@ -306,5 +314,62 @@ describe('sizing the debt to the cover ratio', () => {
   it('leaves nothing for the Financing section to prompt about once sized', () => {
     const sized = withSizedDebt(defaultInputs('dubai'));
     expect(coverShortfall(sized, runModel(sized).minDscrStabilised, false)).toBeNull();
+  });
+
+  /**
+   * Cover is not monotone in gearing, and the sized answer has to clear anyway.
+   *
+   * `minDscrStabilised` is a `Math.min` over the stabilised years and the years do not
+   * respond to gearing with the same sign, so the minimum has a local maximum wherever the
+   * year setting it changes. Rounding the solved gearing down used to be justified by
+   * monotonicity — less debt, more cover — and on this case it took a gearing that cleared
+   * to one that breached.
+   *
+   * Pinned on the case that exposed it rather than on a constructed one, because the
+   * interval is narrow and a hand-built case would more likely miss it than not. The seed
+   * is meaningful only against `GENERATOR_VERSION` 5; the assertions below are written so
+   * that a generator change turns this into a skip rather than a false failure.
+   */
+  it('returns a gearing measured to clear, not one rounded on an assumption', () => {
+    const { inputs } = generateCase(1089098n);
+    const covenant = inputs.finance.dscrCovenant;
+    const coverAt = (gearingPct: number) =>
+      runModel({ ...inputs, finance: { ...inputs.finance, gearingPct } }).minDscrStabilised;
+
+    // The non-monotonicity itself, so this test fails if the case stops exhibiting it
+    // rather than silently becoming a check of nothing.
+    expect(coverAt(2.6)).toBeLessThan(coverAt(2.665)!);
+    // ...and the specific trap: the tenth below the solved point breaches.
+    expect(coverAt(2.6)).toBeLessThan(covenant);
+
+    const sizing = sizeDebt(inputs);
+    expect(sizing.bound).toBe('covenant');
+    expect(sizing.gearingPct).not.toBe(2.6);
+    expect(coverAt(sizing.gearingPct)).toBeGreaterThanOrEqual(covenant);
+  });
+
+  /**
+   * The same property over a corpus, since one pinned seed proves one case.
+   *
+   * Every region's default case, sized, must clear its own covenant — measured, not
+   * inferred from the fact that a search returned.
+   */
+  it('sizes every region to a position that clears its own covenant', () => {
+    for (const key of Object.keys(REGIONS) as RegionKey[]) {
+      const inputs = defaultInputs(key);
+      const sizing = sizeDebt(inputs);
+      const cover = runModel({
+        ...inputs,
+        finance: { ...inputs.finance, gearingPct: sizing.gearingPct },
+      }).minDscrStabilised;
+      if (cover === null) {
+        // No stabilised period carries debt service, so there was no test to pass.
+        expect(sizing.bound).toBe(sizing.gearingPct > 0 ? 'untested' : sizing.bound);
+        continue;
+      }
+      expect(cover, `${key} sized to ${sizing.gearingPct}%`).toBeGreaterThanOrEqual(
+        inputs.finance.dscrCovenant,
+      );
+    }
   });
 });

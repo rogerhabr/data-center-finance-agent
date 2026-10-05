@@ -434,21 +434,64 @@ describe('lease term', () => {
     ).toBe(true);
   });
 
-  it('leaves the exit unchanged while the term still covers the holding period', () => {
-    const seven = runModel(
+  /**
+   * This test used to assert the opposite, and the assertion was the defect.
+   *
+   * It read "both are still let in year 7, so the term cannot move the exit value" and
+   * required the two to be equal. Both are indeed let on the day of sale — but the
+   * seven-year lease *expires* that day and the fifteen-year lease has eight years left
+   * to run. The buyer of the first is acquiring re-letting risk; the buyer of the second
+   * is acquiring eight years of signed rent. Pricing them the same is what made the
+   * sensitivity grid stop responding to lease term past the exit year: every row at or
+   * beyond the exit printed an identical number.
+   *
+   * What the exit may not depend on is lease term the buyer never gets — term beyond the
+   * unexpired part is already someone else's problem — which is why this checks the
+   * valuation moves with WALE rather than with the entered term.
+   */
+  it('prices the unexpired term at the exit, not merely whether it is let', () => {
+    const atExit = (term: number) =>
+      runModel(
+        clone((i) => {
+          i.commercial.leaseTermYears = term;
+          i.finance.exitYear = 7;
+        }),
+      );
+    const seven = atExit(7);
+    const fifteen = atExit(15);
+
+    // Both still let on the day of sale, which is what the old assertion rested on.
+    expect(seven.periods[6].contractedMw).toBeGreaterThan(0);
+    expect(fifteen.periods[6].contractedMw).toBeGreaterThan(0);
+    // And the same earnings, so nothing but the unexpired term can separate them.
+    expect(seven.terminalValueEbitda).toBeCloseTo(fifteen.terminalValueEbitda, 6);
+
+    // The seven-year lease expires at the sale; the fifteen-year one has years to run.
+    expect(fifteen.exitWaleYears as number).toBeGreaterThan(seven.exitWaleYears as number);
+    // So the longer book is worth more, and the implied multiple says by how much.
+    expect(fifteen.exitEnterpriseValue).toBeGreaterThan(seven.exitEnterpriseValue);
+    expect(fifteen.impliedExitMultiple as number).toBeGreaterThan(
+      seven.impliedExitMultiple as number,
+    );
+  });
+
+  /**
+   * The entered multiple still means something exact, which is what stops the WALE
+   * uplift becoming a free number that drifts wherever it likes.
+   */
+  it('prices a book with nothing left to run at exactly the entered multiple', () => {
+    // A rolling book has no expiry to capitalise, so the multiple applies as entered.
+    const rolling = runModel(
       clone((i) => {
-        i.commercial.leaseTermYears = 7;
+        i.commercial.leaseTermYears = 0;
         i.finance.exitYear = 7;
       }),
     );
-    const fifteen = runModel(
-      clone((i) => {
-        i.commercial.leaseTermYears = 15;
-        i.finance.exitYear = 7;
-      }),
+    expect(rolling.exitWaleYears).toBeNull();
+    expect(rolling.impliedExitMultiple as number).toBeCloseTo(
+      defaultInputs('dubai').finance.exitEbitdaMultiple,
+      6,
     );
-    // Both are still let in year 7, so the term cannot move the exit value.
-    expect(seven.exitEnterpriseValue).toBeCloseTo(fifteen.exitEnterpriseValue, 6);
   });
 
   it('values a lease that expires before the exit on a vacant building', () => {

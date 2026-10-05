@@ -1,5 +1,6 @@
 import { deriveArchitecture } from './architecture';
 import { MATERIAL_DEBT_USD } from './financing';
+import { exitValuation } from './leaseExpiry';
 
 /**
  * Floor on `1 - loopGain` when solving the funded cost.
@@ -698,6 +699,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   // the lender is repaid out of what is left.
   const exitYear = clamp(Math.round(f.exitYear), 0, horizon);
   let terminalValueEbitda = 0;
+  /**
+   * The WALE-aware breakdown behind the exit, kept so the result can report the yields
+   * the valuation actually used rather than only the money it arrived at. Null when the
+   * terminal value was entered, where there is no derivation to show.
+   */
+  let exitValue: ReturnType<typeof exitValuation> | null = null;
   let exitEnterpriseValue = 0;
   let exitTaxPaid = 0;
   let exitEnterpriseValuePostTax = 0;
@@ -710,10 +717,12 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     // it from a multiple. Everything below is unchanged: the exit is taxed,
     // debt is repaid out of it and the reserve is released, whichever way the
     // figure was arrived at.
+    exitValue =
+      f.terminalValueBasis === 'entered' ? null : exitValuation(inputs, p.ebitda, exitYear);
     exitEnterpriseValue =
       f.terminalValueBasis === 'entered'
         ? Math.max(0, f.terminalValueUsd)
-        : p.ebitda * f.exitEbitdaMultiple;
+        : (exitValue?.enterpriseValue ?? 0);
     exitTaxPaid = Math.max(0, exitEnterpriseValue) * (f.exitTaxRatePct / 100);
     exitEnterpriseValuePostTax = exitEnterpriseValue - exitTaxPaid;
     // The reserve is released on repayment and belongs to equity. Selling out of
@@ -942,6 +951,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     equityMoic: equityFunded > 0 ? equityReturned / equityFunded : null,
     terminalValueEbitda,
     impliedExitMultiple,
+    exitContractedYieldPct: exitValue?.contractedYieldPct ?? null,
+    exitReversionaryYieldPct: exitValue?.reversionaryYieldPct ?? null,
+    exitWaleYears: exitValue?.waleYears ?? null,
     exitEnterpriseValue,
     exitTaxPaid,
     exitEnterpriseValuePostTax,

@@ -1,4 +1,5 @@
 import { runModel } from './model';
+import { leaseExpiryAt } from './leaseExpiry';
 import type { ModelInputs, ModelResults } from './types';
 
 /**
@@ -218,8 +219,6 @@ export interface PrivateEquityAnalysis {
   priceFallToPreferredPct: number | null;
 }
 
-/** Months in a year. The phase dates and the lease terms are both in months. */
-const MONTHS = 12;
 
 const finite = (v: number | null | undefined): v is number =>
   v !== null && v !== undefined && Number.isFinite(v);
@@ -453,8 +452,6 @@ export function runPrivateEquity(
   results: ModelResults,
 ): PrivateEquityAnalysis {
   const f = inputs.finance;
-  const k = inputs.commercial;
-  const t = inputs.technical;
   const periods = results.periods;
   const exitYear = Math.max(0, Math.round(f.exitYear));
 
@@ -737,36 +734,15 @@ export function runPrivateEquity(
    * cannot say *when* each tranche expires, and the expiry profile is the whole
    * question here.
    */
-  const leaseBook = (() => {
-    if (!(k.leaseTermYears > 0) || exitYear < 1) {
-      // A rolling book has no expiry to average, and no exit means no date to
-      // measure at. Null rather than zero: nothing has expired, there is simply
-      // nothing to report.
-      return { wale: null as number | null, contractedPct: null as number | null };
-    }
-    const phases = Math.max(1, Math.round(t.phases));
-    const spacing = Math.max(0, Math.round(t.phaseSpacingMonths));
-    const construction = Math.max(0, Math.round(t.constructionMonths));
-    const exitMonth = exitYear * MONTHS;
-    const termMonths = k.leaseTermYears * MONTHS;
-
-    let weighted = 0;
-    let live = 0;
-    for (let phase = 0; phase < phases; phase += 1) {
-      const cod = construction + phase * spacing;
-      const remainingMonths = Math.max(0, cod + termMonths - exitMonth);
-      if (remainingMonths <= 0) continue;
-      // Equal capacity per phase, so the weight is the share of phases still let.
-      weighted += remainingMonths / MONTHS;
-      live += 1;
-    }
-    return {
-      // No live lease means no unexpired term. Zero is the answer, and it is the
-      // alarming one — not a division by zero to be hidden.
-      wale: live === 0 ? 0 : weighted / live,
-      contractedPct: (live / phases) * 100,
-    };
-  })();
+  /*
+   * One definition, in `leaseExpiry.ts`, shared with the exit valuation in model.ts.
+   *
+   * This calculation used to live here and only here, which is why the exit was blind to
+   * it: the panel reported the unexpired term while the valuation capitalised earnings at
+   * a flat multiple that could not see it. Copying it into the model would have made it
+   * two numbers for one quantity; it moved to a module both can import instead.
+   */
+  const leaseBook = leaseExpiryAt(inputs, exitYear);
 
   // -------------------------------------------------- development spread
   const exitCapRatePct = finite(exitMultiple) && exitMultiple > 0 ? 100 / exitMultiple : null;
@@ -834,7 +810,7 @@ export function runPrivateEquity(
     belowPreferred: promote.belowPreferred,
     valueCreated,
     bridge,
-    waleYearsAtExit: leaseBook.wale,
+    waleYearsAtExit: leaseBook.waleYears,
     contractedAtExitPct: leaseBook.contractedPct,
     exitCapRatePct,
     developmentSpreadBps,

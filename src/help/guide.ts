@@ -106,6 +106,7 @@ export const GUIDE: GuideSection[] = [
     heading: 'Reading the returns',
     body: [
       'Four IRRs are quoted, not one, because a case can look strong on one and fail on another. Levered includes debt, unlevered does not; "with TV" includes the sale proceeds, "without TV" is operations alone. A case that only clears the hurdle with terminal value is a case that depends on selling well.',
+      'The exit multiple you enter is the reversionary one: what the asset fetches once its contracted run is over and the space has to find a tenant on the open market. Any lease still running at the sale is capitalised on top of that, at a tighter yield, because signed rent is safer than rent that has to be found. So the implied multiple the model reports reads above the one you typed by however much unexpired term the buyer is inheriting, and equals it exactly when the lease expires at the exit or the book is rolling. Compare the implied figure against a transaction comparable, not the one you entered.',
       'Development yield — stabilised EBITDA over total funded cost — is the cleanest comparison between schemes, because it carries no financing or exit assumption at all.',
       'Compare levelised revenue against levelised cost, never against the year-one contract price. The two levelised figures are struck on the same NPV basis; the headline price is not.',
       'The panel reports the return after the promote as well as before it, decomposed the way a monitoring team reads one: paid-in, TVPI, DPI and RVPI, with the share of the return that depends on the exit stated separately. A high TVPI that is nearly all RVPI has not returned anything yet.',
@@ -127,7 +128,7 @@ export const GUIDE: GuideSection[] = [
     points: [
       'A total ten times your rate: check the IT load on 02 Architecture. The cost build-up names the multiplier it used.',
       'A whole sensitivity grid reading n/a: the page says why. Usually stabilised occupancy is zero, or the lease expires long before the horizon with no exit set.',
-      'Rows in the sensitivity grid that are all identical: the exit year caps them. Past the exit the extra lease years are never reached.',
+      'Rows in the sensitivity grid that barely move on lease term: check the unexpired term at the exit, not the term you entered. What a buyer pays for is the lease they inherit, so a term that runs well past the exit adds value only through the years still to run at the sale. Rows that are exactly identical used to be a defect — the exit capitalised earnings at a flat multiple that could not see the lease at all — and are no longer expected.',
       'Capex far outside the benchmark band: check that soft cost and contingency are percentages.',
       'Gearing lower than you expected on a populated case: the cover test cut it. The field’s own note states the covenant it was sized to and what the ceiling would have cleared.',
       'A covenant showing as marginal on a case you have just sized: expected. Sizing lands cover on the covenant, so there is no headroom left against it.',

@@ -816,12 +816,42 @@ export interface ModelResults {
   /**
    * The multiple the terminal value actually represents.
    *
-   * The same number the user typed when the basis is `multiple`. When they
-   * entered a value instead, this is what that value implies against the exit
-   * year's EBITDA — the check that says whether an agreed price is a sensible
-   * one. Null when there is no exit, or no EBITDA to strike it against.
+   * No longer the number the user typed, and that is the point. The entered multiple
+   * now sets the *reversionary* yield — what the asset fetches once its contracted run
+   * is over — and any unexpired lease at the exit is capitalised on top of it at a
+   * tighter yield. So this reads above the entered figure by however much contracted
+   * term the buyer is inheriting, and equals it exactly when the lease expires at the
+   * exit or the book is rolling.
+   *
+   * It is the check that says whether the resulting price is a sensible one, which
+   * matters more now than when the two were the same number: it is what a reviewer
+   * compares against a transaction comparable. Null when there is no exit, or no EBITDA
+   * to strike it against.
    */
   impliedExitMultiple: number | null;
+  /**
+   * The yield the contracted years of the exit were capitalised at, %.
+   *
+   * Tighter than the reversionary yield because signed rent is safer than rent that has
+   * to be found. Equal to it when there is no unexpired term to price. Null when there
+   * is no exit, or the terminal value was entered rather than derived.
+   */
+  exitContractedYieldPct: number | null;
+  /**
+   * The yield the reversion was capitalised at, %: the entered exit multiple inverted.
+   *
+   * Reported so the pair can be read together — the spread between them is the whole
+   * reason lease length changes the exit at all.
+   */
+  exitReversionaryYieldPct: number | null;
+  /**
+   * Unexpired lease term the exit valuation priced, in years.
+   *
+   * Null on a rolling book, where there is no expiry to average, and on an entered
+   * terminal value, where no term was priced. Zero is a real and alarming answer: the
+   * whole book expires at the sale.
+   */
+  exitWaleYears: number | null;
   /** Terminal value before exit tax. */
   exitEnterpriseValue: number;
   /** Tax charged on the terminal value. */

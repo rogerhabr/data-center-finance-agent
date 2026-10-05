@@ -22,7 +22,8 @@
     "fuzz:campaign": "node scripts/fuzz-campaign.mjs",
     "parity": "npx tsx scripts/parity-worker.ts",
     "fuzz:panel": "npx tsx scripts/panel-worker.ts",
-    "parity:triage": "npx tsx scripts/parity-triage.ts"
+    "parity:triage": "npx tsx scripts/parity-triage.ts",
+    "verify:sensitivity": "node scripts/verify-sensitivity.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.18.0",

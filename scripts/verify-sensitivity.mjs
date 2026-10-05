@@ -141,7 +141,65 @@ for (const d of duplicates) console.log('    identical:', d);
 console.log(`  app errors ${errors.length}`);
 for (const e of errors.slice(0, 3)) console.log('    !', e.slice(0, 160));
 
+/*
+ * Three of the six metrics are flat against lease term for reasons that are correct:
+ * the two "without TV" IRRs exclude the sale, which is the only thing a lease longer
+ * than the hold period changes, and development yield carries no exit at all. For
+ * those, a distinct row is the wrong thing to demand — what the page owes the user is
+ * the reason. This was reported as a bug twice precisely because the page showed a
+ * constant column and said nothing, so the explanation is checked here rather than
+ * trusted to exist.
+ */
+const chooseMetric = async (label) => {
+  for (const s of await page.locator('select').all()) {
+    const opts = await s.locator('option').allTextContents();
+    const match = opts.find((o) => new RegExp(label, 'i').test(o));
+    if (!match) continue;
+    await s.selectOption({ label: match });
+    await page.waitForTimeout(600);
+    return true;
+  }
+  return false;
+};
+
+const notesOnPage = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.gridNote')].map((n) => (n.textContent ?? '').trim()),
+  );
+
+const unexplained = [];
+for (const [metric, expect] of [
+  ['without TV', /excludes the sale/i],
+  ['Development yield', /no exit and no financing assumption/i],
+]) {
+  if (!(await chooseMetric(metric))) {
+    unexplained.push(`${metric}: the metric could not be selected`);
+    continue;
+  }
+  const notes = await notesOnPage();
+  const text = notes.join(' ');
+  console.log(`\n  ${metric} -> ${notes.length} note(s)`);
+  for (const n of notes) console.log('    ' + n.slice(0, 200));
+  if (!expect.test(text)) {
+    unexplained.push(`${metric}: no note explaining why the column is constant`);
+  }
+  // A note that still prints the expression rather than the value is worse than none.
+  if (text.includes('${')) unexplained.push(`${metric}: a note leaked an uninterpolated placeholder`);
+}
+
+console.log(`\n  metrics checked for an explanation 2 | unexplained ${unexplained.length}`);
+for (const u of unexplained) console.log('    !', u);
+
 await browser.close();
+
+if (unexplained.length > 0) {
+  console.log(
+    '\nverify-sensitivity failed — a metric that is structurally constant against lease ' +
+      'term printed a constant column with no explanation beside it. That is what the ' +
+      'defect looks like to a user even when the arithmetic is right.\n',
+  );
+  process.exit(1);
+}
 
 if (duplicates.length > 0) {
   console.log(

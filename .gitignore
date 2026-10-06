@@ -15,3 +15,8 @@ dist-artifact/
 
 .vercel
 .env*
+
+# Rebuild and parity outputs carry deal data; never commit them.
+rebuild-out/
+parity-out/
+__pycache__/

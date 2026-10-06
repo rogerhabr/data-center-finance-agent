@@ -61,6 +61,39 @@ export async function saveRemoteModel(payload: {
   return { ok: true, data: result.data?.model };
 }
 
+export interface AuditFinding {
+  severity: 'critical' | 'warning' | 'info';
+  category: string;
+  location: string;
+  issue: string;
+  suggestedFix: string;
+}
+
+export interface IntegrityCheck {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface ModelAudit {
+  auditId: string;
+  versionId: string;
+  createdAt: string;
+  model: string;
+  report: { overall: string; summary: string; findings: AuditFinding[] };
+  integrity: IntegrityCheck[];
+}
+
+/** Audits the latest *saved* version of a model — save first, then audit. */
+export async function auditRemoteModel(id: string): Promise<RemoteOutcome<ModelAudit>> {
+  const result = await call<{ audit: ModelAudit }>(`/api/models/${encodeURIComponent(id)}/audit`, {
+    method: 'POST',
+  });
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, data: result.data?.audit };
+}
+
 export async function deleteRemoteModel(id: string): Promise<RemoteOutcome<unknown>> {
   return call(`/api/models/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

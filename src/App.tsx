@@ -24,6 +24,7 @@ import type { Patch } from './stages/types';
 import { remoteEnabled, saveRemoteModel } from './remote';
 import { deleteEverywhere, listAllModels, type MergedModel } from './models';
 import { SharePanel } from './components/SharePanel';
+import { AuditPanel } from './components/AuditPanel';
 import { editFor, loadEdits, type EditsByField } from './collab';
 import {
   STAGES,
@@ -343,6 +344,12 @@ export default function App() {
         ) : null}
         {stage === 'review' && !blank ? (
           <ReviewStage inputs={inputs} results={results} checks={checks} />
+        ) : null}
+        {stage === 'review' && !blank && remoteEnabled && openModel ? (
+          <AuditPanel
+            modelId={openModel.id}
+            dirty={JSON.stringify(withDerivedLoad(inputs)) !== JSON.stringify(openModel.inputs)}
+          />
         ) : null}
         {stage === 'export' && !blank ? (
           <ExportStage

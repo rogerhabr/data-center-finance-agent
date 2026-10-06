@@ -118,7 +118,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     {
       label: 'EXIT EQUITY VALUE',
       value: usd(results.exitEquityValue),
-      detail: 'Less debt outstanding',
+      detail: 'Less debt outstanding, plus the reserve released',
     },
   ];
 

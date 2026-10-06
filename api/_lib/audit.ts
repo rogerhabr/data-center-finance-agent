@@ -1,0 +1,150 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type { IntegrityResult, StoredInputs, StoredResults } from './integrity.js';
+
+/**
+ * The financial-analysis plugin's audit-xls method, applied to a saved case.
+ *
+ * Division of labour: arithmetic is never asked of the model. The engine
+ * computed the numbers, `runIntegrity` proved the identities, the engine's own
+ * checks graded the covenants. Claude reads all three and does the part a
+ * reviewer does — reasonableness, logic, assumptions that drive the answer,
+ * and the model-type bugs a DC project-finance case is prone to — reporting in
+ * the skill's findings-table shape. It is told to cite published figures and
+ * never to recompute them, which is the failure mode every false positive in
+ * this codebase has shared.
+ */
+
+export const AUDIT_MODEL = 'claude-opus-5-5';
+
+export interface AuditFinding {
+  severity: 'critical' | 'warning' | 'info';
+  category: string;
+  /** Sheet, metric or input the finding is about, e.g. "Returns / Levered IRR" or "Inputs / Gearing". */
+  location: string;
+  issue: string;
+  suggestedFix: string;
+}
+
+export interface AuditReport {
+  overall: 'clean' | 'minor issues' | 'major issues';
+  summary: string;
+  findings: AuditFinding[];
+}
+
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    overall: { type: 'string', enum: ['clean', 'minor issues', 'major issues'] },
+    summary: { type: 'string' },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          severity: { type: 'string', enum: ['critical', 'warning', 'info'] },
+          category: { type: 'string' },
+          location: { type: 'string' },
+          issue: { type: 'string' },
+          suggestedFix: { type: 'string' },
+        },
+        required: ['severity', 'category', 'location', 'issue', 'suggestedFix'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['overall', 'summary', 'findings'],
+  additionalProperties: false,
+} as const;
+
+// Frozen, so it caches across every audit on the deployment.
+const SYSTEM = `You audit data-center project-finance models the way an investment committee's model reviewer would, following the audit-xls method at MODEL scope: integrity first, then logic and reasonableness, then model-type-specific bugs.
+
+You receive one saved case as JSON: its inputs, headline results, an annual schedule, the engine's covenant and design checks, and a battery of integrity identities already computed to the cent.
+
+Rules:
+- Never recompute a figure that is published. Quote it. If you think a published figure is wrong, say which identity or input contradicts it and cite both numbers.
+- An integrity result with status "fail" is always a critical finding. Explain what it breaks downstream.
+- Respect the model's conventions; they are deliberate: debt is sized on funded cost (not on a DSCR target) with straight-line amortisation; interest during construction is capitalised once; lease-up "rentFree" means capacity is committed at COD and only billing is deferred; leaseTermYears 0 means evergreen and exitYear 0 means hold to horizon; the levelised cost of capacity takes no exit credit; yield on cost is a revenue yield; discountRatePct is a hurdle unless discountRateBasis is "wacc"; minimum DSCR during lease-up is not a covenant test — minDscrStabilised is.
+- Logic and reasonableness: flag what would make a reviewer stop — growth, margins, PUE, capex per MW, tariff, occupancy, exit multiple or terminal-value dominance outside what a GCC hyperscale/colocation market supports; covenant headroom; a return that rests on one assumption; edge cases (zero or negative values that switch something off).
+- Be specific: every finding names a location (sheet / metric / input) and a concrete fix. No generic advice. If the case is clean, say so and return few or no findings.
+- severity: critical = a wrong or unsupportable output; warning = risky or likely to mislead; info = presentation or best practice.`;
+
+function compactPeriods(r: StoredResults) {
+  const keys = [
+    'year', 'revenue', 'opexTotal', 'ebitda', 'tax', 'cfads', 'capex', 'debtDrawn', 'debtBalance',
+    'interest', 'principal', 'debtService', 'dsraBalance', 'equityCashFlow',
+  ] as const;
+  return {
+    columns: [...keys, 'dscr'],
+    rows: r.periods.map((p) => {
+      const row: Array<number | null> = keys.map((k) => Math.round((p as unknown as Record<string, number>)[k]));
+      const dscr = (p as unknown as { dscr: number | null }).dscr;
+      row.push(dscr === null ? null : Math.round(dscr * 1000) / 1000);
+      return row;
+    }),
+  };
+}
+
+function headline(r: Record<string, unknown>) {
+  const keys = [
+    'equityIrrWithTvPct', 'equityIrrNoTvPct', 'projectIrrWithTvPct', 'projectIrrNoTvPct', 'projectNpv',
+    'equityMoic', 'equityPaybackYears', 'minDscr', 'minDscrStabilised', 'avgDscr', 'minInterestCover',
+    'peakDebtToEbitda', 'debtFunded', 'equityFunded', 'yieldOnCostPct', 'developmentYieldPct',
+    'buildMultiple', 'effectivePriceUsdPerKwMonth', 'effectivePue', 'stabilisedYear', 'stabilisedEbitdaMarginPct',
+    'exitEnterpriseValue', 'exitEquityValue', 'levelisedCostUsdPerKwMonth', 'levelisedRevenueUsdPerKwMonth',
+    'waccPct', 'discountRatePctUsed', 'peakDsraBalance', 'dsraAlwaysFunded', 'leaseExpiryYear',
+  ];
+  const out: Record<string, unknown> = { capex: r.capex, equityReturnTiming: r.equityReturnTiming };
+  for (const k of keys) out[k] = r[k];
+  return out;
+}
+
+export async function runAudit(args: {
+  name: string;
+  inputs: StoredInputs & Record<string, unknown>;
+  results: StoredResults & Record<string, unknown>;
+  checks: unknown;
+  integrity: IntegrityResult[];
+}): Promise<{ report: AuditReport; model: string; usage: unknown }> {
+  const client = new Anthropic();
+  const packet = {
+    case: args.name,
+    inputs: args.inputs,
+    results: headline(args.results),
+    annual: compactPeriods(args.results),
+    engineChecks: args.checks,
+    integrity: args.integrity,
+  };
+
+  const response = await client.beta.messages
+    .stream({
+      model: AUDIT_MODEL,
+      max_tokens: 16000,
+      // A refusal on financial content is unlikely, but a silent empty audit is
+      // worse than a rerouted one.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+      system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
+      messages: [
+        {
+          role: 'user',
+          content: `Audit this case. Return the findings JSON only.\n\n${JSON.stringify(packet)}`,
+        },
+      ],
+    })
+    .finalMessage();
+
+  if (response.stop_reason === 'refusal') {
+    throw new Error(`Audit declined (${response.stop_details?.category ?? 'no category'}).`);
+  }
+  if (response.stop_reason === 'max_tokens') {
+    throw new Error('Audit output was cut off at the token limit.');
+  }
+  const text = response.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+    .map((b) => b.text)
+    .join('');
+  const report = JSON.parse(text) as AuditReport;
+  return { report, model: response.model, usage: response.usage };
+}

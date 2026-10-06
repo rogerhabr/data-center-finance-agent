@@ -54,7 +54,7 @@ export function listSavedModels(): SavedModel[] {
  * Fill any key a saved payload predates from the current defaults, so a model
  * saved by an older build can never produce a partial set of inputs.
  */
-function hydrate(saved: Partial<ModelInputs>): ModelInputs {
+export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   const fallback = defaultInputs();
   // Models saved before electrical and mechanical redundancy were separated
   // carry a single `redundancy` key. Carry it across to both sides rather than

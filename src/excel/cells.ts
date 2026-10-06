@@ -80,6 +80,15 @@ export const IN = {
   discountRateUsedPct: 'Inputs!$B$89',
   dsraMonthsOfDebtService: 'Inputs!$B$90',
   energyRecharge: 'Inputs!$B$91',
+  // The engine branches on these. Until they were cells the workbook could only
+  // implement one side of each branch, and its cached values hid the other: an
+  // S-curve or rent-free case recalculated in Excel to different numbers than the
+  // app showed. Appended so nothing above them moved.
+  capexCurve: 'Inputs!$B$92',
+  leaseUpMode: 'Inputs!$B$93',
+  pricingMode: 'Inputs!$B$94',
+  targetYieldOnCostPct: 'Inputs!$B$95',
+  capexIncludesFinancingCosts: 'Inputs!$B$96',
   exitYear: 'Inputs!$B$62',
   exitEbitdaMultiple: 'Inputs!$B$63',
   exitTaxRatePct: 'Inputs!$B$64',

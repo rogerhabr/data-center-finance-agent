@@ -534,6 +534,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
           aWorkingCapital[i] - aDebtService[i] - aFees[i],
         projectCashFlow:
           -capexMonth + ebitdaMonth - taxMonthUnlevered - aSustaining[i] - aWorkingCapital[i],
+        shares: { energy: energyW[i], online: onlineW[i], colo: revenueW[i] },
       });
     }
   }

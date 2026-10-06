@@ -152,10 +152,14 @@ class Schedule {
 
 const pct = (addr: string) => `${addr}/100`;
 
-/** Excel transcription of `rampMonthSum` from src/engine/finance.ts. */
-function rampMonthSumFormula(codRef: string, year: number, leaseUpRef: string): string {
+/**
+ * Excel transcription of `rampMonthSum` from src/engine/finance.ts, cut off at
+ * `endRef` (the month the phase's lease expires) the way the engine stops
+ * counting a phase once its term has run.
+ */
+function rampMonthSumFormula(codRef: string, year: number, leaseUpRef: string, endRef?: string): string {
   const a = `((${year}-1)*12-${codRef}+1)`;
-  const b = `(${year}*12-${codRef})`;
+  const b = endRef ? `(MIN(${year}*12,${endRef})-${codRef})` : `(${year}*12-${codRef})`;
   const lo = `MAX(${a},1)`;
   const hi = `MIN(${b},${leaseUpRef}-1)`;
   const count = `MAX(0,${hi}-${lo}+1)`;
@@ -191,7 +195,6 @@ export function buildWorkbook(
   const last = yearCol(horizon);
 
   buildInputsSheet(sheets.Inputs, inputs, results);
-  buildMonthlySheet(sheets.Monthly, results);
 
   const revenue = new Schedule(sheets.Revenue, horizon);
   const energy = new Schedule(sheets.Energy, horizon);
@@ -253,15 +256,42 @@ export function buildWorkbook(
       ),
     );
   }
+  // Lease expiry: a phase stops earning (and drawing tenant power) this many
+  // months after its own COD. A zero term is a rolling book with no expiry.
+  const leaseEnd = (codRef: string) =>
+    `(${codRef}+IF(${IN.leaseTermYears}>0,${IN.leaseTermYears}*12,1E9))`;
+  const monthsIn = (from: string, to: string, y: number) =>
+    `MAX(0,MIN(${to},${y}*12)-MAX(${from},(${y}-1)*12))`;
+  const rentFree = `${IN.leaseUpMode}="Rent-free"`;
+  const billedRows: number[] = [];
   for (let p = 1; p <= phases; p += 1) {
     const codRef = `$C$${codMonthRows[p - 1]}`;
+    // Rent-free: committed in full from COD, so capacity (and the energy it
+    // draws) is there from day one. Absorption: it ramps in over the lease-up.
     contractedRows.push(
       revenue.series(
         `Phase ${p} — contracted capacity`,
         'MW',
         (y) =>
-          `${perPhaseMw}*${targetOcc}*${rampMonthSumFormula(codRef, y, IN.leaseUpMonths)}/12`,
-        (y) => phaseContractedMw(inputs, p, y),
+          `${perPhaseMw}*${targetOcc}*IF(${rentFree},${monthsIn(codRef, leaseEnd(codRef), y)},` +
+          `${rampMonthSumFormula(codRef, y, IN.leaseUpMonths, leaseEnd(codRef))})/12`,
+        (y) => phaseMw(results, inputs, p, y, 'contracted'),
+        { fmt: FMT.mw },
+      ),
+    );
+  }
+  for (let p = 1; p <= phases; p += 1) {
+    const codRef = `$C$${codMonthRows[p - 1]}`;
+    // What is invoiced. Under a rent-free concession the invoice waits out the
+    // lease-up; under absorption billed and contracted are the same thing.
+    billedRows.push(
+      revenue.series(
+        `Phase ${p} — billed capacity`,
+        'MW',
+        (y) =>
+          `IF(${rentFree},${perPhaseMw}*${targetOcc}*${monthsIn(`(${codRef}+${IN.leaseUpMonths})`, leaseEnd(codRef), y)}/12,` +
+          `${yearCol(y)}${contractedRows[p - 1]})`,
+        (y) => phaseMw(results, inputs, p, y, 'billed'),
         { fmt: FMT.mw },
       ),
     );
@@ -278,6 +308,13 @@ export function buildWorkbook(
     'MW',
     (y) => sumRows(contractedRows, y),
     (y) => P(y).contractedMw,
+    { fmt: FMT.mw, total: true },
+  );
+  const rowBilled = revenue.series(
+    'Total billed capacity',
+    'MW',
+    (y) => sumRows(billedRows, y),
+    (y) => P(y).billedMw,
     { fmt: FMT.mw, total: true },
   );
   const rowOccupancy = revenue.series(
@@ -383,11 +420,12 @@ export function buildWorkbook(
   // ---------------------------------------------------------------- Revenue 2/2
   revenue.blank();
   revenue.section('CONTRACTED INCOME');
+  // Billed, not contracted: conceded months are delivered but earn nothing.
   const rowKwMonths = revenue.series(
-    'Contracted capacity',
+    'Billed capacity',
     'kW-months',
-    (y) => `${yearCol(y)}${rowContracted}*1000*12`,
-    (y) => P(y).contractedMw * 1000 * 12,
+    (y) => `${yearCol(y)}${rowBilled}*1000*12`,
+    (y) => P(y).billedMw * 1000 * 12,
     { fmt: FMT.num },
   );
   const rowPriceIndex = revenue.series(
@@ -395,7 +433,7 @@ export function buildWorkbook(
     'USD/kW/mo',
     (y) => `${IN.effectivePrice}*(1+${pct(IN.priceEscalationPct)})^(${y}-1)`,
     (y) =>
-      inputs.commercial.priceUsdPerKwMonth *
+      results.effectivePriceUsdPerKwMonth *
       Math.pow(1 + inputs.commercial.priceEscalationPct / 100, y - 1),
     { fmt: FMT.usd2 },
   );
@@ -499,27 +537,35 @@ export function buildWorkbook(
   capexSheet.section('FINANCING COST DURING CONSTRUCTION');
   const baseCost = c.total - c.interestDuringConstruction - c.arrangementFee;
   const avgYears = avgOutstandingYears(inputs, baseCost);
+  // Closed form of the engine's month-by-month weighting. Both spend profiles are
+  // symmetric about the middle of the programme, so a phase's dollars sit at its
+  // mid-month, (M-1)/2, on average — even or S-curve alike.
+  const finalCodRef = `(${IN.constructionMonths}+(${IN.phases}-1)*${IN.phaseSpacingMonths})`;
   const rowAvgYears = capexSheet.scalar(
     'Average drawdown outstanding to final COD',
     'years',
-    null,
+    `IF(C${rowBase}<=0,0,(C${rowLand}*${finalCodRef}+(C${rowBase}-C${rowLand})*` +
+      `(${finalCodRef}-${IN.phaseSpacingMonths}*(${IN.phases}-1)/2-(MAX(1,${IN.constructionMonths})-1)/2))` +
+      `/C${rowBase}/12)`,
     avgYears,
     {
       fmt: FMT.num2,
-      note: 'Weighted on the monthly drawdown profile at generation time. Regenerate after changing phasing.',
+      note: 'Land drawn at close, each phase drawn around its mid-programme month.',
     },
   );
+  // An open-book cost that already carries financing charges takes no IDC on top.
+  const idcRate = `IF(${IN.capexIncludesFinancingCosts}="Yes",0,${pct(IN.interestRatePct)})`;
   const rowTotal = capexSheet.scalar(
     'Total funded cost',
     'USD',
-    `C${rowBase}/(1-${pct(IN.gearingPct)}*(${pct(IN.interestRatePct)}*C${rowAvgYears}+${pct(IN.arrangementFeePct)}))`,
+    `C${rowBase}/(1-${pct(IN.gearingPct)}*(${idcRate}*C${rowAvgYears}+${pct(IN.arrangementFeePct)}))`,
     c.total,
     { bold: true },
   );
   const rowIdc = capexSheet.scalar(
     'Interest during construction',
     'USD',
-    `${pct(IN.gearingPct)}*C${rowTotal}*${pct(IN.interestRatePct)}*C${rowAvgYears}`,
+    `${pct(IN.gearingPct)}*C${rowTotal}*${idcRate}*C${rowAvgYears}`,
     c.interestDuringConstruction,
   );
   const rowFee = capexSheet.scalar(
@@ -539,6 +585,16 @@ export function buildWorkbook(
   void rowPerMw;
   const rowDebtFunded = capexSheet.scalar('Debt funded', 'USD', `C${rowTotal}*${pct(IN.gearingPct)}`, results.debtFunded, { bold: true });
   const rowEquityFunded = capexSheet.scalar('Equity funded', 'USD', `C${rowTotal}-C${rowDebtFunded}`, results.equityFunded, { bold: true });
+  // The price in use, live. Funded cost does not depend on the rate, so solving
+  // the rate from a target yield on cost is an exact inversion, not a circle.
+  // As a typed value it ignored every edit to the entered price.
+  const kwContracted = `(MAX(0,${IN.dlcLoadKw})+MAX(0,${IN.airLoadKw}))*${pct(IN.targetOccupancyPct)}`;
+  sheets.Inputs.getCell(IN.effectivePrice.replace(/^Inputs!|\$/g, '')).value = {
+    formula:
+      `IF(AND(${IN.pricingMode}="Yield",${kwContracted}>0,CAPEX!$C$${rowTotal}>0,${IN.targetYieldOnCostPct}>0),` +
+      `${pct(IN.targetYieldOnCostPct)}*CAPEX!$C$${rowTotal}/(${kwContracted}*12),${IN.priceUsdPerKwMonth})`,
+    result: results.effectivePriceUsdPerKwMonth,
+  };
   capexSheet.blank();
   capexSheet.section('DEPRECIABLE POOLS');
   const rowGrossUp = capexSheet.scalar(
@@ -572,15 +628,25 @@ export function buildWorkbook(
   capexSheet.blank();
   capexSheet.section('DRAWDOWN PROFILE');
   const phaseSpendRows: number[] = [];
+  // Cumulative share of a phase's works spent by month `m` of the programme:
+  // a straight line, or the rebased logistic the engine's S-curve uses.
+  const programme = `MAX(1,${IN.constructionMonths})`;
+  const spentBy = (m: string) => {
+    const u = `MAX(0,MIN(1,(${m})/${programme}))`;
+    const L = (v: string) => `1/(1+EXP(-9*(${v}-0.5)))`;
+    return (
+      `IF(AND(${IN.capexCurve}="S-curve",${IN.constructionMonths}>1),` +
+      `(${L(u)}-${L('0')})/(${L('1')}-${L('0')}),${u})`
+    );
+  };
   for (let p = 1; p <= phases; p += 1) {
     const start = `(${p}-1)*${IN.phaseSpacingMonths}`;
-    const end = `((${p}-1)*${IN.phaseSpacingMonths}+${IN.constructionMonths})`;
     phaseSpendRows.push(
       capexSheet.series(
         `Phase ${p} works spend`,
         'USD',
         (y) =>
-          `$C$${rowWorksPerPhase}*MAX(0,MIN(${end},${y}*12)-MAX(${start},(${y}-1)*12))/${IN.constructionMonths}`,
+          `$C$${rowWorksPerPhase}*(${spentBy(`${y}*12-${start}`)}-${spentBy(`(${y}-1)*12-${start}`)})`,
         (y) => phaseSpend(inputs, baseCost, p, y),
       ),
     );
@@ -899,10 +965,18 @@ export function buildWorkbook(
     (y) => P(y).cfads,
     { total: true },
   );
+  // Commitment fee on the undrawn facility through construction, plus a
+  // refinancing fee on the balance each time a mini-perm rolls. Typed values
+  // here left equity cash still while gearing, rate and fees moved around it.
+  const codY = `Debt!$C$${rowCodYear}`;
   const rowFees = cash.series(
     'Financing fees',
     'USD',
-    null,
+    (y) =>
+      `IF(${y}<=${codY},MAX(0,Debt!$C$${rowFacility}-SUM(Debt!$C$${rowDraw}:${yearCol(y)}$${rowDraw}))*${pct(IN.commitmentFeePct)},0)` +
+      `+IF(AND(${IN.refinancingTenorYears}>0,${y}>${codY},${y}<=${codY}+${IN.debtTenorYears},` +
+      `MOD(${y}-${codY},MAX(1,${IN.refinancingTenorYears}))=0,Debt!${yearCol(y)}${rowClosing}>0.01),` +
+      `Debt!${yearCol(y)}${rowClosing}*${pct(IN.refinancingFeePct)},0)`,
     (y) => P(y).financingFees,
   );
   const rowCfService = cash.series('Debt service', 'USD', (y) => `Debt!${yearCol(y)}${rowDebtService}`, (y) => P(y).debtService);
@@ -1070,22 +1144,43 @@ export function buildWorkbook(
     results.exitEnterpriseValuePostTax,
     { bold: true },
   );
+  // The reserve is released on repayment and belongs to equity. Leaving it out
+  // understated the exit by the whole balance; the engine fixed that, the
+  // workbook never followed.
+  const rowExitDsra = returns.scalar(
+    'Debt service reserve released at exit',
+    'USD',
+    `IF($C$${rowExitYear}<1,0,INDEX(Cashflow!$C$${rowDsraClose}:$${last}$${rowDsraClose},1,$C$${rowExitYear}))`,
+    exitYear >= 1 ? P(exitYear).dsraBalance : 0,
+  );
   const rowExitEquity = returns.scalar(
     'Exit equity value',
     'USD',
-    `C${rowExitEvPostTax}-C${rowExitDebt}`,
+    `C${rowExitEvPostTax}-C${rowExitDebt}+C${rowExitDsra}`,
     results.exitEquityValue,
     { bold: true },
   );
+  // Exit year 0 is a sentinel for "hold to the horizon", not "no cash flows".
+  // Truncating at the raw exit year blanked every flow on a held case and
+  // returned an NPV and equity multiple of zero.
+  const cutoffYear = exitYear >= 1 ? exitYear : horizon;
+  const rowCutoff = returns.scalar(
+    'Last year of the return cash flows',
+    'year',
+    `IF($C$${rowExitYear}<1,${horizon},$C$${rowExitYear})`,
+    exitYear >= 1 ? exitYear : horizon,
+    { fmt: FMT.num, note: 'The exit year, or the model horizon when the asset is held.' },
+  );
+
   returns.blank();
   returns.section('CASH FLOWS TO THE EXIT');
   const rowProjFlow = returns.series(
     'Project cash flow including exit',
     'USD',
     (y) =>
-      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEvPostTax},0))`,
+      `IF(${y}>$C$${rowCutoff},"",Cashflow!${yearCol(y)}${rowProjectCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEvPostTax},0))`,
     (y) =>
-      y > exitYear
+      y > cutoffYear
         ? ''
         : P(y).projectCashFlow + (y === exitYear ? results.exitEnterpriseValuePostTax : 0),
   );
@@ -1093,15 +1188,15 @@ export function buildWorkbook(
     'Equity cash flow including exit',
     'USD',
     (y) =>
-      `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEquity},0))`,
+      `IF(${y}>$C$${rowCutoff},"",Cashflow!${yearCol(y)}${rowEquityCf}+IF(${y}=$C$${rowExitYear},$C$${rowExitEquity},0))`,
     (y) =>
-      y > exitYear ? '' : P(y).equityCashFlow + (y === exitYear ? results.exitEquityValue : 0),
+      y > cutoffYear ? '' : P(y).equityCashFlow + (y === exitYear ? results.exitEquityValue : 0),
   );
   const rowCumEq = returns.series(
     'Cumulative equity cash flow',
     'USD',
     (y) => `IF(${yearCol(y)}${rowEqFlow}="","",SUM($C$${rowEqFlow}:${yearCol(y)}${rowEqFlow}))`,
-    (y) => (y > exitYear ? '' : cumulativeEquity(results, exitYear, y)),
+    (y) => (y > cutoffYear ? '' : cumulativeEquity(results, exitYear, y)),
   );
   // The same two series without the sale proceeds, so the workbook can state the
   // return with and without the terminal value the way a credit committee asks
@@ -1109,14 +1204,26 @@ export function buildWorkbook(
   const rowProjFlowNoTv = returns.series(
     'Project cash flow excluding exit',
     'USD',
-    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf})`,
-    (y) => (y > exitYear ? '' : P(y).projectCashFlow),
+    (y) => `IF(${y}>$C$${rowCutoff},"",Cashflow!${yearCol(y)}${rowProjectCf})`,
+    (y) => (y > cutoffYear ? '' : P(y).projectCashFlow),
   );
   const rowEqFlowNoTv = returns.series(
     'Equity cash flow excluding exit',
     'USD',
-    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf})`,
-    (y) => (y > exitYear ? '' : P(y).equityCashFlow),
+    (y) => `IF(${y}>$C$${rowCutoff},"",Cashflow!${yearCol(y)}${rowEquityCf})`,
+    (y) => (y > cutoffYear ? '' : P(y).equityCashFlow),
+  );
+
+  // What the levelised capacity cost discounts: every cost the project bears,
+  // with energy swapped to the share the recharge does not recover so the
+  // figure is the same under either presentation. Full horizon, no exit credit.
+  const rowLevelisedCost = returns.series(
+    'Cost borne, levelised basis',
+    'USD',
+    (y) =>
+      `CAPEX!${yearCol(y)}${rowCapex}+OPEX!${yearCol(y)}${rowOpTotal}-OPEX!${yearCol(y)}${rowOpEnergy}` +
+      `+Energy!${yearCol(y)}${rowEnergyRetained}+Cashflow!${yearCol(y)}${rowSustaining}`,
+    (y) => P(y).capex + P(y).opexTotal - P(y).energyCost + P(y).energyCostRetained + P(y).sustainingCapex,
   );
 
   returns.blank();
@@ -1132,7 +1239,7 @@ export function buildWorkbook(
     results.projectIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
-  returns.scalar(
+  const rowProjIrr = returns.scalar(
     'Unlevered IRR (with TV)',
     '%',
     `IFERROR(IRR(${projRange})*100,"n/a")`,
@@ -1146,7 +1253,7 @@ export function buildWorkbook(
     results.equityIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
-  returns.scalar(
+  const rowEqIrr = returns.scalar(
     'Levered IRR (with TV)',
     '%',
     `IFERROR(IRR(${eqRange})*100,"n/a")`,
@@ -1159,8 +1266,17 @@ export function buildWorkbook(
   // genuinely differ, and the gap is the timing assumption made visible.
   const monthlyLast = MONTHLY_FIRST_ROW + Math.max(0, results.monthly.length - 1);
   const monthlyDates = `Monthly!$${monthlyCol('date')}$${MONTHLY_FIRST_ROW}:$${monthlyCol('date')}$${monthlyLast}`;
-  const monthlyXirr = (key: 'projectCashFlow' | 'equityCashFlow') =>
-    `IFERROR(XIRR(Monthly!$${monthlyCol(key)}$${MONTHLY_FIRST_ROW}:$${monthlyCol(key)}$${monthlyLast},${monthlyDates})*100,"n/a")`;
+  // Excel's XIRR does not always fail loudly: on a series that never recovers
+  // its capital (no root exists) it can return ~3E-07 instead of #NUM!, which
+  // reads as a 0% return. Accept the answer only if it actually zeroes the XNPV.
+  const monthlyXirr = (key: 'projectCashFlow' | 'equityCashFlow') => {
+    const flows = `Monthly!$${monthlyCol(key)}$${MONTHLY_FIRST_ROW}:$${monthlyCol(key)}$${monthlyLast}`;
+    const x = `XIRR(${flows},${monthlyDates})`;
+    return (
+      `IFERROR(IF(ABS(XNPV(${x},${flows},${monthlyDates}))<=0.000001*SUMPRODUCT(ABS(${flows})),` +
+      `${x}*100,"n/a"),"n/a")`
+    );
+  };
   returns.scalar(
     'Unlevered XIRR (with TV, dated monthly)',
     '%',
@@ -1175,19 +1291,30 @@ export function buildWorkbook(
     results.equityReturnTiming.xirrPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
-  returns.scalar(
+  const rowNpv = returns.scalar(
     'Project NPV at the discount rate',
     'USD',
     `NPV(${pct(IN.discountRateUsedPct)},${projRange})`,
     results.projectNpv,
     { bold: true },
   );
-  returns.scalar('Minimum DSCR', 'x', `MIN(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.minDscr ?? 0, {
-    fmt: FMT.ratio,
-  });
-  returns.scalar('Average DSCR', 'x', `AVERAGE(Cashflow!$C$${rowDscr}:$${last}$${rowDscr})`, results.avgDscr ?? 0, {
-    fmt: FMT.ratio,
-  });
+  // No debt service anywhere is "n/a", as in the engine — MIN over blanks is 0,
+  // which reads as a covenant breach on an unlevered case.
+  const dscrRange = `Cashflow!$C$${rowDscr}:$${last}$${rowDscr}`;
+  const rowMinDscr = returns.scalar(
+    'Minimum DSCR',
+    'x',
+    `IF(COUNT(${dscrRange})=0,"n/a",MIN(${dscrRange}))`,
+    results.minDscr ?? 'n/a',
+    { fmt: FMT.ratio },
+  );
+  returns.scalar(
+    'Average DSCR',
+    'x',
+    `IF(COUNT(${dscrRange})=0,"n/a",AVERAGE(${dscrRange}))`,
+    results.avgDscr ?? 'n/a',
+    { fmt: FMT.ratio },
+  );
   returns.scalar('DSCR covenant', 'x', `${IN.dscrCovenant}`, inputs.finance.dscrCovenant, { fmt: FMT.ratio });
   returns.scalar(
     'Years to cumulative equity breakeven',
@@ -1196,7 +1323,21 @@ export function buildWorkbook(
     results.equityPaybackYears === null ? 0 : Math.ceil(results.equityPaybackYears),
     { fmt: FMT.num, note: 'Whole years with negative cumulative equity cash flow.' },
   );
-  returns.scalar(
+  // First year cumulative equity turns non-negative, interpolated inside it. The
+  // ISNUMBER guard matters: past the exit the row is "" and text compares above
+  // every number, so a bare >=0 would "pay back" in the first blank column.
+  const cumRange = `$C$${rowCumEq}:$${last}$${rowCumEq}`;
+  const eqFlowRange = `$C$${rowEqFlow}:$${last}$${rowEqFlow}`;
+  const tStar = `MATCH(1,INDEX(ISNUMBER(${cumRange})*(${cumRange}>=0),0),0)`;
+  const rowPayback = returns.scalar(
+    'Equity payback (interpolated)',
+    'years',
+    `IFERROR(${tStar}-1+MAX(0,MIN(1,IF(INDEX(${eqFlowRange},1,${tStar})=0,0,` +
+      `-IF(${tStar}=1,0,INDEX(${cumRange},1,${tStar}-1))/INDEX(${eqFlowRange},1,${tStar})))),"never")`,
+    results.equityPaybackYears ?? 'never',
+    { fmt: FMT.num2 },
+  );
+  const rowMoic = returns.scalar(
     'Equity multiple on invested capital',
     'x',
     `IF(CAPEX!C${rowEquityFunded}=0,"n/a",SUMIF(${eqRange},">0")/CAPEX!C${rowEquityFunded})`,
@@ -1217,12 +1358,14 @@ export function buildWorkbook(
     results.buildMultiple ?? 0,
     { fmt: FMT.ratio },
   );
-  returns.scalar(
+  const rate = pct(IN.discountRateUsedPct);
+  const npvKw = `NPV(${rate},Revenue!$C$${rowKwMonths}:$${last}$${rowKwMonths})`;
+  const rowLevelised = returns.scalar(
     'Levelised capacity cost',
     'USD/kW/mo',
-    null,
+    `IF(${npvKw}>0,NPV(${rate},$C$${rowLevelisedCost}:$${last}$${rowLevelisedCost})/${npvKw},0)`,
     results.levelisedCostUsdPerKwMonth,
-    { fmt: FMT.usd2, note: 'NPV of capex and retained opex over NPV of contracted kW-months.' },
+    { fmt: FMT.usd2, note: 'NPV of every cost borne over NPV of billed kW-months, full horizon, no exit credit.' },
   );
 
   // -------------------------------------------------------------- Sensitivity
@@ -1234,6 +1377,45 @@ export function buildWorkbook(
     rowDebtFunded,
     rowEquityFunded,
     rowExitEquity,
+    rowProjIrr,
+    rowEqIrr,
+    rowNpv,
+    rowMoic,
+    rowPayback,
+    rowMinDscr,
+    rowLevelised,
+    stabilised: {
+      revenue: `Cashflow!${yearCol(results.stabilisedYear)}${rowCfRevenue}`,
+      ebitda: `Cashflow!${yearCol(results.stabilisedYear)}${rowEbitda}`,
+      energyCost: `Energy!${yearCol(results.stabilisedYear)}${rowEnergyCost}`,
+      energyMwh: `Energy!${yearCol(results.stabilisedYear)}${rowFacilityMwh}`,
+    },
+  });
+
+  // ------------------------------------------------------------------ Monthly
+  buildMonthlySheet(sheets.Monthly, inputs, results, {
+    capex: rowCapex,
+    colo: rowColo,
+    nrc: rowNrc,
+    reservation: rowReservation,
+    rechargeRevenue: rowRechargeRev,
+    opEnergy: rowOpEnergy,
+    opCarbon: rowOpCarbon,
+    opFixed: rowOpFixed,
+    opWater: rowOpWater,
+    opSga: rowOpSga,
+    opMaint: rowOpMaint,
+    opIns: rowOpIns,
+    tax: rowTax,
+    unleveredTax: rowUnleveredTax,
+    sustaining: rowSustaining,
+    workingCapital: rowNwc,
+    debtService: rowCfService,
+    fees: rowFees,
+    dsraMovement: rowDsraMovement,
+    exitYear,
+    exitEquity: rowExitEquity,
+    exitEvPostTax: rowExitEvPostTax,
   });
 
   return wb;
@@ -1251,18 +1433,42 @@ function phaseOnlineMw(inputs: ModelInputs, phase: number, year: number): number
   return (monthsOnlineInYear(cod, year) / 12) * (t.itLoadMw / t.phases);
 }
 
-function phaseContractedMw(inputs: ModelInputs, phase: number, year: number): number {
+/**
+ * One phase's contracted or billed MW in a year, walked month by month exactly
+ * as the engine walks it. Cached values only — the cells carry the formulas.
+ */
+function phaseMw(
+  results: ModelResults,
+  inputs: ModelInputs,
+  phase: number,
+  year: number,
+  kind: 'contracted' | 'billed',
+): number {
+  void results;
   const t = inputs.technical;
   const k = inputs.commercial;
   const cod = t.constructionMonths + (phase - 1) * t.phaseSpacingMonths;
-  const leaseUp = Math.max(1, k.leaseUpMonths);
+  const leaseUp = Math.max(0, k.leaseUpMonths);
+  const leaseMonths = k.leaseTermYears > 0 ? k.leaseTermYears * 12 : Number.POSITIVE_INFINITY;
   const target = (k.targetOccupancyPct / 100) * (1 - k.churnPct / 100);
   let sum = 0;
   for (let m = (year - 1) * 12; m < year * 12; m += 1) {
-    if (m < cod) continue;
-    sum += Math.max(0, Math.min(1, (m - cod + 1) / leaseUp));
+    if (m < cod || m >= cod + leaseMonths) continue;
+    if (k.leaseUpMode === 'rentFree') {
+      if (kind === 'contracted' || m >= cod + leaseUp) sum += 1;
+    } else {
+      sum += Math.max(0, Math.min(1, (m - cod + 1) / leaseUp));
+    }
   }
   return (t.itLoadMw / t.phases) * target * (sum / 12);
+}
+
+/** Cumulative share of a phase's works spent by fraction `x` of its programme. */
+function spendCumulative(x: number, curve: ModelInputs['technical']['capexCurve']): number {
+  const u = Math.max(0, Math.min(1, x));
+  if (curve !== 'sCurve') return u;
+  const L = (v: number) => 1 / (1 + Math.exp(-9 * (v - 0.5)));
+  return (L(u) - L(0)) / (L(1) - L(0));
 }
 
 function phaseSpend(inputs: ModelInputs, baseCost: number, phase: number, year: number): number {
@@ -1270,9 +1476,13 @@ function phaseSpend(inputs: ModelInputs, baseCost: number, phase: number, year: 
   const works = baseCost - inputs.cost.landUsd;
   const perPhase = works / t.phases;
   const start = (phase - 1) * t.phaseSpacingMonths;
-  const end = start + t.constructionMonths;
-  const months = Math.max(0, Math.min(end, year * 12) - Math.max(start, (year - 1) * 12));
-  return t.constructionMonths > 0 ? (perPhase * months) / t.constructionMonths : 0;
+  const months = Math.max(1, t.constructionMonths);
+  const curve = t.constructionMonths > 1 ? t.capexCurve : 'even';
+  return (
+    perPhase *
+    (spendCumulative((year * 12 - start) / months, curve) -
+      spendCumulative(((year - 1) * 12 - start) / months, curve))
+  );
 }
 
 function phaseSpendTotal(inputs: ModelInputs, baseCost: number, year: number): number {
@@ -1399,14 +1609,52 @@ function monthlyCol(key: (typeof MONTHLY_COLUMNS)[number]['key']): string {
  * exists mainly so the workbook can run a real XIRR — which needs dates, and so
  * needs a sheet shaped rows-down rather than years-across.
  *
- * The values are written as values, not formulas. Every figure here is an
- * allocation of an annual line the other sheets already recalculate, and
- * reproducing that allocation in ~3,900 spreadsheet formulas would be a second
- * implementation of the same arithmetic — the exact thing this workbook is
- * careful not to do anywhere else. The annual sheets stay live; this one is the
- * timing view of them.
+ * Every money cell is a formula: the annual cell it is placed from, times that
+ * month's share of the year. The shares are the engine's own allocation weights,
+ * written as values in the columns on the right — they describe timing (when the
+ * hall energises, when the invoice starts), not amounts, so they hold still while
+ * a price, a rate, gearing or a tariff is edited and the money moves through.
+ * Written as plain values, this sheet used to pin the XIRR to the generation
+ * case whatever anyone changed.
  */
-function buildMonthlySheet(ws: Worksheet, results: ModelResults): void {
+interface MonthlyRefs {
+  capex: number;
+  colo: number;
+  nrc: number;
+  reservation: number;
+  rechargeRevenue: number;
+  opEnergy: number;
+  opCarbon: number;
+  opFixed: number;
+  opWater: number;
+  opSga: number;
+  opMaint: number;
+  opIns: number;
+  tax: number;
+  unleveredTax: number;
+  sustaining: number;
+  workingCapital: number;
+  debtService: number;
+  fees: number;
+  dsraMovement: number;
+  exitYear: number;
+  exitEquity: number;
+  exitEvPostTax: number;
+}
+
+const MONTHLY_SHARE_COLUMNS = [
+  { key: 'capex', label: 'Share of year — capex' },
+  { key: 'energy', label: 'Share of year — energy' },
+  { key: 'online', label: 'Share of year — capacity online' },
+  { key: 'colo', label: 'Share of year — colocation revenue' },
+] as const;
+
+function buildMonthlySheet(
+  ws: Worksheet,
+  inputs: ModelInputs,
+  results: ModelResults,
+  refs: MonthlyRefs,
+): void {
   const title = ws.getCell('A1');
   title.value = 'MONTHLY CASH FLOW — dated, for XIRR';
   title.font = { bold: true, size: 14, color: { argb: INK } };
@@ -1424,17 +1672,82 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults): void {
     ws.getColumn(i + 1).width = col.width;
   });
 
+  const shareCol = (key: (typeof MONTHLY_SHARE_COLUMNS)[number]['key']) =>
+    colLetter(MONTHLY_COLUMNS.length + 1 + MONTHLY_SHARE_COLUMNS.findIndex((c) => c.key === key));
+  MONTHLY_SHARE_COLUMNS.forEach((col, i) => {
+    const c = MONTHLY_COLUMNS.length + 1 + i;
+    const cell = ws.getCell(`${colLetter(c)}${MONTHLY_HEADER_ROW}`);
+    cell.value = col.label;
+    cell.font = { bold: true, size: 9, color: { argb: 'FF5B6B7D' } };
+    cell.alignment = { horizontal: 'center', wrapText: true };
+    ws.getColumn(c).width = 13;
+  });
+
+  const finalCod = results.architecture.finalCodMonth;
+  const lastIndex = results.monthly.length - 1;
+  const hasExit = refs.exitYear >= 1;
   results.monthly.forEach((flow, index) => {
     const row = MONTHLY_FIRST_ROW + index;
+    const year = Math.floor(flow.month / 12) + 1;
+    const Y = yearCol(year);
+    const yearEnd = flow.month % 12 === 11;
+    const annual = results.periods[year - 1];
+    const shares = {
+      capex: annual && annual.capex !== 0 ? flow.capex / annual.capex : 0,
+      energy: flow.shares.energy,
+      online: flow.shares.online,
+      colo: flow.shares.colo,
+    };
+    for (const s of MONTHLY_SHARE_COLUMNS) {
+      const cell = ws.getCell(`${shareCol(s.key)}${row}`);
+      cell.value = shares[s.key];
+      cell.numFmt = '0.0000';
+    }
+    const at = (key: (typeof MONTHLY_COLUMNS)[number]['key']) => `${monthlyCol(key)}${row}`;
+    const sh = (key: (typeof MONTHLY_SHARE_COLUMNS)[number]['key']) => `$${shareCol(key)}${row}`;
+    const exitEq = hasExit && index === lastIndex ? `+Returns!$C$${refs.exitEquity}` : '';
+    const exitEv = hasExit && index === lastIndex ? `+Returns!$C$${refs.exitEvPostTax}` : '';
+    const formulas: Partial<Record<(typeof MONTHLY_COLUMNS)[number]['key'], string>> = {
+      capex: `CAPEX!${Y}${refs.capex}*${sh('capex')}`,
+      debtDrawn: `${at('capex')}*${pct(IN.gearingPct)}`,
+      revenue:
+        `Revenue!${Y}${refs.colo}*${sh('colo')}+Revenue!${Y}${refs.reservation}/12` +
+        `+Revenue!${Y}${refs.rechargeRevenue}*${sh('energy')}` +
+        (flow.month === finalCod ? `+Revenue!${Y}${refs.nrc}` : ''),
+      opex:
+        `(OPEX!${Y}${refs.opEnergy}+OPEX!${Y}${refs.opCarbon})*${sh('energy')}` +
+        `+(OPEX!${Y}${refs.opFixed}+OPEX!${Y}${refs.opWater})*${sh('online')}` +
+        `+OPEX!${Y}${refs.opSga}*${sh('colo')}+(OPEX!${Y}${refs.opMaint}+OPEX!${Y}${refs.opIns})/12`,
+      tax: yearEnd ? `Cashflow!${Y}${refs.tax}` : '0',
+      sustainingCapex: `Cashflow!${Y}${refs.sustaining}/12`,
+      workingCapitalOutflow: `Cashflow!${Y}${refs.workingCapital}/12`,
+      debtService: `Cashflow!${Y}${refs.debtService}/12`,
+      financingFees: `Cashflow!${Y}${refs.fees}/12`,
+      projectCashFlow:
+        `-${at('capex')}+${at('revenue')}-${at('opex')}` +
+        `-${yearEnd ? `Cashflow!${Y}${refs.unleveredTax}` : '0'}` +
+        `-${at('sustainingCapex')}-${at('workingCapitalOutflow')}${exitEv}`,
+      equityCashFlow:
+        `-(${at('capex')}-${at('debtDrawn')})+${at('revenue')}-${at('opex')}-${at('tax')}` +
+        `-${at('sustainingCapex')}-${at('workingCapitalOutflow')}-${at('debtService')}-${at('financingFees')}` +
+        `-Cashflow!${Y}${refs.dsraMovement}/12${exitEq}`,
+    };
     MONTHLY_COLUMNS.forEach((col, i) => {
       const cell = ws.getCell(`${colLetter(i + 1)}${row}`);
+      const formula = formulas[col.key];
       // A real date, not a string: XIRR reads day counts off it, and a text date
       // silently makes XIRR return #VALUE!.
-      cell.value = col.key === 'date' ? new Date(`${flow.date}T00:00:00Z`) : flow[col.key];
+      cell.value =
+        col.key === 'date'
+          ? new Date(`${flow.date}T00:00:00Z`)
+          : formula
+            ? { formula, result: flow[col.key] }
+            : flow[col.key];
       cell.numFmt = col.fmt;
       if (index % 12 === 11) cell.border = { bottom: { style: 'hair', color: { argb: 'FFD5DDE5' } } };
     });
   });
+  void inputs;
 
   ws.views = [{ state: 'frozen', xSplit: 2, ySplit: MONTHLY_HEADER_ROW }];
 }
@@ -1492,7 +1805,12 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     {
       row: 84,
       label: 'PUE used for the energy line',
-      value: results.effectivePue,
+      // On the entered basis this is the design PUE, so it follows it; the loop
+      // basis is a thermal derivation the workbook does not reproduce.
+      value:
+        t.energyBasis === 'loops'
+          ? results.effectivePue
+          : { formula: IN.pue.replace('Inputs!', ''), result: results.effectivePue },
       unit: 'x',
       fmt: FMT.num2,
       note:
@@ -1726,6 +2044,46 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       fmt: FMT.pct2,
       note: 'What the NPV and both levelised measures are struck at.',
     },
+    {
+      row: 92,
+      label: 'Construction spend profile',
+      value: t.capexCurve === 'sCurve' ? 'S-curve' : 'Even',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Type S-curve for a contractor valuation profile, anything else to draw the works evenly.',
+    },
+    {
+      row: 93,
+      label: 'Lease-up basis',
+      value: k.leaseUpMode === 'rentFree' ? 'Rent-free' : 'Absorption',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Rent-free: committed in full at COD, billed after the lease-up months. Anything else: capacity ramps in over them.',
+    },
+    {
+      row: 94,
+      label: 'Pricing basis',
+      value: k.pricingMode === 'yield' ? 'Yield' : 'Price',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Yield solves the contract price from the target yield on cost below; anything else uses the entered price.',
+    },
+    {
+      row: 95,
+      label: 'Target yield on cost',
+      value: k.targetYieldOnCostPct,
+      unit: '%',
+      fmt: FMT.pct2,
+      note: 'Contracted annual rent over total funded cost. Read only when the pricing basis is Yield.',
+    },
+    {
+      row: 96,
+      label: 'Capex already includes financing costs',
+      value: inputs.cost.capexIncludesFinancingCosts ? 'Yes' : 'No',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Yes suppresses interest during construction so it is not counted twice.',
+    },
   ];
 
   const expected = new Map(
@@ -1770,7 +2128,20 @@ function buildCoverSheet(
   results: ModelResults,
   checks: readonly CheckResult[],
   meta: WorkbookMeta,
-  refs: { rowTotal: number; rowDebtFunded: number; rowEquityFunded: number; rowExitEquity: number },
+  refs: {
+    rowTotal: number;
+    rowDebtFunded: number;
+    rowEquityFunded: number;
+    rowExitEquity: number;
+    rowProjIrr: number;
+    rowEqIrr: number;
+    rowNpv: number;
+    rowMoic: number;
+    rowPayback: number;
+    rowMinDscr: number;
+    rowLevelised: number;
+    stabilised: { revenue: string; ebitda: string; energyCost: string; energyMwh: string };
+  },
 ): void {
   ws.getColumn(1).width = 46;
   ws.getColumn(2).width = 22;
@@ -1829,13 +2200,15 @@ function buildCoverSheet(
   row += 1;
 
   band('RETURNS');
-  line('Project IRR', null, results.projectIrrWithTvPct ?? 'n/a', FMT.pct1, 'See Returns sheet for the live formula.');
-  line('Equity IRR', null, results.equityIrrWithTvPct ?? 'n/a', FMT.pct1);
-  line('Project NPV at the discount rate', null, results.projectNpv);
-  line('Equity multiple', null, results.equityMoic ?? 'n/a', FMT.ratio);
+  // Linked, never typed: the cover is what gets quoted, and a typed headline
+  // stays at the generation case while every sheet behind it moves.
+  line('Project IRR', `Returns!C${refs.rowProjIrr}`, results.projectIrrWithTvPct ?? 'n/a', FMT.pct1, 'With terminal value.');
+  line('Equity IRR', `Returns!C${refs.rowEqIrr}`, results.equityIrrWithTvPct ?? 'n/a', FMT.pct1);
+  line('Project NPV at the discount rate', `Returns!C${refs.rowNpv}`, results.projectNpv);
+  line('Equity multiple', `Returns!C${refs.rowMoic}`, results.equityMoic ?? 'n/a', FMT.ratio);
   line(
     'Equity payback',
-    null,
+    `Returns!C${refs.rowPayback}`,
     results.equityPaybackYears === null ? 'never' : results.equityPaybackYears,
     FMT.num2,
     'Interpolated inside the breakeven year.',
@@ -1844,13 +2217,24 @@ function buildCoverSheet(
   row += 1;
 
   band('OPERATIONS AT STABILISATION');
-  line('Stabilised year', null, results.stabilisedYear, FMT.num);
-  line('Revenue', null, results.stabilisedRevenue);
-  line('EBITDA', null, results.stabilisedEbitda);
-  line('EBITDA margin', null, results.stabilisedEbitdaMarginPct, FMT.pct1);
-  line('Minimum DSCR', null, results.minDscr ?? 'n/a', FMT.ratio);
-  line('Levelised capacity cost', null, results.levelisedCostUsdPerKwMonth, FMT.usd2, 'USD/kW/month');
-  line('Blended energy cost', null, results.blendedEnergyCostUsdPerKwh, '0.000', 'USD/kWh at stabilisation');
+  line('Stabilised year', null, results.stabilisedYear, FMT.num, 'First year billed capacity reaches run-rate. Fixed at generation.');
+  line('Revenue', refs.stabilised.revenue, results.stabilisedRevenue);
+  line('EBITDA', refs.stabilised.ebitda, results.stabilisedEbitda);
+  line(
+    'EBITDA margin',
+    `IF(${refs.stabilised.revenue}=0,0,${refs.stabilised.ebitda}/${refs.stabilised.revenue}*100)`,
+    results.stabilisedEbitdaMarginPct,
+    FMT.pct1,
+  );
+  line('Minimum DSCR', `Returns!C${refs.rowMinDscr}`, results.minDscr ?? 'n/a', FMT.ratio);
+  line('Levelised capacity cost', `Returns!C${refs.rowLevelised}`, results.levelisedCostUsdPerKwMonth, FMT.usd2, 'USD/kW/month');
+  line(
+    'Blended energy cost',
+    `IF(${refs.stabilised.energyMwh}<=0,0,${refs.stabilised.energyCost}/(${refs.stabilised.energyMwh}*1000))`,
+    results.blendedEnergyCostUsdPerKwh,
+    '0.000',
+    'USD/kWh at stabilisation',
+  );
   row += 1;
 
   band('COOLING LOOPS');
@@ -1917,9 +2301,9 @@ function buildCoverSheet(
 
   band('HOW THIS WORKBOOK RECALCULATES');
   const notes = [
-    'Inputs!B4:B61 are the only hard-coded assumptions. Every schedule is formula-driven from them.',
-    'Prices, tariffs, escalations, cost basis, gearing, rate, tenor, tax, exit year and multiple all recalculate live.',
-    'Three values are fixed at generation because they change the shape of the grid rather than a number: the number of phase rows, the model horizon (column count), and the average drawdown period used for interest during construction. Change those in the app and export again.',
+    'Column B of the Inputs sheet holds the only hard-coded assumptions. Every schedule, the Monthly sheet and this cover are formula-driven from them.',
+    'Prices (or the yield on cost they are solved from), tariffs, escalations, cost basis, spend profile, lease-up basis, lease term, gearing, rate, fees, tenor, tax, exit year and multiple all recalculate live.',
+    'Fixed at generation because they change the shape of the grid rather than a number: the number of phase rows, the model horizon (column count), the stabilised year, the monthly timing shares, and the PUE when it is derived from the cooling loops. Change those in the app and export again.',
     'Debt is sized on funded cost rather than on a DSCR target, so the workbook contains no circular references and needs no iterative calculation.',
     'Interest during construction is capitalised into funded cost and drawn pro-rata, so it is never charged twice.',
   ];

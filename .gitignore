@@ -38,3 +38,8 @@ reference/nvidia-dsx/*
 # The campaign runner's lock. Held while a campaign is running; the kernel drops it
 # however the holder dies, so it never needs cleaning up by hand.
 .campaign.lock
+
+# Flex-parity and rebuild outputs carry deal data; never commit them.
+parity-out/
+rebuild-out/
+__pycache__/

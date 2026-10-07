@@ -193,6 +193,15 @@ function referenceCases(): Array<{ name: string; inputs: ModelInputs }> {
     }),
     variant('capex-includes-financing', (i) => (i.cost.capexIncludesFinancingCosts = true)),
     variant('unlevered', (i) => (i.finance.gearingPct = 0)),
+    // Cover pushed below the 1.20x lock-up so the trap actually bites, and the
+    // same case with the trap off, so both branches of the lock-up are tested.
+    variant('lockup-bites', (i) => {
+      i.finance.interestRatePct += 3;
+    }),
+    variant('lockup-reported-only', (i) => {
+      i.finance.interestRatePct += 3;
+      i.finance.distributionLockup = false;
+    }),
     variant('net-recharge-wacc', (i) => {
       i.commercial.energyRecharge = 'net';
       i.finance.discountRateBasis = 'wacc';

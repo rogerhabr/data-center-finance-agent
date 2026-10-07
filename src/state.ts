@@ -179,6 +179,10 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // cash trapped, so inheriting the reference case's six months would move its
     // equity return on the next open without anyone asking.
     dsraMonthsOfDebtService: saved.finance?.dsraMonthsOfDebtService ?? 0,
+    // And the lock-up. A model saved before it trapped cash paid every
+    // distribution regardless of cover; turning the trap on here would lower its
+    // equity return on the next open without anyone asking.
+    distributionLockup: saved.finance?.distributionLockup ?? false,
     // And the terminal value basis. A model saved before the value could be
     // entered was struck on the multiple, and defaulting the new basis any other
     // way would re-value somebody's exit on the next open.

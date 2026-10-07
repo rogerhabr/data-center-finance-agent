@@ -19,7 +19,8 @@ name.
 
 **Cases** (one per engine branch): reference, yield on cost, even spend +
 absorption, 10-year lease (absorption), 10-year lease rent-free held to horizon,
-three phases with refinancing, capex including financing, unlevered, net
+three phases with refinancing, capex including financing, unlevered, lock-up
+biting (rate +300bp) and the same case with the lock-up reported only, net
 recharge on WACC.
 
 **Flexes**: gearing 0 and 80, rate +200bp, arrangement fee +1pt, tax 0, tariff
@@ -33,7 +34,9 @@ per run. Also reported: probed cells that hold a value instead of a formula.
 
 ## Baseline
 
-**After the workbook fixes (fix/workbook-flex-parity): 79 of 79 runs pass, 29,388 probes, no hardcoded outputs.**
+**With the distribution lock-up (feat/coverage): 97 of 97 runs pass, 36,084 probes, no hardcoded outputs.**
+
+After the workbook fixes (fix/workbook-flex-parity): 79 of 79 runs, 29,388 probes.
 
 Before them, on `main` @ 1f53924 (2026-10-06): **1 of 79 runs pass.**
 

@@ -48,6 +48,8 @@ interface Period {
   dsraBalance: number;
   dsraTarget: number;
   dsraMovement: number;
+  /** Absent on saves made before the lock-up trapped cash. */
+  lockupMovement?: number;
 }
 
 export interface StoredResults {
@@ -189,9 +191,9 @@ export function runIntegrity(inputs: StoredInputs, r: StoredResults): IntegrityR
     P.map(
       (p) =>
         p.equityCashFlow -
-        (-p.equityInjection + p.cfads - p.debtService - p.financingFees - p.dsraMovement),
+        (-p.equityInjection + p.cfads - p.debtService - p.financingFees - p.dsraMovement - (p.lockupMovement ?? 0)),
     ),
-    'Equity cash = −injection + CFADS − debt service − fees − reserve movement',
+    'Equity cash = −injection + CFADS − debt service − fees − reserve and lock-up movements',
   );
 
   // Tax, exactly: losses carried forward without limit and used against the

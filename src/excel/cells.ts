@@ -137,6 +137,8 @@ export const IN = {
   // The financing criteria. Thresholds the structure is tested against, so the
   // covenant sheet reads them from here rather than carrying them itself.
   lockupDscr: 'Inputs!$B$108',
+  // Whether the lock-up traps cash or is only reported. Appended at 119.
+  distributionLockup: 'Inputs!$B$119',
   minIcr: 'Inputs!$B$109',
   minLlcr: 'Inputs!$B$110',
   minPlcr: 'Inputs!$B$111',

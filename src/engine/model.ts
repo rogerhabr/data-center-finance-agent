@@ -579,6 +579,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       dsraBalance: 0,
       dsraMovement: 0,
       dsraDrawn: 0,
+      lockupMovement: 0,
+      lockupBalance: 0,
       equityInjection,
       // Phases delivered before the final COD generate cash while later phases
       // are still under construction, so operating cash counts in every year.
@@ -674,6 +676,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         financingFees: aFees[i],
         // Set by the reserve pass, which subtracts it from equity's month.
         dsraMovement: 0,
+        // Set by the lock-up pass, which subtracts it from equity's month.
+        lockupMovement: 0,
         equityCashFlow:
           -(capexMonth - drawn) + ebitdaMonth - taxMonth - aSustaining[i] -
           aWorkingCapital[i] - aDebtService[i] - aFees[i],
@@ -693,6 +697,13 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     monthly,
     f.dsraMonthsOfDebtService,
     stabilised,
+  );
+  // After the reserve: the reserve is funded from cash before equity, and the
+  // lock-up then holds back what would otherwise have been distributed.
+  const lockup = applyDistributionLockup(
+    periods,
+    monthly,
+    f.distributionLockup ? inputs.criteria.lockupDscr : 0,
   );
 
   // Exit. Proceeds are taxed before debt is repaid, which is the convention a
@@ -729,7 +740,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     // The reserve is released on repayment and belongs to equity. Selling out of
     // a facility that still has one means that cash comes back, and leaving it
     // out understated the exit by the whole balance.
-    exitEquityValue = exitEnterpriseValuePostTax - p.debtBalance + p.dsraBalance;
+    // Cash held under the lock-up is equity's too: a sale repays the facility,
+    // and with it the lock-up falls away.
+    exitEquityValue = exitEnterpriseValuePostTax - p.debtBalance + p.dsraBalance + p.lockupBalance;
   }
 
   // What the terminal value works out to as a multiple. Reported rather than
@@ -851,6 +864,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     peakDsraBalance: dsra.peak,
     dsraAlwaysFunded: dsra.alwaysFunded,
     dsraDrawYears: dsra.drawYears,
+    lockupYears: lockup.lockedYears,
     equityReturnTiming: timing(
       equityIrrPct === null ? null : equityIrrPct * 100,
       monthlyOut.map((f) => f.equityCashFlow),
@@ -970,6 +984,53 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         ? stabilisedPeriod.energyCostGross / (stabilisedPeriod.energyMwh * 1000)
         : 0,
   };
+}
+
+/**
+ * The distribution lock-up, run as a pass after the reserve.
+ *
+ * Every project financing carries one: when cover falls below the lock-up ratio
+ * (above the default covenant, below the sizing cover) the borrower may keep
+ * servicing debt but may not pay equity. It is not a default; it holds cash in
+ * the project until cover recovers. Reporting the lock-up without trapping the
+ * cash paid equity in exactly the years a lender would have stopped it, and so
+ * overstated the equity return of every case that dipped below it.
+ *
+ * Tested on the year's own cover, as a historical DSCR test is. In a locked
+ * year a positive distribution is held; equity injections are not affected. The
+ * first year the test passes again releases everything held, and the final
+ * modelled year releases what is left — the facility is repaid or the asset is
+ * sold, and either way the lock-up ends. A sale earlier than that releases it
+ * through the exit (see the exit block). The month split follows the reserve:
+ * even across the year.
+ */
+function applyDistributionLockup(
+  periods: PeriodResult[],
+  monthly: MonthlyFlow[],
+  lockupDscr: number,
+): { lockedYears: number[] } {
+  const lockedYears: number[] = [];
+  if (!(lockupDscr > 0)) return { lockedYears };
+  let balance = 0;
+  for (let i = 0; i < periods.length; i += 1) {
+    const p = periods[i];
+    const last = i === periods.length - 1;
+    const locked = !last && p.debtService > 0 && p.dscr !== null && p.dscr < lockupDscr;
+    const trapped = locked ? Math.max(0, p.equityCashFlow) : 0;
+    const released = locked ? 0 : balance;
+    const movement = trapped - released;
+    if (locked) lockedYears.push(p.year);
+    balance += movement;
+    p.lockupMovement = movement;
+    p.lockupBalance = balance;
+    p.equityCashFlow -= movement;
+    const perMonth = movement / MONTHS;
+    for (let m = i * MONTHS; m < (i + 1) * MONTHS && m < monthly.length; m += 1) {
+      monthly[m].lockupMovement = perMonth;
+      monthly[m].equityCashFlow -= perMonth;
+    }
+  }
+  return { lockedYears };
 }
 
 /**

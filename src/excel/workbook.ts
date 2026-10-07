@@ -1306,12 +1306,74 @@ export function buildWorkbook(
     (y) => `${yearCol(y)}${rowCfCapex}-${yearCol(y)}${rowCfDraw}`,
     (y) => P(y).equityInjection,
   );
-  const rowEquityCf = cash.series(
-    'Equity cash flow',
+  // Distribution lock-up (engine: applyDistributionLockup). Laid out line by
+  // line like the reserve: what equity would have had, whether the test bit,
+  // what was held back, what was released.
+  cash.blank();
+  cash.section('DISTRIBUTION LOCK-UP');
+  const rowPreLockup = cash.series(
+    'Distribution before lock-up',
     'USD',
     (y) =>
       `-${yearCol(y)}${rowEquityIn}+${yearCol(y)}${rowCfads}-${yearCol(y)}${rowCfService}` +
       `-${yearCol(y)}${rowFees}-${yearCol(y)}${rowDsraMovement}`,
+    (y) => P(y).equityCashFlow + (P(y).lockupMovement ?? 0),
+  );
+  const rowLocked = cash.series(
+    'Lock-up applies (1 = distributions held)',
+    'flag',
+    // Tested on the year's own cover. Never in the final year: the facility is
+    // repaid or the asset sold, and the lock-up ends with it.
+    (y) =>
+      y >= horizon
+        ? '0'
+        : `IF(AND(${IN.distributionLockup}="Yes",${IN.lockupDscr}>0,${yearCol(y)}${rowCfService}>0),` +
+          `IF(${yearCol(y)}${rowCfads}/${yearCol(y)}${rowCfService}<${IN.lockupDscr},1,0),0)`,
+    (y) => (results.lockupYears.includes(y) ? 1 : 0),
+    { fmt: FMT.num },
+  );
+  const rowLockOpen = cash.series(
+    'Held under lock-up, opening',
+    'USD',
+    null,
+    (y) => (y === 1 ? 0 : P(y - 1).lockupBalance ?? 0),
+  );
+  const rowLockHeld = cash.series(
+    'Held back this year',
+    'USD',
+    (y) => `IF(${yearCol(y)}${rowLocked}=1,MAX(0,${yearCol(y)}${rowPreLockup}),0)`,
+    (y) => Math.max(0, P(y).lockupMovement ?? 0),
+  );
+  const rowLockReleased = cash.series(
+    'Released to equity',
+    'USD',
+    (y) => `IF(${yearCol(y)}${rowLocked}=1,0,${yearCol(y)}${rowLockOpen})`,
+    (y) => Math.max(0, -(P(y).lockupMovement ?? 0)),
+  );
+  const rowLockClose = cash.series(
+    'Held under lock-up, closing',
+    'USD',
+    (y) => `${yearCol(y)}${rowLockOpen}+${yearCol(y)}${rowLockHeld}-${yearCol(y)}${rowLockReleased}`,
+    (y) => P(y).lockupBalance ?? 0,
+    { bold: true },
+  );
+  const rowLockMovement = cash.series(
+    'Cash held by the lock-up',
+    'USD',
+    (y) => `${yearCol(y)}${rowLockClose}-${yearCol(y)}${rowLockOpen}`,
+    (y) => P(y).lockupMovement ?? 0,
+  );
+  for (let y = 1; y <= horizon; y += 1) {
+    const cell = sheets.Cashflow.getCell(`${yearCol(y)}${rowLockOpen}`);
+    cell.value = y === 1 ? 0 : { formula: `${yearCol(y - 1)}${rowLockClose}`, result: P(y - 1).lockupBalance ?? 0 };
+    cell.numFmt = FMT.usd;
+  }
+
+  cash.blank();
+  const rowEquityCf = cash.series(
+    'Equity cash flow',
+    'USD',
+    (y) => `${yearCol(y)}${rowPreLockup}-${yearCol(y)}${rowLockMovement}`,
     (y) => P(y).equityCashFlow,
     { total: true },
   );
@@ -1484,10 +1546,16 @@ export function buildWorkbook(
     `IF($C$${rowExitYear}<1,0,INDEX(Cashflow!$C$${rowDsraClose}:$${last}$${rowDsraClose},1,$C$${rowExitYear}))`,
     exitYear >= 1 ? P(exitYear).dsraBalance : 0,
   );
+  const rowExitLockup = returns.scalar(
+    'Lock-up released at exit',
+    'USD',
+    `IF($C$${rowExitYear}<1,0,INDEX(Cashflow!$C$${rowLockClose}:$${last}$${rowLockClose},1,$C$${rowExitYear}))`,
+    exitYear >= 1 ? P(exitYear).lockupBalance ?? 0 : 0,
+  );
   const rowExitEquity = returns.scalar(
     'Exit equity value',
     'USD',
-    `C${rowExitEvPostTax}-C${rowExitDebt}+C${rowExitDsra}`,
+    `C${rowExitEvPostTax}-C${rowExitDebt}+C${rowExitDsra}+C${rowExitLockup}`,
     results.exitEquityValue,
     { bold: true },
   );
@@ -1576,33 +1644,46 @@ export function buildWorkbook(
   const guessOf = (rate: number | null | undefined) =>
     rate === null || rate === undefined || !Number.isFinite(rate) ? '' : `,${(rate / 100).toFixed(6)}`;
 
+  /**
+   * IRR with a fallback chain, because one guess is not enough once inputs move.
+   *
+   * The engine's own rate is the first guess (it names the branch on a series
+   * with more than one root). But it is the rate *at generation*: edit an input
+   * hard enough — a rate rise that drives the no-TV equity return to -66% — and
+   * Excel, starting from a guess near the old answer, fails to converge and
+   * reports n/a while the engine has a rate (T3b found it on four flexes). Then
+   * try a deep-negative guess, then Excel's default; n/a only if all three fail.
+   */
+  const irrChain = (range: string, rate: number | null | undefined) =>
+    `IFERROR(IRR(${range}${guessOf(rate)})*100,IFERROR(IRR(${range},-0.5)*100,IFERROR(IRR(${range})*100,"n/a")))`;
+
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
   const rowMetricUnleveredNoTv = returns.scalar(
     'Unlevered IRR (without TV)',
     '%',
-    `IFERROR(IRR(${projRangeNoTv}${guessOf(results.projectIrrNoTvPct)})*100,"n/a")`,
+    irrChain(projRangeNoTv, results.projectIrrNoTvPct),
     results.projectIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
   const rowMetricUnleveredTv = returns.scalar(
     'Unlevered IRR (with TV)',
     '%',
-    `IFERROR(IRR(${projRange}${guessOf(results.projectIrrWithTvPct)})*100,"n/a")`,
+    irrChain(projRange, results.projectIrrWithTvPct),
     results.projectIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
   const rowMetricLeveredNoTv = returns.scalar(
     'Levered IRR (without TV)',
     '%',
-    `IFERROR(IRR(${eqRangeNoTv}${guessOf(results.equityIrrNoTvPct)})*100,"n/a")`,
+    irrChain(eqRangeNoTv, results.equityIrrNoTvPct),
     results.equityIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
   const rowMetricLeveredTv = returns.scalar(
     'Levered IRR (with TV)',
     '%',
-    `IFERROR(IRR(${eqRange}${guessOf(results.equityIrrWithTvPct)})*100,"n/a")`,
+    irrChain(eqRange, results.equityIrrWithTvPct),
     results.equityIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
@@ -1829,6 +1910,7 @@ export function buildWorkbook(
     debtService: rowCfService,
     fees: rowFees,
     dsraMovement: rowDsraMovement,
+    lockupMovement: rowLockMovement,
     exitYear,
     exitEquity: rowExitEquity,
     exitEvPostTax: rowExitEvPostTax,
@@ -2161,6 +2243,7 @@ interface MonthlyRefs {
   debtService: number;
   fees: number;
   dsraMovement: number;
+  lockupMovement: number;
   exitYear: number;
   exitEquity: number;
   exitEvPostTax: number;
@@ -2255,7 +2338,7 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults, refs: MonthlyRe
       equityCashFlow:
         `-(${at('capex')}-${at('debtDrawn')})+${at('revenue')}-${at('opex')}-${at('tax')}` +
         `-${at('sustainingCapex')}-${at('workingCapitalOutflow')}-${at('debtService')}-${at('financingFees')}` +
-        `-Cashflow!${Y}${refs.dsraMovement}/12${exitEq}`,
+        `-Cashflow!${Y}${refs.dsraMovement}/12-Cashflow!${Y}${refs.lockupMovement}/12${exitEq}`,
     };
     MONTHLY_COLUMNS.forEach((col, i) => {
       const cell = ws.getCell(`${colLetter(i + 1)}${row}`);
@@ -2666,6 +2749,14 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: 'text',
       fmt: FMT.text,
       note: 'Yes suppresses interest during construction, because an open-book build-up that already carries it would otherwise count it twice. The arrangement fee is still charged.',
+    },
+    {
+      row: 119,
+      label: 'Lock-up traps distributions',
+      value: f.distributionLockup ? 'Yes' : 'No',
+      unit: 'text',
+      fmt: FMT.text,
+      note: 'Yes holds back equity distributions in any year cover is below the lock-up DSCR, released when it recovers. No reports the lock-up without trapping cash.',
     },
     {
       row: 99,

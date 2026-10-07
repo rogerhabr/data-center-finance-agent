@@ -109,6 +109,22 @@ CREATE TABLE IF NOT EXISTS benchmark_refreshes (
 CREATE INDEX IF NOT EXISTS benchmark_refresh_idx ON benchmark_refreshes (source_id, ran_at DESC);
 CREATE INDEX IF NOT EXISTS versions_owner_idx ON model_versions (owner_email, saved_at DESC);
 CREATE INDEX IF NOT EXISTS versions_saved_idx ON model_versions (saved_at DESC);
+
+-- Audits are append-only like versions, and pinned to the version they read, so
+-- a finding can always be traced to the exact numbers it was about.
+CREATE TABLE IF NOT EXISTS model_audits (
+  audit_id      BIGSERIAL PRIMARY KEY,
+  model_id      TEXT NOT NULL,
+  version_id    BIGINT NOT NULL,
+  requested_by  TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  model         TEXT NOT NULL,
+  report        JSONB NOT NULL,
+  integrity     JSONB NOT NULL,
+  usage         JSONB
+);
+
+CREATE INDEX IF NOT EXISTS audits_model_idx ON model_audits (model_id, created_at DESC);
 `;
 
 let ready: Promise<void> | null = null;

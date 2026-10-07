@@ -21,7 +21,7 @@ describe('audit request and parsing', () => {
     expect(params.model).toBe('claude-opus-5-5');
     expect(params.output_config.format.type).toBe('json_schema');
     // Tags are part of the schema, so every finding can be scored by the evaluation.
-    const finding = (params.output_config.format.schema as { properties: { findings: { items: { required: string[] } } } })
+    const finding = (params.output_config.format.schema as unknown as { properties: { findings: { items: { required: string[] } } } })
       .properties.findings.items;
     expect(finding.required).toContain('tag');
   });

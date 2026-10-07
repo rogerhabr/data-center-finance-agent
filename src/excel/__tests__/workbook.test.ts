@@ -431,8 +431,12 @@ describe('new cash lines reach the workbook', () => {
 
   it('charges financing fees against equity, not the project', () => {
     const fees = rowOf('Cashflow', 'Financing fees');
+    // Equity cash is the distribution before lock-up less what the lock-up
+    // holds; the fees are charged in the line before it.
+    const preLockup = rowOf('Cashflow', 'Distribution before lock-up');
     const equity = rowOf('Cashflow', 'Equity cash flow');
-    expect(formulaOf('Cashflow', `C${equity}`)).toContain(`C${fees}`);
+    expect(formulaOf('Cashflow', `C${preLockup}`)).toContain(`C${fees}`);
+    expect(formulaOf('Cashflow', `C${equity}`)).toContain(`C${preLockup}`);
     const project = rowOf('Cashflow', 'Project cash flow');
     expect(formulaOf('Cashflow', `C${project}`)).not.toContain(`C${fees}`);
   });
@@ -684,8 +688,9 @@ describe('debt service reserve block', () => {
 
   it('subtracts the trapped cash from equity, and nothing else', () => {
     const movement = rowOf('Cashflow', 'Cash trapped in the reserve');
-    const equity = formulaOf('Cashflow', `C${rowOf('Cashflow', 'Equity cash flow')}`);
-    expect(equity).toContain(`-C${movement}`);
+    // Taken off in the distribution before lock-up, which equity cash builds on.
+    const preLockup = formulaOf('Cashflow', `C${rowOf('Cashflow', 'Distribution before lock-up')}`);
+    expect(preLockup).toContain(`-C${movement}`);
     // DSCR is struck above the reserve, so it must not appear in that formula.
     expect(formulaOf('Cashflow', `C${rowOf('Cashflow', 'DSCR')}`)).not.toContain(`${movement}`);
   });
@@ -1024,5 +1029,41 @@ describe('the funded-cost solve reaches the sheet', () => {
       r.capex.avgOutstandingYears,
       12,
     );
+  });
+});
+
+describe('distribution lock-up block', () => {
+  // A case whose cover dips below the 1.20x lock-up, so the trap bites.
+  const locked = defaultInputs('dubai');
+  locked.finance.interestRatePct += 3;
+  const lockedResults = runModel(locked);
+  let ws: ExcelJS.Workbook;
+  beforeAll(async () => {
+    const wb = buildWorkbook(locked, lockedResults, runChecks(locked, lockedResults), {
+      generatedAt: new Date('2026-10-07T00:00:00.000Z'),
+      appVersion: '1.0.0',
+    });
+    ws = new ExcelJS.Workbook();
+    await ws.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+  });
+
+  it('holds back distributions in the years the engine locked them, and ties to it', () => {
+    expect(lockedResults.lockupYears.length).toBeGreaterThan(0);
+    const sheet = ws.getWorksheet('Cashflow')!;
+    const find = (label: string) => {
+      for (let r = 1; r <= sheet.rowCount; r += 1) if (sheet.getCell(`A${r}`).value === label) return r;
+      throw new Error(label);
+    };
+    const flag = find('Lock-up applies (1 = distributions held)');
+    const moved = find('Cash held by the lock-up');
+    for (let y = 1; y <= lockedResults.periods.length; y += 1) {
+      const col = String.fromCharCode(66 + y);
+      if (y > 24) break; // single-letter columns are enough for the reference horizon
+      const f = sheet.getCell(`${col}${flag}`).value as ExcelJS.CellFormulaValue | number;
+      const cached = typeof f === 'number' ? f : Number(f.result ?? 0);
+      expect(cached, `flag year ${y}`).toBe(lockedResults.lockupYears.includes(y) ? 1 : 0);
+      const m = sheet.getCell(`${col}${moved}`).value as ExcelJS.CellFormulaValue;
+      expect(Number(m.result ?? 0)).toBeCloseTo(lockedResults.periods[y - 1].lockupMovement, 2);
+    }
   });
 });

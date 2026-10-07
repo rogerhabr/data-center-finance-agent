@@ -48,6 +48,8 @@ interface Period {
   dsraBalance: number;
   dsraTarget: number;
   dsraMovement: number;
+  /** Absent on saves made before the lock-up trapped cash. */
+  lockupMovement?: number;
 }
 
 export interface StoredResults {
@@ -189,15 +191,30 @@ export function runIntegrity(inputs: StoredInputs, r: StoredResults): IntegrityR
     P.map(
       (p) =>
         p.equityCashFlow -
-        (-p.equityInjection + p.cfads - p.debtService - p.financingFees - p.dsraMovement),
+        (-p.equityInjection + p.cfads - p.debtService - p.financingFees - p.dsraMovement - (p.lockupMovement ?? 0)),
     ),
-    'Equity cash = −injection + CFADS − debt service − fees − reserve movement',
+    'Equity cash = −injection + CFADS − debt service − fees − reserve and lock-up movements',
   );
 
-  // Tax: never negative, never above the statutory charge on profit before tax.
+  // Tax, exactly: losses carried forward without limit and used against the
+  // first profits, then the statutory rate on what is left. Recomputed from the
+  // published profit before tax, year by year. Bounds alone (0 <= tax <= rate x
+  // profit) let a carry-forward that was never applied, or applied twice, pass.
   const rate = inputs.finance.taxRatePct / 100;
-  const taxGaps = P.map((p) => Math.max(0, -p.tax, p.tax - rate * Math.max(0, p.ebt)));
-  identity('tax', 'Tax is consistent with profit', taxGaps, '0 ≤ tax ≤ rate × max(0, profit before tax)');
+  let lcf = 0;
+  const taxGaps = P.map((p) => {
+    let taxable = p.ebt;
+    if (taxable < 0) {
+      lcf += -taxable;
+      taxable = 0;
+    } else if (lcf > 0) {
+      const used = Math.min(lcf, taxable);
+      taxable -= used;
+      lcf -= used;
+    }
+    return p.tax - taxable * rate;
+  });
+  identity('tax', 'Tax follows profit and carried-forward losses', taxGaps, 'Tax = rate x (profit before tax less losses brought forward)');
 
   // Reserve: never negative, never above target.
   const dsraGaps = P.map((p) => Math.max(0, -p.dsraBalance, p.dsraBalance - p.dsraTarget));

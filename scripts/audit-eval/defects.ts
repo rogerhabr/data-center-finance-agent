@@ -73,6 +73,21 @@ export const DEFECTS: Defect[] = [
     results: (r) => { r.equityFunded += 5_000_000; } },
   { id: 'tax-overcharge', what: 'Tax charged at 100% of profit in one year', expect: ['tax', 'data-integrity'],
     results: (r) => { const p = r.periods.find((x) => x.ebt > 0); if (p) p.tax = p.ebt; } },
+  // Inside the old bounds (0 <= tax <= rate x profit), so only the exact
+  // loss-carry-forward identity can see it: the first profitable year taxed in
+  // full although construction-period losses should shelter it.
+  { id: 'losses-not-used', what: 'First profitable year taxed ignoring losses brought forward', expect: ['tax', 'data-integrity'],
+    results: (r) => {
+      const rate = r.periods.find((x) => x.tax > 0 && x.ebt > 0);
+      const first = r.periods.find((x) => x.ebt > 0);
+      if (!first || !rate) return;
+      // Consistently wrong, as an engine bug would be: the extra tax flows
+      // through CFADS and equity cash, so every cash identity still holds.
+      const extra = first.ebt * (rate.tax / Math.max(1, rate.ebt)) - first.tax;
+      first.tax += extra;
+      first.cfads -= extra;
+      first.equityCashFlow -= extra;
+    } },
 ];
 
 /**

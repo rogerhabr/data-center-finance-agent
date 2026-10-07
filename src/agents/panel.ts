@@ -89,6 +89,7 @@ const OWNER: Record<string, Discipline> = {
   'occupancy-vs-market': 'financial',
   'dsra-vs-market': 'financial',
   'margin-drift': 'financial',
+  'covenant-headroom': 'financial',
 };
 
 const mw = (v: number) => `${v.toFixed(2)} MW`;

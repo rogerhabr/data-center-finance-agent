@@ -644,6 +644,9 @@ export function runPrivateEquity(
     finite(exitMultiple) && exitYear >= 1 ? (exitEbitda - stabilisedEbitda) * exitMultiple : 0;
   const exitTax = exitYear >= 1 ? -results.exitTaxPaid : 0;
   const reserveReleased = exitIndex >= 0 ? periods[exitIndex].dsraBalance : 0;
+  // Distributions the lock-up held back and the sale released. Without the line
+  // the bridge carried them as unattributed on any case that dipped below lock-up.
+  const lockupReleased = exitIndex >= 0 && exitYear >= 1 ? (periods[exitIndex].lockupBalance ?? 0) : 0;
   const cashYield = operatingDistributions;
 
   const valueCreated = totalProceeds - equityInvested;
@@ -665,6 +668,9 @@ export function runPrivateEquity(
     ],
     ['Cash taken out during the hold', cashYield, 'Distributions received before any sale.'],
     ['Reserve released at exit', reserveReleased, 'Cash trapped for the lender, returned on repayment.'],
+    ...(Math.abs(lockupReleased) > 1
+      ? [['Lock-up released at exit', lockupReleased, 'Distributions the lender held back while cover sat below the lock-up, paid out when the sale repays the facility.'] as [string, number, string]]
+      : []),
     ['Tax on the disposal', exitTax, 'Charged on the terminal value before the lender is repaid.'],
   ];
 

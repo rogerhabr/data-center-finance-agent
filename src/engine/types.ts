@@ -415,6 +415,14 @@ export interface FinanceInputs {
    * with the amortising balance.
    */
   dsraMonthsOfDebtService: number;
+  /**
+   * Whether a DSCR below the lock-up level (criteria.lockupDscr) traps that
+   * year's distribution. Lenders write a lock-up into every project financing:
+   * it is not a default, it stops cash reaching equity until cover recovers.
+   * Off, the lock-up is only reported, and equity is paid as if it were not
+   * there — which overstates the equity return of any case that dips below it.
+   */
+  distributionLockup: boolean;
   taxRatePct: number;
   /** Straight-line life for shell and land improvements, years. */
   shellDepreciationYears: number;
@@ -677,6 +685,13 @@ export interface PeriodResult {
   dsraMovement: number;
   /** Drawn from the reserve to cover a debt service the period could not. */
   dsraDrawn: number;
+  /**
+   * Distribution trapped by the lock-up this period, net: positive is cash held
+   * back from equity, negative is trapped cash released to it.
+   */
+  lockupMovement: number;
+  /** Cash held under the lock-up at the end of the period. */
+  lockupBalance: number;
   equityInjection: number;
   equityCashFlow: number;
   projectCashFlow: number;
@@ -704,6 +719,8 @@ export interface MonthlyFlow {
   financingFees: number;
   /** Cash trapped in (positive) or returned from (negative) the debt reserve. */
   dsraMovement: number;
+  /** Distribution held back (positive) or released (negative) by the lock-up. */
+  lockupMovement: number;
   /** Equity's cash in that month, before any exit proceeds. */
   equityCashFlow: number;
   /** The project's cash in that month, unlevered, before any exit proceeds. */
@@ -752,6 +769,8 @@ export interface ModelResults {
   dsraAlwaysFunded: boolean;
   /** Years in which the reserve had to cover a debt service shortfall. */
   dsraDrawYears: number[];
+  /** Years the lock-up held back the distribution. */
+  lockupYears: number[];
   /** Equity return on all three timing conventions, with the terminal value. */
   equityReturnTiming: ReturnTiming;
   /** Project return on all three timing conventions, with the terminal value. */

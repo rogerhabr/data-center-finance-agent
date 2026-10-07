@@ -60,6 +60,17 @@ const NET_OCCUPANCY_CEILING_PCT = 97;
  */
 const DSRA_FLOOR_MONTHS = 6;
 
+/**
+ * Stabilised DSCR within this share of the covenant leaves no room for a bad year.
+ *
+ * basis: market practice. Lenders size debt to a sculpting cover set above the
+ * covenant so that an ordinary miss — a tenant late, a tariff step — is not an
+ * event of default. A case sized exactly to its covenant (which is what
+ * `sizeDebt` produces) breaches it on a 3% price cut; the audit evaluation found
+ * exactly that.
+ */
+const COVENANT_HEADROOM_PCT = 5;
+
 /** Price escalating this many points a year faster than cost compounds into a margin nobody has contracted for. */
 const MARGIN_DRIFT_PTS = 2;
 
@@ -179,6 +190,21 @@ export function plausibilityChecks(inputs: ModelInputs, results: ModelResults): 
       detail: thin
         ? `A project lender ordinarily requires ${DSRA_FLOOR_MONTHS} months of forward debt service in reserve. Without it the equity return is struck on cash a lender would trap, and the first bad year is a default rather than a draw.`
         : 'At or above the market floor.',
+    });
+  }
+
+  const cover = results.minDscrStabilised;
+  if (results.hasDebtService && cover !== null && f.dscrCovenant > 0 && cover >= f.dscrCovenant) {
+    const headroomPct = (cover / f.dscrCovenant - 1) * 100;
+    const thin = headroomPct < COVENANT_HEADROOM_PCT;
+    out.push({
+      id: 'covenant-headroom',
+      label: 'Room between cover and the DSCR covenant',
+      status: thin ? 'warn' : 'pass',
+      value: `${cover.toFixed(2)}x vs ${f.dscrCovenant.toFixed(2)}x (${headroomPct.toFixed(1)}% headroom)`,
+      detail: thin
+        ? `Stabilised cover clears the covenant by ${headroomPct.toFixed(1)}%. A lender sizes to a cushion above it, because without one an ordinary bad year is a default: reduce the debt or lengthen the tenor until there is at least ${COVENANT_HEADROOM_PCT}%.`
+        : `${headroomPct.toFixed(1)}% above the covenant.`,
     });
   }
 

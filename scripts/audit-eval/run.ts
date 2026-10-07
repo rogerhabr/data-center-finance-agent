@@ -8,6 +8,7 @@
  * costs real money — one call per seeded case plus one per clean base, about 69
  * calls on the default set. Writes <out>/audit-eval.json and AUDIT-EVAL.md.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runFinancing } from '../../src/engine/financing';
@@ -31,15 +32,47 @@ const useLlm = process.argv.includes('--llm');
 /** Directory written by harvest.ts: confirmed real findings to re-check deterministically. */
 const realDir = arg('--real');
 
+/**
+ * One Claude review per case, made robust to a flaky connection: up to six
+ * attempts with exponential backoff, and every successful answer cached under
+ * <out>/llm-cache keyed by the exact request, so a rerun after a dropped
+ * connection only pays for the cases still missing. A call that still fails
+ * throws, and evaluate() excludes that case from Claude's score rather than
+ * counting it as a miss.
+ */
+const ATTEMPTS = 6;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const claude: Reviewer = async (name, inputs, results) => {
-  const { report } = await runAudit({
+  const args = {
     name,
     inputs: inputs as never,
     results: results as never,
     checks: runChecks(inputs, results),
     criteria: runFinancing(inputs, results).criteria,
     integrity: runIntegrity(inputs, results as unknown as StoredResults),
-  });
+  };
+  const cacheDir = join(out, 'llm-cache');
+  mkdirSync(cacheDir, { recursive: true });
+  const file = join(cacheDir, createHash('sha256').update(JSON.stringify(args)).digest('hex').slice(0, 24) + '.json');
+  let report: Awaited<ReturnType<typeof runAudit>>['report'] | undefined;
+  if (existsSync(file)) report = JSON.parse(readFileSync(file, 'utf8'));
+  for (let attempt = 1; !report; attempt += 1) {
+    try {
+      report = (await runAudit(args)).report;
+      writeFileSync(file, JSON.stringify(report));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // A rejected key or a bad request will not succeed on retry; only
+      // connection failures, rate limits and server errors are worth another go.
+      const status = (e as { status?: number }).status;
+      const permanent = typeof status === 'number' && status >= 400 && status < 500 && status !== 429;
+      if (permanent || attempt >= ATTEMPTS) throw new Error(`${name}: ${msg}`);
+      const wait = Math.min(60_000, 2_000 * 2 ** (attempt - 1));
+      console.error(`  ${name}: ${msg} — retry ${attempt}/${ATTEMPTS - 1} in ${wait / 1000}s`);
+      await sleep(wait);
+    }
+  }
+  console.error(`  reviewed ${name}`);
   return report.findings
     .filter((f) => f.severity !== 'info')
     .map((f): Finding => ({ layer: 'llm', key: f.tag, tag: f.tag, detail: `${f.location}: ${f.issue}` }));
@@ -47,10 +80,10 @@ const claude: Reviewer = async (name, inputs, results) => {
 
 async function main() {
   if (useLlm && !process.env.ANTHROPIC_API_KEY) throw new Error('--llm needs ANTHROPIC_API_KEY.');
-  const { scores, cleanNoise, falseAlarms, controlsRun } = await evaluate({ regions, reviewer: useLlm ? claude : undefined });
+  const { scores, cleanNoise, falseAlarms, controlsRun, reviewerErrors } = await evaluate({ regions, reviewer: useLlm ? claude : undefined });
   const s = summarise(scores);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'audit-eval.json'), JSON.stringify({ summary: s, scores, cleanNoise, falseAlarms, controlsRun }, null, 1));
+  writeFileSync(join(out, 'audit-eval.json'), JSON.stringify({ summary: s, scores, cleanNoise, falseAlarms, controlsRun, reviewerErrors }, null, 1));
 
   const pct = (x: { caught: number; of: number } | null) => (x ? `${x.caught}/${x.of} (${Math.round((100 * x.caught) / x.of)}%)` : 'not run');
   const defects = [...new Set(scores.map((c) => c.defect))];
@@ -68,6 +101,7 @@ async function main() {
     `| Claude review | ${pct(s.per.llm)} |`,
     `| **Any layer** | **${pct(s.any)}** |`,
     '',
+    ...(reviewerErrors.length ? [`Claude calls that failed after retries (excluded from its score): **${reviewerErrors.length}** — rerun to fill them from cache.`, ''] : []),
     `False alarms on ${controlsRun} near-miss controls: **${falseAlarms.length}**`,
     ...falseAlarms.map((f) => `- ${f.control} @ ${f.base}: ${f.finding}`),
     '',
@@ -108,8 +142,7 @@ async function main() {
       '',
       ...rows.filter((r) => !r.hit).map((r) => `- gap · ${r.c.tag} · ${r.c.location}: ${r.c.issue}`),
       '',
-    ].join('
-');
+    ].join('\n');
   }
   writeFileSync(join(out, 'AUDIT-EVAL.md'), md + realMd);
   console.log(md + realMd);

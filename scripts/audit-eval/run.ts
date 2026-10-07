@@ -108,8 +108,7 @@ async function main() {
       '',
       ...rows.filter((r) => !r.hit).map((r) => `- gap · ${r.c.tag} · ${r.c.location}: ${r.c.issue}`),
       '',
-    ].join('
-');
+    ].join('\n');
   }
   writeFileSync(join(out, 'AUDIT-EVAL.md'), md + realMd);
   console.log(md + realMd);

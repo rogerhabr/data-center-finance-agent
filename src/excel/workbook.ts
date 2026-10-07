@@ -1652,10 +1652,12 @@ export function buildWorkbook(
    * hard enough — a rate rise that drives the no-TV equity return to -66% — and
    * Excel, starting from a guess near the old answer, fails to converge and
    * reports n/a while the engine has a rate (T3b found it on four flexes). Then
-   * try a deep-negative guess, then Excel's default; n/a only if all three fail.
+   * try deep-negative guesses (-50%, -70%, -90%: LibreOffice would not converge
+   * on a -66% root from -50%), then the default; n/a only if all of them fail.
    */
   const irrChain = (range: string, rate: number | null | undefined) =>
-    `IFERROR(IRR(${range}${guessOf(rate)})*100,IFERROR(IRR(${range},-0.5)*100,IFERROR(IRR(${range})*100,"n/a")))`;
+    `IFERROR(IRR(${range}${guessOf(rate)})*100,IFERROR(IRR(${range},-0.5)*100,` +
+    `IFERROR(IRR(${range},-0.7)*100,IFERROR(IRR(${range},-0.9)*100,IFERROR(IRR(${range})*100,"n/a")))))`;
 
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;

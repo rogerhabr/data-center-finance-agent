@@ -61,7 +61,7 @@ const SCHEMA = {
 } as const;
 
 // Frozen, so it caches across every audit on the deployment.
-const SYSTEM = `You audit data-center project-finance models the way an investment committee's model reviewer would, following the audit-xls method at MODEL scope: integrity first, then logic and reasonableness, then model-type-specific bugs.
+export const AUDIT_SYSTEM = `You audit data-center project-finance models the way an investment committee's model reviewer would, following the audit-xls method at MODEL scope: integrity first, then logic and reasonableness, then model-type-specific bugs.
 
 You receive one saved case as JSON: its inputs, headline results, an annual schedule, the engine's covenant and design checks, and a battery of integrity identities already computed to the cent.
 
@@ -116,12 +116,12 @@ export interface AuditArgs {
 }
 
 /**
- * The request body, shared by the interactive call and the nightly batch so the
- * two cannot drift. Plain Messages API params: the batch endpoint rejects the
- * server-side fallback, so the interactive path adds that on top.
+ * What the reviewer is shown about a case. Shared by the API call, the nightly
+ * batch and the on-demand review in Claude Code (scripts/audit/packet.ts), so
+ * every route judges the same evidence.
  */
-export function auditParams(args: AuditArgs) {
-  const packet = {
+export function auditPacket(args: AuditArgs) {
+  return {
     case: args.name,
     inputs: args.inputs,
     results: headline(args.results),
@@ -130,11 +130,20 @@ export function auditParams(args: AuditArgs) {
     lenderCriteria: args.criteria ?? null,
     integrity: args.integrity,
   };
+}
+
+/**
+ * The request body, shared by the interactive call and the nightly batch so the
+ * two cannot drift. Plain Messages API params: the batch endpoint rejects the
+ * server-side fallback, so the interactive path adds that on top.
+ */
+export function auditParams(args: AuditArgs) {
+  const packet = auditPacket(args);
   return {
     model: AUDIT_MODEL,
     max_tokens: 16000,
     output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema: SCHEMA } },
-    system: [{ type: 'text' as const, text: SYSTEM, cache_control: { type: 'ephemeral' as const } }],
+    system: [{ type: 'text' as const, text: AUDIT_SYSTEM, cache_control: { type: 'ephemeral' as const } }],
     messages: [
       {
         role: 'user' as const,

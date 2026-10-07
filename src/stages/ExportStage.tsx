@@ -63,6 +63,36 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
     }
   };
 
+  /**
+   * The case file for an on-demand audit in Claude Code ("audit model X").
+   *
+   * Inputs only, by design: the audit (scripts/audit/packet.ts) re-runs the
+   * engine on them, so it always judges the case on the current engine and
+   * never on figures a stale build computed. Saved to the user's machine, never
+   * uploaded, so deal data stays where it already is.
+   */
+  const downloadCase = () => {
+    const at = new Date();
+    const slug = (inputs.technical.projectName || 'data-center')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 48);
+    const body = JSON.stringify(
+      { format: 'dcfa-case', version: 1, appVersion, exportedAt: at.toISOString(), name: inputs.technical.projectName, inputs },
+      null,
+      1,
+    );
+    const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${slug || 'data-center'}.case.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   return (
     <>
       <div className="reviewSummary">
@@ -107,6 +137,19 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
         </div>
         <button type="button" className="actionPrimary excelDownload" onClick={generate} disabled={busy}>
           {busy ? 'Building workbook…' : 'Download .xlsx'}
+        </button>
+      </div>
+
+      <div className="downloadPanel">
+        <div>
+          <h2>Case file for an audit</h2>
+          <p>
+            The inputs of this case, for an independent review in Claude Code: save it, then ask Claude to
+            "audit model {inputs.technical.projectName || 'X'}". Stays on this machine.
+          </p>
+        </div>
+        <button type="button" className="actionPrimary" onClick={downloadCase}>
+          Download case file
         </button>
       </div>
 

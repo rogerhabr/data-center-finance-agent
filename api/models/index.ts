@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AuthError, authenticate } from '../_lib/auth.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
+import { isStoredResults, runIntegrity, type StoredInputs } from '../_lib/integrity.js';
 
 /**
  * A user's own saved models. Every query is scoped by the caller's Entra object
@@ -84,12 +85,20 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         [id, ownerOid, ownerEmail, name, JSON.stringify(inputs)],
       );
 
+      // The integrity identities, on every save: free, deterministic, and the
+      // only layer that catches a corrupted or stale result. Never blocks the
+      // save — a case with a broken identity is still the user's work — but it
+      // is recorded against the version and returned so the client can say so.
+      const integrity = isStoredResults(body.results)
+        ? runIntegrity(inputs as unknown as StoredInputs, body.results)
+        : null;
+
       // The append-only record. Written inside the same transaction as the save,
       // so a stored model without its corresponding version cannot exist.
       await client.query(
         `INSERT INTO model_versions
-           (model_id, model_name, owner_oid, owner_email, owner_name, app_version, inputs, results, checks)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+           (model_id, model_name, owner_oid, owner_email, owner_name, app_version, inputs, results, checks, integrity)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           rows[0].id,
           name,
@@ -100,6 +109,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
           JSON.stringify(inputs),
           body.results === undefined ? null : JSON.stringify(body.results),
           body.checks === undefined ? null : JSON.stringify(body.checks),
+          integrity === null ? null : JSON.stringify(integrity),
         ],
       );
 
@@ -110,6 +120,13 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
           name: rows[0].name as string,
           savedAt: (rows[0].updated_at as Date).toISOString(),
         },
+        integrity:
+          integrity === null
+            ? null
+            : {
+                fail: integrity.filter((c) => c.status === 'fail').map((c) => ({ id: c.id, label: c.label, detail: c.detail })),
+                warn: integrity.filter((c) => c.status === 'warn').map((c) => ({ id: c.id, label: c.label, detail: c.detail })),
+              },
       });
     } catch (error) {
       await client.query('ROLLBACK');

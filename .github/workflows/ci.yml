@@ -21,3 +21,29 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  # T3b: does the exported workbook follow an edit made in a spreadsheet?
+  # LibreOffice stands in for Excel here; scripts/flex-parity/recalc.py is the
+  # Excel route on Windows.
+  flex-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install LibreOffice
+        run: sudo apt-get update -q && sudo apt-get install -y -q libreoffice-calc-nogui
+      - name: Build flex cases
+        run: npx tsx scripts/flex-parity/build.ts --out parity-out
+      - name: Recalculate in LibreOffice and compare
+        run: npx tsx scripts/flex-parity/recalc-lo.ts parity-out
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flex-parity
+          path: parity-out/parity.json

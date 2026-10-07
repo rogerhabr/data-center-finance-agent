@@ -390,10 +390,16 @@ export default function App() {
       checks,
       appVersion: APP_VERSION,
     }).then((sync) => {
+      // The server checks every save against the integrity identities. A
+      // failure means the saved numbers contradict themselves — say so here,
+      // where the person who just saved them is looking.
+      const broken = sync.ok ? (sync.data?.integrity?.fail ?? []) : [];
       setSaveNote(
-        sync.ok
-          ? `Saved as "${outcome.model?.name}" — on this device and to your account.`
-          : `Saved as "${outcome.model?.name}" on this device. Not synced: ${sync.error}`,
+        !sync.ok
+          ? `Saved as "${outcome.model?.name}" on this device. Not synced: ${sync.error}`
+          : broken.length
+            ? `Saved as "${outcome.model?.name}", but ${broken.length} integrity check${broken.length === 1 ? '' : 's'} failed on the saved figures: ${broken.map((b) => b.label).join('; ')}. Run the audit on the Review stage for detail.`
+            : `Saved as "${outcome.model?.name}" — on this device and to your account.`,
       );
       refreshModels();
       refreshEdits(outcome.model?.id);

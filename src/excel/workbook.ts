@@ -1576,33 +1576,48 @@ export function buildWorkbook(
   const guessOf = (rate: number | null | undefined) =>
     rate === null || rate === undefined || !Number.isFinite(rate) ? '' : `,${(rate / 100).toFixed(6)}`;
 
+  /**
+   * IRR with a fallback chain, because one guess is not enough once inputs move.
+   *
+   * The engine's own rate is the first guess (it names the branch on a series
+   * with more than one root). But it is the rate *at generation*: edit an input
+   * hard enough — a rate rise that drives the no-TV equity return to -66% — and
+   * Excel, starting from a guess near the old answer, fails to converge and
+   * reports n/a while the engine has a rate (T3b found it on four flexes). Then
+   * try deep-negative guesses (-50%, -70%, -90%: LibreOffice would not converge
+   * on a -66% root from -50%), then the default; n/a only if all of them fail.
+   */
+  const irrChain = (range: string, rate: number | null | undefined) =>
+    `IFERROR(IRR(${range}${guessOf(rate)})*100,IFERROR(IRR(${range},-0.5)*100,` +
+    `IFERROR(IRR(${range},-0.7)*100,IFERROR(IRR(${range},-0.9)*100,IFERROR(IRR(${range})*100,"n/a")))))`;
+
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
   const rowMetricUnleveredNoTv = returns.scalar(
     'Unlevered IRR (without TV)',
     '%',
-    `IFERROR(IRR(${projRangeNoTv}${guessOf(results.projectIrrNoTvPct)})*100,"n/a")`,
+    irrChain(projRangeNoTv, results.projectIrrNoTvPct),
     results.projectIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
   const rowMetricUnleveredTv = returns.scalar(
     'Unlevered IRR (with TV)',
     '%',
-    `IFERROR(IRR(${projRange}${guessOf(results.projectIrrWithTvPct)})*100,"n/a")`,
+    irrChain(projRange, results.projectIrrWithTvPct),
     results.projectIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );
   const rowMetricLeveredNoTv = returns.scalar(
     'Levered IRR (without TV)',
     '%',
-    `IFERROR(IRR(${eqRangeNoTv}${guessOf(results.equityIrrNoTvPct)})*100,"n/a")`,
+    irrChain(eqRangeNoTv, results.equityIrrNoTvPct),
     results.equityIrrNoTvPct ?? 0,
     { fmt: FMT.pct1 },
   );
   const rowMetricLeveredTv = returns.scalar(
     'Levered IRR (with TV)',
     '%',
-    `IFERROR(IRR(${eqRange}${guessOf(results.equityIrrWithTvPct)})*100,"n/a")`,
+    irrChain(eqRange, results.equityIrrWithTvPct),
     results.equityIrrWithTvPct ?? 0,
     { fmt: FMT.pct1, bold: true },
   );

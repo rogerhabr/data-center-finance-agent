@@ -69,12 +69,23 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
   const cleanNoise: Record<string, Finding[]> = {};
   /** New findings on a near-miss control: each one is a false alarm. */
   const falseAlarms: Array<{ control: string; base: string; finding: string }> = [];
+  /** Reviewer calls that failed after retries: excluded from its score, never counted as a miss. */
+  const reviewerErrors: Array<{ name: string; error: string }> = [];
+  const review = async (name: string, inputs: ModelInputs, results: ModelResults, det: Finding[]): Promise<Finding[] | null> => {
+    if (!opts.reviewer) return [];
+    try {
+      return await opts.reviewer(name, inputs, results, det);
+    } catch (e) {
+      reviewerErrors.push({ name, error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
+  };
 
   for (const region of regions) {
     const baseInputs = cleanBase(region);
     const baseResults = runModel(baseInputs);
     const baseDet = deterministic(baseInputs, baseResults);
-    const baseLlm = opts.reviewer ? await opts.reviewer(`clean ${region}`, baseInputs, baseResults, baseDet) : [];
+    const baseLlm = (await review(`clean ${region}`, baseInputs, baseResults, baseDet)) ?? [];
     cleanNoise[region] = [...baseDet, ...baseLlm];
     const before = new Set([...baseDet, ...baseLlm].map(keyOf));
 
@@ -84,11 +95,12 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
       const results = d.results ? structuredClone(baseResults) : runModel(inputs);
       d.results?.(results);
       const det = deterministic(inputs, results);
-      const llm = opts.reviewer ? await opts.reviewer(`${d.id} @ ${region}`, inputs, results, det) : [];
+      const llmOrNull = await review(`${d.id} @ ${region}`, inputs, results, det);
+      const llm = llmOrNull ?? [];
       const fresh = [...det, ...llm].filter((f) => !before.has(keyOf(f)) && d.expect.includes(f.tag));
       const layers = {} as CaseScore['layers'];
       for (const layer of ['checks', 'criteria', 'integrity', 'llm'] as Layer[]) {
-        if (layer === 'llm' && !opts.reviewer) {
+        if (layer === 'llm' && (!opts.reviewer || llmOrNull === null)) {
           layers[layer] = null;
           continue;
         }
@@ -103,13 +115,13 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
       c.inputs?.(inputs);
       const results = runModel(inputs);
       const det = deterministic(inputs, results);
-      const llm = opts.reviewer ? await opts.reviewer(`${c.id} @ ${region}`, inputs, results, det) : [];
+      const llm = (await review(`${c.id} @ ${region}`, inputs, results, det)) ?? [];
       for (const f of [...det, ...llm].filter((x) => !before.has(keyOf(x)))) {
         falseAlarms.push({ control: c.id, base: region, finding: `${keyOf(f)} — ${f.detail}` });
       }
     }
   }
-  return { scores, cleanNoise, falseAlarms, controlsRun: controls.length * regions.length };
+  return { scores, cleanNoise, falseAlarms, controlsRun: controls.length * regions.length, reviewerErrors };
 }
 
 /** Recall per layer, and for the stack as a whole (any layer). */

@@ -82,13 +82,47 @@ export interface IntegrityCheck {
   detail: string;
 }
 
+export type TriageVerdict = 'confirmed' | 'dismissed';
+export interface TriageEntry {
+  verdict: TriageVerdict;
+  by: string;
+  at: string;
+  note: string | null;
+}
+
 export interface ModelAudit {
   auditId: string;
   versionId: string;
   createdAt: string;
   model: string;
+  /** 'manual' when someone clicked Run audit, 'nightly' from the scheduled batch. */
+  source?: string;
   report: { overall: string; summary: string; findings: AuditFinding[] };
   integrity: IntegrityCheck[];
+  /** Keyed by finding index. */
+  triage?: Record<string, TriageEntry>;
+}
+
+/** Audits of a model, newest first — clicked and nightly. */
+export async function listAudits(id: string): Promise<RemoteOutcome<ModelAudit[]>> {
+  const result = await call<{ audits: ModelAudit[] }>(`/api/models/${encodeURIComponent(id)}/audit`);
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, data: result.data?.audits ?? [] };
+}
+
+/** Confirm or dismiss one finding; null clears the verdict. */
+export async function triageFinding(
+  id: string,
+  auditId: string,
+  finding: number,
+  verdict: TriageVerdict | null,
+): Promise<RemoteOutcome<Record<string, TriageEntry>>> {
+  const result = await call<{ triage: Record<string, TriageEntry> }>(`/api/models/${encodeURIComponent(id)}/audit`, {
+    method: 'PATCH',
+    body: JSON.stringify({ auditId, finding, verdict }),
+  });
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, data: result.data?.triage ?? {} };
 }
 
 /** Audits the latest *saved* version of a model — save first, then audit. */

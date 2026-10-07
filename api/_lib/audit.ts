@@ -105,7 +105,7 @@ function headline(r: Record<string, unknown>) {
   return out;
 }
 
-export async function runAudit(args: {
+export interface AuditArgs {
   name: string;
   inputs: StoredInputs & Record<string, unknown>;
   results: StoredResults & Record<string, unknown>;
@@ -113,8 +113,14 @@ export async function runAudit(args: {
   /** Lender criteria (financing.ts), when the caller can compute them. */
   criteria?: unknown;
   integrity: IntegrityResult[];
-}): Promise<{ report: AuditReport; model: string; usage: unknown }> {
-  const client = new Anthropic();
+}
+
+/**
+ * The request body, shared by the interactive call and the nightly batch so the
+ * two cannot drift. Plain Messages API params: the batch endpoint rejects the
+ * server-side fallback, so the interactive path adds that on top.
+ */
+export function auditParams(args: AuditArgs) {
   const packet = {
     case: args.name,
     inputs: args.inputs,
@@ -124,36 +130,51 @@ export async function runAudit(args: {
     lenderCriteria: args.criteria ?? null,
     integrity: args.integrity,
   };
+  return {
+    model: AUDIT_MODEL,
+    max_tokens: 16000,
+    output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema: SCHEMA } },
+    system: [{ type: 'text' as const, text: SYSTEM, cache_control: { type: 'ephemeral' as const } }],
+    messages: [
+      {
+        role: 'user' as const,
+        content: `Audit this case. Return the findings JSON only.
 
+${JSON.stringify(packet)}`,
+      },
+    ],
+  };
+}
+
+/** A finished audit message, checked and parsed. Throws on refusal or truncation. */
+export function parseAuditMessage(message: {
+  stop_reason: string | null;
+  stop_details?: { category?: string | null } | null;
+  content: Array<{ type: string; text?: string }>;
+}): AuditReport {
+  if (message.stop_reason === 'refusal') {
+    throw new Error(`Audit declined (${message.stop_details?.category ?? 'no category'}).`);
+  }
+  if (message.stop_reason === 'max_tokens') {
+    throw new Error('Audit output was cut off at the token limit.');
+  }
+  const text = message.content
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text ?? '')
+    .join('');
+  return JSON.parse(text) as AuditReport;
+}
+
+export async function runAudit(args: AuditArgs): Promise<{ report: AuditReport; model: string; usage: unknown }> {
+  const client = new Anthropic();
   const response = await client.beta.messages
     .stream({
-      model: AUDIT_MODEL,
-      max_tokens: 16000,
+      ...auditParams(args),
       // A refusal on financial content is unlikely, but a silent empty audit is
       // worse than a rerouted one.
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-      system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
-      messages: [
-        {
-          role: 'user',
-          content: `Audit this case. Return the findings JSON only.\n\n${JSON.stringify(packet)}`,
-        },
-      ],
     })
     .finalMessage();
-
-  if (response.stop_reason === 'refusal') {
-    throw new Error(`Audit declined (${response.stop_details?.category ?? 'no category'}).`);
-  }
-  if (response.stop_reason === 'max_tokens') {
-    throw new Error('Audit output was cut off at the token limit.');
-  }
-  const text = response.content
-    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
-    .map((b) => b.text)
-    .join('');
-  const report = JSON.parse(text) as AuditReport;
-  return { report, model: response.model, usage: response.usage };
+  return { report: parseAuditMessage(response), model: response.model, usage: response.usage };
 }

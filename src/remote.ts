@@ -52,13 +52,19 @@ export async function saveRemoteModel(payload: {
   results?: unknown;
   checks?: unknown;
   appVersion?: string;
-}): Promise<RemoteOutcome<{ id: string; name: string; savedAt: string }>> {
-  const result = await call<{ model: { id: string; name: string; savedAt: string } }>(
+}): Promise<RemoteOutcome<{ id: string; name: string; savedAt: string; integrity: SaveIntegrity | null }>> {
+  const result = await call<{ model: { id: string; name: string; savedAt: string }; integrity?: SaveIntegrity | null }>(
     '/api/models',
     { method: 'POST', body: JSON.stringify(payload) },
   );
-  if (!result.ok) return { ok: false, error: result.error };
-  return { ok: true, data: result.data?.model };
+  if (!result.ok || !result.data) return { ok: false, error: result.error };
+  return { ok: true, data: { ...result.data.model, integrity: result.data.integrity ?? null } };
+}
+
+/** What the server's integrity identities made of the version just saved. */
+export interface SaveIntegrity {
+  fail: Array<{ id: string; label: string; detail: string }>;
+  warn: Array<{ id: string; label: string; detail: string }>;
 }
 
 export interface AuditFinding {

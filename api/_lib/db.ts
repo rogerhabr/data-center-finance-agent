@@ -125,6 +125,27 @@ CREATE TABLE IF NOT EXISTS model_audits (
 );
 
 CREATE INDEX IF NOT EXISTS audits_model_idx ON model_audits (model_id, created_at DESC);
+
+-- Integrity identities run on every save, stored with the version they judged.
+ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS integrity JSONB;
+
+-- Where an audit came from (a person's click, or the nightly batch), and what
+-- the owner made of it. A finding nobody triages is a finding nobody acts on;
+-- dismissals are also the only measure of the reviewer's false-alarm rate on
+-- real cases.
+ALTER TABLE model_audits ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE model_audits ADD COLUMN IF NOT EXISTS triage JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- Nightly audits go through the Message Batches API: submitted one night,
+-- collected the next. One row per batch, with the versions it covers, so a
+-- version is never submitted twice while a batch holding it is still open.
+CREATE TABLE IF NOT EXISTS audit_batches (
+  batch_id      TEXT PRIMARY KEY,
+  submitted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  version_ids   BIGINT[] NOT NULL,
+  collected_at  TIMESTAMPTZ,
+  outcome       JSONB
+);
 `;
 
 let ready: Promise<void> | null = null;

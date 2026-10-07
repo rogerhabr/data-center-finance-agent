@@ -8,14 +8,18 @@
  * costs real money — one call per seeded case plus one per clean base, about 69
  * calls on the default set. Writes <out>/audit-eval.json and AUDIT-EVAL.md.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runFinancing } from '../../src/engine/financing';
 import { runChecks } from '../../src/engine/checks';
 import type { RegionKey } from '../../src/engine/types';
 import { runAudit } from '../../api/_lib/audit';
 import { runIntegrity, type StoredResults } from '../../api/_lib/integrity';
-import { BASE_REGIONS, evaluate, summarise, type Finding, type Reviewer } from './evaluate';
+import { runModel } from '../../src/engine/model';
+import { hydrate } from '../../src/state';
+import type { ModelInputs } from '../../src/engine/types';
+import { BASE_REGIONS, deterministic, evaluate, summarise, type Finding, type Reviewer } from './evaluate';
+import type { RealCase } from './harvest';
 
 const arg = (flag: string) => {
   const i = process.argv.indexOf(flag);
@@ -24,6 +28,8 @@ const arg = (flag: string) => {
 const out = arg('--out') ?? 'audit-eval-out';
 const regions = (arg('--regions')?.split(',') as RegionKey[] | undefined) ?? BASE_REGIONS;
 const useLlm = process.argv.includes('--llm');
+/** Directory written by harvest.ts: confirmed real findings to re-check deterministically. */
+const realDir = arg('--real');
 
 const claude: Reviewer = async (name, inputs, results) => {
   const { report } = await runAudit({
@@ -83,8 +89,30 @@ async function main() {
     ...Object.entries(cleanNoise).map(([r, f]) => `- ${r}: ${f.map((x) => `${x.layer}:${x.key}`).join(', ') || 'none'}`),
     '',
   ].join('\n');
-  writeFileSync(join(out, 'AUDIT-EVAL.md'), md);
-  console.log(md);
+  let realMd = '';
+  if (realDir && existsSync(join(realDir, 'confirmed.json'))) {
+    // Confirmed real findings: does the free, instant stack also flag the area?
+    // One only Claude caught is a gap for the deterministic layers to close.
+    const real: RealCase[] = JSON.parse(readFileSync(join(realDir, 'confirmed.json'), 'utf8'));
+    const rows = real.map((c) => {
+      const inputs = hydrate(c.inputs as Partial<ModelInputs>);
+      const det = deterministic(inputs, runModel(inputs));
+      const hit = det.some((f) => f.tag === c.tag);
+      return { c, hit };
+    });
+    const covered = rows.filter((r) => r.hit).length;
+    realMd = [
+      '## Confirmed real findings',
+      '',
+      `${covered}/${rows.length} are also flagged by the deterministic stack.`,
+      '',
+      ...rows.filter((r) => !r.hit).map((r) => `- gap · ${r.c.tag} · ${r.c.location}: ${r.c.issue}`),
+      '',
+    ].join('
+');
+  }
+  writeFileSync(join(out, 'AUDIT-EVAL.md'), md + realMd);
+  console.log(md + realMd);
 }
 
 main().catch((e) => {

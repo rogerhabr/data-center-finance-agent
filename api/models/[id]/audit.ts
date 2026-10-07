@@ -3,16 +3,21 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AuthError, authenticate } from '../../_lib/auth.js';
 import { db, ensureSchema } from '../../_lib/db.js';
 import { accessToModel } from '../../_lib/access.js';
-import { handler, json, methodNotAllowed } from '../../_lib/http.js';
+import { handler, json, methodNotAllowed, readJsonBody } from '../../_lib/http.js';
 import { isStoredResults, runIntegrity, type StoredInputs } from '../../_lib/integrity.js';
 import { runAudit } from '../../_lib/audit.js';
 
 /**
- * GET  — past audits of a model, newest first.
- * POST — audit the latest saved version: integrity identities, then a Claude
- *        review under the audit-xls method. Audits the *saved* case, never a
- *        payload from the request, so a report always names a version that
- *        exists in model_versions.
+ * GET   — past audits of a model, newest first (clicked and nightly), with
+ *         their triage.
+ * POST  — audit the latest saved version: integrity identities, then a Claude
+ *         review under the audit-xls method. Audits the *saved* case, never a
+ *         payload from the request, so a report always names a version that
+ *         exists in model_versions.
+ * PATCH — triage one finding: { auditId, finding, verdict: 'confirmed' |
+ *         'dismissed' | null, note? }. Confirmed findings become regression
+ *         cases (scripts/audit-eval/harvest.ts); dismissed ones are the
+ *         reviewer's measured false-alarm rate on real cases.
  */
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const principal = await authenticate(req.headers.authorization);
@@ -23,11 +28,51 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
 
   if (req.method === 'GET') {
     const { rows } = await db().query(
-      `SELECT audit_id, version_id, created_at, requested_by, model, report, integrity
+      `SELECT audit_id, version_id, created_at, requested_by, model, report, integrity, source, triage
          FROM model_audits WHERE model_id = $1 ORDER BY created_at DESC LIMIT 20`,
       [id],
     );
-    json(res, 200, { audits: rows });
+    json(res, 200, {
+      audits: rows.map((r) => ({
+        auditId: String(r.audit_id),
+        versionId: String(r.version_id),
+        createdAt: (r.created_at as Date).toISOString(),
+        requestedBy: r.requested_by as string,
+        model: r.model as string,
+        source: r.source as string,
+        report: r.report,
+        integrity: r.integrity,
+        triage: r.triage ?? {},
+      })),
+    });
+    return;
+  }
+
+  if (req.method === 'PATCH') {
+    const body = readJsonBody(req);
+    const auditId = typeof body.auditId === 'string' || typeof body.auditId === 'number' ? String(body.auditId) : '';
+    const finding = typeof body.finding === 'number' && Number.isInteger(body.finding) ? body.finding : -1;
+    const verdict = body.verdict === 'confirmed' || body.verdict === 'dismissed' ? body.verdict : body.verdict === null ? null : undefined;
+    if (!/^\d+$/.test(auditId) || finding < 0 || verdict === undefined) {
+      throw new AuthError(400, 'auditId, a finding index and a verdict (confirmed, dismissed or null) are required.');
+    }
+    const note = typeof body.note === 'string' ? body.note.slice(0, 2000) : null;
+    const { rows } = await db().query(
+      `SELECT report FROM model_audits WHERE audit_id = $1 AND model_id = $2`,
+      [auditId, id],
+    );
+    if (!rows[0]) throw new AuthError(404, 'Not found.');
+    const findings = (rows[0].report as { findings?: unknown[] }).findings ?? [];
+    if (finding >= findings.length) throw new AuthError(400, 'No such finding on that audit.');
+    const entry = verdict === null ? null : { verdict, by: principal.email, at: new Date().toISOString(), note };
+    const { rows: updated } = await db().query(
+      `UPDATE model_audits
+          SET triage = CASE WHEN $3::jsonb IS NULL THEN triage - $2 ELSE jsonb_set(triage, ARRAY[$2], $3::jsonb) END
+        WHERE audit_id = $1
+        RETURNING triage`,
+      [auditId, String(finding), entry === null ? null : JSON.stringify(entry)],
+    );
+    json(res, 200, { triage: updated[0].triage });
     return;
   }
 
@@ -93,5 +138,5 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     return;
   }
 
-  methodNotAllowed(res, ['GET', 'POST']);
+  methodNotAllowed(res, ['GET', 'POST', 'PATCH']);
 });

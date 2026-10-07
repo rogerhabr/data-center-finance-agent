@@ -1,9 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { db, ensureSchema } from '../_lib/db.js';
-import { handler, json } from '../_lib/http.js';
-import { auditParams, parseAuditMessage, AUDIT_MODEL } from '../_lib/audit.js';
-import { isStoredResults, runIntegrity, type StoredInputs } from '../_lib/integrity.js';
+import { db, ensureSchema } from '../db.js';
+import { handler, json } from '../http.js';
+import { auditParams, parseAuditMessage, AUDIT_MODEL } from '../audit.js';
+import { isStoredResults, runIntegrity, type StoredInputs } from '../integrity.js';
 
 /**
  * The nightly audit: every model's latest saved version, reviewed without

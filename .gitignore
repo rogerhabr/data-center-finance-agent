@@ -43,3 +43,4 @@ reference/nvidia-dsx/*
 parity-out/
 rebuild-out/
 __pycache__/
+audit-eval-out/

@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { AUDIT_TAGS, type AuditTag } from './auditTags.js';
 import type { IntegrityResult, StoredInputs, StoredResults } from './integrity.js';
 
 /**
@@ -18,6 +19,8 @@ export const AUDIT_MODEL = 'claude-opus-5-5';
 
 export interface AuditFinding {
   severity: 'critical' | 'warning' | 'info';
+  /** One of AUDIT_TAGS — what the evaluation scores against. */
+  tag: AuditTag;
   category: string;
   /** Sheet, metric or input the finding is about, e.g. "Returns / Levered IRR" or "Inputs / Gearing". */
   location: string;
@@ -42,12 +45,13 @@ const SCHEMA = {
         type: 'object',
         properties: {
           severity: { type: 'string', enum: ['critical', 'warning', 'info'] },
+          tag: { type: 'string', enum: [...AUDIT_TAGS] },
           category: { type: 'string' },
           location: { type: 'string' },
           issue: { type: 'string' },
           suggestedFix: { type: 'string' },
         },
-        required: ['severity', 'category', 'location', 'issue', 'suggestedFix'],
+        required: ['severity', 'tag', 'category', 'location', 'issue', 'suggestedFix'],
         additionalProperties: false,
       },
     },
@@ -68,7 +72,8 @@ Rules:
 - Respect the model's conventions; they are deliberate: gearing is an input that the app's sizing solves to the highest level clearing the DSCR covenant, capped at the case's maximum-gearing covenant (inputs.criteria) — a gearing that breaches its own covenant is a finding; debt is drawn pro-rata with capex and amortised straight-line; interest during construction is capitalised once; lease-up "rentFree" means capacity is committed at COD and only billing is deferred; leaseTermYears 0 means evergreen and exitYear 0 means hold to horizon; the levelised cost of capacity takes no exit credit; yield on cost is a revenue yield; discountRatePct is a hurdle unless discountRateBasis is "wacc"; minimum DSCR during lease-up is not a covenant test — minDscrStabilised is.
 - Logic and reasonableness: flag what would make a reviewer stop — growth, margins, PUE, capex per MW, tariff, occupancy, exit multiple or terminal-value dominance outside what a GCC hyperscale/colocation market supports; covenant headroom; a return that rests on one assumption; edge cases (zero or negative values that switch something off).
 - Be specific: every finding names a location (sheet / metric / input) and a concrete fix. No generic advice. If the case is clean, say so and return few or no findings.
-- severity: critical = a wrong or unsupportable output; warning = risky or likely to mislead; info = presentation or best practice.`;
+- severity: critical = a wrong or unsupportable output; warning = risky or likely to mislead; info = presentation or best practice.
+- tag: the one area the finding is about (data-integrity, exit-valuation, returns, covenant, debt-structure, reserve, horizon, revenue-pricing, occupancy, capex, energy-pue, opex, tax, technical-design).`;
 
 function compactPeriods(r: StoredResults) {
   const keys = [
@@ -105,6 +110,8 @@ export async function runAudit(args: {
   inputs: StoredInputs & Record<string, unknown>;
   results: StoredResults & Record<string, unknown>;
   checks: unknown;
+  /** Lender criteria (financing.ts), when the caller can compute them. */
+  criteria?: unknown;
   integrity: IntegrityResult[];
 }): Promise<{ report: AuditReport; model: string; usage: unknown }> {
   const client = new Anthropic();
@@ -114,6 +121,7 @@ export async function runAudit(args: {
     results: headline(args.results),
     annual: compactPeriods(args.results),
     engineChecks: args.checks,
+    lenderCriteria: args.criteria ?? null,
     integrity: args.integrity,
   };
 

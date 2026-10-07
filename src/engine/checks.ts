@@ -1,5 +1,6 @@
 import { MIN_FUNDING_DENOMINATOR } from './model';
 import { CDU_APPROACH_C } from './thermal';
+import { plausibilityChecks } from './plausibility';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
@@ -606,6 +607,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       ? `Contracted capacity reaches the stabilised target in year ${results.stabilisedYear}.`
       : `A ${k.leaseUpMonths}-month lease-up against a ${k.leaseTermYears}-year term never fills the building before the contract expires, so every stabilised figure describes a half-let case. Shorten the lease-up or lengthen the term.`,
   });
+
+  // Whether each assumption is believable, not only whether the case is
+  // consistent with itself (plausibility.ts).
+  checks.push(...plausibilityChecks(inputs, results));
 
   return checks;
 }

@@ -6,7 +6,7 @@ import { runModel } from '../../src/engine/model';
 import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types';
 import { CHECK_TAGS, CRITERION_TAGS, INTEGRITY_TAGS, type AuditTag } from '../../api/_lib/auditTags';
 import { runIntegrity, type StoredResults } from '../../api/_lib/integrity';
-import { DEFECTS, type Defect } from './defects';
+import { CONTROLS, DEFECTS, type Defect } from './defects';
 
 /**
  * Scores every review layer against seeded defects.
@@ -61,11 +61,14 @@ export interface CaseScore {
 
 const keyOf = (f: Finding) => `${f.layer}:${f.key}`;
 
-export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]; reviewer?: Reviewer } = {}) {
+export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]; controls?: Defect[]; reviewer?: Reviewer } = {}) {
   const regions = opts.regions ?? BASE_REGIONS;
   const defects = opts.defects ?? DEFECTS;
+  const controls = opts.controls ?? CONTROLS;
   const scores: CaseScore[] = [];
   const cleanNoise: Record<string, Finding[]> = {};
+  /** New findings on a near-miss control: each one is a false alarm. */
+  const falseAlarms: Array<{ control: string; base: string; finding: string }> = [];
 
   for (const region of regions) {
     const baseInputs = cleanBase(region);
@@ -94,8 +97,19 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
       }
       scores.push({ defect: d.id, base: region, expect: d.expect, layers });
     }
+
+    for (const c of controls) {
+      const inputs = structuredClone(baseInputs);
+      c.inputs?.(inputs);
+      const results = runModel(inputs);
+      const det = deterministic(inputs, results);
+      const llm = opts.reviewer ? await opts.reviewer(`${c.id} @ ${region}`, inputs, results, det) : [];
+      for (const f of [...det, ...llm].filter((x) => !before.has(keyOf(x)))) {
+        falseAlarms.push({ control: c.id, base: region, finding: `${keyOf(f)} — ${f.detail}` });
+      }
+    }
   }
-  return { scores, cleanNoise };
+  return { scores, cleanNoise, falseAlarms, controlsRun: controls.length * regions.length };
 }
 
 /** Recall per layer, and for the stack as a whole (any layer). */

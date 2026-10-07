@@ -78,6 +78,17 @@ const OWNER: Record<string, Discipline> = {
   'debt-tenor-vs-lease-term': 'financial',
   'debt-repaid-in-horizon': 'financial',
   'reaches-stabilised': 'financial',
+  // Assumption plausibility (engine/plausibility.ts). Each is a commercial or
+  // financing term the analyst entered and has to be able to defend; the tariff
+  // too, which is a contract price for power, not a property of the plant.
+  'price-vs-market': 'financial',
+  'tariff-vs-market': 'financial',
+  'tax-vs-statute': 'financial',
+  'capex-vs-market': 'financial',
+  'exit-multiple-vs-market': 'financial',
+  'occupancy-vs-market': 'financial',
+  'dsra-vs-market': 'financial',
+  'margin-drift': 'financial',
 };
 
 const mw = (v: number) => `${v.toFixed(2)} MW`;

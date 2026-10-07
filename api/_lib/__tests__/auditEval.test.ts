@@ -6,7 +6,9 @@ import { evaluate, summarise } from '../../../scripts/audit-eval/evaluate';
  * catches (scripts/audit-eval). Raise the floor whenever a change raises the
  * score; a change that lowers it has made the audit worse and fails here.
  */
-const DETERMINISTIC_FLOOR = 41; // of 66 — measured 2026-10-07 on main @ 1dfe14e
+// of 66. 41 on main @ 1dfe14e (2026-10-07); 66 once plausibility.ts judged the
+// assumptions against the benchmarks.
+const DETERMINISTIC_FLOOR = 66;
 
 describe('audit evaluation', () => {
   it('the deterministic stack catches at least the recorded floor of seeded defects', async () => {
@@ -14,6 +16,12 @@ describe('audit evaluation', () => {
     const s = summarise(scores);
     expect(s.deterministic.of).toBe(66);
     expect(s.deterministic.caught).toBeGreaterThanOrEqual(DETERMINISTIC_FLOOR);
+  });
+
+  it('raises nothing on near-miss controls (no recall bought with false alarms)', async () => {
+    const { falseAlarms, controlsRun } = await evaluate();
+    expect(controlsRun).toBe(21);
+    expect(falseAlarms).toEqual([]);
   });
 
   it('catches every corrupted save through the integrity identities', async () => {

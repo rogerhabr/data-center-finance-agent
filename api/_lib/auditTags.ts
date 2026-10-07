@@ -62,6 +62,15 @@ export const CHECK_TAGS: Record<string, AuditTag> = {
   'tcs-delta': 'technical-design',
   'tenor-vs-horizon': 'debt-structure',
   'tier-target': 'technical-design',
+  // Plausibility (src/engine/plausibility.ts)
+  'price-vs-market': 'revenue-pricing',
+  'tariff-vs-market': 'energy-pue',
+  'tax-vs-statute': 'tax',
+  'capex-vs-market': 'capex',
+  'exit-multiple-vs-market': 'exit-valuation',
+  'occupancy-vs-market': 'occupancy',
+  'dsra-vs-market': 'reserve',
+  'margin-drift': 'opex',
 };
 
 /** Lender criteria (src/engine/financing.ts) by id. */

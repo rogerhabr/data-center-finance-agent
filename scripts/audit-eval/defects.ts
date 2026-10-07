@@ -74,3 +74,22 @@ export const DEFECTS: Defect[] = [
   { id: 'tax-overcharge', what: 'Tax charged at 100% of profit in one year', expect: ['tax', 'data-integrity'],
     results: (r) => { const p = r.periods.find((x) => x.ebt > 0); if (p) p.tax = p.ebt; } },
 ];
+
+/**
+ * Near-miss controls: changes a reviewer would accept without comment, each
+ * sitting inside the band its nearest defect is outside. Any new finding at
+ * warning or worse on one of these is a false alarm — the measure that stops
+ * recall being bought by flagging everything.
+ */
+export const CONTROLS: Defect[] = [
+  { id: 'price-plus-25', what: 'Contract price +25%', expect: [], inputs: (i) => { i.commercial.priceUsdPerKwMonth *= 1.25; } },
+  // No price-down control: the bases carry debt sized to the covenant with zero
+  // headroom (sizeDebt), so even a 3% cut correctly breaches DSCR. Those are real
+  // findings, and a control has to be a change that should raise none.
+  { id: 'exit-20x', what: 'Exit at 20x', expect: [], inputs: (i) => { i.finance.exitEbitdaMultiple = 20; } },
+  { id: 'tariff-minus-30', what: 'Tariff −30%', expect: [], inputs: (i) => { i.energy.tariffUsdPerKwh *= 0.7; } },
+  { id: 'capex-minus-15', what: 'Capex per MW −15%', expect: [], inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k] *= 0.85; } },
+  { id: 'occupancy-94-net', what: '95% occupancy, 1% churn', expect: [], inputs: (i) => { i.commercial.targetOccupancyPct = 95; i.commercial.churnPct = 1; } },
+  { id: 'dsra-9-months', what: 'Nine-month reserve', expect: [], inputs: (i) => { i.finance.dsraMonthsOfDebtService = 9; } },
+  { id: 'escalation-1pt-gap', what: 'Price 3.5%/yr against cost 2.5%/yr', expect: [], inputs: (i) => { i.commercial.priceEscalationPct = 3.5; i.opex.opexEscalationPct = 2.5; } },
+];

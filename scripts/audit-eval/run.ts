@@ -41,10 +41,10 @@ const claude: Reviewer = async (name, inputs, results) => {
 
 async function main() {
   if (useLlm && !process.env.ANTHROPIC_API_KEY) throw new Error('--llm needs ANTHROPIC_API_KEY.');
-  const { scores, cleanNoise } = await evaluate({ regions, reviewer: useLlm ? claude : undefined });
+  const { scores, cleanNoise, falseAlarms, controlsRun } = await evaluate({ regions, reviewer: useLlm ? claude : undefined });
   const s = summarise(scores);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'audit-eval.json'), JSON.stringify({ summary: s, scores, cleanNoise }, null, 1));
+  writeFileSync(join(out, 'audit-eval.json'), JSON.stringify({ summary: s, scores, cleanNoise, falseAlarms, controlsRun }, null, 1));
 
   const pct = (x: { caught: number; of: number } | null) => (x ? `${x.caught}/${x.of} (${Math.round((100 * x.caught) / x.of)}%)` : 'not run');
   const defects = [...new Set(scores.map((c) => c.defect))];
@@ -61,6 +61,9 @@ async function main() {
     `| **Deterministic stack** | **${pct(s.deterministic)}** |`,
     `| Claude review | ${pct(s.per.llm)} |`,
     `| **Any layer** | **${pct(s.any)}** |`,
+    '',
+    `False alarms on ${controlsRun} near-miss controls: **${falseAlarms.length}**`,
+    ...falseAlarms.map((f) => `- ${f.control} @ ${f.base}: ${f.finding}`),
     '',
     '## By defect',
     '',

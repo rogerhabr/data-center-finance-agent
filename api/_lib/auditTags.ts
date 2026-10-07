@@ -71,6 +71,7 @@ export const CHECK_TAGS: Record<string, AuditTag> = {
   'occupancy-vs-market': 'occupancy',
   'dsra-vs-market': 'reserve',
   'margin-drift': 'opex',
+  'covenant-headroom': 'covenant',
 };
 
 /** Lender criteria (src/engine/financing.ts) by id. */

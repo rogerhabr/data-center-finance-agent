@@ -17,11 +17,15 @@ export function AuditPanel({ modelId, dirty }: { modelId: string; dirty: boolean
   const [audit, setAudit] = useState<ModelAudit | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** null until the server has said; the button only shows once it says yes. */
+  const [configured, setConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
     let live = true;
     void listAudits(modelId).then((outcome) => {
-      if (live && outcome.ok && outcome.data?.length) setAudit(outcome.data[0]);
+      if (!live || !outcome.ok || !outcome.data) return;
+      setConfigured(outcome.data.configured);
+      if (outcome.data.audits.length) setAudit(outcome.data.audits[0]);
     });
     return () => {
       live = false;
@@ -53,20 +57,31 @@ export function AuditPanel({ modelId, dirty }: { modelId: string; dirty: boolean
     <section className="modelChecks">
       <h2>Independent audit</h2>
       <div>
-        <span>
-          Integrity identities on the saved case, then a model review by Claude against the audit-xls
-          checklist. Every saved case is also audited overnight.{dirty ? ' Unsaved edits are not included — save first.' : ''}
-        </span>
+        {configured === false ? (
+          <span>
+            In-app audits are off on this deployment. To audit this case, download its case file from the
+            Excel model stage and ask Claude Code to "audit model {'<name>'}" — same rubric, run locally.
+          </span>
+        ) : (
+          <span>
+            Integrity identities on the saved case, then a model review by Claude against the audit-xls
+            checklist. Every saved case is also audited overnight.{dirty ? ' Unsaved edits are not included — save first.' : ''}
+          </span>
+        )}
         <b>
-          <button type="button" onClick={run} disabled={busy}>
-            {busy ? 'Auditing…' : audit ? 'Run again' : 'Run audit'}
-          </button>
+          {configured ? (
+            <button type="button" onClick={run} disabled={busy}>
+              {busy ? 'Auditing…' : audit ? 'Run again' : 'Run audit'}
+            </button>
+          ) : null}
         </b>
         <small>
           {error ??
             (audit
               ? `${audit.source === 'nightly' ? 'Nightly' : 'Requested'} · ${new Date(audit.createdAt).toLocaleString()} · ${audit.model} · version ${audit.versionId}`
-              : 'Takes up to a minute.')}
+              : configured
+                ? 'Takes up to a minute.'
+                : '')}
         </small>
       </div>
       {audit ? (

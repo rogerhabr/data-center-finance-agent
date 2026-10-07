@@ -103,11 +103,14 @@ export interface ModelAudit {
   triage?: Record<string, TriageEntry>;
 }
 
-/** Audits of a model, newest first — clicked and nightly. */
-export async function listAudits(id: string): Promise<RemoteOutcome<ModelAudit[]>> {
-  const result = await call<{ audits: ModelAudit[] }>(`/api/models/${encodeURIComponent(id)}/audit`);
+/**
+ * Audits of a model, newest first — clicked and nightly — and whether this
+ * deployment can run a new one (false when it has no Anthropic key).
+ */
+export async function listAudits(id: string): Promise<RemoteOutcome<{ audits: ModelAudit[]; configured: boolean }>> {
+  const result = await call<{ audits: ModelAudit[]; configured?: boolean }>(`/api/models/${encodeURIComponent(id)}/audit`);
   if (!result.ok) return { ok: false, error: result.error };
-  return { ok: true, data: result.data?.audits ?? [] };
+  return { ok: true, data: { audits: result.data?.audits ?? [], configured: result.data?.configured !== false } };
 }
 
 /** Confirm or dismiss one finding; null clears the verdict. */

@@ -708,6 +708,12 @@ export interface MonthlyFlow {
   equityCashFlow: number;
   /** The project's cash in that month, unlevered, before any exit proceeds. */
   projectCashFlow: number;
+  /**
+   * This month's share of its year for each allocation driver — what `allocate`
+   * placed it on. Published so the workbook can write each month as a formula
+   * (annual cell x share) instead of a typed value that ignores every edit.
+   */
+  shares: { energy: number; online: number; colo: number };
 }
 
 /**

@@ -547,15 +547,15 @@ describe('monthly cash flow sheet', () => {
   });
 
   it('sums back to the annual Cashflow sheet, year by year', () => {
-    const ws = sheet('Monthly');
     const wholeYears = Math.floor(results.monthly.length / 12);
     for (let year = 1; year <= wholeYears; year += 1) {
       let capex = 0;
       let revenue = 0;
       for (let i = 0; i < 12; i += 1) {
         const row = 5 + (year - 1) * 12 + i;
-        capex += Number(ws.getCell(`C${row}`).value ?? 0);
-        revenue += Number(ws.getCell(`E${row}`).value ?? 0);
+        // Formulas now (annual cell x share of year), so read the cached result.
+        capex += cachedNumber('Monthly', `C${row}`);
+        revenue += cachedNumber('Monthly', `E${row}`);
       }
       expect(capex).toBeCloseTo(results.periods[year - 1].capex, 2);
       expect(revenue).toBeCloseTo(results.periods[year - 1].revenue, 2);

@@ -31,9 +31,11 @@ fixed at generation.
 Cashflow (every year), plus 22 headline cells on CAPEX, Returns and Cover. 372
 per run. Also reported: probed cells that hold a value instead of a formula.
 
-## Baseline on `main` @ 1f53924 (2026-10-06)
+## Baseline
 
-**1 of 79 runs pass.**
+**After the workbook fixes (fix/workbook-flex-parity): 79 of 79 runs pass, 29,388 probes, no hardcoded outputs.**
+
+Before them, on `main` @ 1f53924 (2026-10-06): **1 of 79 runs pass.**
 
 | Fails in | Probe | Cause |
 |---:|---|---|

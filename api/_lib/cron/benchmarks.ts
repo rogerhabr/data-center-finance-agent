@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { handler, json } from '../_lib/http.js';
-import { refreshAll } from '../_lib/benchmarkStore.js';
+import { handler, json } from '../http.js';
+import { refreshAll } from '../benchmarkStore.js';
 
 /**
  * The scheduled benchmark refresh.

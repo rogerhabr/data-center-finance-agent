@@ -56,6 +56,12 @@ const OWNER: Record<string, Discipline> = {
   'free-cooling': 'mechanical',
   'pue-vs-loops': 'mechanical',
   'air-handler-redundancy': 'mechanical',
+  // The capacity-overlap verdicts. Mechanical owns all three: the first two are how
+  // much delivery plant each path carries, and the third is the invariant that keeps
+  // the overlap out of the heat rejection duty.
+  'cooling-capacity-covers-hall': 'mechanical',
+  'cooling-capacity-vs-deployed': 'mechanical',
+  'heat-rejection-at-total-it': 'mechanical',
 
   'indirects-plausible': 'financial',
   'capex-benchmark': 'financial',

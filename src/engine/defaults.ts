@@ -173,6 +173,19 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       dlcRackKw: 200,
       airLoadKw: 10_000,
       airRackKw: 12,
+      /*
+       * Delivery capacity matching the deployed split exactly, so there is no overlap
+       * and this reference case prices as it did before capacity became an input.
+       * That is deliberate: a default that invented an overlap would move every
+       * reference case's capex for a configuration nobody asked for. A hall built for
+       * a liquid ramp raises these, and the architecture stage says what the overlap
+       * costs when it does.
+       *
+       * 80/20 is the deployed split above (40,000 and 10,000 kW of 50,000), derived
+       * from it rather than typed, so the two cannot drift apart.
+       */
+      liquidCapacityPct: 80,
+      airCapacityPct: 20,
       platformId: '',
       pue: 1.32,
       energyBasis: 'entered',
@@ -323,6 +336,11 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       dlcRackKw: 0,
       airLoadKw: 0,
       airRackKw: 0,
+      // A new case starts empty here as everywhere else. Zero is not "no overlap", it
+      // is "not entered", and the capacity check reports a hall that is not covered
+      // rather than the model assuming 100% on the user's behalf.
+      liquidCapacityPct: 0,
+      airCapacityPct: 0,
       platformId: '',
       pue: 0,
       energyBasis: 'entered',
@@ -499,21 +517,58 @@ export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
 
 export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
   const t = inputs.technical;
-  const itLoadMw = (Math.max(0, t.dlcLoadKw) + Math.max(0, t.airLoadKw)) / 1000;
+  const liquidKw = Math.max(0, t.dlcLoadKw);
+  const airKw = Math.max(0, t.airLoadKw);
+  const itLoadMw = (liquidKw + airKw) / 1000;
   const phases = Math.max(1, Math.round(t.phases));
   const constructionMonths = Math.max(0, Math.round(t.constructionMonths));
   const phaseSpacingMonths = Math.max(0, Math.round(t.phaseSpacingMonths));
+
+  /*
+   * Cooling delivery capacity for a case that has loads but has never been given one.
+   *
+   * Both at zero against a live load means the field was never entered — a fixture, a
+   * case saved before the input existed, or a brief that set the racks and stopped.
+   * The honest reconstruction is the deployed split, which is what such a case always
+   * implied: delivery plant counted off the heat it served, built exactly to the load,
+   * no overlap. It prices identically to the way it priced before this input existed.
+   *
+   * Only when *both* are zero. One of them entered means the user is specifying the
+   * configuration, and filling in the other on their behalf would turn a half-finished
+   * entry into a case that looks complete and is not.
+   *
+   * It is a reconstruction, not a default the user cannot see: the architecture rubric
+   * shows the resulting percentages in its own fields, so the first thing anyone does
+   * with a ramp is raise them.
+   */
+  const needsCapacity = t.liquidCapacityPct <= 0 && t.airCapacityPct <= 0;
+  const totalKw = liquidKw + airKw;
+  const liquidCapacityPct =
+    needsCapacity && totalKw > 0 ? (liquidKw / totalKw) * 100 : t.liquidCapacityPct;
+  const airCapacityPct =
+    needsCapacity && totalKw > 0 ? (airKw / totalKw) * 100 : t.airCapacityPct;
+
   if (
     t.itLoadMw === itLoadMw &&
     t.phases === phases &&
     t.constructionMonths === constructionMonths &&
-    t.phaseSpacingMonths === phaseSpacingMonths
+    t.phaseSpacingMonths === phaseSpacingMonths &&
+    t.liquidCapacityPct === liquidCapacityPct &&
+    t.airCapacityPct === airCapacityPct
   ) {
     return inputs;
   }
   return {
     ...inputs,
-    technical: { ...t, itLoadMw, phases, constructionMonths, phaseSpacingMonths },
+    technical: {
+      ...t,
+      itLoadMw,
+      phases,
+      constructionMonths,
+      phaseSpacingMonths,
+      liquidCapacityPct,
+      airCapacityPct,
+    },
   };
 }
 

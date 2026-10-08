@@ -65,7 +65,17 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * it means a finding must be quoted as `v<N>/seed <n>`, and a test that pins the
  * contents of a particular seed will break the next time the space is widened.
  */
-export const GENERATOR_VERSION = 5;
+/*
+ * Bumped 5 -> 6 by the cooling delivery capacities.
+ *
+ * Every case now carries a liquid and an air delivery capacity, and both move the
+ * mechanical capex and the equipment counts, so a block measured under 5 and a block
+ * measured under 6 are two populations and a bound merged across them would mean
+ * nothing. The draws were placed after every other field so that the rest of each seed's
+ * case is unchanged — but unchanged inputs producing changed output is exactly what a
+ * version bump is for.
+ */
+export const GENERATOR_VERSION = 6;
 
 export interface GeneratedCase {
   seed: string;
@@ -98,6 +108,7 @@ export function generateCase(seed: bigint): GeneratedCase {
   const dlcLoadKw = Math.round(totalKw * liquidShare);
   const airLoadKw = Math.round(totalKw * (1 - liquidShare));
 
+
   // Loop temperatures, including orderings that give a negative approach. The
   // engine has to cope with those rather than divide by them.
   const fwsLiquidSupplyTempC = between(5, 45);
@@ -117,6 +128,10 @@ export function generateCase(seed: bigint): GeneratedCase {
       region,
       dlcLoadKw,
       airLoadKw,
+      // Filled below, after every other draw, so the capacities do not shift the
+      // random stream the rest of the case is generated from.
+      liquidCapacityPct: 0,
+      airCapacityPct: 0,
       // Up to 400 kW so a rack can breach the cooling envelope it sits in --
       // 250 kW for direct-to-chip, 300 for immersion. Capped at 250 the
       // density check could never fire, and passed 198 of 198 cases.
@@ -226,6 +241,47 @@ export function generateCase(seed: bigint): GeneratedCase {
       minDevelopmentYieldPct: chance(0.02) ? 0 : between(4, 20),
     },
   };
+
+  /*
+   * Cooling delivery capacity, drawn LAST and deliberately so.
+   *
+   * Drawn in place beside the loads it is derived from, these two `between` calls
+   * shifted the pseudo-random stream and therefore every field generated after them —
+   * so every seed produced a different case, a seed-pinned regression test for the
+   * debt-sizing rounding defect lost the case it was pinned to, and a search-based test
+   * stopped finding any case with a clear electrical verdict. Neither was a real
+   * failure; both were the generator's population moving under them. Taking the draws
+   * after everything else means existing seeds keep every field they had and only gain
+   * these two.
+   *
+   * Drawn around each path's deployed share rather than from a fixed band, so cases
+   * land on both sides of 100% total and on both sides of each path's own load:
+   * undercoverage, exact coverage and heavy overlap are all reachable. Without that the
+   * generator would only ever build halls to their load, the overlap factor would always
+   * be 1, and neither the fuzz campaign nor the Excel parity harness — which draws its
+   * cases from here — would exercise the feature at all. A generator that cannot reach a
+   * regime is indistinguishable from an engine that handles it.
+   */
+  const deployedLiquidPct = totalKw > 0 ? (dlcLoadKw / totalKw) * 100 : 0;
+  const deployedAirPct = totalKw > 0 ? (airLoadKw / totalKw) * 100 : 0;
+  /*
+   * Mostly at or above each path's deployed duty, with a deliberate minority below it.
+   *
+   * Drawn uniformly from half to nearly twice the deployed share, 16.6% of all generated
+   * cases came out unable to cool their own hall — which the product refuses as
+   * stop-level advice, so they were generated and discarded without ever being scored.
+   * That took the refusal rate from 5.3% to 21.9% and would have cost every future
+   * campaign about a sixth of its throughput for no measurement. The undercovered
+   * regime is worth reaching, but it is the checks' and the advice's business, which
+   * unit tests and the dead-branch audit's own explicit pushes cover directly.
+   *
+   * So the common case is a hall that covers itself, overlapped to varying degrees, and
+   * a one-in-twenty tail goes short on each path.
+   */
+  const liquidMultiple = chance(0.05) ? between(0.5, 0.95) : between(1, 1.8);
+  const airMultiple = chance(0.05) ? between(0.5, 0.95) : between(1, 4);
+  inputs.technical.liquidCapacityPct = Math.round(deployedLiquidPct * liquidMultiple * 10) / 10;
+  inputs.technical.airCapacityPct = Math.round(deployedAirPct * airMultiple * 10) / 10;
 
   return { seed: `v${GENERATOR_VERSION}/${seed}`, inputs: withDerivedInputs(inputs) };
 }

@@ -1,0 +1,16 @@
+{
+  "campaign": "sizing",
+  "closed": "2026-10-08",
+  "closedBecause": "The engine fingerprint moved from 7eb581827e25c8c1 to c5f1a1ba3939d169 when cooling delivery capacity became an input, and the generator moved from v5 to v6 when the two capacities were added to each case. Either alone makes these chunks a different population from anything measured afterwards, so they are closed here with the bound they earned rather than merged across the change or quietly discarded.",
+  "engine": "7eb581827e25c8c1",
+  "generator": "v5",
+  "chunks": 43,
+  "chunksPlanned": 100,
+  "scored": 86000,
+  "refused": 4336,
+  "violations": 0,
+  "scoredShareOfGenerated": 95.2,
+  "workerSeconds": 13232,
+  "boundSupported": "Zero invariant violations in 86,000 scored cases bounds the sizing failure rate below about 1 in 28,666 at 95% confidence by the rule of three. That is the bound this run supports. It is not one in a million, which needs about three million scored, and the campaign did not reach it.",
+  "readScoredNotRate": true
+}

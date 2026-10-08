@@ -1,6 +1,9 @@
 import { MIN_FUNDING_DENOMINATOR } from './model';
 import { CDU_APPROACH_C } from './thermal';
 import { plausibilityChecks } from './plausibility';
+// The same constant the rejection duty was sized with, so the invariant check below
+// compares across the seam rather than against a second copy of it.
+import { KW_PER_TON } from './architecture';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
@@ -257,20 +260,101 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         : 'The entered PUE matches what these loop temperatures and this liquid split would deliver.',
   });
 
-  // The air side is built to a fixed basis, so the check is that the basis holds
-  // rather than that the user chose it well.
+  /*
+   * Does the air plant still carry the deployed air load with a unit out?
+   *
+   * This check could not fail for as long as the handler count was derived from the
+   * load it served. Installed was `ceil(loadPerSide / unit) + 1`, so the capacity
+   * with one unit down was `ceil(loadPerSide / unit) * unit`, which is at least
+   * `loadPerSide` for every positive load — a pass that no input could turn into a
+   * fail. It restated the sizing rule that put the spare there and read, to anyone
+   * looking at the review page, like an independent test. `npm run audit:dead-branches`
+   * is what proved it rather than assumed it.
+   *
+   * It means something now because the air plant is sized to the capacity the user
+   * entered rather than to the load. A hall whose air capacity is set below the air
+   * heat its racks already make loses its redundancy first and its duty second, and
+   * this is the check that says so.
+   */
   const ah = results.architecture.airHandling;
   if (ah.loadKw > 0) {
     const loadPerSide = ah.loadKw / ah.sidesOfRoom;
     const holdsOneDown = ah.capacityPerSideOneDownKw >= loadPerSide;
     checks.push({
       id: 'air-handler-redundancy',
-      label: 'Air handlers hold the load with one unit down',
+      label: 'Air handlers hold the deployed load with one unit down',
       status: holdsOneDown ? 'pass' : 'fail',
       value: `${ah.totalUnits} units · ${ah.unitsPerSideInstalled} per side`,
       detail: holdsOneDown
-        ? `${AIR_DESIGN.distribution}. ${ah.unitsPerSideRequired} required per side plus one spare at ${ah.unitSensibleKw} kW each.`
-        : `One unit down leaves ${Math.round(ah.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(loadPerSide).toLocaleString()} kW per side.`,
+        ? `${AIR_DESIGN.distribution}. ${ah.unitsPerSideRequired} required per side plus one spare at ${ah.unitSensibleKw} kW each, against ${Math.round(loadPerSide).toLocaleString()} kW of deployed air load per side.`
+        : `One unit down leaves ${Math.round(ah.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(loadPerSide).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 02 Architecture.`,
+    });
+  }
+
+  /*
+   * The capacity-overlap invariants.
+   *
+   * Three facts have to hold together and each fails differently, so each is its own
+   * verdict rather than one check that reports whichever broke first.
+   */
+  const cd = results.architecture.coolingDelivery;
+  if (cd.totalItCoolingKw > 0) {
+    checks.push({
+      id: 'cooling-capacity-covers-hall',
+      label: 'Cooling delivery capacity covers the hall',
+      status: cd.coversHall ? 'pass' : 'fail',
+      value: `${cd.liquidCapacityPct.toFixed(0)}% liquid + ${cd.airCapacityPct.toFixed(0)}% air = ${cd.deliveryCapacityPct.toFixed(0)}%`,
+      detail: cd.coversHall
+        ? cd.overlapPct > 0
+          ? `${cd.overlapPct.toFixed(0)} points of overlap — ${Math.round(cd.overlapKw).toLocaleString()} kW of delivery capacity beyond the hall's requirement, which is what buys the freedom to ramp liquid up and air down without returning to site.`
+          : 'Built exactly to the requirement, with no overlap and so no ramp headroom on either path.'
+        : `The two paths together deliver ${cd.deliveryCapacityPct.toFixed(0)}% of the hall's cooling requirement. ${(100 - cd.deliveryCapacityPct).toFixed(0)} points of the load has nothing to cool it.`,
+    });
+
+    checks.push({
+      id: 'cooling-capacity-vs-deployed',
+      label: 'Each path carries the load already deployed on it',
+      status: cd.liquidShortOfDeployed || cd.airShortOfDeployed ? 'fail' : 'pass',
+      value: `liquid ${Math.round(cd.liquidCapacityKw).toLocaleString()} / ${Math.round(cd.deployedLiquidKw).toLocaleString()} kW · air ${Math.round(cd.airCapacityKw).toLocaleString()} / ${Math.round(cd.deployedAirKw).toLocaleString()} kW`,
+      detail:
+        cd.liquidShortOfDeployed && cd.airShortOfDeployed
+          ? 'Both paths are built below the heat their racks already make. Total capacity can cover the hall and still be split the wrong way.'
+          : cd.liquidShortOfDeployed
+            ? `The liquid path delivers ${Math.round(cd.liquidCapacityKw).toLocaleString()} kW against ${Math.round(cd.deployedLiquidKw).toLocaleString()} kW of deployed liquid heat. Air capacity cannot cool a cold plate.`
+            : cd.airShortOfDeployed
+              ? `The air path delivers ${Math.round(cd.airCapacityKw).toLocaleString()} kW against ${Math.round(cd.deployedAirKw).toLocaleString()} kW of deployed air heat. Liquid capacity cannot cool a network rack.`
+              : 'Each path carries at least the heat deployed on it, so the overlap is genuine headroom rather than a shortfall on one side.',
+    });
+
+    /*
+     * Heat rejection is an identity, not a judgement: it is the IT load, and the
+     * overlap must never reach it. It is a check rather than a comment because an
+     * invariant nothing tests is an invariant that eventually breaks — and this one
+     * is the whole basis on which the overlap is costed.
+     */
+    /*
+     * Across the seam, not against itself.
+     *
+     * The rejection duty the architecture sized and the IT cooling requirement the
+     * delivery solver derived are computed independently, so they can disagree — and
+     * the one way they would is the mistake this exists to prevent: scaling rejection
+     * with the delivery overlap. A first version of this check compared a
+     * `heatRejectionKw` field against the IT load that the same function had just
+     * assigned it from, which could not fail under any input. `audit:dead-branches`
+     * caught that within the hour.
+     */
+    const rejectionKw = results.architecture.coolingLoadTons * KW_PER_TON;
+    // A tenth of a percent, to absorb the ton conversion rather than any real gap.
+    const rejectionMatchesIt =
+      Math.abs(rejectionKw - cd.totalItCoolingKw) <= cd.totalItCoolingKw * 0.001;
+    checks.push({
+      id: 'heat-rejection-at-total-it',
+      label: 'Heat rejection struck on the total IT load',
+      status: rejectionMatchesIt ? 'pass' : 'fail',
+      value: `${Math.round(rejectionKw).toLocaleString()} kW rejected · ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW of IT`,
+      detail: rejectionMatchesIt
+        ? `Rejection follows the heat in the room, not the ${cd.deliveryCapacityPct.toFixed(0)}% of delivery capacity installed. The hall never runs above 100% of its own requirement, so chillers and towers are sized to the IT load however the delivery is split.`
+        : `Rejection is sized at ${Math.round(rejectionKw).toLocaleString()} kW against ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW of IT load. The delivery overlap has leaked into the rejection duty, which buys heat rejection for heat that does not exist.`,
     });
   }
 

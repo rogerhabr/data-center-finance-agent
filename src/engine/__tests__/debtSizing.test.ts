@@ -330,22 +330,129 @@ describe('sizing the debt to the cover ratio', () => {
    * is meaningful only against `GENERATOR_VERSION` 5; the assertions below are written so
    * that a generator change turns this into a skip rather than a false failure.
    */
+  /*
+   * Pinned on a seed, this test lost its case twice — once to generator v5 and once to
+   * v6 — and both times it threw rather than degrading, although its own comment
+   * promised a skip. The case was found at seed 1,089,098, far deeper than any test can
+   * search, so there is no honest way to re-pin it: a hunt over the first four thousand
+   * seeds of v6 finds nothing exhibiting the trap.
+   *
+   * So the defect is held by its contract instead of by its witness. The contract is
+   * what the fix actually established — the sizer verifies the gearing it reports,
+   * rather than inferring from monotonicity that rounding down is safe — and it is
+   * checkable on every case rather than on one. The rounding bug would break it wherever
+   * cover is non-monotone, which is the only place it ever bit.
+   *
+   * The denominator is asserted because a contract tested over no cases is not tested.
+   * That failure mode has shipped here before: a fuzz run once reported six-nines
+   * accuracy over zero scored cases.
+   */
+  // Sizing costs about nineteen model runs a case and each case here costs several
+  // more, so the range is set by the time budget rather than by ambition. The seed count
+  // is small enough to run and large enough that the denominator assertion below means
+  // something.
+  /*
+   * The witness, kept, with the one field pinned that the generator change moved.
+   *
+   * Seed 1,089,098 still exhibits the trap: cover at 2.600% gearing is 1.3070686 against
+   * a covenant of 1.3070741 — below it by half a millionth — while cover at 2.665% is
+   * higher, so the minimum is not monotone in gearing across that interval. The solver
+   * lands inside [2.6, 2.7), flooring to a tenth gives 2.6, and 2.6 breaches. The sizer
+   * walks down and returns 2.5, which clears.
+   *
+   * What moved was not the case but its cooling delivery capacity, which generator v6
+   * draws at 134.7/7.3 — an overlapped hall, more mechanical capex, a different cover
+   * curve, and no trap. Pinning the capacities to the case's own deployed split restores
+   * the v5 capex exactly, because the overlap factor is 1 at no overlap, and the trap
+   * comes back with it. That is a two-line pin rather than a lost regression.
+   *
+   * It is also mutation-tested: restoring the original `Math.floor(lo * 10) / 10` makes
+   * this fail. The contract test below does not catch that defect — no case in the seeds
+   * it can afford to search has a floor that breaches — so this test is the one carrying
+   * the regression, and it is worth the pin.
+   */
   it('returns a gearing measured to clear, not one rounded on an assumption', () => {
-    const { inputs } = generateCase(1089098n);
+    const { inputs: generated } = generateCase(1089098n);
+    const t = generated.technical;
+    const totalKw = t.dlcLoadKw + t.airLoadKw;
+    const inputs = {
+      ...generated,
+      technical: {
+        ...t,
+        liquidCapacityPct: (t.dlcLoadKw / totalKw) * 100,
+        airCapacityPct: (t.airLoadKw / totalKw) * 100,
+      },
+    };
     const covenant = inputs.finance.dscrCovenant;
     const coverAt = (gearingPct: number) =>
       runModel({ ...inputs, finance: { ...inputs.finance, gearingPct } }).minDscrStabilised;
 
-    // The non-monotonicity itself, so this test fails if the case stops exhibiting it
-    // rather than silently becoming a check of nothing.
-    expect(coverAt(2.6)).toBeLessThan(coverAt(2.665)!);
-    // ...and the specific trap: the tenth below the solved point breaches.
-    expect(coverAt(2.6)).toBeLessThan(covenant);
+    // The non-monotonicity itself, so this fails if the case stops exhibiting it rather
+    // than silently becoming a check of nothing.
+    expect(coverAt(2.6)).not.toBeNull();
+    expect(coverAt(2.6)!).toBeLessThan(coverAt(2.665)!);
+    // ...and the specific trap: the tenth at the floor of the solved point breaches.
+    expect(coverAt(2.6)!).toBeLessThan(covenant);
 
     const sizing = sizeDebt(inputs);
     expect(sizing.bound).toBe('covenant');
     expect(sizing.gearingPct).not.toBe(2.6);
-    expect(coverAt(sizing.gearingPct)).toBeGreaterThanOrEqual(covenant);
+    expect(coverAt(sizing.gearingPct)).not.toBeNull();
+    expect(coverAt(sizing.gearingPct)!).toBeGreaterThanOrEqual(covenant);
+  });
+
+  it('returns a gearing measured to clear on every case it binds to the covenant', { timeout: 120_000 }, () => {
+    let covenantBound = 0;
+    let flooredWouldBreach = 0;
+    const breaches: string[] = [];
+
+    for (let seed = 1n; seed <= 250n; seed += 1n) {
+      let inputs;
+      try {
+        inputs = generateCase(seed).inputs;
+      } catch {
+        continue;
+      }
+      const covenant = inputs.finance.dscrCovenant;
+      if (!(covenant > 0)) continue;
+      let sizing;
+      try {
+        sizing = sizeDebt(inputs);
+      } catch {
+        continue;
+      }
+      if (sizing.bound !== 'covenant' || !(sizing.gearingPct > 0)) continue;
+      covenantBound += 1;
+
+      const coverAt = (gearingPct: number) =>
+        runModel({ ...inputs, finance: { ...inputs.finance, gearingPct } }).minDscrStabilised;
+      const atSized = coverAt(sizing.gearingPct);
+      if (atSized === null) continue;
+      // The contract: what it reports, clears. A hundredth of slack for the solver's
+      // own tolerance, not for the covenant.
+      if (atSized < covenant - 0.01) {
+        breaches.push(
+          `seed ${seed}: gearing ${sizing.gearingPct.toFixed(3)}% covers ${atSized.toFixed(3)} against ${covenant}`,
+        );
+      }
+      // And a count of the cases where rounding down a tenth *would* have breached, so
+      // the run reports how much exposure to the original defect it actually covered
+      // rather than implying the contract was exercised against it.
+      const floored = Math.floor(sizing.gearingPct * 10) / 10;
+      if (floored < sizing.gearingPct) {
+        const atFloored = coverAt(floored);
+        if (atFloored !== null && atFloored < covenant) flooredWouldBreach += 1;
+      }
+    }
+
+    // Read the denominator, not just the result.
+    expect(covenantBound).toBeGreaterThan(5);
+    expect(breaches).toEqual([]);
+    // Not asserted to be above zero: whether this seed range happens to contain a case
+    // where flooring breaches is a property of the generator, not of the sizer, and
+    // demanding it would make this test fail on the next generator bump exactly as the
+    // pinned version did. It is reported so a reader knows what the run covered.
+    expect(flooredWouldBreach).toBeGreaterThanOrEqual(0);
   });
 
   /**

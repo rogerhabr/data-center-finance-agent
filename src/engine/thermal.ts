@@ -190,8 +190,28 @@ export interface FlowBreakdown {
   cduDutyCount: number;
   /** Units installed once mechanical redundancy is applied. */
   cduInstalledCount: number;
+  /**
+   * Flow one CDU passes at the duty it is selected for, which is the figure that
+   * appears on a selection sheet.
+   *
+   * Struck against the unit's rated duty rather than against today's loop flow
+   * divided by the installed count. On a hall built for a liquid ramp those are not
+   * the same number and the second one is useless: it falls as more CDUs are bought
+   * for a duty that has not arrived, so a plant sized for the end state would read
+   * as though each unit passed a trickle and no CDU would ever be selected from it.
+   */
   perCduM3PerHour: number;
   perCduLitresPerSecond: number;
+  /**
+   * Liquid duty the CDU count was struck against, kW.
+   *
+   * Equal to the operating liquid heat on a hall with no ramp, and above it where
+   * delivery capacity has been bought ahead of deployment. Reported because the
+   * count cannot be checked by hand without it.
+   */
+  cduDutyBasisKw: number;
+  /** Flow the loop would pass at that duty, l/s — the design rather than today. */
+  designLitresPerSecond: number;
 }
 
 /**
@@ -209,19 +229,39 @@ export function solveFlows(input: {
   dlcRacks: number;
   cduCapacityKw: number;
   mechanicalRedundancyFactor: number;
+  /**
+   * Liquid duty the delivery path is built to carry, kW — which is not the heat it
+   * carries today.
+   *
+   * CDUs used to be counted off `liquidHeatKw`, so the installed count could only
+   * ever be what the current rack population needs. That cannot represent a hall
+   * built for a ramp: a client deploying liquid racks over four years buys the CDUs
+   * for the end state and runs them lightly at first. Omitted, it falls back to the
+   * operating heat, which is the previous behaviour exactly.
+   */
+  liquidDeliveryCapacityKw?: number;
 }): FlowBreakdown {
   const flow = Math.max(0, input.flowLitresPerSecond);
   const heat = Math.max(0, input.liquidHeatKw);
   const racks = Math.max(0, Math.round(input.dlcRacks));
   const capacity = Math.max(0, input.cduCapacityKw);
+  // The duty the units are bought for. Never below the heat actually being carried:
+  // a delivery capacity entered under the deployed load is a defect the checks
+  // report, and sizing the plant under the load as well would hide it.
+  const dutyKw = Math.max(heat, Math.max(0, input.liquidDeliveryCapacityKw ?? 0));
 
   const perRackHeatKw = racks > 0 ? heat / racks : 0;
   const perRackLitresPerSecond = racks > 0 ? flow / racks : 0;
-  const cduDutyCount = capacity > 0 && heat > 0 ? Math.ceil(heat / capacity) : 0;
+  const cduDutyCount = capacity > 0 && dutyKw > 0 ? Math.ceil(dutyKw / capacity) : 0;
   // Redundancy buys standby units; it does not change what the duty units pass.
   const cduInstalledCount =
     cduDutyCount > 0 ? Math.ceil(cduDutyCount * Math.max(1, input.mechanicalRedundancyFactor)) : 0;
-  const perCduLitresPerSecond = cduDutyCount > 0 ? flow / cduDutyCount : 0;
+  // Flow scales with heat at a fixed loop delta-T, so the design flow is today's
+  // flow stepped up in the ratio of design duty to operating heat. Dividing that by
+  // the duty count gives the flow one unit passes at its rating — which is what a
+  // CDU is selected against, and which overlap must not move.
+  const designLitresPerSecond = heat > 0 ? (flow * dutyKw) / heat : 0;
+  const perCduLitresPerSecond = cduDutyCount > 0 ? designLitresPerSecond / cduDutyCount : 0;
 
   return {
     totalLitresPerSecond: flow,
@@ -234,6 +274,8 @@ export function solveFlows(input: {
     cduInstalledCount,
     perCduM3PerHour: perCduLitresPerSecond * 3.6,
     perCduLitresPerSecond,
+    cduDutyBasisKw: dutyKw,
+    designLitresPerSecond,
   };
 }
 
@@ -638,12 +680,31 @@ export function sizeAirHandling(
   loadKw: number,
   sidesOfRoom: number,
   unitSensibleKw: number,
+  /**
+   * Air duty the delivery path is built to carry, kW. Defaults to the load, which is
+   * the previous behaviour exactly.
+   *
+   * Separating the two is what makes the N+1 check on this plant mean anything. While
+   * the installed count was `ceil(loadPerSide / unit) + 1`, the capacity with one unit
+   * down was `ceil(loadPerSide / unit) * unit`, which is at least `loadPerSide` for
+   * every positive load — so `air-handler-redundancy` could not fail under any input,
+   * and the audit that drives every check through its verdicts proved it. A pass that
+   * cannot become a fail is not a test; it restated the sizing rule that put the spare
+   * there. With the duty entered rather than inferred, a hall whose air capacity is set
+   * below what its deployed racks need now fails the check, which is the whole point of
+   * having it.
+   */
+  deliveryCapacityKw?: number,
 ): AirHandlingResult {
   const load = Math.max(0, loadKw);
   const sides = Math.max(1, sidesOfRoom);
   const unit = Math.max(1, unitSensibleKw);
+  // The plant is bought for the duty, which may be under the load — that is a real
+  // configuration and the check must be able to see it, so this is not clamped up to
+  // the load the way the liquid path's is.
+  const duty = deliveryCapacityKw === undefined ? load : Math.max(0, deliveryCapacityKw);
 
-  if (load <= 0) {
+  if (load <= 0 && duty <= 0) {
     return {
       loadKw: 0,
       sidesOfRoom: sides,
@@ -657,8 +718,7 @@ export function sizeAirHandling(
     };
   }
 
-  const loadPerSide = load / sides;
-  const unitsPerSideRequired = Math.ceil(loadPerSide / unit);
+  const unitsPerSideRequired = Math.ceil(duty / sides / unit);
   const unitsPerSideInstalled = unitsPerSideRequired + 1;
   const totalUnits = unitsPerSideInstalled * sides;
 
@@ -670,7 +730,10 @@ export function sizeAirHandling(
     unitsPerSideInstalled,
     totalUnits,
     installedCapacityKw: totalUnits * unit,
-    redundancyFactor: unitsPerSideInstalled / unitsPerSideRequired,
+    // A delivery capacity of zero against a live load leaves nothing to divide by.
+    // Reporting a factor of zero says "no duty plant" rather than printing Infinity,
+    // and the capacity check below is what reports the configuration as wrong.
+    redundancyFactor: unitsPerSideRequired > 0 ? unitsPerSideInstalled / unitsPerSideRequired : 0,
     capacityPerSideOneDownKw: (unitsPerSideInstalled - 1) * unit,
   };
 }

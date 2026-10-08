@@ -61,6 +61,40 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 9_000, basis: 'a 10 MW pilot split 90/10 liquid to air',
     });
   }
+  /*
+   * Cooling delivery capacity. Only advised once there is a load to be a share of,
+   * because the percentages are struck on the total IT cooling requirement and an
+   * empty case has none.
+   */
+  if (totalKw > 0) {
+    const deliveryPct = Math.max(0, t.liquidCapacityPct) + Math.max(0, t.airCapacityPct);
+    if (deliveryPct < 100) {
+      add({
+        section: 'technical', key: 'liquidCapacityPct', label: 'Liquid cooling capacity', level: 'stop',
+        message: `Liquid and air delivery capacity total ${deliveryPct.toFixed(0)}% of the hall's cooling requirement, so ${(100 - deliveryPct).toFixed(0)}% of the load has nothing to cool it. Each is a share of the total IT cooling requirement, and the two together may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.`,
+        recommended: Math.round((Math.max(0, t.dlcLoadKw) / totalKw) * 100),
+        basis: 'the deployed liquid share, which covers the hall exactly once with no ramp headroom',
+      });
+    }
+    // Capacity on the wrong path does not help, so the split is advised separately
+    // from the total. A hall can cover 100% and still starve one of its loops.
+    if (Math.max(0, t.liquidCapacityPct) * totalKw < Math.max(0, t.dlcLoadKw) * 100) {
+      add({
+        section: 'technical', key: 'liquidCapacityPct', label: 'Liquid cooling capacity', level: 'check',
+        message: `The liquid path is built below the ${Math.round(t.dlcLoadKw).toLocaleString()} kW its cold plates already make. Air capacity cannot cool a cold plate, so the total covering the hall does not rescue this.`,
+        recommended: Math.round((Math.max(0, t.dlcLoadKw) / totalKw) * 100),
+        basis: 'the liquid heat already deployed',
+      });
+    }
+    if (Math.max(0, t.airCapacityPct) * totalKw < Math.max(0, t.airLoadKw) * 100) {
+      add({
+        section: 'technical', key: 'airCapacityPct', label: 'Air cooling capacity', level: 'check',
+        message: `The air path is built below the ${Math.round(t.airLoadKw).toLocaleString()} kW its racks already make. The air side carries the network and storage the compute needs, so it is small but not optional.`,
+        recommended: Math.round((Math.max(0, t.airLoadKw) / totalKw) * 100),
+        basis: 'the air heat already deployed',
+      });
+    }
+  }
   if (t.dlcLoadKw > 0 && t.dlcRackKw <= 0) {
     add({
       section: 'technical', key: 'dlcRackKw', label: 'DLC rack density', level: 'stop',

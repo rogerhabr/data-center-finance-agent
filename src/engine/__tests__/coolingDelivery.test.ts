@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import { defaultInputs, withDerivedInputs } from '../defaults';
+import {
+  MECHANICAL_DELIVERY_SHARE,
+  mechanicalCapacityFactor,
+  solveCoolingDelivery,
+} from '../coolingDelivery';
+import { buildCapex, runModel } from '../model';
+import { runChecks } from '../checks';
+import type { ModelInputs } from '../types';
+
+const at = (liquidPct: number, airPct: number, edit: (i: ModelInputs) => void = () => {}) => {
+  const i = structuredClone(defaultInputs('dubai'));
+  i.technical.liquidCapacityPct = liquidPct;
+  i.technical.airCapacityPct = airPct;
+  edit(i);
+  return i;
+};
+
+const verdict = (i: ModelInputs, id: string) => {
+  const r = runModel(i);
+  return runChecks(i, r).find((c) => c.id === id)?.status ?? 'absent';
+};
+
+describe('cooling delivery capacity, and the overlap between the two paths', () => {
+  it('allows the two capacities to exceed the hall, which is the whole point', () => {
+    const d = solveCoolingDelivery(at(100, 60).technical);
+    expect(d.deliveryCapacityPct).toBeCloseTo(160, 9);
+    expect(d.overlapPct).toBeCloseTo(60, 9);
+    expect(d.coversHall).toBe(true);
+    // 60 points of a 50 MW hall.
+    expect(d.overlapKw).toBeCloseTo(30_000, 6);
+  });
+
+  it('reports a hall the two paths cannot cover between them', () => {
+    const d = solveCoolingDelivery(at(50, 20).technical);
+    expect(d.coversHall).toBe(false);
+    expect(d.overlapPct).toBe(0);
+    expect(verdict(at(50, 20), 'cooling-capacity-covers-hall')).toBe('fail');
+  });
+
+  it('treats an empty case as uncovered-by-nothing rather than as a failure', () => {
+    // No load means no requirement to cover, and a hard error on every new model would
+    // be worse than useless.
+    const empty = structuredClone(defaultInputs('dubai'));
+    empty.technical.dlcLoadKw = 0;
+    empty.technical.airLoadKw = 0;
+    const d = solveCoolingDelivery(empty.technical);
+    expect(d.totalItCoolingKw).toBe(0);
+    expect(d.coversHall).toBe(true);
+    expect(verdict(empty, 'cooling-capacity-covers-hall')).toBe('absent');
+  });
+
+  it('catches a path starved even where the total covers the hall', () => {
+    // 110% in total, but the liquid racks have 5% of the hall to cool 80% of it.
+    const d = solveCoolingDelivery(at(5, 105).technical);
+    expect(d.coversHall).toBe(true);
+    expect(d.liquidShortOfDeployed).toBe(true);
+    expect(d.airShortOfDeployed).toBe(false);
+    expect(verdict(at(5, 105), 'cooling-capacity-vs-deployed')).toBe('fail');
+  });
+});
+
+/*
+ * The three constraints stated as requirements, each asserted directly rather than
+ * inferred from a number that happens to come out right.
+ */
+describe('the constraints the overlap model has to hold', () => {
+  it('never lets the hall operate above its own total IT cooling requirement', () => {
+    // However much delivery capacity is installed, the heat in the room is the IT load.
+    for (const [L, A] of [[80, 20], [100, 60], [120, 80], [200, 200]]) {
+      const r = runModel(at(L, A));
+      const d = r.architecture.coolingDelivery;
+      const operating = r.architecture.thermal.liquidHeatKw + r.architecture.thermal.airHeatKw;
+      expect(operating).toBeCloseTo(d.totalItCoolingKw, 6);
+      expect(operating).toBeCloseTo(50_000, 6);
+    }
+  });
+
+  it('keeps heat rejection at the total IT requirement whatever the delivery overlap', () => {
+    const tons = [[80, 20], [100, 60], [120, 80], [200, 200]].map(
+      ([L, A]) => runModel(at(L, A)).architecture.installedCoolingTons,
+    );
+    // Every configuration rejects the same heat, so every entry is the first one.
+    for (const t of tons) expect(t).toBeCloseTo(tons[0], 9);
+    // And the check that guards it agrees, on an overlapped case as on a plain one.
+    expect(verdict(at(120, 80), 'heat-rejection-at-total-it')).toBe('pass');
+  });
+
+  it('applies redundancy to each delivery path on top of its own capacity', () => {
+    const n1 = runModel(at(100, 60, (i) => void (i.technical.mechanicalRedundancy = 'N+1')));
+    const n = runModel(at(100, 60, (i) => void (i.technical.mechanicalRedundancy = 'N')));
+    // Redundancy buys standby units on the capacity bought, so it is still additive
+    // over the overlap rather than replaced by it.
+    expect(n1.architecture.flows.cduInstalledCount).toBeGreaterThan(
+      n.architecture.flows.cduInstalledCount,
+    );
+    // The air side carries its spare per side regardless.
+    expect(n1.architecture.airHandling.unitsPerSideInstalled).toBe(
+      n1.architecture.airHandling.unitsPerSideRequired + 1,
+    );
+  });
+});
+
+describe('what the overlap does to the plant and to the cost', () => {
+  it('counts CDUs off the liquid capacity, not off today’s liquid heat', () => {
+    const plain = runModel(at(80, 20)).architecture.flows.cduInstalledCount;
+    const ramped = runModel(at(120, 20)).architecture.flows.cduInstalledCount;
+    expect(ramped).toBeGreaterThan(plain);
+  });
+
+  it('counts air handlers off the air capacity', () => {
+    const plain = runModel(at(80, 20)).architecture.airHandling.totalUnits;
+    const ramped = runModel(at(80, 80)).architecture.airHandling.totalUnits;
+    expect(ramped).toBeGreaterThan(plain);
+  });
+
+  it('keeps the flow one CDU is selected against independent of the overlap', () => {
+    // The selection figure is the unit's rated flow. Dividing today's loop flow by a
+    // count bought for the end state would make it fall as more units are bought, and
+    // no CDU could be selected from it.
+    const plain = runModel(at(80, 20)).architecture.flows.perCduLitresPerSecond;
+    const ramped = runModel(at(160, 20)).architecture.flows.perCduLitresPerSecond;
+    expect(ramped).toBeCloseTo(plain, 6);
+  });
+
+  it('charges the overlap on the delivery share of mechanical plant alone', () => {
+    const d = solveCoolingDelivery(at(100, 60).technical);
+    expect(mechanicalCapacityFactor(d)).toBeCloseTo(1 + MECHANICAL_DELIVERY_SHARE * 0.6, 12);
+    const plain = buildCapex(at(80, 20)).mechanical;
+    const ramped = buildCapex(at(100, 60)).mechanical;
+    expect(ramped / plain).toBeCloseTo(1 + MECHANICAL_DELIVERY_SHARE * 0.6, 9);
+  });
+
+  it('leaves shell, electrical and fit-out alone, because the overlap buys cooling', () => {
+    const plain = buildCapex(at(80, 20));
+    const ramped = buildCapex(at(120, 80));
+    expect(ramped.shell).toBeCloseTo(plain.shell, 6);
+    expect(ramped.electrical).toBeCloseTo(plain.electrical, 6);
+    expect(ramped.fitOut).toBeCloseTo(plain.fitOut, 6);
+    expect(ramped.mechanical).toBeGreaterThan(plain.mechanical);
+  });
+
+  it('carries the cost through to the commercial result', () => {
+    const plain = runModel(at(80, 20));
+    const ramped = runModel(at(120, 80));
+    // `results.capex.total`, read off the result rather than rebuilt. A first draft of
+    // this read `totalFundedCostUsd`, which does not exist on the result, so the `??`
+    // fallback beside it was carrying the entire assertion — the field could have been
+    // renamed or deleted and this would still have passed.
+    expect(ramped.capex.total).toBeGreaterThan(plain.capex.total);
+    // More capital for the same earnings is a lower development yield. If this ever
+    // stops being true the overlap has stopped reaching the commercial model.
+    expect(ramped.developmentYieldPct!).toBeLessThan(plain.developmentYieldPct!);
+  });
+});
+
+/*
+ * Neutrality. The feature has to be invisible to every case that does not use it, or it
+ * silently reprices work that is already in front of a lender.
+ */
+describe('a hall built to its load prices exactly as it did before capacity was an input', () => {
+  it('has a mechanical factor of exactly one at and below full coverage', () => {
+    for (const [L, A] of [[80, 20], [90, 10], [50, 50], [30, 20], [0, 0]]) {
+      expect(mechanicalCapacityFactor(solveCoolingDelivery(at(L, A).technical))).toBe(1);
+    }
+  });
+
+  it('never makes an undercovered hall cheaper', () => {
+    // Buying less cooling than the hall needs is an error, not a saving. Written as a
+    // symmetrical scaling this came out at 0.55 and took 45% off the mechanical plant.
+    const full = buildCapex(at(80, 20)).mechanical;
+    for (const [L, A] of [[50, 20], [10, 10], [0, 0]]) {
+      expect(buildCapex(at(L, A)).mechanical).toBeCloseTo(full, 6);
+    }
+  });
+
+  it('reconstructs the deployed split for a case that never had the input', () => {
+    // A fixture or a saved model: loads entered, capacities never touched.
+    const legacy = at(0, 0, (i) => {
+      i.technical.dlcLoadKw = 36_000;
+      i.technical.airLoadKw = 4_000;
+    });
+    const derived = withDerivedInputs(legacy).technical;
+    expect(derived.liquidCapacityPct).toBeCloseTo(90, 9);
+    expect(derived.airCapacityPct).toBeCloseTo(10, 9);
+    // Which is a hall built exactly to its load: covered, no overlap, no uplift.
+    const d = solveCoolingDelivery(derived);
+    expect(d.coversHall).toBe(true);
+    expect(d.overlapPct).toBe(0);
+    expect(mechanicalCapacityFactor(d)).toBe(1);
+  });
+
+  it('does not fill in the second capacity when the first has been entered', () => {
+    // Half-entered must stay half-entered, or a partial specification reads as complete.
+    const half = at(140, 0);
+    const derived = withDerivedInputs(half).technical;
+    expect(derived.liquidCapacityPct).toBe(140);
+    expect(derived.airCapacityPct).toBe(0);
+    expect(solveCoolingDelivery(derived).coversHall).toBe(true);
+  });
+});
+
+describe('the air-handler redundancy check, which used to be unable to fail', () => {
+  it('fails where the air path is built under the air heat deployed on it', () => {
+    // Unreachable while the handler count was derived from the load it served:
+    // installed = required + 1 made one-down capacity at least the load for every
+    // positive load. It means something now that the capacity is entered.
+    expect(verdict(at(100, 2), 'air-handler-redundancy')).toBe('fail');
+  });
+
+  it('passes where the air path carries its load with a spare', () => {
+    expect(verdict(at(80, 20), 'air-handler-redundancy')).toBe('pass');
+    expect(verdict(at(80, 60), 'air-handler-redundancy')).toBe('pass');
+  });
+});

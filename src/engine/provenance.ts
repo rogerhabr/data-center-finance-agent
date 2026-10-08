@@ -69,6 +69,30 @@ export interface Provenance {
  */
 const THERMAL: Provenance[] = [
   {
+    id: 'coolingDelivery.MECHANICAL_DELIVERY_SHARE',
+    label: 'Delivery share of the mechanical plant package',
+    basis: 'estimated',
+    source:
+      'Judgement on how a mechanical package divides between delivery and heat ' +
+      'rejection. Not read from a publication.',
+    method:
+      '45% of the mechanical rate taken as cooling delivery — CDUs, CRAHs, secondary ' +
+      'pumps and in-hall pipework — and 55% as heat rejection and the primary side. Only ' +
+      'the delivery share scales with a cooling capacity overlap, because rejection is ' +
+      'struck on the IT load however the delivery is split. This is the single number the ' +
+      'capex impact of the capacity-overlap feature turns on: at 160% delivery capacity it ' +
+      'sets the mechanical uplift at 27%, and halving the share would halve that. It is a ' +
+      'judgement about package structure rather than a figure anybody published, so it is ' +
+      'labelled, surfaced in the architecture rubric, and meant to be replaced per case. ' +
+      'Settle it from a mechanical bill of quantities or cost plan for a comparable hall ' +
+      'where the CDU/CRAH and chiller-plant packages are separately priced, which is the ' +
+      'only place the real split exists.',
+    verified: false,
+    verifyAt:
+      'A mechanical BOQ or cost plan with delivery and rejection packages priced ' +
+      'separately; or a vendor budget quotation set covering both halves.',
+  },
+  {
     id: 'thermal.CHILLER_COP_AT_AHRI',
     label: 'Air-cooled chiller COP at the AHRI rating point',
     basis: 'estimated',

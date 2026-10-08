@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { withDerivedInputs } from '../engine/defaults';
+import { MECHANICAL_DELIVERY_SHARE } from '../engine/coolingDelivery';
 import { monthsOnlineInYear } from '../engine/finance';
 import {
   MIN_FUNDING_DENOMINATOR,
@@ -618,7 +619,22 @@ export function buildWorkbook(
   const c = results.capex;
   const rowShell = capexSheet.scalar('Shell and civil', 'USD', `${IN.shellUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.shell);
   const rowElec = capexSheet.scalar('Electrical plant', 'USD', `${IN.electricalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.electrical);
-  const rowMech = capexSheet.scalar('Mechanical plant', 'USD', `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.mechanical);
+  /*
+   * Mechanical plant carries the cooling delivery overlap, exactly as the engine does.
+   *
+   * Without the uplift term this formula and the engine agreed only on cases with no
+   * overlap, which is every case the parity harness happened to use — so the break
+   * would have shipped silently and shown up as a workbook that disagreed with the
+   * screen on precisely the halls this feature exists for. The parity harness now runs
+   * an overlapped case too.
+   */
+  const rowMech = capexSheet.scalar(
+    'Mechanical plant',
+    'USD',
+    `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}` +
+      `*(1+${IN.mechanicalDeliveryShare}*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
+    c.mechanical,
+  );
   const rowFit = capexSheet.scalar('Fit-out and commissioning', 'USD', `${IN.fitOutUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.fitOut);
   const rowDirect = capexSheet.scalar('Direct construction cost', 'USD', `SUM(C${rowShell}:C${rowFit})`, c.directTotal, { bold: true });
   const rowSoft = capexSheet.scalar("Design, PM and owner's cost", 'USD', `C${rowDirect}*${pct(IN.softCostPct)}`, c.softCost);
@@ -2412,6 +2428,30 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       unit: 'text',
       fmt: FMT.text,
       note: 'Yes suppresses interest during construction, because an open-book build-up that already carries it would otherwise count it twice. The arrangement fee is still charged.',
+    },
+    {
+      row: 119,
+      label: 'Liquid cooling capacity',
+      value: t.liquidCapacityPct,
+      unit: '% of IT',
+      fmt: FMT.pct1,
+      note: 'Liquid delivery capacity installed, as a share of the total IT cooling requirement. Not the load split: this is what the path is built to carry. With the air figure below it may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.',
+    },
+    {
+      row: 120,
+      label: 'Air cooling capacity',
+      value: t.airCapacityPct,
+      unit: '% of IT',
+      fmt: FMT.pct1,
+      note: 'Air delivery capacity installed, as a share of the total IT cooling requirement. Heat rejection stays at 100% of the IT load however these two are set, because the heat leaving the building does not care which loop brought it to the plant room.',
+    },
+    {
+      row: 121,
+      label: 'Mechanical plant — delivery share',
+      value: MECHANICAL_DELIVERY_SHARE,
+      unit: 'share',
+      fmt: FMT.num2,
+      note: 'ESTIMATED. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — and so the only part a capacity overlap scales. The rest is heat rejection and the primary side, struck on the IT load. This is a judgement about how a package divides, not a published figure, and it is the number the whole capex impact of an overlap turns on. Replace it from a mechanical BOQ where delivery and rejection are priced separately.',
     },
     {
       row: 99,

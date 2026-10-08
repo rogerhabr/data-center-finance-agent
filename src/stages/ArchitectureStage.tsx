@@ -65,6 +65,7 @@ export function ArchitectureStage({
   const supportedTier = overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy);
   const thermal = architecture.thermal;
   const deployment = architecture.deployment;
+  const coolingDelivery = architecture.coolingDelivery;
   const platform = t.platformId ? findPlatform(t.platformId) : undefined;
   const loopsAreBlank =
     t.tcsSupplyTempC === 0 &&
@@ -194,6 +195,52 @@ export function ArchitectureStage({
           <span className="fieldNote">
             {deployment.totalRacks.toLocaleString()} racks · avg{' '}
             {deployment.averageRackKw.toFixed(0)} kW
+          </span>
+        </div>
+        {/*
+          Delivery capacity, entered. Deliberately next to the loads it is so easily
+          confused with: the loads say what the hall cools today, these say what each
+          path is built to carry. The two are the same number only on a hall with no
+          ramp, and the sum is allowed — expected — to exceed 100%.
+        */}
+        <NumberField
+          label="Liquid cooling capacity"
+          value={t.liquidCapacityPct}
+          unit="% of IT"
+          step={5}
+          min={0}
+          note={`${Math.round(coolingDelivery.liquidCapacityKw).toLocaleString()} kW installed · ${Math.round(coolingDelivery.deployedLiquidKw).toLocaleString()} kW deployed`}
+          advice={adviceFor(advice, 'technical', 'liquidCapacityPct')}
+          edit={editOn('technical', 'liquidCapacityPct')}
+          onChange={(value) => patch('technical', 'liquidCapacityPct', value)}
+        />
+        <NumberField
+          label="Air cooling capacity"
+          value={t.airCapacityPct}
+          unit="% of IT"
+          step={5}
+          min={0}
+          note={`${Math.round(coolingDelivery.airCapacityKw).toLocaleString()} kW installed · ${Math.round(coolingDelivery.deployedAirKw).toLocaleString()} kW deployed`}
+          advice={adviceFor(advice, 'technical', 'airCapacityPct')}
+          edit={editOn('technical', 'airCapacityPct')}
+          onChange={(value) => patch('technical', 'airCapacityPct', value)}
+        />
+        <div className="engField loopImplied">
+          <span>Delivery capacity · overlap</span>
+          <div>
+            <b>{coolingDelivery.deliveryCapacityPct.toFixed(0)}%</b>
+            {coolingDelivery.overlapPct > 0 ? (
+              <span> · +{coolingDelivery.overlapPct.toFixed(0)} pts</span>
+            ) : null}
+          </div>
+          <span className="fieldNote">
+            {coolingDelivery.totalItCoolingKw <= 0
+              ? 'Enter the rack loads first — the capacities are a share of the total IT cooling requirement.'
+              : !coolingDelivery.coversHall
+                ? `Below 100%: ${(100 - coolingDelivery.deliveryCapacityPct).toFixed(0)} points of the hall has nothing to cool it.`
+                : coolingDelivery.overlapPct > 0
+                  ? `${Math.round(coolingDelivery.overlapKw).toLocaleString()} kW of delivery plant beyond the hall's requirement, so liquid can ramp up and air down without returning to site. Heat rejection stays at ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW either way.`
+                  : 'Built exactly to the requirement, so neither path has ramp headroom.'}
           </span>
         </div>
       </FormSection>

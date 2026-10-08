@@ -6,7 +6,7 @@ import {
 } from './engine/defaults';
 import { designDayC } from './engine/climate';
 import { REGIONS } from './engine/reference';
-import type { ModelInputs, RegionKey } from './engine/types';
+import type { ModelInputs, RegionKey, TechnicalInputs } from './engine/types';
 
 const STORE_KEY = 'dcfa.savedModels.v1';
 
@@ -147,6 +147,26 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     // which is exactly what makes the change easy to miss.
     energyRecharge: saved.commercial?.energyRecharge ?? ('gross' as const),
   };
+  /**
+   * Cooling delivery capacities for a model saved before they were inputs.
+   *
+   * Such a case had its delivery plant counted off the heat it served, so it was
+   * built exactly to its own load split with no overlap. Returning that split
+   * reproduces it to the cent. A zero load has no split to take, and zero there is
+   * the honest answer — the capacity check reports a hall that is not covered rather
+   * than the model assuming 100% on the author's behalf.
+   */
+  function deployedSplitFallback(t: Partial<TechnicalInputs> | undefined) {
+    const liquid = Math.max(0, t?.dlcLoadKw ?? 0);
+    const air = Math.max(0, t?.airLoadKw ?? 0);
+    const total = liquid + air;
+    return {
+      liquidCapacityPct:
+        t?.liquidCapacityPct ?? (total > 0 ? (liquid / total) * 100 : 0),
+      airCapacityPct: t?.airCapacityPct ?? (total > 0 ? (air / total) * 100 : 0),
+    };
+  }
+
   // Same reasoning for the spend curve: a model saved before the curve existed
   // was drawn down evenly, and inheriting the reference case's S-curve would move
   // its interest during construction and its return on the next open.
@@ -162,6 +182,14 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     rackPressureBand: saved.technical?.rackPressureBand ?? ('low' as const),
     cduPressureBand: saved.technical?.cduPressureBand ?? ('low' as const),
     tcsLoopPressureBand: saved.technical?.tcsLoopPressureBand ?? ('low' as const),
+    // And the cooling delivery capacities. A model saved before they existed was
+    // built exactly to its own load split — delivery plant was counted off the heat
+    // it served, with no way to express an overlap — so hydrating to the deployed
+    // split reproduces that case to the cent. Defaulting them to anything else, or
+    // inheriting the reference case's 80/20, would move a saved model's mechanical
+    // capex and therefore its return on the next open, for a configuration its
+    // author never entered.
+    ...deployedSplitFallback(saved.technical),
   };
   // And the discount basis. A model saved before the WACC existed was valued at
   // the rate its author typed, and silently re-striking its NPV on a derived

@@ -1,5 +1,8 @@
 import type { DeploymentResult } from './deployment';
 import type { AirHandlingResult, FlowBreakdown, ThermalResult } from './thermal';
+// Type-only, so the cycle with coolingDelivery.ts (which needs TechnicalInputs from
+// here) is erased at compile time rather than becoming a runtime import cycle.
+import type { CoolingDelivery } from './coolingDelivery';
 import type { ProcurementInputs } from '../procurement/types';
 import type { ProgrammeSnapshot } from '../pmo/programme';
 
@@ -118,6 +121,26 @@ export interface TechnicalInputs {
   airLoadKw: number;
   /** Density of those air racks, kW per rack. */
   airRackKw: number;
+  /**
+   * Liquid cooling *delivery* capacity installed, as a % of the total IT cooling
+   * requirement.
+   *
+   * This is not the load split. The loads above say what the hall is cooling today;
+   * this says what the liquid delivery path is built to carry. A hyperscaler taking
+   * a hall it will fill with liquid-cooled racks over several years wants both paths
+   * built beyond their current duty, so it can ramp liquid up and air down without
+   * returning to site — which means this and `airCapacityPct` may sum to more than
+   * 100%. The overlap is real plant, really paid for, and stranded by design.
+   *
+   * Entered, not derived. Only the client's deployment roadmap sets it, and the model
+   * has no way to infer it. A check tests that the two together cover the hall.
+   */
+  liquidCapacityPct: number;
+  /**
+   * Air cooling delivery capacity installed, as a % of the total IT cooling
+   * requirement. The companion to `liquidCapacityPct`; see that field.
+   */
+  airCapacityPct: number;
   /** Platform the split was sized from, if any. */
   platformId: string;
   /** Annualised design PUE (facility power / IT power). */
@@ -544,10 +567,24 @@ export interface Architecture {
   upsCapacityMw: number;
   gensetCapacityMw: number;
   transformerCapacityMva: number;
-  /** Heat to reject at full IT load. */
+  /**
+   * Heat to reject at full IT load.
+   *
+   * Struck on the IT load and never on the delivery capacity, however much overlap
+   * the delivery paths carry: the heat leaving the building does not care which loop
+   * brought it to the plant room.
+   */
   coolingLoadTons: number;
   /** Cooling plant actually installed, after mechanical redundancy. */
   installedCoolingTons: number;
+  /**
+   * Delivery capacity on each cooling path against the duty the hall needs.
+   *
+   * Separate from the loads because the two are different quantities on any hall
+   * built for a liquid ramp: the loads say what is being cooled now, this says what
+   * the plant is built to carry.
+   */
+  coolingDelivery: CoolingDelivery;
   /** Loop thermodynamics: flows, chiller COPs, free cooling and implied PUE. */
   thermal: ThermalResult;
   /** TCS flow split per kW, per rack and per CDU. */

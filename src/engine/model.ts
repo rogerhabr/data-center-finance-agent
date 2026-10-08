@@ -1,6 +1,7 @@
 import { deriveArchitecture } from './architecture';
 import { MATERIAL_DEBT_USD } from './financing';
 import { exitValuation } from './leaseExpiry';
+import { mechanicalCapacityFactor, solveCoolingDelivery } from './coolingDelivery';
 
 /**
  * Floor on `1 - loopGain` when solving the funded cost.
@@ -77,7 +78,23 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
 
   const shell = c.shellUsdPerMw * mw * idx;
   const electrical = c.electricalUsdPerMw * mw * idx;
-  const mechanical = c.mechanicalUsdPerMw * mw * idx;
+  /*
+   * Mechanical plant carries the cooling delivery overlap; nothing else does.
+   *
+   * Delivery plant — CDUs, CRAHs, secondary pumps, pipework in the hall — scales
+   * with the capacity bought, so a hall built 160% across the two paths buys more of
+   * it than a hall built to 100%. Heat rejection does not: chillers, towers and the
+   * primary side are struck on the IT load, because that is the heat leaving the
+   * building whatever mixture of loops delivered it. So only the delivery share of
+   * the mechanical rate moves, and the factor is exactly 1 at no overlap — which
+   * makes this provably neutral on every case that does not use the feature.
+   *
+   * Shell, electrical and fit-out are untouched. The overlap buys cooling plant, not
+   * floor area, and not switchgear: the facility electrical load follows the heat
+   * actually being moved, which is capped at the IT load.
+   */
+  const mechanical =
+    c.mechanicalUsdPerMw * mw * idx * mechanicalCapacityFactor(solveCoolingDelivery(t));
   const fitOut = c.fitOutUsdPerMw * mw * idx;
   const directTotal = shell + electrical + mechanical + fitOut;
   const softCost = directTotal * (c.softCostPct / 100);

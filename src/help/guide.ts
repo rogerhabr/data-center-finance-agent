@@ -40,7 +40,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: '02 Architecture — what you are building',
         detail:
-          'The DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank. Selecting a platform fills the load split from a published rack specification.',
+          'The DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank. Selecting a platform fills the load split from a published rack specification. Liquid and air cooling capacity are separate from the loads and are entered here too: see "Cooling capacity is not the load split" below.',
       },
       {
         title: '03 Cost basis — what it costs',
@@ -90,6 +90,17 @@ export const GUIDE: GuideSection[] = [
     ],
   },
   {
+    heading: 'Cooling capacity is not the load split',
+    body: [
+      'The two rack loads say what the hall is cooling today. The two cooling capacities say what each delivery path is built to carry, as a percentage of the total IT cooling requirement, and they are entered separately because only the client\u2019s deployment roadmap sets them.',
+      'They may sum to more than 100%, and on a hall let to a hyperscaler they usually do. A tenant filling a hall with liquid-cooled racks over several years wants the liquid path built for the end state and the air path still built for the start, so it can ramp liquid up and air down without returning to site. That overlap is real plant, really paid for, and stranded by design — it buys flexibility, not duty.',
+      'Three things hold at once and the model keeps all three. Delivery capacity can exceed 100%. The hall never operates above 100%, because whatever mixture of loops carries it, the heat in the room is the IT load. And heat rejection is always 100% of the total IT cooling requirement — chillers, towers and the primary side are struck on the IT load and never on the overlapped delivery figure, because the heat leaving the building does not care which loop brought it to the plant room.',
+      'So an overlap moves the equipment counts and the mechanical capex, and leaves the chiller duty alone. CDUs are counted off the liquid capacity and air handlers off the air capacity, each still carrying its own redundancy. Only the delivery share of the mechanical rate scales — the figure the model used is shown on the Architecture stage and on the workbook\u2019s Inputs sheet, and it is a labelled estimate meant to be replaced from your own bill of quantities, because it is the number the whole cost of an overlap turns on.',
+      'Capacity below what the hall needs is an error, not a saving: the model reports the shortfall and does not reduce the cost. A total that covers the hall can still be split the wrong way — liquid capacity cannot cool a network rack and air capacity cannot cool a cold plate — so the two are checked separately against the heat already deployed on each path.',
+      'A case built exactly to its load, and any case saved before these fields existed, prices exactly as it did before: the overlap is nil and the mechanical factor is exactly one.',
+    ],
+  },
+  {
     heading: 'Conventions worth knowing',
     points: [
       'Loads are in kW, not MW. A 10 MW hall is 8000 + 2000, not 8 + 2.',
@@ -100,6 +111,7 @@ export const GUIDE: GuideSection[] = [
       'Critical IT load, facility load, rack counts, installed plant, the PUE floor and the funded gearing are derived. If one looks wrong, the input behind it is what to change.',
       'Loop temperatures are yours. Changing the cooling topology will not overwrite them; there is an explicit button to seed typical values if you want them.',
       'A figure the model cannot compute reads n/a, never 0. No tariff means the energy cost is unknown; no quote means the package is unpriced, not free.',
+      'Cooling capacities are percentages of the total IT cooling requirement, not of each other, and their sum may exceed 100%. Heat rejection stays at 100% of the IT load whatever they are set to.',
     ],
   },
   {

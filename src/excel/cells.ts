@@ -161,6 +161,13 @@ export const IN = {
   // the IDC rate when it does; the sheet has to read the same switch or a ticked
   // box silently charges interest twice in the workbook and once in the app.
   capexIncludesFinancingCosts: 'Inputs!$B$118',
+  // Cooling delivery capacity, and the share of mechanical plant the overlap is charged
+  // on. The share is an input cell rather than a literal in the formula so a reviewer
+  // can see what the uplift turns on and replace it from their own bill of quantities —
+  // it is a labelled estimate, and burying it in a formula would hide that.
+  liquidCapacityPct: 'Inputs!$B$119',
+  airCapacityPct: 'Inputs!$B$120',
+  mechanicalDeliveryShare: 'Inputs!$B$121',
 } as const;
 
 /**

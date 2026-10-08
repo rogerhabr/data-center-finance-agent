@@ -13,6 +13,12 @@ const sound = (region: RegionKey, mut: (i: ModelInputs) => void = () => {}): Mod
   i.technical = {
     ...i.technical,
     coolingType: 'liquid-dlc', dlcLoadKw: 36_000, dlcRackKw: 140, airLoadKw: 4_000, airRackKw: 12,
+    // Delivery capacity matching this fixture's own 90/10 split. It inherited the
+    // reference case's 80/20 when the capacities became inputs, which against 36 MW of
+    // liquid load is a hall whose cold plates have 4 MW less cooling than they need —
+    // correctly reported, and not a sound case. A fixture that overrides the load split
+    // has to state its own capacities or it is specifying a fault.
+    liquidCapacityPct: 90, airCapacityPct: 10,
     pue: 1.35, itUtilisationPct: 80, horizonYears: 25, constructionMonths: 24, phases: 1,
     targetTierLevel: 3, electricalRedundancy: '2N', mechanicalRedundancy: 'N+1',
     tcsSupplyTempC: 35, tcsReturnTempC: 45, fwsLiquidSupplyTempC: 32, fwsLiquidReturnTempC: 42,

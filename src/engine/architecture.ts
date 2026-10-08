@@ -10,10 +10,19 @@ import { atSiteDesignCondition } from './climate';
 import { resolveDeployment } from './deployment';
 import { AIR_DESIGN } from './reference';
 import { resolvePressureDrop, sizeAirHandling, solveFlows, solveThermal } from './thermal';
+import { solveCoolingDelivery } from './coolingDelivery';
 import type { Architecture, TechnicalInputs } from './types';
 
-/** Refrigeration ton in kW. */
-const KW_PER_TON = 3.517;
+/**
+ * Refrigeration ton in kW.
+ *
+ * Exported because the heat-rejection invariant is checked in `checks.ts` by
+ * converting the rejection duty sized here back to kW and comparing it with the IT
+ * cooling requirement derived in `coolingDelivery.ts`. A second copy of the constant
+ * there would make the two sides of that comparison able to drift apart, which is
+ * precisely what the check exists to detect.
+ */
+export const KW_PER_TON = 3.517;
 /** White space as a share of gross building area for a hyperscale shell. */
 const WHITE_SPACE_RATIO = 0.55;
 /** Assumed plant power factor for transformer sizing. */
@@ -27,6 +36,10 @@ export function deriveArchitecture(
   const cooling = COOLING[t.coolingType];
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
+
+  // The delivery capacities the hall is built with, against the duty it needs. One
+  // solver owns the overlap arithmetic; everything below reads it.
+  const coolingDelivery = solveCoolingDelivery(t);
 
   const utilisation = t.itUtilisationPct / 100;
   const itEnergyMwh = t.itLoadMw * utilisation * HOURS_PER_YEAR;
@@ -78,8 +91,19 @@ export function deriveArchitecture(
     upsCapacityMw: t.itLoadMw * electrical.factor,
     gensetCapacityMw: facilityLoadMw * electrical.factor,
     transformerCapacityMva: (facilityLoadMw * electrical.factor) / POWER_FACTOR,
+    /*
+     * Heat rejection is struck on the whole IT load and nothing else.
+     *
+     * This is the invariant the capacity-overlap model rests on, so it is stated
+     * here rather than left to be inferred. Delivery plant may be built beyond
+     * 100% — CDUs for a liquid ramp that has not arrived, CRAHs for air that is
+     * being retired — but the heat leaving the building is the IT load, whatever
+     * mixture of loops carries it there. Scaling rejection with the delivery
+     * overlap would buy chillers for heat that does not exist.
+     */
     coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
     installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
+    coolingDelivery,
     thermal,
     // One flow, expressed the four ways it gets specified: whole loop, per kW,
     // per rack and per CDU. Redundancy buys standby units rather than changing
@@ -90,12 +114,17 @@ export function deriveArchitecture(
       dlcRacks: deployment.dlcRacks,
       cduCapacityKw: t.cduCapacityKw,
       mechanicalRedundancyFactor: mechanical.factor,
+      // CDUs are counted off the duty the liquid path is built for, not off the heat
+      // the racks make today, so a hall built for a liquid ramp carries the units it
+      // will need rather than the units it currently uses.
+      liquidDeliveryCapacityKw: coolingDelivery.liquidCapacityKw,
     }),
     deployment,
     airHandling: sizeAirHandling(
       deployment.airLoadKw,
       AIR_DESIGN.sidesOfRoom,
       AIR_DESIGN.unitSensibleKw,
+      coolingDelivery.airCapacityKw,
     ),
     rackCount,
     whiteSpaceSqm,

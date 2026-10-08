@@ -38,12 +38,54 @@ import { join } from 'node:path';
  * Basis: `derived` — measured by this audit, not a figure anybody chose.
  */
 const KNOWN = new Map([
+  /*
+   * Empty, and it stayed that way by fixing both entries rather than by describing them.
+   *
+   * `air-handler-redundancy:fail` was unreachable while the handler count was derived
+   * from the load it served: installed = required + 1 meant one-down capacity was
+   * ceil(load/unit)*unit, at least the load for every positive load. It became reachable
+   * when cooling delivery capacity became an input the user enters, because a hall can
+   * now be specified with less air capacity than its deployed racks need.
+   *
+   * `heat-rejection-at-total-it:fail` was unreachable for about an hour: the check
+   * compared a `heatRejectionKw` field against the IT load the same function had assigned
+   * it from. It now compares the rejection duty the architecture sized against the IT
+   * requirement the delivery solver derived, which are computed independently and
+   * disagree exactly when the overlap leaks into rejection.
+   */
+]);
+
+/**
+ * Verdicts no *input* can reach because they assert an invariant of the engine, each
+ * paired with the source mutation that must make them fire.
+ *
+ * This category exists because the first two findings of this audit were different in
+ * kind and the audit could not tell them apart. A tautology — a check comparing one
+ * copy of a value with another — cannot fail even when the engine is wrong, and is
+ * worthless. An invariant check cannot fail while the engine is right, and is the most
+ * valuable check there is, because it is the one that catches the engine going wrong.
+ * Both look identical from the outside: a verdict declared and never reached.
+ *
+ * So an entry here is not an excuse, it is an obligation. The audit applies the named
+ * mutation to the source, re-runs, and requires the verdict to appear. A check whose
+ * mutation does not make it fire is a tautology wearing an invariant's clothes, and the
+ * audit says so. That is the difference between asserting a thing is tested and
+ * measuring that it is.
+ */
+const INVARIANTS = new Map([
   [
-    'air-handler-redundancy:fail',
-    'Unreachable by construction: installed = required + 1, so capacity one-down is ' +
-      'ceil(load/unit)*unit >= load for every positive load. Removing it means making the ' +
-      'check test something falsifiable, or reporting the configuration as derived rather ' +
-      'than as a verdict.',
+    'heat-rejection-at-total-it:fail',
+    {
+      why:
+        'Heat rejection is struck on the total IT load and never on the delivery ' +
+        'capacity. No input can break that; scaling the rejection duty by the delivery ' +
+        'overlap can, and is exactly the mistake the check exists to catch.',
+      file: 'src/engine/architecture.ts',
+      from: '    coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,',
+      to:
+        '    coolingLoadTons: ((t.itLoadMw * 1000) / KW_PER_TON) * ' +
+        '(coolingDelivery.deliveryCapacityPct / 100),',
+    },
   ],
 ]);
 
@@ -167,6 +209,19 @@ writeFileSync(
      ['tv entered', (i) => { i.finance.terminalValueBasis = 'entered'; i.finance.terminalValueUsd = 500e6; }],
      ['tv entered zero', (i) => { i.finance.terminalValueBasis = 'entered'; i.finance.terminalValueUsd = 0; }],
      ['pricing on yield', (i) => { i.commercial.pricingMode = 'yield'; i.commercial.targetYieldOnCostPct = 11; }],
+     /*
+      * Cooling delivery capacity, which is what the overlap feature turns on. Without
+      * these the engine only ever sees capacity equal to the deployed split, the overlap
+      * factor is always 1, and a mutation that scales anything by the overlap has no
+      * effect to detect — which is how the first run of the invariant pass failed to
+      * prove a check that was in fact working.
+      */
+     ['capacity 100/60 overlap', (i) => { i.technical.liquidCapacityPct = 100; i.technical.airCapacityPct = 60; }],
+     ['capacity 120/80 overlap', (i) => { i.technical.liquidCapacityPct = 120; i.technical.airCapacityPct = 80; }],
+     ['capacity 50/20 short', (i) => { i.technical.liquidCapacityPct = 50; i.technical.airCapacityPct = 20; }],
+     ['capacity liquid starved', (i) => { i.technical.liquidCapacityPct = 5; i.technical.airCapacityPct = 100; }],
+     ['capacity air starved', (i) => { i.technical.liquidCapacityPct = 100; i.technical.airCapacityPct = 2; }],
+     ['capacity both zero', (i) => { i.technical.liquidCapacityPct = 0; i.technical.airCapacityPct = 0; }],
    ];
 
    const bases = Object.keys(REGIONS).map((k) => defaultInputs(k as any));
@@ -193,12 +248,15 @@ writeFileSync(
    console.log(JSON.stringify([...reached].map(([id, s]) => [id, [...s].sort()])));`,
 );
 
-const raw = execFileSync('npx', ['tsx', entry], {
-  encoding: 'utf8',
-  cwd,
-  maxBuffer: 64 * 1024 * 1024,
-});
-const reached = new Map(JSON.parse(raw.trim().split('\n').pop()));
+const sweepNow = () => {
+  const raw = execFileSync('npx', ['tsx', entry], {
+    encoding: 'utf8',
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return new Map(JSON.parse(raw.trim().split('\n').pop()));
+};
+const reached = sweepNow();
 
 const unreachable = [];
 const rows = [];
@@ -222,9 +280,70 @@ if (wantList) {
   }
 }
 
-const now = new Set(unreachable);
+/*
+ * Prove each invariant verdict fires under its own mutation.
+ *
+ * The source is edited, the sweep re-run, and the file restored in a finally block so
+ * an interrupted audit cannot leave the engine broken on disk. A mutation that does not
+ * make the verdict appear means the check is a tautology rather than an invariant, and
+ * that is reported as a failure — it is the whole reason this pass exists.
+ */
+const invariantProven = new Map();
+for (const [key, spec] of INVARIANTS) {
+  if (!unreachable.includes(key)) continue;
+  const [id, verdict] = key.split(':');
+  const file = join(cwd, spec.file);
+  const original = readFileSync(file, 'utf8');
+  if (!original.includes(spec.from)) {
+    invariantProven.set(key, `anchor not found in ${spec.file} — the mutation is stale`);
+    continue;
+  }
+  try {
+    writeFileSync(file, original.replace(spec.from, spec.to));
+    const mutated = sweepNow();
+    const got = new Set(mutated.get(id) ?? []);
+    invariantProven.set(
+      key,
+      got.has(verdict) ? null : `the mutation did not make ${id} report '${verdict}'`,
+    );
+  } catch (error) {
+    invariantProven.set(key, `the mutated engine could not be swept: ${error.message}`);
+  } finally {
+    writeFileSync(file, original);
+  }
+}
+
+const unproven = [...invariantProven].filter(([, why]) => why !== null);
+if (unproven.length) {
+  console.log('\nINVARIANTS THAT COULD NOT BE PROVEN\n');
+  for (const [key, why] of unproven) console.log(`  ${key}: ${why}`);
+  console.log(
+    '\naudit:dead-branches failed — a verdict recorded as an invariant must fire when ' +
+      'its invariant is broken. One that does not is a tautology, and asserting it is ' +
+      'tested is not measuring that it is.\n',
+  );
+  process.exit(1);
+}
+if (invariantProven.size) {
+  console.log('\nINVARIANTS PROVEN BY MUTATION\n');
+  for (const key of invariantProven.keys()) {
+    console.log(`  ${key} fires when ${INVARIANTS.get(key).file} is broken as recorded.`);
+  }
+}
+
+// Invariants are accounted for, so they are not unreachable in the sense that matters.
+const now = new Set(unreachable.filter((k) => !INVARIANTS.has(k)));
 const fresh = [...now].filter((k) => !KNOWN.has(k));
 const fixed = [...KNOWN.keys()].filter((k) => !now.has(k));
+const staleInvariants = [...INVARIANTS.keys()].filter((k) => !unreachable.includes(k));
+if (staleInvariants.length) {
+  console.log('\nINVARIANTS THAT ARE NOW REACHABLE BY INPUT\n');
+  for (const k of staleInvariants) {
+    console.log(`  ${k} is reachable without a mutation — move it out of INVARIANTS.`);
+  }
+  console.log('\naudit:dead-branches failed — the invariant list must only shrink.\n');
+  process.exit(1);
+}
 
 if (fresh.length) {
   console.log('\nNEW UNREACHABLE VERDICTS\n');

@@ -127,10 +127,15 @@ describe('what the model is standing on', () => {
     // user sets rather than a prediction of one, which is why they are honest
     // estimates and not missing citations — the contractor's programme and the
     // client's procurement procedure replace them wholesale.
-    expect(t.total).toBe(213);
+    // Then 213 to 214 by the delivery share of the mechanical plant package, which the
+    // cooling capacity overlap is costed on. One estimate, and the only one that feature
+    // needed: the overlap's effect on equipment counts and on heat rejection is
+    // arithmetic, but how a mechanical package divides between delivery and rejection is
+    // a judgement, and it is the number the whole capex impact turns on.
+    expect(t.total).toBe(214);
     expect(t.published).toBe(21);
     expect(t.derived).toBe(3);
-    expect(t.estimated).toBe(189);
+    expect(t.estimated).toBe(190);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

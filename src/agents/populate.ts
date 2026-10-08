@@ -224,6 +224,42 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     source: `The remainder of ${mw(itLoadMw)}, so the two sides sum to the IT load exactly`,
   });
 
+  /*
+   * Cooling delivery capacity, written to the deployed split so there is no overlap.
+   *
+   * The agent cannot invent an overlap. How much spare delivery capacity each path
+   * carries comes from the client's deployment roadmap — how fast liquid racks arrive
+   * and how much air is being retired — which is not in the brief and cannot be
+   * inferred from it. Writing the deployed split prices the hall as built exactly to
+   * its load, which is the configuration with no assumption in it, and the question
+   * below says what would change it.
+   */
+  const totalCoolingKw = dlcLoadKw + airLoadKw;
+  const liquidCapacityPct = totalCoolingKw > 0 ? (dlcLoadKw / totalCoolingKw) * 100 : 0;
+  const airCapacityPct = totalCoolingKw > 0 ? (airLoadKw / totalCoolingKw) * 100 : 0;
+  add({
+    path: 'technical.liquidCapacityPct',
+    label: 'Liquid cooling capacity',
+    value: `${liquidCapacityPct.toFixed(0)}% of IT`,
+    basis: 'derived',
+    source: 'The deployed liquid share, so the path is built exactly to its load with no ramp headroom',
+  });
+  add({
+    path: 'technical.airCapacityPct',
+    label: 'Air cooling capacity',
+    value: `${airCapacityPct.toFixed(0)}% of IT`,
+    basis: 'derived',
+    source: 'The deployed air share, so the two paths together cover the hall exactly once',
+  });
+  questions.push(
+    'Does the client need cooling delivery capacity on both paths at once — more liquid ' +
+      'capacity than it will open with, and more air than it will end with — so it can ' +
+      'ramp liquid up and air down as it deploys? The two capacities are written here to ' +
+      'the deployed split, which carries no ramp headroom on either path. An overlap is ' +
+      'ordinary on a hall let to a hyperscaler and it buys delivery plant, not heat ' +
+      'rejection, so it moves mechanical capex and not the chiller duty.',
+  );
+
   const platform = brief.platformId ? AI_PLATFORMS.find((p) => p.id === brief.platformId) : undefined;
   let dlcRackKw: number;
   let airRackKw: number;
@@ -355,6 +391,8 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
       dlcRackKw,
       airLoadKw,
       airRackKw,
+      liquidCapacityPct,
+      airCapacityPct,
       platformId: platform?.id ?? '',
       pue,
       // Derive PUE from the loops rather than believing the figure above.

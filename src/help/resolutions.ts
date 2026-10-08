@@ -174,11 +174,42 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       `At ${inputs.technical.electricalRedundancy} the hall loses capacity on the design fault. What remains after one failure is the number a tier is actually awarded on, and no amount of installed plant compensates for a topology that cannot lose a module.`,
     ),
   ],
-  'air-handler-redundancy': () => [
+  'air-handler-redundancy': ({ inputs }) => [
     step(
-      'Raise Mechanical redundancy',
+      'Raise Air cooling capacity',
       ARCHITECTURE,
-      'The air side has no spare unit, so a CRAH failure is a hall at reduced capacity. On a liquid-cooled design the residual air load is small but it is not optional — it carries the network and storage that the compute needs.',
+      `Air delivery capacity is set to ${inputs.technical.airCapacityPct.toFixed(0)}% of the hall's cooling requirement, which is below the air heat the deployed racks already make. The plant loses its spare unit first and its duty second, so this reads as a redundancy failure but it is a capacity one.`,
+    ),
+    step(
+      'Then check Mechanical redundancy',
+      ARCHITECTURE,
+      'With the capacity right, the remaining question is the spare. On a liquid-cooled design the residual air load is small but it is not optional — it carries the network and storage that the compute needs.',
+    ),
+  ],
+  'cooling-capacity-covers-hall': ({ inputs }) => [
+    step(
+      'Raise the two cooling capacities until they total at least 100%',
+      ARCHITECTURE,
+      `Liquid is set to ${inputs.technical.liquidCapacityPct.toFixed(0)}% and air to ${inputs.technical.airCapacityPct.toFixed(0)}%, so ${(100 - inputs.technical.liquidCapacityPct - inputs.technical.airCapacityPct).toFixed(0)}% of the hall's cooling requirement has nothing to cool it. They are each a percentage of the total IT cooling requirement, not of each other, and together they may exceed 100% — that overlap is what lets liquid ramp up and air ramp down without returning to site.`,
+    ),
+    step(
+      'Decide the overlap from the deployment roadmap, not from the opening day',
+      ARCHITECTURE,
+      'A hall that will be filled with liquid racks over several years is built for the end state on the liquid side and for the start on the air side. Set each path to the most it will ever have to carry. Heat rejection stays at 100% of the IT load either way, so the overlap buys delivery plant and not chillers.',
+    ),
+  ],
+  'cooling-capacity-vs-deployed': ({ inputs }) => [
+    step(
+      'Match each path to the load already on it',
+      ARCHITECTURE,
+      `The racks entered make ${Math.round(inputs.technical.dlcLoadKw).toLocaleString()} kW of liquid heat and ${Math.round(inputs.technical.airLoadKw).toLocaleString()} kW of air heat. Capacity on the wrong path does not help: liquid capacity cannot cool a network rack and air capacity cannot cool a cold plate. The total can cover the hall and still be split the wrong way, which is what this check catches and the coverage check does not.`,
+    ),
+  ],
+  'heat-rejection-at-total-it': () => [
+    step(
+      'This one is a model invariant, not an input',
+      ARCHITECTURE,
+      'Heat rejection is struck on the total IT load and never on the delivery capacity, because the heat leaving the building does not care which loop brought it to the plant room. A failure here means the delivery overlap has reached the rejection duty in the engine — chillers being bought for heat that does not exist. No input of yours causes it; report it.',
     ),
   ],
 

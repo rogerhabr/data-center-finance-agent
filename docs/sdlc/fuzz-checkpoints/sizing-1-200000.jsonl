@@ -33,3 +33,7 @@
 {"from":66001,"to":68001,"ran":2000,"skipped":118,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":245.385}
 {"from":64001,"to":66001,"ran":2000,"skipped":96,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":257.338}
 {"from":68001,"to":70001,"ran":2000,"skipped":106,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":243.81}
+{"from":70001,"to":72001,"ran":2000,"skipped":95,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":332.628}
+{"from":72001,"to":74001,"ran":2000,"skipped":100,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":329.01}
+{"from":74001,"to":76001,"ran":2000,"skipped":85,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":327.434}
+{"from":76001,"to":78001,"ran":2000,"skipped":109,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":325.777}

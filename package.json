@@ -14,6 +14,8 @@
     "build:artifact": "vite build --config vite.artifact.config.ts && node scripts/inline-artifact.mjs",
     "audit:layout": "node scripts/audit-layout.mjs",
     "audit:landing": "node scripts/audit-landing.mjs",
+    "audit:browser": "node scripts/audit-browser.mjs",
+    "verify:cooling-capacity": "node scripts/verify-cooling-capacity.mjs",
     "audit:provenance": "node scripts/audit-provenance.mjs",
     "audit:nvidia": "node scripts/audit-nvidia.mjs",
     "audit:resolutions": "node scripts/audit-resolutions.mjs",
@@ -43,6 +45,7 @@
     "@types/react-dom": "^19.1.0",
     "@vercel/node": "^5.9.5",
     "@vitejs/plugin-react": "^5.0.0",
+    "playwright": "^1.64.0",
     "typescript": "^5.7.0",
     "vite": "^7.1.0",
     "vitest": "^3.2.0"

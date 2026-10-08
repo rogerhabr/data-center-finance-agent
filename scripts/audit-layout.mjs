@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { launchChromium } from './lib/browser.mjs';
 
 /**
  * Does the text fit the boxes?
@@ -228,7 +228,7 @@ const AUDIT = `(() => {
   return out;
 })()`;
 
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const browser = await launchChromium();
 const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
 const appErrors = [];
 page.on('console', (m) => {

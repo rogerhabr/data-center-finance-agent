@@ -13,11 +13,11 @@
  * It fails when any two rows of the grid are identical across every column, which is the
  * shape the defect had: lease terms past the exit year all printing the same number.
  */
-import { chromium } from 'playwright';
+import { launchChromium } from './lib/browser.mjs';
 
 const PORT = process.env.PORT ?? 4202;
 
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const browser = await launchChromium();
 const page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));

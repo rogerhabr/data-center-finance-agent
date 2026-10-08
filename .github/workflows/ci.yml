@@ -22,6 +22,38 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Does the thing on screen actually work? Nothing answered that in CI until now: the
+  # browser audits existed, imported playwright, and playwright was not a dependency —
+  # so they ran only when somebody chose to run them, on one container, against a
+  # hardcoded browser path that exists nowhere else. A detector nobody runs reports zero
+  # findings exactly like a clean page.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Chromium only. The audits never open another engine, and installing three
+      # browsers to use one is four minutes a run for nothing.
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      # Builds, serves the build, runs every browser audit against it, tears the server
+      # down, and exits non-zero on any gating finding.
+      - name: Browser audits
+        run: npm run audit:browser
+      # Separately, because a clean result is not evidence until the detectors have been
+      # shown to fire. This deliberately breaks the page and fails if nothing is caught.
+      - name: Prove the layout detectors still fire
+        run: |
+          npx vite preview --port 4299 --strictPort &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4299/ && break; sleep 0.5; done
+          SELFTEST=1 PORT=4299 npm run audit:layout | tee selftest.log
+          grep -q "SELFTEST findings: 0" selftest.log && exit 1 || exit 0
+
   # T3b: does the exported workbook follow an edit made in a spreadsheet?
   # LibreOffice stands in for Excel here; scripts/flex-parity/recalc.py is the
   # Excel route on Windows.

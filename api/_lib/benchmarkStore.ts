@@ -67,9 +67,13 @@ async function storeValues(sourceId: string, values: LiveValue[]): Promise<void>
   const pool = db();
   // One statement, so a partial write cannot leave half a source's values from
   // this pull sitting beside half from the last one.
+  //
+  // The cast on the value is load-bearing: placeholders in a VALUES list feeding
+  // a SELECT are typed text, and Postgres will not assign text to the DOUBLE
+  // PRECISION column. Without it every refresh failed and the cache stayed empty.
   const cols = values.map(
     (_, i) =>
-      `($${i * 8 + 1},$${i * 8 + 2},$${i * 8 + 3},$${i * 8 + 4},$${i * 8 + 5},$${i * 8 + 6},$${i * 8 + 7},$${i * 8 + 8},now())`,
+      `($${i * 8 + 1},$${i * 8 + 2},$${i * 8 + 3},$${i * 8 + 4}::double precision,$${i * 8 + 5},$${i * 8 + 6},$${i * 8 + 7},$${i * 8 + 8},now())`,
   );
   const params = values.flatMap((v) => [
     v.metric,

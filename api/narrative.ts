@@ -12,7 +12,9 @@ import { handler, json, methodNotAllowed, readJsonBody } from './_lib/http.js';
  * back into the model.
  *
  * Absent a key this is a 501 and the client says so plainly. A finance tool that
- * silently degrades is worse than one that admits a missing dependency.
+ * silently degrades is worse than one that admits a missing dependency. GET
+ * answers whether a key is configured, so the page can leave the button out
+ * rather than offer one that can only fail.
  */
 
 const MODEL = 'claude-sonnet-5';
@@ -45,8 +47,13 @@ interface AgentPayload {
 }
 
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
+  if (req.method === 'GET') {
+    await authenticate(req.headers.authorization);
+    json(res, 200, { configured: Boolean(process.env.ANTHROPIC_API_KEY) });
+    return;
+  }
   if (req.method !== 'POST') {
-    methodNotAllowed(res, ['POST']);
+    methodNotAllowed(res, ['GET', 'POST']);
     return;
   }
   // Signed in first: this spends money on the deployment's key, so it is not an

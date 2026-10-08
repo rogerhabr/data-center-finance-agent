@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { runPanel } from '../agents/panel';
 import type { AgentReport, Discipline } from '../agents/types';
 import { AgentGraph } from '../components/AgentGraph';
 import { ContestChart } from '../components/ContestChart';
-import { requestNarrative, narrativeAvailability } from '../agents/narrative';
+import { narrativeAvailability, narrativeConfigured, requestNarrative } from '../agents/narrative';
 import { GuidedResolution } from '../components/GuidedResolution';
 import type { ModelInputs, ModelResults } from '../engine/types';
 
@@ -49,6 +49,18 @@ export function AgentsStage({ inputs, results }: Props) {
   const [narratives, setNarratives] = useState<Partial<Record<Discipline, string>>>({});
   const [asking, setAsking] = useState(false);
   const [narrativeError, setNarrativeError] = useState<string | null>(null);
+  /** null until the server has said; the button only shows once it says yes. */
+  const [canNarrate, setCanNarrate] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void narrativeConfigured().then((ok) => {
+      if (live) setCanNarrate(ok);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const askPanel = async () => {
     setAsking(true);
@@ -91,15 +103,17 @@ export function AgentsStage({ inputs, results }: Props) {
         <button type="button" className="actionPrimary" onClick={() => setGraphOpen(true)}>
           Open the working diagram
         </button>
-        <button type="button" className="outlineButton" onClick={askPanel} disabled={asking}>
-          {asking ? 'Asking the panel…' : 'Ask each specialist to comment'}
-        </button>
+        {canNarrate ? (
+          <button type="button" className="outlineButton" onClick={askPanel} disabled={asking}>
+            {asking ? 'Asking the panel…' : 'Ask each specialist to comment'}
+          </button>
+        ) : null}
       </div>
 
       {narrativeError ? <div className="technicalWarning">{narrativeError}</div> : null}
-      {!narrativeError && Object.keys(narratives).length === 0 ? (
+      {!narrativeError && Object.keys(narratives).length === 0 && canNarrate !== null ? (
         <p className="capexBasis agentNote">
-          Every number below is computed. {narrativeAvailability()}
+          Every number below is computed. {narrativeAvailability(canNarrate)}
         </p>
       ) : null}
 

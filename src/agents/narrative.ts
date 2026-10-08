@@ -18,11 +18,28 @@ import type { Discipline, PanelReport } from './types';
  * without it.
  */
 
-/** What to tell the reader before they press the button. */
-export function narrativeAvailability(): string {
-  return authConfigured
+/**
+ * Whether this deployment can write commentary at all: signed in, and the
+ * server holds a model key. Anything short of a clear yes counts as no, so the
+ * page never offers a button that can only fail.
+ */
+export async function narrativeConfigured(): Promise<boolean> {
+  if (!authConfigured) return false;
+  try {
+    const token = await apiToken();
+    const response = await fetch('/api/narrative', { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) return false;
+    return ((await response.json()) as { configured?: boolean }).configured === true;
+  } catch {
+    return false;
+  }
+}
+
+/** What to tell the reader, given whether commentary is available. */
+export function narrativeAvailability(configured: boolean): string {
+  return configured
     ? 'Ask the panel to comment and each specialist writes up its own position — the numbers stay computed either way.'
-    : 'Written commentary needs a signed-in deployment with a model key configured; the findings above do not.';
+    : 'Written commentary is off on this deployment (no model key); the findings above do not depend on it.';
 }
 
 export async function requestNarrative(

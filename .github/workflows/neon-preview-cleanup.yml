@@ -48,8 +48,10 @@ jobs:
           neon() { npx -y neonctl@8 "$@" --project-id "$NEON_PROJECT_ID"; }
 
           # A failure here (bad key, wrong project) fails the job: better red than
-          # silently deleting nothing.
-          branches=$(neon branches list --output json | jq -r '(.branches // .)[] | .name')
+          # silently deleting nothing. neonctl prints a bare array; the object
+          # form is the raw API shape. `.branches // .` is not a fallback here —
+          # indexing an array by key is an error, not null.
+          branches=$(neon branches list --output json | jq -r 'if type == "array" then .[] else .branches[] end | .name')
 
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             targets="preview/$HEAD_REF"

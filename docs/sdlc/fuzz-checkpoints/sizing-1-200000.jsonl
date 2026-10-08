@@ -28,3 +28,4 @@
 {"from":54001,"to":56001,"ran":2000,"skipped":111,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":250.95}
 {"from":58001,"to":60001,"ran":2000,"skipped":97,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":257.234}
 {"from":56001,"to":58001,"ran":2000,"skipped":99,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":267.483}
+{"from":60001,"to":62001,"ran":2000,"skipped":92,"found":[],"generator":5,"engine":"7eb581827e25c8c1","commit":"fff2295806a4289c60f75fb6b78ebd70dbd2d71a","seconds":274.11}

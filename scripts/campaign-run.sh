@@ -13,9 +13,17 @@
 # Durability has three layers, because each one alone has a hole:
 #
 #   - chunks, every few minutes, into the checkpoint file. Survives a killed run.
-#   - the checkpoint and the campaign record are committed and pushed as each block
-#     merges. Survives the container, and the session: a fresh clone can resume.
-#   - the recurring Routine that starts this script again. Survives the process.
+#   - the checkpoint committed and pushed while the block is still in flight, every
+#     COMMIT_EVERY seconds. Survives the container, and the session: a fresh clone can
+#     resume. This used to happen only when a whole block merged, which measured out at
+#     about twelve hours against a container reclaimed every twenty to forty minutes — so
+#     the layer meant to outlive the container never once fired, and the only reason
+#     progress survived at all was the disk happening to persist. Twenty-two thousand
+#     scored cases sat uncommitted when it did not.
+#   - the recurring Routine that starts this script again. NOTE: this layer does not work.
+#     A self-bound Routine queues a notification; it does not wake an idle session. Seventy
+#     nine hourly firings produced zero chunks. Restarting still needs a live session, so
+#     do not read the loop below as unattended.
 #
 # It stops rather than continuing on anything that is not an interruption. A block that
 # ends with a violated invariant, a refused checkpoint, or a chunk that fails every
@@ -90,9 +98,51 @@ while true; do
   ck="${CKDIR}/sizing-${offset}-${BLOCK}.jsonl"
   echo "=== block at offset ${offset} (campaign has ${scored} scored) at $(date -u +%H:%M:%S) ==="
 
+  # Commit the checkpoint while the block is still running, not only when it merges.
+  #
+  # A block is twelve hours at measured throughput and the container is reclaimed every
+  # twenty to forty minutes, so a per-block commit is a durability layer that can never
+  # fire. This pushes whatever chunks have landed every COMMIT_EVERY seconds, which is
+  # what actually lets a fresh clone resume. A torn final line costs nothing: the reader
+  # already ignores one and names it in the header.
+  #
+  # It commits only the checkpoint path, so it cannot pick up unrelated edits in the
+  # working tree, and it is killed before the block's own merge commit so the two never
+  # race on the index.
+  COMMIT_EVERY=${COMMIT_EVERY:-240}
+  checkpoint_pusher() {
+    while true; do
+      sleep "${COMMIT_EVERY}"
+      git diff --quiet -- "${ck}" 2>/dev/null && continue
+      chunks=$(grep -c . "${ck}" 2>/dev/null || echo 0)
+      git add -- "${ck}" 2>/dev/null || continue
+      git commit -q -F - <<EOF 2>/dev/null || continue
+Advance the sizing checkpoint to ${chunks} chunk(s) at offset ${offset}
+
+Committed mid-block by scripts/campaign-run.sh. The block merges at ${BLOCK} seeds, which
+is about twelve hours at measured throughput, and the container is reclaimed every twenty
+to forty minutes — so waiting for the merge to commit meant the layer that was supposed to
+outlive the container never fired.
+
+Chunk counts here are progress, not a result. The campaign's arithmetic happens only in
+the merge, which checks the engine fingerprint and refuses a duplicate or an overlap.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CVw6d7ZN1ZyHUdmzDc6DKH
+EOF
+      git push -q -u origin "${BRANCH}" 2>/dev/null || true
+    done
+  }
+  checkpoint_pusher &
+  pusher=$!
+  # However this shell dies, the pusher dies with it rather than outliving the campaign.
+  trap 'kill "${pusher}" 2>/dev/null' EXIT INT TERM
+
   ./scripts/fuzz-until-done.sh --sizing --n "${BLOCK}" --offset "${offset}" \
     --chunk "${CHUNK}" --checkpoint "${ck}"
   code=$?
+  kill "${pusher}" 2>/dev/null
+  wait "${pusher}" 2>/dev/null
   if [ "${code}" -ne 0 ]; then
     echo "=== block at ${offset} ended with exit ${code} — stopping ==="
     echo "=== this is a finding or a refusal, not an interruption: read the log ==="

@@ -9,7 +9,7 @@ import { runAudit } from '../../_lib/audit.js';
 
 /**
  * GET   — past audits of a model, newest first (clicked and nightly), with
- *         their triage.
+ *         their triage, and whether a new one can be run here (configured).
  * POST  — audit the latest saved version: integrity identities, then a Claude
  *         review under the audit-xls method. Audits the *saved* case, never a
  *         payload from the request, so a report always names a version that
@@ -33,6 +33,9 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       [id],
     );
     json(res, 200, {
+      // Whether this deployment can run the Claude review at all. Without a key
+      // the panel hides its button and points at the on-demand audit instead.
+      configured: Boolean(process.env.ANTHROPIC_API_KEY),
       audits: rows.map((r) => ({
         auditId: String(r.audit_id),
         versionId: String(r.version_id),

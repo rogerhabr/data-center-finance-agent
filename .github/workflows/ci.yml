@@ -29,7 +29,11 @@ jobs:
   # findings exactly like a clean page.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Four audits total about 70s locally and the suite now bounds each one at 360s, so a
+    # hang is reported as a named failure rather than cancelled by this limit. The limit
+    # is the backstop, not the mechanism: the first run of this job was cancelled here
+    # after 20 minutes and named nothing, which is why the bound moved into the suite.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,11 +52,22 @@ jobs:
       # Separately, because a clean result is not evidence until the detectors have been
       # shown to fire. This deliberately breaks the page and fails if nothing is caught.
       - name: Prove the layout detectors still fire
+        # pipefail matters here: piping into tee hands the step tee's exit code, so an
+        # audit that crashed outright would have reported a pass. The findings count is
+        # then asserted to be positive rather than merely not zero, because a run that
+        # printed no count at all must fail too.
+        shell: bash
         run: |
-          npx vite preview --port 4299 --strictPort &
-          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4299/ && break; sleep 0.5; done
-          SELFTEST=1 PORT=4299 npm run audit:layout | tee selftest.log
-          grep -q "SELFTEST findings: 0" selftest.log && exit 1 || exit 0
+          set -o pipefail
+          npx vite preview --port 4298 --strictPort &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4298/ && break; sleep 0.5; done
+          SELFTEST=1 PORT=4298 npm run audit:layout 2>&1 | tee selftest.log
+          found=$(grep -oP '(?<=SELFTEST findings: )\d+' selftest.log | tail -1)
+          echo "selftest findings: ${found:-none}"
+          if [ -z "${found}" ] || [ "${found}" -le 0 ]; then
+            echo "the layout detectors caught nothing — a clean page and a broken detector look identical"
+            exit 1
+          fi
 
   # T3b: does the exported workbook follow an edit made in a spreadsheet?
   # LibreOffice stands in for Excel here; scripts/flex-parity/recalc.py is the

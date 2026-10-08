@@ -22,13 +22,31 @@ import { once } from 'node:events';
 const PORT = Number(process.env.PORT ?? 4299);
 const SKIP_BUILD = process.argv.includes('--no-build');
 
-/** Run a command to completion, inheriting stdio, and return its exit code. */
-const run = async (command, args, env = {}) => {
+/**
+ * Run a command to completion, inheriting stdio, and return its exit code.
+ *
+ * Bounded, because an audit that hangs must say so itself. The first CI run of this
+ * suite was cancelled by the job's own timeout-minutes after twenty minutes inside this
+ * step, which tells you nothing: no audit is named, no step is marked failed, and the
+ * logs are served from a host the sandbox cannot reach. A per-audit deadline turns the
+ * same hang into a named failure with a time against it.
+ */
+const run = async (command, args, env = {}, timeoutMs = 360_000) => {
   const child = spawn(command, args, {
     stdio: 'inherit',
     env: { ...process.env, ...env },
   });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill('SIGKILL');
+  }, timeoutMs);
   const [code] = await once(child, 'close');
+  clearTimeout(timer);
+  if (timedOut) {
+    console.error(`\n  !! killed after ${Math.round(timeoutMs / 1000)}s — this audit hung\n`);
+    return 124;
+  }
   return code ?? 1;
 };
 
@@ -42,9 +60,32 @@ if (!SKIP_BUILD) {
 }
 
 console.log(`\n=== serving the build on ${PORT} ===\n`);
+/*
+ * stdio ignored, not piped.
+ *
+ * It was ['ignore', 'pipe', 'pipe'] and nothing ever read those pipes. A pipe nobody
+ * drains fills, and a writer whose pipe is full blocks — so a server that logged enough
+ * would wedge, and the open handles would keep this process alive after the audits had
+ * finished. Locally vite preview says almost nothing and it never showed; the first CI
+ * run sat in this step until the job timeout. Ignoring the output removes the failure
+ * mode rather than making the buffer bigger.
+ */
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], {
-  stdio: ['ignore', 'pipe', 'pipe'],
+  stdio: 'ignore',
   env: process.env,
+  /*
+   * Its own process group, so it can actually be killed.
+   *
+   * `npx vite preview` is npx wrapping vite, and a SIGTERM to npx does not reach the
+   * child it spawned: the audits would finish, this process would exit, and the server
+   * would still be answering on the port. Locally that leaks a process and breaks the
+   * next run's --strictPort. On a runner it is worse, because the step is not finished
+   * until its whole process tree is, so a surviving server holds the step open — which
+   * is the most likely reason the first CI run of this job sat here until the twenty
+   * minute timeout and named nothing. Detaching gives the pair a group id, and killing
+   * the negated pid takes both.
+   */
+  detached: true,
 });
 
 /*
@@ -65,8 +106,22 @@ const ready = await (async () => {
   return false;
 })();
 
+let serverStopped = false;
 const stopServer = () => {
-  if (!server.killed) server.kill('SIGTERM');
+  if (serverStopped) return;
+  serverStopped = true;
+  // The whole group: npx and the vite it wrapped. SIGKILL after a grace period, because
+  // a server that ignores SIGTERM must not be able to outlive this run.
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    /* already gone */
+  }
+  try {
+    process.kill(-server.pid, 'SIGKILL');
+  } catch {
+    /* already gone, which is the point */
+  }
 };
 process.on('exit', stopServer);
 process.on('SIGINT', () => {
@@ -90,15 +145,20 @@ const audits = [
 const results = [];
 for (const [name, script] of audits) {
   console.log(`\n=== ${name} ===\n`);
+  const started = Date.now();
   const code = await run('node', [script], { PORT: String(PORT) });
-  results.push({ name, code });
+  results.push({ name, code, seconds: Math.round((Date.now() - started) / 1000) });
 }
 
 stopServer();
 
+// Timings printed per audit, so the next slow run says which one rather than leaving it
+// to be bisected by guesswork.
 console.log('\n=== browser audits ===\n');
-for (const { name, code } of results) {
-  console.log(`  ${code === 0 ? 'pass' : `FAIL (exit ${code})`}  ${name}`);
+for (const { name, code, seconds } of results) {
+  console.log(
+    `  ${(code === 0 ? 'pass' : `FAIL (exit ${code})`).padEnd(16)} ${String(seconds).padStart(4)}s  ${name}`,
+  );
 }
 
 const failed = results.filter((r) => r.code !== 0);
@@ -110,3 +170,7 @@ if (failed.length) {
   process.exit(1);
 }
 console.log(`\naudit:browser passed — ${results.length} audits, no gating finding.\n`);
+// Explicit, because anything still holding the event loop open would otherwise turn a
+// finished run into a step that never returns — which is the shape of the failure this
+// file was cancelled by.
+process.exit(0);

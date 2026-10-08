@@ -1,0 +1,75 @@
+name: Neon preview cleanup
+
+# The Vercel-managed Neon integration gives every preview deployment its own
+# database branch, preview/<git-branch>, and deletes it only once Vercel deletes
+# the last deployment for that git branch — six months later under the default
+# retention. Neon's Free plan caps the project's branch count, so a busy week of
+# PRs fills it and every new preview fails before building with "Resource
+# provisioning failed". Production is unaffected; previews are not.
+#
+# On PR close: delete that PR's preview branch.
+# On manual run: sweep every preview/* branch whose git branch is gone.
+#
+# Needs the repository secret NEON_API_KEY (a project-scoped Neon API key).
+# Without it the job only leaves a notice, so closed PRs never go red.
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-preview-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      # Not a secret: the Neon project behind the Vercel store neon-citron-ribbon.
+      NEON_PROJECT_ID: round-bread-70069199
+      # Only ever set from the event payload; read from the environment, never
+      # interpolated into the script.
+      HEAD_REF: ${{ github.head_ref }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Skip without a key
+        if: env.NEON_API_KEY == ''
+        run: echo "::notice::NEON_API_KEY is not set, so no Neon preview branch was deleted. Vercel's retention policy will remove it eventually."
+
+      - name: Delete stale preview branches
+        if: env.NEON_API_KEY != ''
+        run: |
+          set -euo pipefail
+          neon() { npx -y neonctl@8 "$@" --project-id "$NEON_PROJECT_ID"; }
+
+          # A failure here (bad key, wrong project) fails the job: better red than
+          # silently deleting nothing.
+          branches=$(neon branches list --output json | jq -r '(.branches // .)[] | .name')
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            targets="preview/$HEAD_REF"
+          else
+            live=$(gh api "repos/${{ github.repository }}/branches" --paginate --jq '.[].name')
+            targets=$(printf '%s\n' "$branches" | { grep '^preview/' || true; } | while read -r b; do
+              printf '%s\n' "$live" | grep -qxF "${b#preview/}" || echo "$b"
+            done)
+          fi
+
+          deleted=0
+          while read -r target; do
+            [ -n "$target" ] || continue
+            # Only ever preview branches: production and anything made by hand stay.
+            case "$target" in preview/*) ;; *) echo "refusing $target"; continue ;; esac
+            if printf '%s\n' "$branches" | grep -qxF "$target"; then
+              neon branches delete "$target"
+              deleted=$((deleted + 1))
+            else
+              echo "No Neon branch $target (its preview never provisioned one)."
+            fi
+          done <<< "$targets"
+          echo "::notice::Deleted $deleted Neon preview branch(es)."

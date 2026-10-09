@@ -69,6 +69,66 @@ export interface Provenance {
  */
 const THERMAL: Provenance[] = [
   {
+    id: 'reference.AIR_COOLING_DESIGN.fanWallUnitKw',
+    label: 'Data hall fan wall unit sensible duty',
+    basis: 'estimated',
+    source: 'Vendor fan wall ranges (Stulz, Vertiv, Munters, Airedale) — not read off a selection',
+    method:
+      '250 kW sensible for one data hall fan wall unit. Fan wall units in halls of this ' +
+      'scale run broadly in the low hundreds of kW sensible and 250 sits inside that, but ' +
+      'it has not been read off a selection for a named unit, which is what would make it ' +
+      'published. It sets the fan wall count directly, so it is an input the user can ' +
+      'move. Settle it from a vendor selection at the hall own supply and return air ' +
+      'temperatures, because the sensible duty of a given unit moves with them.',
+    verified: false,
+    verifyAt: 'A vendor fan wall selection at the project air-side design conditions.',
+  },
+  {
+    id: 'reference.AIR_COOLING_DESIGN.electricalRoomCrahKw',
+    label: 'Electrical room CRAH sensible duty',
+    basis: 'estimated',
+    source: 'Vendor downflow CRAH ranges — not read off a selection',
+    method:
+      '60 kW sensible for one electrical room CRAH. UPS and switchgear rooms are cooled ' +
+      'by far smaller units than a data hall, and 60 kW is an ordinary downflow CRAH. ' +
+      'Settle it from a vendor selection at the electrical room design condition, which ' +
+      'is a warmer and drier room than a data hall and so a different duty for the same ' +
+      'unit.',
+    verified: false,
+    verifyAt: 'A vendor CRAH selection at the electrical room design condition.',
+  },
+  {
+    id: 'reference.AIR_COOLING_DESIGN.upsEfficiencyPct',
+    label: 'UPS conversion efficiency at the design load',
+    basis: 'estimated',
+    source: 'UPS vendor efficiency curves (Vertiv, Schneider, ABB, Eaton) — not read off one',
+    method:
+      '96% for a modern double-conversion UPS in the load band a data centre runs at. It ' +
+      'drives the UPS room heat as IT x (1/efficiency - 1), the loss as a share of ' +
+      'throughput rather than of input — the other form understates the heat by a factor ' +
+      'of the efficiency itself. Deliberately not 95 or 97, either of which would read as ' +
+      'a round choice. Settle it from the vendor efficiency curve at the actual design ' +
+      'load factor: the figure moves several points between 25% and 75% loading, and a ' +
+      'nameplate efficiency quoted at full load flatters the room cooling.',
+    verified: false,
+    verifyAt: 'The UPS vendor efficiency curve, read at the project design load factor.',
+  },
+  {
+    id: 'reference.AIR_COOLING_DESIGN.switchgearLossPct',
+    label: 'Transformer, switchgear and distribution loss',
+    basis: 'estimated',
+    source: 'None read. A transformer schedule is what carries the real figure.',
+    method:
+      '1.2% of facility load across the medium- and low-voltage transformers, the ' +
+      'switchgear and the distribution between them. Struck on the facility load rather ' +
+      'than the IT load because the switchgear carries everything the site draws, the ' +
+      'mechanical plant included. Settle it from the transformer schedule: cast resin and ' +
+      'oil-filled units publish no-load and load losses, which with the actual loading ' +
+      'gives a derived figure rather than an allowance.',
+    verified: false,
+    verifyAt: 'The project transformer schedule, with no-load and load losses at the design loading.',
+  },
+  {
     id: 'coolingDelivery.DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT',
     label: 'Default delivery share of the mechanical plant package',
     basis: 'estimated',

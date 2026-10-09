@@ -1,10 +1,4 @@
-import {
-  BASE_DIRECT_COST_USD_PER_MW,
-  COOLING,
-  ELECTRICAL_REDUNDANCY,
-  MECHANICAL_REDUNDANCY,
-  REGIONS,
-} from './reference';
+import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from './reference';
 import { designDayC } from './climate';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { defaultCriteria } from './financing';
@@ -187,6 +181,14 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
        */
       liquidCapacityPct: 80,
       airCapacityPct: 20,
+      // The air side's unit duties and the electrical losses that drive the electrical
+      // room cooling. Labelled estimates from AIR_COOLING_DESIGN, each with a provenance
+      // entry naming what would settle it.
+      fanWallUnitKw: AIR_COOLING_DESIGN.fanWallUnitKw,
+      electricalRoomCrahKw: AIR_COOLING_DESIGN.electricalRoomCrahKw,
+      upsEfficiencyPct: AIR_COOLING_DESIGN.upsEfficiencyPct,
+      switchgearLossPct: AIR_COOLING_DESIGN.switchgearLossPct,
+      electricalRoomsOnCentralPlant: true,
       platformId: '',
       pue: 1.32,
       energyBasis: 'entered',
@@ -346,6 +348,14 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       // rather than the model assuming 100% on the user's behalf.
       liquidCapacityPct: 0,
       airCapacityPct: 0,
+      // Zero, like everything else on a blank case. A zero fan wall duty means the model
+      // cannot count fan walls and says so rather than inventing a unit size; a zero UPS
+      // efficiency would be unphysical, so the solver clamps it and the advice asks.
+      fanWallUnitKw: 0,
+      electricalRoomCrahKw: 0,
+      upsEfficiencyPct: 0,
+      switchgearLossPct: 0,
+      electricalRoomsOnCentralPlant: true,
       platformId: '',
       pue: 0,
       energyBasis: 'entered',

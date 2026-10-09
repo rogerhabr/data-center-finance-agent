@@ -10,13 +10,7 @@ import {
 import { designDayC } from '../engine/climate';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
-import {
-  COOLING,
-  ELECTRICAL_REDUNDANCY,
-  MECHANICAL_REDUNDANCY,
-  REGIONS,
-  TIER_LABELS,
-} from '../engine/reference';
+import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference';
 import { buildCapex, runModel } from '../engine/model';
 import { sizeDebt } from '../engine/debtSizing';
 import { standardBoq } from '../procurement/boq';
@@ -394,6 +388,13 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
       airRackKw,
       liquidCapacityPct,
       airCapacityPct,
+      // The air side's unit duties and the electrical losses that size the electrical
+      // room cooling. Labelled estimates, each with a plan to replace it below.
+      fanWallUnitKw: AIR_COOLING_DESIGN.fanWallUnitKw,
+      electricalRoomCrahKw: AIR_COOLING_DESIGN.electricalRoomCrahKw,
+      upsEfficiencyPct: AIR_COOLING_DESIGN.upsEfficiencyPct,
+      switchgearLossPct: AIR_COOLING_DESIGN.switchgearLossPct,
+      electricalRoomsOnCentralPlant: true,
       platformId: platform?.id ?? '',
       pue,
       // Derive PUE from the loops rather than believing the figure above.
@@ -511,6 +512,48 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     basis: 'estimated',
     source: `${region.label} land at ${money(region.landUsdPerMw)}/MW of IT load`,
     check: 'A site-specific figure, and one of the few a broker can give you exactly.',
+  });
+  add({
+    path: 'technical.fanWallUnitKw',
+    label: 'Fan wall unit — sensible duty',
+    value: `${AIR_COOLING_DESIGN.fanWallUnitKw} kW each`,
+    basis: 'estimated',
+    source: 'An ordinary fan wall unit duty for a hall of this scale. Not a vendor selection.',
+    check:
+      'Replace it from a fan wall selection at your supply and return air temperatures. ' +
+      'It sets the fan wall count directly, and the sensible duty of a given unit moves ' +
+      'with the air-side conditions.',
+  });
+  add({
+    path: 'technical.upsEfficiencyPct',
+    label: 'UPS efficiency',
+    value: `${AIR_COOLING_DESIGN.upsEfficiencyPct}%`,
+    basis: 'estimated',
+    source: 'Mid-nineties for a modern double-conversion unit. Not read off a vendor curve.',
+    check:
+      'Replace it from the UPS vendor efficiency curve at your design load factor. The ' +
+      'figure moves several points across the load band, and it sets the UPS room heat — ' +
+      'which exists whatever the racks are cooled by.',
+  });
+  add({
+    path: 'technical.switchgearLossPct',
+    label: 'Switchgear and distribution loss',
+    value: `${AIR_COOLING_DESIGN.switchgearLossPct}% of facility load`,
+    basis: 'estimated',
+    source: 'An allowance across the transformers, switchgear and distribution. Nothing read.',
+    check:
+      'Replace it from the transformer schedule, where no-load and load losses with the ' +
+      'actual loading give a derived figure instead of an allowance.',
+  });
+  add({
+    path: 'technical.electricalRoomCrahKw',
+    label: 'Electrical room CRAH — sensible duty',
+    value: `${AIR_COOLING_DESIGN.electricalRoomCrahKw} kW each`,
+    basis: 'estimated',
+    source: 'An ordinary downflow CRAH for an electrical room. Not a vendor selection.',
+    check:
+      'Replace it from a CRAH selection at the electrical room design condition, which is ' +
+      'warmer and drier than a data hall and so a different duty for the same unit.',
   });
   add({
     path: 'cost.mechanicalDeliverySharePct',

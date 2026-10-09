@@ -96,8 +96,8 @@ describe('the constraints the overlap model has to hold', () => {
       n.architecture.flows.cduInstalledCount,
     );
     // The air side carries its spare per side regardless.
-    expect(n1.architecture.airHandling.unitsPerSideInstalled).toBe(
-      n1.architecture.airHandling.unitsPerSideRequired + 1,
+    expect(n1.architecture.airCooling.fanWalls.unitsPerSideInstalled).toBe(
+      n1.architecture.airCooling.fanWalls.unitsPerSideRequired + 1,
     );
   });
 });
@@ -110,8 +110,8 @@ describe('what the overlap does to the plant and to the cost', () => {
   });
 
   it('counts air handlers off the air capacity', () => {
-    const plain = runModel(at(80, 20)).architecture.airHandling.totalUnits;
-    const ramped = runModel(at(80, 80)).architecture.airHandling.totalUnits;
+    const plain = runModel(at(80, 20)).architecture.airCooling.fanWalls.totalUnits;
+    const ramped = runModel(at(80, 80)).architecture.airCooling.fanWalls.totalUnits;
     expect(ramped).toBeGreaterThan(plain);
   });
 

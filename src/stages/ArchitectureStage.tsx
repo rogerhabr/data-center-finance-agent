@@ -66,6 +66,7 @@ export function ArchitectureStage({
   const thermal = architecture.thermal;
   const deployment = architecture.deployment;
   const coolingDelivery = architecture.coolingDelivery;
+  const airCooling = architecture.airCooling;
   const platform = t.platformId ? findPlatform(t.platformId) : undefined;
   const loopsAreBlank =
     t.tcsSupplyTempC === 0 &&
@@ -241,6 +242,110 @@ export function ArchitectureStage({
                 : coolingDelivery.overlapPct > 0
                   ? `${Math.round(coolingDelivery.overlapKw).toLocaleString()} kW of delivery plant beyond the hall's requirement, so liquid can ramp up and air down without returning to site. Heat rejection stays at ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW either way.`
                   : 'Built exactly to the requirement, so neither path has ramp headroom.'}
+          </span>
+        </div>
+      </FormSection>
+
+      {/*
+        The air side, as its own rubric.
+        
+        It earns one because air cooling is two systems against two loads, and because it
+        is the whole of the cooling on a hall with no liquid at all — where the fields
+        above describe a liquid path that does not exist. Upstream of it: the rack loads
+        and the air delivery capacity. Downstream: the fan wall and CRAH counts, the
+        mechanical capex they sit in, and the rejection duty the electrical losses join.
+      */}
+      <FormSection title="Air cooling" className="loopSection">
+        <div className="engField loopImplied">
+          <span>Air share of IT load</span>
+          <div>
+            <b>{airCooling.airShareOfItPct.toFixed(0)}%</b>
+            {airCooling.allAir ? <span> · all-air hall</span> : null}
+          </div>
+          <span className="fieldNote">
+            {airCooling.dataHallAirLoadKw <= 0
+              ? 'No air load entered. Enter the air-cooled rack load above — on a hall with no liquid cooling this is the whole IT load.'
+              : airCooling.allAir
+                ? `No rack sends heat to a liquid loop, so air carries the whole ${Math.round(airCooling.dataHallAirLoadKw).toLocaleString()} kW. Air cooling capacity must reach 100% on its own; the liquid fields above do not apply.`
+                : `${Math.round(airCooling.dataHallAirLoadKw).toLocaleString()} kW of ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW on air. Fan walls are sized to the ${Math.round(airCooling.dataHallAirCapacityKw).toLocaleString()} kW of air capacity above, not to this load — they differ wherever the capacities overlap.`}
+          </span>
+        </div>
+        <NumberField
+          label="Fan wall unit — sensible duty"
+          value={t.fanWallUnitKw}
+          unit="kW each"
+          step={25}
+          min={0}
+          note={
+            airCooling.fanWalls.totalUnits > 0
+              ? `${airCooling.fanWalls.totalUnits} units · ${airCooling.fanWalls.unitsPerSideInstalled} per side on ${airCooling.fanWalls.sides} sides, being ${airCooling.fanWalls.unitsPerSideRequired} required plus one spare. One down leaves ${Math.round(airCooling.fanWalls.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(airCooling.fanWalls.loadPerSideKw).toLocaleString()} kW per side.`
+              : 'ESTIMATED default until set. With no duty the model cannot count fan walls, and it will not invent a unit size.'
+          }
+          advice={adviceFor(advice, 'technical', 'fanWallUnitKw')}
+          edit={editOn('technical', 'fanWallUnitKw')}
+          onChange={(value) => patch('technical', 'fanWallUnitKw', value)}
+        />
+        <NumberField
+          label="UPS efficiency"
+          value={t.upsEfficiencyPct}
+          unit="%"
+          step={0.5}
+          min={0}
+          max={100}
+          note={`ESTIMATED unless taken from the vendor's efficiency curve at your design load factor. Loss is IT × (1/efficiency − 1), so ${Math.round(airCooling.upsLossKw).toLocaleString()} kW of heat into the UPS rooms.`}
+          advice={adviceFor(advice, 'technical', 'upsEfficiencyPct')}
+          edit={editOn('technical', 'upsEfficiencyPct')}
+          onChange={(value) => patch('technical', 'upsEfficiencyPct', value)}
+        />
+        <NumberField
+          label="Switchgear and distribution loss"
+          value={t.switchgearLossPct}
+          unit="% of facility"
+          step={0.1}
+          min={0}
+          note={`ESTIMATED unless taken from the transformer schedule. Struck on the facility load, not the IT load, because the switchgear carries the mechanical plant too — ${Math.round(airCooling.switchgearLossKw).toLocaleString()} kW.`}
+          advice={adviceFor(advice, 'technical', 'switchgearLossPct')}
+          edit={editOn('technical', 'switchgearLossPct')}
+          onChange={(value) => patch('technical', 'switchgearLossPct', value)}
+        />
+        <NumberField
+          label="Electrical room CRAH — sensible duty"
+          value={t.electricalRoomCrahKw}
+          unit="kW each"
+          step={10}
+          min={0}
+          note={
+            airCooling.electricalRoomCrahs.totalUnits > 0
+              ? `${airCooling.electricalRoomCrahs.totalUnits} CRAH against ${Math.round(airCooling.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss, being ${airCooling.electricalRoomCrahs.unitsPerSideRequired} required plus one spare.`
+              : `${Math.round(airCooling.electricalRoomHeatKw).toLocaleString()} kW of electrical room heat with no cooling against it. This heat is produced whatever the racks are cooled by.`
+          }
+          advice={adviceFor(advice, 'technical', 'electricalRoomCrahKw')}
+          edit={editOn('technical', 'electricalRoomCrahKw')}
+          onChange={(value) => patch('technical', 'electricalRoomCrahKw', value)}
+        />
+        <SelectField<string>
+          label="Electrical rooms rejected by"
+          value={t.electricalRoomsOnCentralPlant ? 'central' : 'dx'}
+          options={[
+            { value: 'central', label: 'Central chilled water plant' },
+            { value: 'dx', label: 'Dedicated DX' },
+          ]}
+          note={
+            airCooling.electricalRoomsOnCentralPlant
+              ? `The electrical room heat joins the chiller duty, so rejection is ${Math.round(airCooling.centralRejectionKw).toLocaleString()} kW — the IT load plus the losses. It does not change with the delivery overlap.`
+              : `The electrical room heat is rejected outside the chiller duty, so rejection is the ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW IT load alone. The DX plant is a separate package.`
+          }
+          onChange={(value) =>
+            patch('technical', 'electricalRoomsOnCentralPlant', value === 'central')
+          }
+        />
+        <div className="engField loopImplied">
+          <span>Central plant rejection duty</span>
+          <div>
+            <b>{Math.round(airCooling.centralRejectionKw).toLocaleString()}</b> <span>kW</span>
+          </div>
+          <span className="fieldNote">
+            {`${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW of IT${airCooling.electricalRoomsOnCentralPlant ? ` plus ${Math.round(airCooling.electricalRoomHeatKw).toLocaleString()} kW of electrical room loss` : ''}. The delivery overlap never enters this figure: it buys delivery plant, and what has to be rejected is what the building makes.`}
           </span>
         </div>
       </FormSection>

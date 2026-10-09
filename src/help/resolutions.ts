@@ -186,6 +186,18 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       'With the capacity right, the remaining question is the spare. On a liquid-cooled design the residual air load is small but it is not optional — it carries the network and storage that the compute needs.',
     ),
   ],
+  'electrical-room-cooling': ({ inputs }) => [
+    step(
+      'Enter the electrical room CRAH duty',
+      ARCHITECTURE,
+      `The UPS and switchgear rooms reject ${inputs.technical.upsEfficiencyPct > 0 ? 'conversion and distribution losses' : 'losses the model cannot yet size, because UPS efficiency is not set'} — heat that is not IT load and that no amount of liquid cooling removes. A hall with every rack on direct-to-chip still has UPS rooms to cool. Without a CRAH duty the model reports nothing installed against that load rather than inventing a unit size.`,
+    ),
+    step(
+      'Then check the UPS efficiency and the switchgear loss',
+      ARCHITECTURE,
+      `The load itself comes from those two. UPS loss is IT × (1/efficiency − 1), so at ${inputs.technical.upsEfficiencyPct || 96}% it is about ${(100 / (inputs.technical.upsEfficiencyPct || 96) - 1).toFixed(1)}% of the IT load; switchgear loss is struck on the facility load because the switchgear carries the mechanical plant too. Both come from procurement — the vendor efficiency curve at your design load factor, and the transformer schedule — not from an allowance.`,
+    ),
+  ],
   'cooling-capacity-covers-hall': ({ inputs }) => [
     step(
       'Raise the two cooling capacities until they total at least 100%',

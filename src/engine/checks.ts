@@ -276,18 +276,42 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * heat its racks already make loses its redundancy first and its duty second, and
    * this is the check that says so.
    */
-  const ah = results.architecture.airHandling;
-  if (ah.loadKw > 0) {
-    const loadPerSide = ah.loadKw / ah.sidesOfRoom;
-    const holdsOneDown = ah.capacityPerSideOneDownKw >= loadPerSide;
+  const air = results.architecture.airCooling;
+  const fw = air.fanWalls;
+  if (fw.loadPerSideKw > 0) {
     checks.push({
       id: 'air-handler-redundancy',
-      label: 'Air handlers hold the deployed load with one unit down',
-      status: holdsOneDown ? 'pass' : 'fail',
-      value: `${ah.totalUnits} units · ${ah.unitsPerSideInstalled} per side`,
-      detail: holdsOneDown
-        ? `${AIR_DESIGN.distribution}. ${ah.unitsPerSideRequired} required per side plus one spare at ${ah.unitSensibleKw} kW each, against ${Math.round(loadPerSide).toLocaleString()} kW of deployed air load per side.`
-        : `One unit down leaves ${Math.round(ah.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(loadPerSide).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 02 Architecture.`,
+      label: 'Fan walls hold the deployed hall load with one unit down',
+      status: fw.holdsOneDown ? 'pass' : 'fail',
+      value: `${fw.totalUnits} units · ${fw.unitsPerSideInstalled} per side`,
+      detail: fw.holdsOneDown
+        ? `${AIR_DESIGN.containment}. ${fw.unitsPerSideRequired} required per side plus one spare at ${fw.unitSensibleKw} kW each, against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW of deployed air load per side.`
+        : `One unit down leaves ${Math.round(fw.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 02 Architecture.`,
+    });
+  }
+
+  /*
+   * The electrical rooms, which are cooled against a load that is not IT load.
+   *
+   * UPS conversion and switchgear losses have to be rejected whatever the racks are
+   * cooled by: a hall with every rack on direct-to-chip still has UPS rooms to cool. The
+   * model carried no electrical room cooling load at all until the air side was split in
+   * two, so this heat was being produced by the electrical topology and rejected by
+   * nothing.
+   */
+  const erc = air.electricalRoomCrahs;
+  if (air.electricalRoomHeatKw > 0) {
+    checks.push({
+      id: 'electrical-room-cooling',
+      label: 'Electrical room CRAHs cover the UPS and switchgear losses',
+      status: erc.totalUnits > 0 && erc.holdsOneDown ? 'pass' : 'fail',
+      value: `${erc.totalUnits} CRAH · ${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of loss`,
+      detail:
+        erc.totalUnits <= 0
+          ? `${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss has no cooling against it, because the electrical room CRAH duty is not set. Enter it on 02 Architecture — this heat is produced whatever the racks are cooled by.`
+          : erc.holdsOneDown
+            ? `UPS loss ${Math.round(air.upsLossKw).toLocaleString()} kW at ${t.upsEfficiencyPct}% efficiency plus ${Math.round(air.switchgearLossKw).toLocaleString()} kW of switchgear and distribution loss, carried by ${erc.unitsPerSideRequired} CRAH plus one spare at ${erc.unitSensibleKw} kW. Rejected ${air.electricalRoomsOnCentralPlant ? 'by the central plant, so it is in the chiller duty' : 'by dedicated DX, so it is outside the chiller duty'}.`
+            : `One CRAH down leaves ${Math.round(erc.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(erc.loadPerSideKw).toLocaleString()} kW of electrical room load.`,
     });
   }
 
@@ -344,17 +368,31 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
      * caught that within the hour.
      */
     const rejectionKw = results.architecture.coolingLoadTons * KW_PER_TON;
+    /*
+     * What rejection must equal, now that the electrical rooms are modelled.
+     *
+     * It was the IT cooling requirement alone. That was right while nothing in the model
+     * produced heat outside the racks, and wrong the moment UPS and switchgear losses
+     * were counted: that heat exists, it has to leave the building, and on a scheme whose
+     * electrical rooms sit on the central plant it leaves through the chillers. So the
+     * expected duty is the IT requirement plus the electrical room heat where those rooms
+     * are on the central plant, and the IT requirement alone where they are on DX.
+     *
+     * What has not changed is the part that matters: the delivery overlap never reaches
+     * it. The term added here is a load, not a capacity.
+     */
+    const expectedRejectionKw = air.centralRejectionKw;
     // A tenth of a percent, to absorb the ton conversion rather than any real gap.
     const rejectionMatchesIt =
-      Math.abs(rejectionKw - cd.totalItCoolingKw) <= cd.totalItCoolingKw * 0.001;
+      Math.abs(rejectionKw - expectedRejectionKw) <= expectedRejectionKw * 0.001;
     checks.push({
       id: 'heat-rejection-at-total-it',
       label: 'Heat rejection struck on the total IT load',
       status: rejectionMatchesIt ? 'pass' : 'fail',
-      value: `${Math.round(rejectionKw).toLocaleString()} kW rejected · ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW of IT`,
+      value: `${Math.round(rejectionKw).toLocaleString()} kW rejected · ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW IT + ${Math.round(air.electricalRoomsOnCentralPlant ? air.electricalRoomHeatKw : 0).toLocaleString()} kW electrical`,
       detail: rejectionMatchesIt
-        ? `Rejection follows the heat in the room, not the ${cd.deliveryCapacityPct.toFixed(0)}% of delivery capacity installed. The hall never runs above 100% of its own requirement, so chillers and towers are sized to the IT load however the delivery is split.`
-        : `Rejection is sized at ${Math.round(rejectionKw).toLocaleString()} kW against ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW of IT load. The delivery overlap has leaked into the rejection duty, which buys heat rejection for heat that does not exist.`,
+        ? `Rejection follows the heat the building makes, not the ${cd.deliveryCapacityPct.toFixed(0)}% of delivery capacity installed. The hall never runs above 100% of its own requirement, so the duty is the IT load plus the electrical room losses${air.electricalRoomsOnCentralPlant ? '' : ', the latter on dedicated DX and so excluded here'}, however the delivery is split.`
+        : `Rejection is sized at ${Math.round(rejectionKw).toLocaleString()} kW against ${Math.round(expectedRejectionKw).toLocaleString()} kW of heat the building makes. Either the delivery overlap has leaked into the rejection duty — buying plant for heat that does not exist — or the electrical room load has been dropped from it.`,
     });
   }
 

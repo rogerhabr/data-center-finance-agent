@@ -889,6 +889,55 @@ export function overallTierLevel(
  * Hot aisle containment is what lets the air-side facility water run warm, which
  * is where the PUE benefit sits.
  */
+/**
+ * The air side's standing design basis, and the defaults for the units it is built from.
+ *
+ * Every figure here is `estimated` and every one is also an input the user can move, which
+ * is the point: they size equipment counts, and an equipment count nobody can change is a
+ * count nobody can correct. Each has a provenance entry naming what would settle it.
+ */
+export const AIR_COOLING_DESIGN = {
+  /**
+   * Sensible duty of one data hall fan wall unit, kW.
+   *
+   * Basis: `estimated`. Fan wall units in hyperscale halls run broadly in the low
+   * hundreds of kW sensible, and 250 sits inside that. It is not read off a selection for
+   * a named unit, which is what would make it published. Settle it from a vendor
+   * selection — Stulz, Vertiv, Munters, Airedale all publish fan wall ranges — at the
+   * hall's own supply and return air temperatures, because the sensible duty of a given
+   * unit moves with them.
+   */
+  fanWallUnitKw: 250,
+  /**
+   * Sensible duty of one electrical room CRAH, kW.
+   *
+   * Basis: `estimated`. UPS and switchgear rooms are cooled by far smaller units than a
+   * hall, and 60 kW is an ordinary downflow CRAH. Settle it from a vendor selection at the
+   * electrical room's design condition, which is a warmer and drier room than a data hall.
+   */
+  electricalRoomCrahKw: 60,
+  /**
+   * UPS conversion efficiency at the design load, %.
+   *
+   * Basis: `estimated`. Modern double-conversion UPS in the load band a data centre runs
+   * at certify in the mid-nineties, and 96 sits there. It is deliberately not 95 or 97,
+   * both of which would read as a round choice. Settle it from the UPS vendor's efficiency
+   * curve at the actual design load factor — the figure moves several points between 25%
+   * and 75% loading, and a nameplate efficiency quoted at full load flatters the room's
+   * cooling. Vendor datasheets from Vertiv, Schneider, ABB and Eaton all publish the curve.
+   */
+  upsEfficiencyPct: 96,
+  /**
+   * Transformer, switchgear and distribution losses, % of facility load.
+   *
+   * Basis: `estimated`. Covers the medium-voltage and low-voltage transformers, the
+   * switchgear and the distribution losses between them. Settle it from the transformer
+   * schedule — cast resin and oil-filled units publish no-load and load losses, which with
+   * the loading gives a real figure rather than an allowance.
+   */
+  switchgearLossPct: 1.2,
+} as const;
+
 export const AIR_DESIGN = {
   distribution: 'Supply-air flooded room, peripheral air handlers',
   containment: 'Hot aisle containment on return',

@@ -76,7 +76,12 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * version bump is for.
  */
 /*
- * Bumped 6 -> 7 by the mechanical delivery share.
+ * Bumped 7 -> 8 by the air side: fan wall and electrical room CRAH duties, UPS
+ * efficiency, switchgear loss and the electrical rooms' plant assignment. Every case
+ * now carries an electrical room cooling load where none carried one before, and on
+ * three cases in four it joins the central rejection duty.
+ *
+ * Previously bumped 6 -> 7 by the mechanical delivery share.
  *
  * Every case now carries one, where every case previously had zero, and it moves the
  * mechanical capex of any case with a cooling capacity overlap. A block measured under 6
@@ -84,7 +89,7 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * each seed keeps the rest of its case, which is what kept the debt-sizing regression
  * witness alive across the last bump.
  */
-export const GENERATOR_VERSION = 7;
+export const GENERATOR_VERSION = 8;
 
 export interface GeneratedCase {
   seed: string;
@@ -307,6 +312,23 @@ export function generateCase(seed: bigint): GeneratedCase {
    * (nothing in the package is delivery) and so is a hundred (all of it is).
    */
   inputs.cost.mechanicalDeliverySharePct = Math.round(between(0, 100) * 10) / 10;
+
+  /*
+   * The air side, drawn last for the same reason as everything else down here.
+   *
+   * Without these every generated case would carry the blank values — a zero fan wall
+   * duty, a zero UPS efficiency — and the air solver, the electrical room load and the
+   * rejection duty that includes it would never be exercised by the campaign or by the
+   * Excel parity harness that draws its cases from here. Drawn across plausible bands
+   * rather than uniformly over everything, because a 1 kW fan wall is not a case anybody
+   * needs the engine to survive, and the stop-level advice would refuse it anyway.
+   */
+  inputs.technical.fanWallUnitKw = Math.round(between(80, 400));
+  inputs.technical.electricalRoomCrahKw = Math.round(between(20, 150));
+  // Below 90% is a unit nobody would buy; 99.5 is the top of what eco-mode claims.
+  inputs.technical.upsEfficiencyPct = Math.round(between(90, 99.5) * 10) / 10;
+  inputs.technical.switchgearLossPct = Math.round(between(0.2, 3) * 100) / 100;
+  inputs.technical.electricalRoomsOnCentralPlant = chance(0.75);
 
   return { seed: `v${GENERATOR_VERSION}/${seed}`, inputs: withDerivedInputs(inputs) };
 }

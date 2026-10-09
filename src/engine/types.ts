@@ -1,5 +1,6 @@
 import type { DeploymentResult } from './deployment';
-import type { AirHandlingResult, FlowBreakdown, ThermalResult } from './thermal';
+import type { FlowBreakdown, ThermalResult } from './thermal';
+import type { AirCoolingResult } from './airCooling';
 // Type-only, so the cycle with coolingDelivery.ts (which needs TechnicalInputs from
 // here) is erased at compile time rather than becoming a runtime import cycle.
 import type { CoolingDelivery } from './coolingDelivery';
@@ -141,6 +142,46 @@ export interface TechnicalInputs {
    * requirement. The companion to `liquidCapacityPct`; see that field.
    */
   airCapacityPct: number;
+  /**
+   * Sensible capacity of one data hall fan wall unit, kW.
+   *
+   * Fan wall arrays rather than perimeter handlers, because that is what a hall of this
+   * scale is built with: a wall of units against the containment, sized as a bank with a
+   * redundant unit each side. The figure a reviewer checks is the unit duty, since it
+   * sets how many of them the hall carries.
+   */
+  fanWallUnitKw: number;
+  /**
+   * Sensible capacity of one electrical room CRAH, kW.
+   *
+   * Separate plant from the hall's, against a separate load. These serve the UPS and
+   * switchgear rooms, where the heat is conversion and distribution loss rather than IT
+   * load, and they are much smaller units than a fan wall.
+   */
+  electricalRoomCrahKw: number;
+  /**
+   * UPS conversion efficiency at the design load, %.
+   *
+   * Drives the UPS room heat, which is `IT x (1/efficiency - 1)` — the loss as a share of
+   * throughput, not of input. It is entered because it is a procurement outcome: the
+   * difference between a 94% and a 97% unit is a third of the UPS room's cooling.
+   */
+  upsEfficiencyPct: number;
+  /**
+   * Transformer, switchgear and distribution losses, % of facility load.
+   *
+   * Taken on the facility load rather than the IT load, because the switchgear carries
+   * everything the site draws including the mechanical plant.
+   */
+  switchgearLossPct: number;
+  /**
+   * True when the electrical room CRAHs are served by the central chilled water plant.
+   *
+   * It decides whether the electrical room heat joins the central rejection duty or is
+   * rejected by dedicated DX. Both are built; which one a scheme uses changes the chiller
+   * duty by the whole of the electrical losses, so the model asks rather than assumes.
+   */
+  electricalRoomsOnCentralPlant: boolean;
   /** Platform the split was sized from, if any. */
   platformId: string;
   /** Annualised design PUE (facility power / IT power). */
@@ -617,8 +658,15 @@ export interface Architecture {
   flows: FlowBreakdown;
   /** Rack split by cooling method. */
   deployment: DeploymentResult;
-  /** Peripheral air handlers sized against the standing design basis. */
-  airHandling: AirHandlingResult;
+  /**
+   * The air side: fan walls for the data hall and CRAHs for the electrical rooms.
+   *
+   * Replaces a single `airHandling` bank sized to the air IT load. That modelled one
+   * system where there are two, against one load where there are two: the electrical
+   * rooms reject conversion and distribution losses, which are not IT load and which no
+   * amount of liquid cooling removes.
+   */
+  airCooling: AirCoolingResult;
   rackCount: number;
   whiteSpaceSqm: number;
   grossBuildingSqm: number;

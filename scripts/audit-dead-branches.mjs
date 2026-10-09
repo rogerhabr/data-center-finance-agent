@@ -81,9 +81,12 @@ const INVARIANTS = new Map([
         'capacity. No input can break that; scaling the rejection duty by the delivery ' +
         'overlap can, and is exactly the mistake the check exists to catch.',
       file: 'src/engine/architecture.ts',
-      from: '    coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,',
+      // Re-pointed when the rejection duty stopped being the IT load alone and became the
+      // IT load plus the electrical room heat. The audit caught the stale anchor itself
+      // and refused to call the invariant proven, which is the behaviour it was built for.
+      from: '    coolingLoadTons: airCooling.centralRejectionKw / KW_PER_TON,',
       to:
-        '    coolingLoadTons: ((t.itLoadMw * 1000) / KW_PER_TON) * ' +
+        '    coolingLoadTons: (airCooling.centralRejectionKw / KW_PER_TON) * ' +
         '(coolingDelivery.deliveryCapacityPct / 100),',
     },
   ],
@@ -222,6 +225,20 @@ writeFileSync(
      ['capacity liquid starved', (i) => { i.technical.liquidCapacityPct = 5; i.technical.airCapacityPct = 100; }],
      ['capacity air starved', (i) => { i.technical.liquidCapacityPct = 100; i.technical.airCapacityPct = 2; }],
      ['capacity both zero', (i) => { i.technical.liquidCapacityPct = 0; i.technical.airCapacityPct = 0; }],
+     /*
+      * The air side. Without these the fan wall and electrical room banks are only ever
+      * seen at their default duties, and the verdicts that turn on an unsized bank or a
+      * starved one are unreachable — which this audit would then report as dead code.
+      */
+     ['no fan wall duty', (i) => void (i.technical.fanWallUnitKw = 0)],
+     ['tiny fan wall units', (i) => void (i.technical.fanWallUnitKw = 25)],
+     ['huge fan wall units', (i) => void (i.technical.fanWallUnitKw = 1200)],
+     ['no electrical room crah', (i) => void (i.technical.electricalRoomCrahKw = 0)],
+     ['poor ups', (i) => void (i.technical.upsEfficiencyPct = 88)],
+     ['perfect ups', (i) => void (i.technical.upsEfficiencyPct = 100)],
+     ['heavy switchgear loss', (i) => void (i.technical.switchgearLossPct = 5)],
+     ['electrical rooms on dx', (i) => void (i.technical.electricalRoomsOnCentralPlant = false)],
+     ['all air', (i) => { i.technical.airLoadKw = i.technical.dlcLoadKw + i.technical.airLoadKw; i.technical.dlcLoadKw = 0; i.technical.liquidCapacityPct = 0; i.technical.airCapacityPct = 100; }],
    ];
 
    const bases = Object.keys(REGIONS).map((k) => defaultInputs(k as any));

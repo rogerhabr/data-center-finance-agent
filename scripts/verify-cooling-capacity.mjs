@@ -144,7 +144,8 @@ const readChecks = async () => {
       'Cooling delivery capacity covers the hall',
       'Each path carries the load already deployed on it',
       'Heat rejection struck on the total IT load',
-      'Air handlers hold the deployed load with one unit down',
+      'Fan walls hold the deployed hall load with one unit down',
+      'Electrical room CRAHs cover the UPS and switchgear losses',
     ]) {
       const carrying = [...document.querySelectorAll('span, td, th, b, em, small, div')].filter(
         (e) => (e.textContent ?? '').trim() === key,
@@ -215,7 +216,96 @@ if (shortChecks['Cooling delivery capacity covers the hall'] !== 'fail') {
   findings.push('a hall covering only 70% of its own requirement is not reported as uncovered');
 }
 
-console.log(`\n  configurations driven 3 | findings ${findings.length} | app errors ${errors.length}`);
+/*
+ * --- 4. the air cooling rubric ------------------------------------------------
+ *
+ * Its own section because it is the one part of the cooling model whose load is not IT
+ * load: the UPS and switchgear rooms reject conversion and distribution losses, and the
+ * engine carried no electrical room cooling at all until the rubric existed. Driven in
+ * the browser because the fields have to exist, accept a figure and reach the engine —
+ * which no engine test can show.
+ */
+await stage(/Architecture/i);
+await set(/Liquid cooling capacity/i, 80);
+await set(/Air cooling capacity/i, 20);
+
+const airFields = [
+  /Fan wall unit/i,
+  /UPS efficiency/i,
+  /Switchgear and distribution loss/i,
+  /Electrical room CRAH/i,
+];
+for (const re of airFields) {
+  const present = (await page.locator('label').filter({ hasText: re }).count()) > 0;
+  if (!present) findings.push(`the Air cooling rubric has no field matching ${re}`);
+}
+
+/** The electrical room heat the rubric reports, kW. */
+const electricalHeat = async () => {
+  await stage(/Architecture/i);
+  await page.waitForTimeout(350);
+  const text = await page.evaluate(() => document.body.innerText);
+  const m = text.match(/([\d,]+)\s*kW of UPS and switchgear loss/i);
+  return m ? Number(m[1].replace(/,/g, '')) : null;
+};
+
+await set(/UPS efficiency/i, 97);
+const good = await electricalHeat();
+await set(/UPS efficiency/i, 91);
+const poor = await electricalHeat();
+console.log(`\n  electrical room heat: ${good} kW at 97% UPS, ${poor} kW at 91%`);
+if (good === null || poor === null) {
+  findings.push('the Air cooling rubric does not report the electrical room heat');
+} else if (!(poor > good)) {
+  findings.push(
+    `a worse UPS did not raise the electrical room heat (${good} -> ${poor} kW), so the ` +
+      'efficiency is not reaching the loss calculation',
+  );
+}
+
+// An all-air hall: the case the rubric exists for, where the liquid fields describe a
+// path that is not there.
+await set(/UPS efficiency/i, 96);
+await set(/DLC racks/i, 0);
+await set(/Air cooling capacity/i, 100);
+await set(/Liquid cooling capacity/i, 0);
+await stage(/Architecture/i);
+await page.waitForTimeout(400);
+const allAirText = await page.evaluate(() => document.body.innerText);
+if (!/all-air hall/i.test(allAirText)) {
+  findings.push('a hall with no liquid load is not reported as an all-air hall');
+}
+const allAirChecks = await readChecks();
+console.log(`  all-air: ${JSON.stringify(allAirChecks)}`);
+if (allAirChecks['Cooling delivery capacity covers the hall'] !== 'pass') {
+  findings.push('an all-air hall at 100% air capacity does not pass the coverage check');
+}
+if (allAirChecks['Heat rejection struck on the total IT load'] !== 'pass') {
+  findings.push('the rejection invariant does not hold on an all-air hall');
+}
+
+/*
+ * A check this script names but cannot find is a finding, not a blank.
+ *
+ * The fan wall verdict was read by its old label after the check was renamed, so it came
+ * back "absent" on every configuration and nothing complained — the verification had
+ * quietly stopped covering it. A detector that has stopped matching reports nothing
+ * exactly like a clean page.
+ */
+for (const [label, verdicts] of [
+  ['plain 80/20', plainChecks],
+  ['overlapped 100/60', rampedChecks],
+  ['undercovered 50/20', shortChecks],
+  ['all-air', allAirChecks],
+]) {
+  for (const [key, status] of Object.entries(verdicts)) {
+    if (status === 'absent') {
+      findings.push(`on ${label} the check "${key}" was not on the page at all — renamed or removed?`);
+    }
+  }
+}
+
+console.log(`\n  configurations driven 4 | findings ${findings.length} | app errors ${errors.length}`);
 for (const f of findings) console.log('    !', f);
 for (const e of errors.slice(0, 3)) console.log('    ! app error:', e.slice(0, 160));
 

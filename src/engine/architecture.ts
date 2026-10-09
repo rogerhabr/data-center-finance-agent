@@ -9,7 +9,8 @@ import {
 import { atSiteDesignCondition } from './climate';
 import { resolveDeployment } from './deployment';
 import { AIR_DESIGN } from './reference';
-import { resolvePressureDrop, sizeAirHandling, solveFlows, solveThermal } from './thermal';
+import { resolvePressureDrop, solveFlows, solveThermal } from './thermal';
+import { solveAirCooling } from './airCooling';
 import { solveCoolingDelivery } from './coolingDelivery';
 import type { Architecture, TechnicalInputs } from './types';
 
@@ -80,6 +81,15 @@ export function deriveArchitecture(
   // architecture panel and the cashflow quoting different consumption.
   const effectivePue = t.energyBasis === 'loops' ? thermal.indicativePue : t.pue;
   const facilityLoadMw = t.itLoadMw * effectivePue;
+  /*
+   * The air side: fan walls for the hall, CRAHs for the electrical rooms.
+   *
+   * After the facility load, because the switchgear losses are a share of what the whole
+   * site draws rather than of the IT load alone — the switchgear carries the mechanical
+   * plant too. Taking the facility load from here rather than recomputing it is what
+   * stops two parts of the model quoting different consumption.
+   */
+  const airCooling = solveAirCooling(t, coolingDelivery, facilityLoadMw * 1000);
   const annualEnergyMwh = itEnergyMwh * effectivePue;
   const rackCount = deployment.totalRacks;
   const powerDensityKwPerSqm = whiteSpaceSqm > 0 ? (t.itLoadMw * 1000) / whiteSpaceSqm : 0;
@@ -101,8 +111,8 @@ export function deriveArchitecture(
      * mixture of loops carries it there. Scaling rejection with the delivery
      * overlap would buy chillers for heat that does not exist.
      */
-    coolingLoadTons: (t.itLoadMw * 1000) / KW_PER_TON,
-    installedCoolingTons: ((t.itLoadMw * 1000) / KW_PER_TON) * mechanical.factor,
+    coolingLoadTons: airCooling.centralRejectionKw / KW_PER_TON,
+    installedCoolingTons: (airCooling.centralRejectionKw / KW_PER_TON) * mechanical.factor,
     coolingDelivery,
     thermal,
     // One flow, expressed the four ways it gets specified: whole loop, per kW,
@@ -120,12 +130,7 @@ export function deriveArchitecture(
       liquidDeliveryCapacityKw: coolingDelivery.liquidCapacityKw,
     }),
     deployment,
-    airHandling: sizeAirHandling(
-      deployment.airLoadKw,
-      AIR_DESIGN.sidesOfRoom,
-      AIR_DESIGN.unitSensibleKw,
-      coolingDelivery.airCapacityKw,
-    ),
+    airCooling,
     rackCount,
     whiteSpaceSqm,
     grossBuildingSqm: whiteSpaceSqm / WHITE_SPACE_RATIO,
@@ -259,15 +264,15 @@ export function reviewArchitecture(
       {
         discipline: 'AIR HANDLING',
         title:
-          a.airHandling.totalUnits > 0
-            ? `${a.airHandling.totalUnits} handlers · ${a.airHandling.unitsPerSideInstalled} per side`
+          a.airCooling.fanWalls.totalUnits > 0
+            ? `${a.airCooling.fanWalls.totalUnits} fan wall units · ${a.airCooling.fanWalls.unitsPerSideInstalled} per side`
             : 'No air-cooled load',
         body:
-          a.airHandling.totalUnits > 0
+          a.airCooling.fanWalls.totalUnits > 0
             ? `${AIR_DESIGN.distribution}, ${AIR_DESIGN.unitSensibleKw} kW each. ` +
-              `${a.airHandling.unitsPerSideRequired} required per side plus one spare, so a unit down ` +
-              `still carries ${Math.round(a.airHandling.capacityPerSideOneDownKw).toLocaleString()} kW ` +
-              `against ${Math.round(a.airHandling.loadKw / AIR_DESIGN.sidesOfRoom).toLocaleString()} kW of load.`
+              `${a.airCooling.fanWalls.unitsPerSideRequired} required per side plus one spare, so a unit down ` +
+              `still carries ${Math.round(a.airCooling.fanWalls.capacityPerSideOneDownKw).toLocaleString()} kW ` +
+              `against ${Math.round(a.airCooling.fanWalls.loadPerSideKw).toLocaleString()} kW of load.`
             : 'All heat is captured to liquid, so no air handlers are needed.',
         footnote: `${AIR_DESIGN.redundancyPerSide} each side · ${AIR_DESIGN.containment} · no raised floor`,
       },

@@ -2796,6 +2796,38 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       note: 'Air delivery capacity installed, as a share of the total IT cooling requirement. Heat rejection stays at 100% of the IT load however these two are set, because the heat leaving the building does not care which loop brought it to the plant room.',
     },
     {
+      row: 123,
+      label: 'Fan wall unit — sensible duty',
+      value: t.fanWallUnitKw,
+      unit: 'kW each',
+      fmt: FMT.num,
+      note: 'ESTIMATED unless taken from a vendor selection. Sensible duty of one data hall fan wall unit, which sets how many the hall carries. The duty of a given unit moves with the supply and return air temperatures, so a selection at the project conditions is what settles it.',
+    },
+    {
+      row: 124,
+      label: 'Electrical room CRAH — sensible duty',
+      value: t.electricalRoomCrahKw,
+      unit: 'kW each',
+      fmt: FMT.num,
+      note: 'ESTIMATED unless taken from a vendor selection. Separate plant from the hall, against a separate load: the UPS and switchgear rooms reject conversion and distribution losses, which are not IT load and which liquid cooling does not touch.',
+    },
+    {
+      row: 125,
+      label: 'UPS efficiency',
+      value: t.upsEfficiencyPct,
+      unit: '%',
+      fmt: FMT.pct1,
+      note: 'ESTIMATED unless taken from the vendor efficiency curve at the design load factor. UPS room heat is IT x (1/efficiency - 1) — the loss as a share of throughput, not of input. A nameplate efficiency quoted at full load flatters the room cooling.',
+    },
+    {
+      row: 126,
+      label: 'Switchgear and distribution loss',
+      value: t.switchgearLossPct,
+      unit: '% of facility',
+      fmt: FMT.pct2,
+      note: 'ESTIMATED unless taken from the transformer schedule. Struck on the facility load rather than the IT load, because the switchgear carries everything the site draws including the mechanical plant.',
+    },
+    {
       row: 122,
       label: 'Mechanical plant — delivery share',
       value: c.mechanicalDeliverySharePct,
@@ -2999,17 +3031,58 @@ function buildCoverSheet(
   line('PUE implied by these loops', null, th.indicativePue, FMT.num2, `Against ${inputs.technical.pue.toFixed(2)} entered, which is what the model uses`);
   row += 1;
 
-  band('AIR-SIDE DESIGN BASIS');
-  const ah = results.architecture.airHandling;
+  band('AIR-SIDE DESIGN BASIS — DATA HALL FAN WALLS');
+  /*
+   * Reported, not linked, and the sheet says so.
+   *
+   * The equipment counts below are the engine's sizing written out, not formulas reading
+   * the Inputs sheet. The four air-side inputs now appear on Inputs for a reviewer to
+   * check what the counts were struck against, which invites the expectation that editing
+   * one moves the counts — and it does not. Saying it in the sheet is the difference
+   * between a documented snapshot and a workbook that looks broken.
+   */
+  line(
+    'Basis of this block',
+    null,
+    'Reported from the model. Editing the air-side inputs recalculates in the app, not here.',
+    FMT.text,
+  );
+  const air = results.architecture.airCooling;
+  const fw = air.fanWalls;
   line('Distribution', null, AIR_DESIGN.distribution, FMT.text);
   line('Return', null, AIR_DESIGN.containment, FMT.text);
   line('Raised floor', null, AIR_DESIGN.raisedFloor ? 'Yes' : 'No', FMT.text);
-  line('Redundancy', null, `${AIR_DESIGN.redundancyPerSide} on each of ${AIR_DESIGN.sidesOfRoom} sides`, FMT.text);
-  line('Handler sensible capacity', null, ah.unitSensibleKw, FMT.num, 'kW each');
-  line('Handlers required per side', null, ah.unitsPerSideRequired, FMT.num);
-  line('Handlers installed per side', null, ah.unitsPerSideInstalled, FMT.num);
-  line('Handlers installed in total', null, ah.totalUnits, FMT.num);
-  line('Installed sensible capacity', null, ah.installedCapacityKw, FMT.num, 'kW');
+  line('Redundancy', null, `${AIR_DESIGN.redundancyPerSide} on each of ${fw.sides} sides`, FMT.text);
+  line('Air share of IT load', null, air.airShareOfItPct, FMT.pct1, '% of IT');
+  line('Air load in the hall', null, air.dataHallAirLoadKw, FMT.num, 'kW');
+  line('Air delivery capacity installed', null, air.dataHallAirCapacityKw, FMT.num, 'kW');
+  line('Fan wall unit sensible capacity', null, fw.unitSensibleKw, FMT.num, 'kW each');
+  line('Fan wall units required per side', null, fw.unitsPerSideRequired, FMT.num);
+  line('Fan wall units installed per side', null, fw.unitsPerSideInstalled, FMT.num);
+  line('Fan wall units installed in total', null, fw.totalUnits, FMT.num);
+  line('Installed sensible capacity', null, fw.installedCapacityKw, FMT.num, 'kW');
+  row += 1;
+
+  /*
+   * The electrical rooms, against a load that is not IT load. Reported separately because
+   * it is separate plant on a separate duty, and because the heat is produced by the
+   * electrical topology whatever the racks are cooled by.
+   */
+  band('AIR-SIDE DESIGN BASIS — ELECTRICAL ROOM CRAHs');
+  const erc = air.electricalRoomCrahs;
+  line('UPS conversion loss', null, air.upsLossKw, FMT.num, 'kW');
+  line('Switchgear and distribution loss', null, air.switchgearLossKw, FMT.num, 'kW');
+  line('Electrical room heat', null, air.electricalRoomHeatKw, FMT.num, 'kW');
+  line('CRAH sensible capacity', null, erc.unitSensibleKw, FMT.num, 'kW each');
+  line('CRAHs required', null, erc.unitsPerSideRequired, FMT.num);
+  line('CRAHs installed', null, erc.totalUnits, FMT.num);
+  line(
+    'Rejected by',
+    null,
+    air.electricalRoomsOnCentralPlant ? 'Central chilled water plant' : 'Dedicated DX',
+    FMT.text,
+  );
+  line('Central plant rejection duty', null, air.centralRejectionKw, FMT.num, 'kW');
   row += 1;
 
   band('ENGINEERING');

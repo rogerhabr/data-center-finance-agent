@@ -170,6 +170,13 @@ export const IN = {
   liquidCapacityPct: 'Inputs!$B$120',
   airCapacityPct: 'Inputs!$B$121',
   mechanicalDeliveryShare: 'Inputs!$B$122',
+  // The air side. On the Inputs sheet so the workbook documents what the fan wall and
+  // electrical room counts were struck against, and so a reviewer can see the two loss
+  // figures that create the electrical room cooling load.
+  fanWallUnitKw: 'Inputs!$B$123',
+  electricalRoomCrahKw: 'Inputs!$B$124',
+  upsEfficiencyPct: 'Inputs!$B$125',
+  switchgearLossPct: 'Inputs!$B$126',
 } as const;
 
 /**

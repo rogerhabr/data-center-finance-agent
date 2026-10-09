@@ -360,8 +360,8 @@ describe('air-side design basis', () => {
       airRackKw: 12,
     };
     const r = runModel(inputs);
-    expect(r.architecture.airHandling.loadKw).toBe(1200);
-    expect(r.architecture.airHandling.totalUnits).toBeGreaterThan(0);
+    expect(r.architecture.airCooling.dataHallAirLoadKw).toBe(1200);
+    expect(r.architecture.airCooling.fanWalls.totalUnits).toBeGreaterThan(0);
     expect(runChecks(inputs, r).find((c) => c.id === 'air-handler-redundancy')?.status).toBe(
       'pass',
     );

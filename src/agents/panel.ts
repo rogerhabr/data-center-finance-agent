@@ -62,6 +62,11 @@ const OWNER: Record<string, Discipline> = {
   'cooling-capacity-covers-hall': 'mechanical',
   'cooling-capacity-vs-deployed': 'mechanical',
   'heat-rejection-at-total-it': 'mechanical',
+  // The electrical rooms are a seam between the two engineering disciplines: the load is
+  // electrical — conversion and distribution losses — and the plant that rejects it is
+  // mechanical. Mechanical owns it because the verdict is about whether the cooling
+  // covers the load, and the electrical agent contests the loss figures themselves.
+  'electrical-room-cooling': 'mechanical',
 
   'indirects-plausible': 'financial',
   'capex-benchmark': 'financial',

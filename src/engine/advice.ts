@@ -1,4 +1,4 @@
-import { COOLING, REGIONS } from './reference';
+import { AIR_COOLING_DESIGN, COOLING, REGIONS } from './reference';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { designDayC } from './climate';
 import type { ModelInputs } from './types';
@@ -116,6 +116,50 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
         message: `There are ${overlapPct.toFixed(0)} points of cooling capacity overlap and no delivery share to price them against, so the extra CDUs and air handlers are costing nothing. Enter the share of your mechanical rate that is cooling delivery rather than heat rejection — from the bill of quantities, where the two packages are priced separately.`,
         recommended: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
         basis: 'an estimate, labelled as one, until the BOQ replaces it',
+      });
+    }
+  }
+  /*
+   * The air side. Only once there is an air load or an electrical load to cool, since an
+   * empty case has neither and a blank model should not be covered in prompts.
+   */
+  if (totalKw > 0) {
+    if (Math.max(0, t.airLoadKw) > 0 && t.fanWallUnitKw <= 0) {
+      add({
+        section: 'technical', key: 'fanWallUnitKw', label: 'Fan wall unit — sensible duty', level: 'stop',
+        message: `There are ${Math.round(t.airLoadKw).toLocaleString()} kW of air-cooled racks and no fan wall duty to size the hall's air plant from, so the model cannot count fan walls and will not invent a unit size. Take it from a vendor selection at your supply and return air temperatures.`,
+        recommended: AIR_COOLING_DESIGN.fanWallUnitKw,
+        basis: 'an ordinary fan wall unit duty, labelled as an estimate',
+      });
+    }
+    // UPS efficiency drives a load that exists on every case, liquid or air, so it is
+    // asked for whenever there is any IT load at all.
+    if (t.upsEfficiencyPct <= 0) {
+      add({
+        section: 'technical', key: 'upsEfficiencyPct', label: 'UPS efficiency', level: 'stop',
+        message: 'Without a UPS efficiency the model cannot work out the heat the UPS rooms reject, which is produced whatever the racks are cooled by. Take it from the vendor efficiency curve at your design load factor, not the nameplate figure at full load.',
+        recommended: AIR_COOLING_DESIGN.upsEfficiencyPct,
+        basis: 'mid-nineties for a modern double-conversion unit, labelled as an estimate',
+      });
+    }
+    if (t.upsEfficiencyPct >= 100) {
+      add({
+        section: 'technical', key: 'upsEfficiencyPct', label: 'UPS efficiency', level: 'check',
+        message: 'A UPS at 100% efficiency dissipates nothing, which no equipment does. The UPS rooms then carry no cooling load and the rejection duty is understated by the losses.',
+        recommended: AIR_COOLING_DESIGN.upsEfficiencyPct,
+        basis: 'a physically achievable efficiency',
+      });
+    }
+    // The electrical room heat is computed from the losses above; if it exists and there
+    // is no CRAH duty, that heat is being produced and rejected by nothing.
+    const upsEff = Math.min(100, Math.max(1, t.upsEfficiencyPct)) / 100;
+    const elecHeatKw = totalKw * (1 / upsEff - 1);
+    if (t.upsEfficiencyPct > 0 && elecHeatKw > 0 && t.electricalRoomCrahKw <= 0) {
+      add({
+        section: 'technical', key: 'electricalRoomCrahKw', label: 'Electrical room CRAH — sensible duty', level: 'stop',
+        message: `There are at least ${Math.round(elecHeatKw).toLocaleString()} kW of UPS loss and no CRAH duty to cool the electrical rooms with. That heat is produced by the electrical topology whatever the racks are cooled by, so it cannot be left uncooled.`,
+        recommended: AIR_COOLING_DESIGN.electricalRoomCrahKw,
+        basis: 'an ordinary downflow CRAH for an electrical room, labelled as an estimate',
       });
     }
   }

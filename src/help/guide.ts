@@ -40,7 +40,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: '02 Architecture — what you are building',
         detail:
-          'The DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank. Selecting a platform fills the load split from a published rack specification. Liquid and air cooling capacity are separate from the loads and are entered here too: see "Cooling capacity is not the load split" below.',
+          'The DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank. Selecting a platform fills the load split from a published rack specification. Liquid and air cooling capacity are separate from the loads and are entered here too, and the Air cooling rubric carries the fan walls for the hall and the CRAHs for the electrical rooms: see "Air cooling is two systems, not one" and "Cooling capacity is not the load split" below.',
       },
       {
         title: '03 Cost basis — what it costs',
@@ -87,6 +87,18 @@ export const GUIDE: GuideSection[] = [
         detail:
           'Linked sheets. Change a cell on Inputs and every schedule recalculates, because the workbook carries formulas rather than pasted values. The workbook is held to the same answers as the engine by a parity harness that recalculates it and compares every cell.',
       },
+    ],
+  },
+  {
+    heading: 'Air cooling is two systems, not one',
+    body: [
+      'The Air cooling rubric on 02 Architecture covers both of them, because they are cooled by different plant against different loads and only one of them is IT load.',
+      'The data hall is cooled by fan wall arrays, sized to the air delivery capacity you entered rather than to the air load the racks make today. Those are the same figure on a hall built to its load and they are not on a hall built for a liquid ramp, which is the point of entering capacity separately. On a hall with no liquid cooling at all, air is the whole of the cooling: the air share reads 100%, the rubric says so, and the air capacity has to reach 100% on its own because there is no second path to make up a shortfall.',
+      'The electrical rooms are cooled by their own CRAHs against the UPS and switchgear losses. That heat is not IT load. It is produced by the electrical topology whatever the racks are cooled by, so a hall with every rack on direct-to-chip still has UPS rooms to cool — and the model carried no electrical room cooling load at all until this rubric existed, which meant that heat was being produced and rejected by nothing.',
+      'UPS loss is struck as IT × (1/efficiency − 1), the loss as a share of throughput rather than of input. The other form understates the heat by a factor of the efficiency itself, which is about 4% on a 96% unit — the difference between sizing the UPS room right and sizing it short. Switchgear loss is struck on the facility load, not the IT load, because the switchgear carries the mechanical plant too: a worse PUE means more switchgear loss at the same IT load.',
+      'Whether that heat reaches the chillers is yours to set. On the central chilled water plant it joins the rejection duty, so the duty is the IT load plus the losses; on dedicated DX it is rejected outside the chiller duty and the duty is the IT load alone. Either way the rooms are cooled. What does not change is that the delivery overlap never enters the rejection duty at all — the overlap buys delivery plant, and what has to be rejected is what the building makes.',
+      'Both unit duties are entered because they set the equipment counts directly, and a count nobody can change is a count nobody can correct. Both defaults are labelled estimates: a fan wall selection at your own air temperatures and a CRAH selection at the electrical room condition are what settle them.',
+      'One limitation worth knowing: the fan wall and CRAH counts are reported, and they drive the rejection duty, but they do not drive the capex. Mechanical cost is still a rate per MW, so buying more fan walls does not itself move the cost line — only a cooling capacity overlap does, through the delivery share on 03 Cost basis. A count that looks expensive is telling you about the plant, not about the budget.',
     ],
   },
   {

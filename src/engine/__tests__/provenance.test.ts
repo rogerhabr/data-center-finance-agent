@@ -132,10 +132,16 @@ describe('what the model is standing on', () => {
     // needed: the overlap's effect on equipment counts and on heat rejection is
     // arithmetic, but how a mechanical package divides between delivery and rejection is
     // a judgement, and it is the number the whole capex impact turns on.
-    expect(t.total).toBe(214);
+    // Then 214 to 218 by the air side, which was previously modelled as one bank of
+    // handlers against the air IT load and is now two systems against two loads. Four
+    // estimates: the fan wall and electrical room CRAH unit duties, the UPS efficiency
+    // and the switchgear loss. The last two are the more consequential, because they
+    // introduce a cooling load the model did not previously carry at all — the UPS and
+    // switchgear rooms were producing heat that nothing rejected.
+    expect(t.total).toBe(218);
     expect(t.published).toBe(21);
     expect(t.derived).toBe(3);
-    expect(t.estimated).toBe(190);
+    expect(t.estimated).toBe(194);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

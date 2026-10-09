@@ -15,10 +15,20 @@ on:
 jobs:
   # Is the fourteen-minute parity check worth paying for on this push?
   #
-  # Measured on run 37922188897: flex-parity took 827s, of which 732s was apt-get
-  # installing LibreOffice and 95s was the parity work. --no-install-recommends does not
-  # help (16 packages either way). So the cost is almost entirely fixed setup, and paying
-  # it on a commit that touched only documentation buys nothing.
+  # Read the measurement before trusting the saving: it is smaller than it looks.
+  #
+  # This gate was built from a single run, 37922188897, where flex-parity took 827s with
+  # 732s of it in apt-get installing LibreOffice. That run was an outlier. Across the last
+  # 20 runs on main the apt step takes 24-51s and the job 98-160s; the 732s appeared once
+  # and nothing about that step changed before or after it. The parity work itself is
+  # steady at 54-90s.
+  #
+  # So the honest figure is about 40s of runner time saved per push, on roughly a third of
+  # pushes. Not wall-clock: the jobs run in parallel and `fuzz` takes about eight minutes,
+  # so flex-parity is not on the critical path and skipping it finishes nothing sooner.
+  # What the gate actually buys is a cap on the rare slow-mirror outlier. Kept deliberately
+  # on that basis, with the measurement recorded here so the next person does not rediscover
+  # it as a surprise.
   #
   # The job's real dependencies are its imports: scripts/flex-parity/build.ts pulls from
   # src/engine, src/excel and src/state.ts; recalc-lo.ts pulls only node builtins and

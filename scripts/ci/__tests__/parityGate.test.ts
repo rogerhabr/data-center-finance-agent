@@ -1,11 +1,11 @@
 // Does the CI gate that decides whether to run flex-parity decide correctly?
 //
-// flex-parity costs fourteen minutes, twelve of which are apt-get installing LibreOffice,
-// so the `changes` job in .github/workflows/ci.yml skips it when nothing it depends on
-// changed. That trade has a failure mode worth testing: a gate that stops matching runs
-// nothing and reports success, which looks exactly like a repository where parity never
-// breaks. The weekly unconditional run in the workflow bounds that at one week; this
-// bounds it at one test run.
+// The `changes` job in .github/workflows/ci.yml skips flex-parity when nothing it depends
+// on changed. The saving is modest — see the measurement in that file, which corrects the
+// single-run figure this gate was originally built on — but the failure mode is not: a
+// gate that stops matching runs nothing and reports success, which looks exactly like a
+// repository where parity never breaks. The weekly unconditional run bounds that at one
+// week; this bounds it at one test run.
 //
 // The dependency list is read out of the workflow rather than restated here. A second copy
 // would diverge from the first, and the point of this test is to catch divergence.

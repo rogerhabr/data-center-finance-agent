@@ -22,6 +22,53 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Does the engine's arithmetic still hold on cases nobody wrote?
+  #
+  # 38 invariants — accounting identities and physical bounds — over 100,000 randomised
+  # cases. Not expected values: nobody knows what a case they have not looked at should
+  # produce, but capex must equal the sum of its parts, equity plus debt must equal what
+  # was spent, PUE cannot be below 1, and the debt balance must roll forward. Those are
+  # checkable without knowing the answer.
+  #
+  # This was not in CI, which is the gap it closes. The defect it earned its keep on —
+  # a sized gearing that breached the covenant it had just been sized to, on one narrow
+  # non-monotone interval — was found by a run somebody chose to do, not by anything
+  # automatic. Three minutes on every push is the cheap end of that.
+  #
+  # The 3.2M campaign is deliberately NOT here: it is a release gate on a frozen engine,
+  # it takes a day of machine time, and every engine change resets it.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Fuzz the engine against its invariants
+        # The denominator is asserted, not assumed. A run that refuses every case prints
+        # a clean sweep over nothing, and this repository has shipped that reading before:
+        # `npm run fuzz` once reported six-nines accuracy over zero scored cases. The
+        # script exits non-zero on it now, and this checks the number as well, because the
+        # thing that failed last time was trusting a pass.
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run fuzz 2>&1 | tee fuzz.log
+          scored=$(grep -oP '^scored\s+\K[\d,]+' fuzz.log | tail -1 | tr -d ,)
+          echo "scored: ${scored:-none}"
+          if [ -z "${scored}" ] || [ "${scored}" -lt 50000 ]; then
+            echo "the run scored ${scored:-no} cases — a sweep over too few cases measures nothing"
+            exit 1
+          fi
+      - name: Prove the fuzz harness can still fail
+        # Corrupts one case in a thousand and requires the checker to notice. A harness
+        # that has gone blind reports a clean engine exactly like a clean engine does, so
+        # the zeros above mean nothing until this passes. It exits 1 when nothing is seen.
+        run: npm run fuzz -- --mutate --n 4000
+
   # Does the thing on screen actually work? Nothing answered that in CI until now: the
   # browser audits existed, imported playwright, and playwright was not a dependency —
   # so they ran only when somebody chose to run them, on one container, against a

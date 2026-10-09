@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 #
-# Drive the whole sizing campaign, block after block, unattended.
+# Drive the whole sizing campaign, block after block.
+#
+# A RELEASE GATE, NOT A BACKGROUND ACTIVITY. Run this once, on a frozen engine, to
+# record the bound a long run supports — then stop. It is keyed to a content hash of
+# src/engine plus the fuzz worker, so any engine change makes its chunks a different
+# population and resets it, and GENERATOR_VERSION does the same separately. Leaving it
+# running between changes produced three runs closed at 86,000, 8,000 and zero scored
+# cases: three populations, none of them supporting the claim the campaign is for.
+#
+# For every push, the `fuzz` job in CI runs the 100k sweep and the mutation check. That
+# is where regressions get caught. This is for the one sentence a release needs.
 #
 # The campaign is about fifty-four hours of measurement and the container it runs in is
 # reclaimed every twenty to forty minutes. Nothing inside the container survives that, so

@@ -19,8 +19,52 @@ because a harness that cannot see a deliberate corruption is measuring nothing.
 | | Runs | Cost | Gate |
 |---|---|---|---|
 | 1,000-seed corpus | `npx vitest run` | ~5 s | every change |
-| 100k sweep | `npm run fuzz` | ~2.5 min | before a merge |
-| 10^6 campaign | `npm run fuzz -- --n 1000000` | ~25 min | before a release, or after engine maths changes |
+| 100k sweep | `npm run fuzz` | ~3 min | **every push — the `fuzz` job in CI** |
+| harness check | `npm run fuzz -- --mutate --n 4000` | ~35 s | **every push, beside the sweep** |
+| 10^6+ campaign | `npm run fuzz -- --n 1000000` | ~25 min+ | a release, on a frozen engine, run once |
+
+The 100k sweep is in CI, which is where it belongs and where it was not. The defect
+the fuzzing earned its keep on — a sized gearing that breached the covenant it had
+just been sized to, across one narrow interval where minimum DSCR is not monotone in
+gearing — was found by a run somebody chose to do. Nothing automatic would have
+caught it. Three minutes a push is the cheap end of that.
+
+The mutation check runs beside it, because a harness that has gone blind reports a
+clean engine exactly like a clean engine does. The sweep's zeros mean nothing until
+the mutation run has shown the checker still sees a corruption.
+
+### The long campaign is a release gate, not a background activity
+
+This was got wrong, at cost, and the correction is worth stating.
+
+The multi-million-case campaign exists to support one sentence: *no invariant was
+violated in N cases, which bounds the failure rate below 1 in M at 95% confidence*.
+That sentence is worth having when the model goes in front of a lender. It is worth
+nothing while the engine is changing, because:
+
+- **every engine change invalidates it.** The campaign is keyed to a content hash of
+  `src/engine/**` plus the fuzz worker. Chunks measured under one fingerprint are a
+  different population from chunks measured under another, and merging them would
+  produce a denominator that means nothing. The engine fingerprint moved four times in
+  one day during the cooling and BOQ work; each move reset the campaign to zero.
+- **a generator change invalidates it too**, separately. `GENERATOR_VERSION` went 5 to
+  8 over the same period as cases gained cooling capacities, a delivery share and the
+  air-side inputs.
+- **it cannot run unattended in an ephemeral container.** The container is reclaimed
+  every twenty to forty minutes. A self-bound scheduled trigger queues a notification
+  and does not wake an idle session: seventy-nine hourly firings produced zero chunks.
+  The checkpointing is sound and `scripts/campaign-run.sh` resumes correctly, but
+  something has to restart it, and that something has to be a live session or an
+  external runner.
+
+So: freeze the engine, run it once, record the bound it actually supports, and stop.
+Do not leave it running in the background between changes — that is how three
+separate runs came to be closed at 86,000, 8,000 and zero scored cases, each a
+different population, none of them supporting the claim the campaign is for.
+
+**State the bound the run supports, not the target.** Zero violations in 91,481
+scored bounds the rate below about 1 in 30,000. It is not 1 in a million, and saying
+so is the whole point of the `bound` line in the output.
 
 The corpus lives in `monthlyReconciles.test.ts` so the ordinary suite catches a
 regression without anybody remembering to fuzz. It is a fixed set of seeds, not a

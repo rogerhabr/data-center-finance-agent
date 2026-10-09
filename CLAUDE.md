@@ -217,14 +217,31 @@ npm run build
 After changing anything in `src/engine`, add:
 
 ```
-npm run fuzz                  # 100k cases against the invariants, ~2.5 min
+npm run fuzz                  # 100k cases against the invariants, ~3 min
 npm run fuzz -- --mutate      # prove the harness can still fail
 ```
 
-and before a release, the full campaign:
+Both also run in CI on every push, as the `fuzz` job. Running them locally is still
+worth it on an engine change, because finding a violation before the push is cheaper
+than finding it after.
+
+**The multi-million-case campaign is a release gate, not a background activity.** Run
+it once, on a frozen engine, and record the bound it supports:
 
 ```
 npm run fuzz -- --n 1000000   # ~25 min on 4 cores
 ```
 
-Read `scored`, not just `rate`. See `docs/sdlc/05-deploy.md`.
+Do not leave it running between changes. It is keyed to a content hash of `src/engine`
+plus the fuzz worker, so every engine change makes its chunks a different population
+and resets it; `GENERATOR_VERSION` does the same, separately. Four engine changes in
+one day reset it four times, and three separate runs were closed at 86,000, 8,000 and
+zero scored cases — three populations, none supporting the claim the campaign exists
+for. It also cannot run unattended here: the container is reclaimed every twenty to
+forty minutes, and a self-bound scheduled trigger queues a notification without waking
+an idle session (seventy-nine firings, zero chunks). The checkpointing is sound and
+resumes correctly; what is missing is something to restart it.
+
+Read `scored`, not just `rate`, and **state the bound the run supports rather than the
+target** — zero violations in 91,481 scored bounds the rate below about 1 in 30,000,
+which is not 1 in a million. See `docs/sdlc/05-deploy.md`.

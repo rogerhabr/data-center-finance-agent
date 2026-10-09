@@ -111,8 +111,12 @@ export function deriveArchitecture(
      * mixture of loops carries it there. Scaling rejection with the delivery
      * overlap would buy chillers for heat that does not exist.
      */
-    coolingLoadTons: airCooling.centralRejectionKw / KW_PER_TON,
-    installedCoolingTons: (airCooling.centralRejectionKw / KW_PER_TON) * mechanical.factor,
+    coolingLoadTons:
+      airCooling.centralRejectionKw === null ? null : airCooling.centralRejectionKw / KW_PER_TON,
+    installedCoolingTons:
+      airCooling.centralRejectionKw === null
+        ? null
+        : (airCooling.centralRejectionKw / KW_PER_TON) * mechanical.factor,
     coolingDelivery,
     thermal,
     // One flow, expressed the four ways it gets specified: whole loop, per kW,
@@ -250,7 +254,10 @@ export function reviewArchitecture(
       },
       {
         discipline: 'MECHANICAL',
-        title: `${Math.round(a.installedCoolingTons).toLocaleString()} tons installed · ${Math.round(a.coolingLoadTons).toLocaleString()} tons rejected`,
+        title:
+          a.installedCoolingTons === null || a.coolingLoadTons === null
+            ? 'Cooling plant unsized — the rejection duty is unknown'
+            : `${Math.round(a.installedCoolingTons).toLocaleString()} tons installed · ${Math.round(a.coolingLoadTons).toLocaleString()} tons rejected`,
         body:
           `${cooling.label} carries ${a.deployment.dlcRackKw} kW liquid racks against a ` +
           `${cooling.maxRackDensityKw} kW ceiling. ${mechanical.label} installs ` +

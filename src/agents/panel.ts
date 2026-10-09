@@ -125,6 +125,11 @@ const money = (v: number) => {
   return `$${Math.round(v).toLocaleString('en-US')}`;
 };
 const num = (v: number) => Math.round(v).toLocaleString('en-US');
+/*
+ * The same, for a quantity the model may not have. `num(null as never)` rounds to 0 and
+ * reads as a measured zero, so nullable figures go through here instead.
+ */
+const numOr = (v: number | null) => (v === null ? 'unknown' : num(v));
 
 /** A case nobody has filled in has nothing for the panel to review. */
 function isPending(inputs: ModelInputs, results: ModelResults): boolean {
@@ -220,7 +225,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     from: 'electrical',
     to: 'mechanical',
     label: 'Heat to reject',
-    value: `${num(a.coolingLoadTons)} tons`,
+    value: a.coolingLoadTons === null ? 'unknown' : `${num(a.coolingLoadTons)} tons`,
     why: 'Every watt delivered to a rack leaves as heat. This is the duty the cooling plant is sized against.',
   };
 
@@ -485,7 +490,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       'Owns the loops, the heat rejection plant and the free-cooling hours, and ' +
       'therefore owns PUE — which is the number the other two both depend on.',
     headline: [
-      { label: 'Installed cooling', value: `${num(a.installedCoolingTons)} tons`, note: `${mechanical.factor.toFixed(2)}× duty` },
+      { label: 'Installed cooling', value: a.installedCoolingTons === null ? 'unknown' : `${num(a.installedCoolingTons)} tons`, note: `${mechanical.factor.toFixed(2)}× duty` },
       { label: 'Implied PUE', value: a.thermal.indicativePue.toFixed(2), note: `entered ${t.pue.toFixed(2)}` },
       {
         label: 'Free cooling',
@@ -504,7 +509,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     verdict: verdictOf(mechanicalList, pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
-      : `${num(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
+      : `${numOr(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
         `${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered, with ` +
         `${num(a.thermal.liquidFreeCooling.effectiveHours)} free-cooling hours at ${region.label}'s design conditions.`,
   };
@@ -1402,7 +1407,25 @@ function mechanicalFindings(
   a: ModelResults['architecture'],
   t: ModelInputs['technical'],
 ): AgentFinding[] {
+  /*
+   * An unknown duty is reported, not skipped. Returning nothing here would leave the
+   * mechanical agent silent on a case it cannot assess, which reads as approval.
+   */
+  if (a.coolingLoadTons === null || a.installedCoolingTons === null) {
+    return [
+      {
+        id: 'mech-duty-unknown',
+        label: 'Heat rejection duty',
+        status: 'fail',
+        value: 'unknown',
+        detail:
+          'The electrical rooms sit on the central plant and their heat cannot be worked out, because the UPS efficiency or the switchgear loss is unset. Nothing about the cooling plant can be assessed until that is entered: not the duty, not the installed capacity, not the redundancy margin.',
+      },
+    ];
+  }
   if (a.coolingLoadTons <= 0) return [];
+  const duty = a.coolingLoadTons;
+  const installedTons = a.installedCoolingTons;
   const th = a.thermal;
   const flows = a.flows;
   const out: AgentFinding[] = [];
@@ -1517,14 +1540,14 @@ function mechanicalFindings(
   });
 
   // Installed against duty is the redundancy actually bought.
-  const spare = a.coolingLoadTons > 0 ? (a.installedCoolingTons / a.coolingLoadTons - 1) * 100 : 0;
+  const spare = duty > 0 ? (installedTons / duty - 1) * 100 : 0;
   out.push({
     id: 'mech-installed-duty',
     label: 'Heat rejection installed against duty',
-    status: a.installedCoolingTons < a.coolingLoadTons ? 'fail' : 'pass',
-    value: `${Math.round(a.installedCoolingTons).toLocaleString('en-US')} of ${Math.round(a.coolingLoadTons).toLocaleString('en-US')} tons`,
+    status: installedTons < duty ? 'fail' : 'pass',
+    value: `${num(installedTons)} of ${num(duty)} tons`,
     detail:
-      a.installedCoolingTons < a.coolingLoadTons
+      installedTons < duty
         ? 'Less plant installed than the design duty. The hall cannot reject its own heat at full load.'
         : `${spare.toFixed(0)}% over duty. That margin is the redundancy, and it is also the only headroom the site has ` +
           'if the racks ever come in denser than this design assumed.',

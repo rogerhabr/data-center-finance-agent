@@ -182,7 +182,10 @@ export function derivedQuantity(
     case 'fanWallUnits':
       return architecture.airCooling.fanWalls.totalUnits;
     case 'electricalRoomCrahUnits':
-      return architecture.airCooling.electricalRoomCrahs.totalUnits;
+      // Null when the electrical room duty is unknown, which the caller already handles:
+      // the line falls through to a manual quantity or stays unset. An unpriced CRAH line
+      // is the honest result of an unanswered UPS efficiency; a quantity of zero is not.
+      return architecture.airCooling.electricalRoomCrahs?.totalUnits ?? null;
     case 'cduUnits':
       return architecture.flows.cduInstalledCount;
     case 'liquidLoadMw':

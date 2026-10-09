@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from '../../engine/__tests__/present';
 import { defaultInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
 import { runPanel } from '../panel';
@@ -185,7 +186,7 @@ describe('every edge carries the number it says it carries', () => {
 
   it('electrical → mechanical: the heat the cooling plant is sized against', () => {
     expect(edge(inputs, 'electrical-to-mechanical').value).toContain(
-      Math.round(a.coolingLoadTons).toLocaleString('en-US'),
+      Math.round(present(a.coolingLoadTons, 'duty')).toLocaleString('en-US'),
     );
   });
 

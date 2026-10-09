@@ -81,12 +81,18 @@ const INVARIANTS = new Map([
         'capacity. No input can break that; scaling the rejection duty by the delivery ' +
         'overlap can, and is exactly the mistake the check exists to catch.',
       file: 'src/engine/architecture.ts',
-      // Re-pointed when the rejection duty stopped being the IT load alone and became the
-      // IT load plus the electrical room heat. The audit caught the stale anchor itself
-      // and refused to call the invariant proven, which is the behaviour it was built for.
-      from: '    coolingLoadTons: airCooling.centralRejectionKw / KW_PER_TON,',
+      // Re-pointed twice now: once when the rejection duty stopped being the IT load
+      // alone and became the IT load plus the electrical room heat, and again when the
+      // duty became nullable because an unset UPS efficiency makes it unknown rather than
+      // zero. Both times the audit caught its own stale anchor and refused to call the
+      // invariant proven, which is the behaviour it was built for — a mutation that no
+      // longer applies would otherwise report a passing invariant it never tested.
+      from:
+        '    coolingLoadTons:\n' +
+        '      airCooling.centralRejectionKw === null ? null : airCooling.centralRejectionKw / KW_PER_TON,',
       to:
-        '    coolingLoadTons: (airCooling.centralRejectionKw / KW_PER_TON) * ' +
+        '    coolingLoadTons:\n' +
+        '      airCooling.centralRejectionKw === null ? null : (airCooling.centralRejectionKw / KW_PER_TON) * ' +
         '(coolingDelivery.deliveryCapacityPct / 100),',
     },
   ],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from '../../engine/__tests__/present';
 import { designDayC } from '../../engine/climate';
 import { blankInputs, defaultInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
@@ -155,7 +156,7 @@ describe('the mechanical engineer, to failure', () => {
       expect(
         r.architecture.installedCoolingTons,
         `${c.name}`,
-      ).toBeGreaterThanOrEqual(r.architecture.coolingLoadTons - 1e-6);
+      ).toBeGreaterThanOrEqual(present(r.architecture.coolingLoadTons, 'duty') - 1e-6);
     }
   });
 

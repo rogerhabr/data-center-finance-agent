@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from './present';
 import {
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -134,9 +135,12 @@ describe('electrical and mechanical are independent', () => {
   it('sizes installed cooling plant off the mechanical side alone', () => {
     const a = runModel(at('N+1', '2N')).architecture;
     const b = runModel(at('2(N+1)', '2N')).architecture;
-    expect(a.installedCoolingTons).toBeCloseTo(b.installedCoolingTons, 6);
-    expect(a.installedCoolingTons).toBeCloseTo(
-      a.coolingLoadTons * MECHANICAL_REDUNDANCY['2N'].factor,
+    expect(present(a.installedCoolingTons, 'a installed')).toBeCloseTo(
+      present(b.installedCoolingTons, 'b installed'),
+      6,
+    );
+    expect(present(a.installedCoolingTons, 'a installed')).toBeCloseTo(
+      present(a.coolingLoadTons, 'a duty') * MECHANICAL_REDUNDANCY['2N'].factor,
       6,
     );
   });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from '../../engine/__tests__/present';
 import { blankInputs, defaultInputs } from '../../engine/defaults';
 import { runChecks } from '../../engine/checks';
 import { runModel } from '../../engine/model';
@@ -140,7 +141,9 @@ describe('the hand-offs are real dependencies, not decoration', () => {
   it('carries the case its own numbers on the edges', () => {
     const { results, report: r } = build();
     const heat = r.handoffs.find((h) => h.id === 'electrical-to-mechanical')!;
-    expect(heat.value).toContain(Math.round(results.architecture.coolingLoadTons).toLocaleString('en-US'));
+    expect(heat.value).toContain(
+      Math.round(present(results.architecture.coolingLoadTons, 'duty')).toLocaleString('en-US'),
+    );
     const brief = r.handoffs.find((h) => h.id === 'brief-to-electrical')!;
     expect(brief.value).toContain((results.architecture.deployment.totalItKw / 1000).toFixed(2));
   });

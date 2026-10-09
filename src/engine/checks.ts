@@ -302,7 +302,25 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * nothing.
    */
   const erc = air.electricalRoomCrahs;
-  if (air.electricalRoomHeatKw > 0) {
+  if (air.electricalRoomHeatKw === null) {
+    /*
+     * The duty is unknown, so nothing can be said about the plant carrying it. This is a
+     * fail rather than a silent omission: a case whose electrical room load cannot be
+     * stated is not a case anybody should price, and dropping the check would let it read
+     * as covered.
+     */
+    const missing = [
+      air.upsLossKw === null ? 'UPS efficiency' : null,
+      air.switchgearLossKw === null ? 'switchgear and distribution loss' : null,
+    ].filter((m): m is string => m !== null);
+    checks.push({
+      id: 'electrical-room-cooling',
+      label: 'Electrical room CRAHs cover the UPS and switchgear losses',
+      status: 'fail',
+      value: 'unknown — the electrical room load cannot be worked out',
+      detail: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set, so the heat the electrical rooms reject is unknown rather than zero. Enter ${missing.length > 1 ? 'them' : 'it'} on 02 Architecture. This heat is produced whatever the racks are cooled by, and it used to be reported as 990,000 kW on a 10 MW hall because an unset efficiency was read as a 1%-efficient UPS.`,
+    });
+  } else if (air.electricalRoomHeatKw > 0 && erc !== null) {
     checks.push({
       id: 'electrical-room-cooling',
       label: 'Electrical room CRAHs cover the UPS and switchgear losses',
@@ -312,7 +330,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         erc.totalUnits <= 0
           ? `${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss has no cooling against it, because the electrical room CRAH duty is not set. Enter it on 02 Architecture — this heat is produced whatever the racks are cooled by.`
           : erc.holdsOneDown
-            ? `UPS loss ${Math.round(air.upsLossKw).toLocaleString()} kW at ${t.upsEfficiencyPct}% efficiency plus ${Math.round(air.switchgearLossKw).toLocaleString()} kW of switchgear and distribution loss, carried by ${erc.unitsPerSideRequired} CRAH plus one spare at ${erc.unitSensibleKw} kW. Rejected ${air.electricalRoomsOnCentralPlant ? 'by the central plant, so it is in the chiller duty' : 'by dedicated DX, so it is outside the chiller duty'}.`
+            ? `UPS loss ${Math.round(air.upsLossKw ?? 0).toLocaleString()} kW at ${t.upsEfficiencyPct}% efficiency plus ${Math.round(air.switchgearLossKw ?? 0).toLocaleString()} kW of switchgear and distribution loss, carried by ${erc.unitsPerSideRequired} CRAH plus one spare at ${erc.unitSensibleKw} kW. Rejected ${air.electricalRoomsOnCentralPlant ? 'by the central plant, so it is in the chiller duty' : 'by dedicated DX, so it is outside the chiller duty'}.`
             : `One CRAH down leaves ${Math.round(erc.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(erc.loadPerSideKw).toLocaleString()} kW of electrical room load.`,
     });
   }
@@ -438,7 +456,8 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
      * assigned it from, which could not fail under any input. `audit:dead-branches`
      * caught that within the hour.
      */
-    const rejectionKw = results.architecture.coolingLoadTons * KW_PER_TON;
+    const rejectionTons = results.architecture.coolingLoadTons;
+    const rejectionKw = rejectionTons === null ? null : rejectionTons * KW_PER_TON;
     /*
      * What rejection must equal, now that the electrical rooms are modelled.
      *
@@ -453,18 +472,35 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
      * it. The term added here is a load, not a capacity.
      */
     const expectedRejectionKw = air.centralRejectionKw;
-    // A tenth of a percent, to absorb the ton conversion rather than any real gap.
-    const rejectionMatchesIt =
-      Math.abs(rejectionKw - expectedRejectionKw) <= expectedRejectionKw * 0.001;
-    checks.push({
-      id: 'heat-rejection-at-total-it',
-      label: 'Heat rejection struck on the total IT load',
-      status: rejectionMatchesIt ? 'pass' : 'fail',
-      value: `${Math.round(rejectionKw).toLocaleString()} kW rejected · ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW IT + ${Math.round(air.electricalRoomsOnCentralPlant ? air.electricalRoomHeatKw : 0).toLocaleString()} kW electrical`,
-      detail: rejectionMatchesIt
-        ? `Rejection follows the heat the building makes, not the ${cd.deliveryCapacityPct.toFixed(0)}% of delivery capacity installed. The hall never runs above 100% of its own requirement, so the duty is the IT load plus the electrical room losses${air.electricalRoomsOnCentralPlant ? '' : ', the latter on dedicated DX and so excluded here'}, however the delivery is split.`
-        : `Rejection is sized at ${Math.round(rejectionKw).toLocaleString()} kW against ${Math.round(expectedRejectionKw).toLocaleString()} kW of heat the building makes. Either the delivery overlap has leaked into the rejection duty — buying plant for heat that does not exist — or the electrical room load has been dropped from it.`,
-    });
+    /*
+     * An unknown duty cannot be compared with anything. Reporting a pass here would be
+     * the worst available outcome: the check exists to prove rejection tracks the heat
+     * the building makes, and a null on both sides would satisfy any equality test
+     * written carelessly while proving nothing at all.
+     */
+    if (rejectionKw === null || expectedRejectionKw === null) {
+      checks.push({
+        id: 'heat-rejection-at-total-it',
+        label: 'Heat rejection struck on the total IT load',
+        status: 'fail',
+        value: 'unknown — the rejection duty cannot be worked out',
+        detail:
+          'The electrical rooms sit on the central plant but their heat is unknown, because the UPS efficiency or the switchgear loss is not set. The rejection duty is therefore unknown rather than zero, and the chiller plant cannot be sized or priced until it is entered on 02 Architecture.',
+      });
+    } else {
+      // A tenth of a percent, to absorb the ton conversion rather than any real gap.
+      const rejectionMatchesIt =
+        Math.abs(rejectionKw - expectedRejectionKw) <= expectedRejectionKw * 0.001;
+      checks.push({
+        id: 'heat-rejection-at-total-it',
+        label: 'Heat rejection struck on the total IT load',
+        status: rejectionMatchesIt ? 'pass' : 'fail',
+        value: `${Math.round(rejectionKw).toLocaleString()} kW rejected · ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW IT + ${Math.round(air.electricalRoomsOnCentralPlant ? (air.electricalRoomHeatKw ?? 0) : 0).toLocaleString()} kW electrical`,
+        detail: rejectionMatchesIt
+          ? `Rejection follows the heat the building makes, not the ${cd.deliveryCapacityPct.toFixed(0)}% of delivery capacity installed. The hall never runs above 100% of its own requirement, so the duty is the IT load plus the electrical room losses${air.electricalRoomsOnCentralPlant ? '' : ', the latter on dedicated DX and so excluded here'}, however the delivery is split.`
+          : `Rejection is sized at ${Math.round(rejectionKw).toLocaleString()} kW against ${Math.round(expectedRejectionKw).toLocaleString()} kW of heat the building makes. Either the delivery overlap has leaked into the rejection duty — buying plant for heat that does not exist — or the electrical room load has been dropped from it.`,
+      });
+    }
   }
 
   // A percentage entered as if it were a dollar figure produces an arithmetically

@@ -142,6 +142,20 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
         basis: 'mid-nineties for a modern double-conversion unit, labelled as an estimate',
       });
     }
+    /*
+     * The switchgear loss had no advice at all, which is how it came to be the quieter
+     * half of the same defect: an unset field read as a lossless switchboard and
+     * understated every rejection duty on the project with nothing flagging it. It is
+     * now null in the engine, so it needs a prompt telling the reader what to enter.
+     */
+    if (t.switchgearLossPct <= 0) {
+      add({
+        section: 'technical', key: 'switchgearLossPct', label: 'Switchgear and distribution loss', level: 'stop',
+        message: 'Without a switchgear and distribution loss the model cannot work out the electrical room heat, which is unknown rather than zero — no transformer dissipates nothing. Take the no-load and load losses off the transformer schedule and apply them at your loading.',
+        recommended: AIR_COOLING_DESIGN.switchgearLossPct,
+        basis: 'a cast-resin transformer at typical loading, labelled as an estimate',
+      });
+    }
     if (t.upsEfficiencyPct >= 100) {
       add({
         section: 'technical', key: 'upsEfficiencyPct', label: 'UPS efficiency', level: 'check',

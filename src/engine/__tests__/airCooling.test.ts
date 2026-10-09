@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from './present';
 import { defaultInputs } from '../defaults';
 import { runModel } from '../model';
 import { runChecks } from '../checks';
@@ -63,11 +64,13 @@ describe('a hall with no liquid cooling at all', () => {
       i.technical.liquidCapacityPct = 100;
       i.technical.airCapacityPct = 0;
     });
-    expect(air(allAir()).electricalRoomHeatKw).toBeCloseTo(
-      air(allLiquid).electricalRoomHeatKw,
+    expect(present(air(allAir()).electricalRoomHeatKw, 'all-air electrical room heat')).toBeCloseTo(
+      present(air(allLiquid).electricalRoomHeatKw, 'all-liquid electrical room heat'),
       0,
     );
-    expect(air(allLiquid).electricalRoomCrahs.totalUnits).toBeGreaterThan(0);
+    expect(
+      present(air(allLiquid).electricalRoomCrahs, 'all-liquid electrical room CRAHs').totalUnits,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -88,8 +91,13 @@ describe('a hall with the two paths overlapping', () => {
       i.technical.liquidCapacityPct = 120;
       i.technical.airCapacityPct = 80;
     }));
-    expect(ramped.electricalRoomHeatKw).toBeCloseTo(plain.electricalRoomHeatKw, 9);
-    expect(ramped.electricalRoomCrahs.totalUnits).toBe(plain.electricalRoomCrahs.totalUnits);
+    expect(present(ramped.electricalRoomHeatKw, 'ramped electrical room heat')).toBeCloseTo(
+      present(plain.electricalRoomHeatKw, 'plain electrical room heat'),
+      9,
+    );
+    expect(present(ramped.electricalRoomCrahs, 'ramped CRAHs').totalUnits).toBe(
+      present(plain.electricalRoomCrahs, 'plain CRAHs').totalUnits,
+    );
   });
 
   it('leaves the central rejection duty untouched by the overlap', () => {
@@ -105,7 +113,9 @@ describe('a hall with the two paths overlapping', () => {
         i.technical.airCapacityPct = A;
       })).centralRejectionKw,
     );
-    for (const d of duties) expect(d).toBeCloseTo(duties[0], 6);
+    for (const d of duties) {
+      expect(present(d, 'central rejection duty')).toBeCloseTo(present(duties[0], 'first duty'), 6);
+    }
   });
 });
 
@@ -121,9 +131,11 @@ describe('the electrical rooms, whose load is not IT load', () => {
   it('makes a worse UPS a bigger cooling problem', () => {
     const good = air(base((i) => void (i.technical.upsEfficiencyPct = 98)));
     const poor = air(base((i) => void (i.technical.upsEfficiencyPct = 92)));
-    expect(poor.upsLossKw).toBeGreaterThan(good.upsLossKw);
-    expect(poor.electricalRoomCrahs.totalUnits).toBeGreaterThan(
-      good.electricalRoomCrahs.totalUnits,
+    expect(present(poor.upsLossKw, 'poor UPS loss')).toBeGreaterThan(
+      present(good.upsLossKw, 'good UPS loss'),
+    );
+    expect(present(poor.electricalRoomCrahs, 'poor CRAHs').totalUnits).toBeGreaterThan(
+      present(good.electricalRoomCrahs, 'good CRAHs').totalUnits,
     );
   });
 
@@ -132,26 +144,36 @@ describe('the electrical rooms, whose load is not IT load', () => {
     // switchgear loss at the same IT load.
     const tight = air(base((i) => { i.technical.energyBasis = 'entered'; i.technical.pue = 1.15; }));
     const loose = air(base((i) => { i.technical.energyBasis = 'entered'; i.technical.pue = 1.6; }));
-    expect(loose.switchgearLossKw).toBeGreaterThan(tight.switchgearLossKw);
+    expect(present(loose.switchgearLossKw, 'loose switchgear loss')).toBeGreaterThan(
+      present(tight.switchgearLossKw, 'tight switchgear loss'),
+    );
     // And the UPS loss does not move, because the UPS carries only the IT load.
-    expect(loose.upsLossKw).toBeCloseTo(tight.upsLossKw, 6);
+    expect(present(loose.upsLossKw, 'loose UPS loss')).toBeCloseTo(
+      present(tight.upsLossKw, 'tight UPS loss'),
+      6,
+    );
   });
 
   it('puts the heat in the chiller duty only when the rooms are on the central plant', () => {
     const central = air(base((i) => void (i.technical.electricalRoomsOnCentralPlant = true)));
     const dx = air(base((i) => void (i.technical.electricalRoomsOnCentralPlant = false)));
-    expect(central.centralRejectionKw).toBeCloseTo(50_000 + central.electricalRoomHeatKw, 6);
-    expect(dx.centralRejectionKw).toBeCloseTo(50_000, 6);
+    expect(present(central.centralRejectionKw, 'central rejection')).toBeCloseTo(
+      50_000 + present(central.electricalRoomHeatKw, 'central electrical room heat'),
+      6,
+    );
+    expect(present(dx.centralRejectionKw, 'DX rejection')).toBeCloseTo(50_000, 6);
     // Either way the rooms are cooled; what changes is what rejects it.
-    expect(dx.electricalRoomCrahs.totalUnits).toBe(central.electricalRoomCrahs.totalUnits);
+    expect(present(dx.electricalRoomCrahs, 'DX CRAHs').totalUnits).toBe(
+      present(central.electricalRoomCrahs, 'central CRAHs').totalUnits,
+    );
   });
 
   it('carries the duty through to the installed plant on screen', () => {
     const central = runModel(base((i) => void (i.technical.electricalRoomsOnCentralPlant = true)));
     const dx = runModel(base((i) => void (i.technical.electricalRoomsOnCentralPlant = false)));
-    expect(central.architecture.installedCoolingTons).toBeGreaterThan(
-      dx.architecture.installedCoolingTons,
-    );
+    expect(
+      present(central.architecture.installedCoolingTons, 'central installed tons'),
+    ).toBeGreaterThan(present(dx.architecture.installedCoolingTons, 'DX installed tons'));
   });
 
   it('fails the check when the losses have no cooling against them', () => {

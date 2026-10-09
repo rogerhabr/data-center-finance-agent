@@ -294,7 +294,11 @@ function quantityFor(measure: Measure, inputs: ModelInputs, arch: Architecture):
         : measure === 'ton'
           ? arch.installedCoolingTons
           : 1;
-  return raw > 0 ? Math.round(raw * 100) / 100 : 1;
+  // A null tonnage means the rejection duty is unknown, which lands in the same branch as
+  // a zero quantity and takes the existing unit fallback. That fallback is itself a
+  // pre-existing wart — an unmeasured quantity becoming 1 is the same mistake in
+  // miniature — but it predates this change and is not widened by it.
+  return raw !== null && raw > 0 ? Math.round(raw * 100) / 100 : 1;
 }
 
 /**

@@ -664,10 +664,15 @@ export interface Architecture {
    * Struck on the IT load and never on the delivery capacity, however much overlap
    * the delivery paths carry: the heat leaving the building does not care which loop
    * brought it to the plant room.
+   *
+   * Null when the electrical rooms sit on the central plant and their heat is unknown,
+   * because an unanswered UPS efficiency or switchgear loss makes the duty unknowable
+   * rather than zero. Nothing downstream may treat that null as a quantity: the chiller
+   * line is then unpriced, not free.
    */
-  coolingLoadTons: number;
-  /** Cooling plant actually installed, after mechanical redundancy. */
-  installedCoolingTons: number;
+  coolingLoadTons: number | null;
+  /** Cooling plant actually installed, after mechanical redundancy. Null if the duty is. */
+  installedCoolingTons: number | null;
   /**
    * Delivery capacity on each cooling path against the duty the hall needs.
    *

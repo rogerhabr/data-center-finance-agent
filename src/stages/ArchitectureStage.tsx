@@ -26,7 +26,7 @@ import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
 import { HydraulicsRubric } from '../components/HydraulicsRubric';
-import { coolingTechnologyNote } from './coolingNotes';
+import { coolingTechnologyNote, kwOrUnknown } from './coolingNotes';
 import type { Patch } from './types';
 
 interface Props {
@@ -294,7 +294,11 @@ export function ArchitectureStage({
           step={0.5}
           min={0}
           max={100}
-          note={`ESTIMATED unless taken from the vendor's efficiency curve at your design load factor. Loss is IT × (1/efficiency − 1), so ${Math.round(airCooling.upsLossKw).toLocaleString()} kW of heat into the UPS rooms.`}
+          note={
+            airCooling.upsLossKw === null
+              ? "Not set, so the UPS room heat is unknown — not zero. Take it from the vendor's efficiency curve at your design load factor, not the nameplate figure at full load."
+              : `ESTIMATED unless taken from the vendor's efficiency curve at your design load factor. Loss is IT × (1/efficiency − 1), so ${kwOrUnknown(airCooling.upsLossKw)} of heat into the UPS rooms.`
+          }
           advice={adviceFor(advice, 'technical', 'upsEfficiencyPct')}
           edit={editOn('technical', 'upsEfficiencyPct')}
           onChange={(value) => patch('technical', 'upsEfficiencyPct', value)}
@@ -305,7 +309,11 @@ export function ArchitectureStage({
           unit="% of facility"
           step={0.1}
           min={0}
-          note={`ESTIMATED unless taken from the transformer schedule. Struck on the facility load, not the IT load, because the switchgear carries the mechanical plant too — ${Math.round(airCooling.switchgearLossKw).toLocaleString()} kW.`}
+          note={
+            airCooling.switchgearLossKw === null
+              ? 'Not set, so the switchgear heat is unknown — not zero. No transformer dissipates nothing; take the no-load and load losses off the transformer schedule.'
+              : `ESTIMATED unless taken from the transformer schedule. Struck on the facility load, not the IT load, because the switchgear carries the mechanical plant too — ${kwOrUnknown(airCooling.switchgearLossKw)}.`
+          }
           advice={adviceFor(advice, 'technical', 'switchgearLossPct')}
           edit={editOn('technical', 'switchgearLossPct')}
           onChange={(value) => patch('technical', 'switchgearLossPct', value)}
@@ -317,9 +325,11 @@ export function ArchitectureStage({
           step={10}
           min={0}
           note={
-            airCooling.electricalRoomCrahs.totalUnits > 0
-              ? `${airCooling.electricalRoomCrahs.totalUnits} CRAH against ${Math.round(airCooling.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss, being ${airCooling.electricalRoomCrahs.unitsPerSideRequired} required plus one spare.`
-              : `${Math.round(airCooling.electricalRoomHeatKw).toLocaleString()} kW of electrical room heat with no cooling against it. This heat is produced whatever the racks are cooled by.`
+            airCooling.electricalRoomCrahs === null
+              ? 'The electrical room load is unknown until the UPS efficiency and the switchgear loss are set, so this bank cannot be sized. This heat is produced whatever the racks are cooled by.'
+              : airCooling.electricalRoomCrahs.totalUnits > 0
+                ? `${airCooling.electricalRoomCrahs.totalUnits} CRAH against ${kwOrUnknown(airCooling.electricalRoomHeatKw)} of UPS and switchgear loss, being ${airCooling.electricalRoomCrahs.unitsPerSideRequired} required plus one spare.`
+                : `${kwOrUnknown(airCooling.electricalRoomHeatKw)} of electrical room heat with no cooling against it. This heat is produced whatever the racks are cooled by.`
           }
           advice={adviceFor(advice, 'technical', 'electricalRoomCrahKw')}
           edit={editOn('technical', 'electricalRoomCrahKw')}
@@ -334,7 +344,7 @@ export function ArchitectureStage({
           ]}
           note={
             airCooling.electricalRoomsOnCentralPlant
-              ? `The electrical room heat joins the chiller duty, so rejection is ${Math.round(airCooling.centralRejectionKw).toLocaleString()} kW — the IT load plus the losses. It does not change with the delivery overlap.`
+              ? `The electrical room heat joins the chiller duty, so rejection is ${kwOrUnknown(airCooling.centralRejectionKw)} — the IT load plus the losses. It does not change with the delivery overlap.`
               : `The electrical room heat is rejected outside the chiller duty, so rejection is the ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW IT load alone. The DX plant is a separate package.`
           }
           onChange={(value) =>
@@ -344,10 +354,18 @@ export function ArchitectureStage({
         <div className="engField loopImplied">
           <span>Central plant rejection duty</span>
           <div>
-            <b>{Math.round(airCooling.centralRejectionKw).toLocaleString()}</b> <span>kW</span>
+            {airCooling.centralRejectionKw === null ? (
+              <b className="isUnknown">unknown</b>
+            ) : (
+              <>
+                <b>{Math.round(airCooling.centralRejectionKw).toLocaleString()}</b> <span>kW</span>
+              </>
+            )}
           </div>
           <span className="fieldNote">
-            {`${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW of IT${airCooling.electricalRoomsOnCentralPlant ? ` plus ${Math.round(airCooling.electricalRoomHeatKw).toLocaleString()} kW of electrical room loss` : ''}. The delivery overlap never enters this figure: it buys delivery plant, and what has to be rejected is what the building makes.`}
+            {airCooling.centralRejectionKw === null
+              ? 'The electrical rooms sit on the central plant and their heat is unknown, so the duty cannot be stated. Set the UPS efficiency and the switchgear loss above. It is unknown rather than zero: reporting a number here would size and price the chiller plant on an input nobody has given.'
+              : `${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW of IT${airCooling.electricalRoomsOnCentralPlant ? ` plus ${kwOrUnknown(airCooling.electricalRoomHeatKw)} of electrical room loss` : ''}. The delivery overlap never enters this figure: it buys delivery plant, and what has to be rejected is what the building makes.`}
           </span>
         </div>
       </FormSection>

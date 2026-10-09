@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from '../../engine/__tests__/present';
 import { defaultInputs } from '../../engine/defaults';
 import { buildCapex, runModel } from '../../engine/model';
 import { runChecks } from '../../engine/checks';
@@ -138,9 +139,14 @@ describe('quantities come from the architecture, not from typing them twice', ()
     const bill = solve(inputs, { entries: [] });
     const q = (id: string) => bill.lines.find((l) => l.id === id);
     expect(q('mech.fanwalls')?.quantity).toBe(a.airCooling.fanWalls.totalUnits);
-    expect(q('mech.crah')?.quantity).toBe(a.airCooling.electricalRoomCrahs.totalUnits);
+    expect(q('mech.crah')?.quantity).toBe(
+      present(a.airCooling.electricalRoomCrahs, 'electrical room CRAHs').totalUnits,
+    );
     expect(q('mech.cdu')?.quantity).toBe(a.flows.cduInstalledCount);
-    expect(q('mech.chillers-pumps')?.quantity).toBeCloseTo(a.installedCoolingTons, 6);
+    expect(q('mech.chillers-pumps')?.quantity).toBeCloseTo(
+      present(a.installedCoolingTons, 'installed tons'),
+      6,
+    );
     expect(q('elec.ups')?.quantity).toBeCloseTo(a.upsCapacityMw, 6);
     expect(q('elec.generators')?.quantity).toBeCloseTo(a.gensetCapacityMw, 6);
     for (const id of ['mech.fanwalls', 'mech.crah', 'mech.cdu', 'elec.ups']) {

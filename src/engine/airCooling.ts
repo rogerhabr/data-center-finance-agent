@@ -136,14 +136,28 @@ export interface AirCoolingResult {
   /** Fan wall arrays serving the data hall. */
   fanWalls: AirUnitBank;
 
-  /** UPS conversion losses at the design load, kW. */
-  upsLossKw: number;
-  /** Transformer, switchgear and distribution losses, kW. */
-  switchgearLossKw: number;
-  /** The two together: the heat the electrical rooms have to reject, kW. */
-  electricalRoomHeatKw: number;
-  /** CRAHs serving the UPS and switchgear rooms. */
-  electricalRoomCrahs: AirUnitBank;
+  /**
+   * UPS conversion losses at the design load, kW. Null when the efficiency is not set.
+   *
+   * Null rather than a number, because an unanswered efficiency makes this unknown and not
+   * zero — and because the alternative shipped a catastrophe. This was clamped with
+   * `Math.max(1, upsEfficiencyPct)`, so an unset field read as a 1%-efficient UPS: one
+   * drawing a hundred times its output. A 10 MW hall reported 990,000 kW of UPS loss, a
+   * 1,000,000 kW rejection duty and 16,501 electrical room CRAHs, all with the confident
+   * formatting of a real answer. The true figure at 96% is 417 kW.
+   */
+  upsLossKw: number | null;
+  /**
+   * Transformer, switchgear and distribution losses, kW. Null when the loss is not set.
+   *
+   * Zero is not a reading. There is no transformer that dissipates nothing, so an unset
+   * field here means the loss has not been taken off the transformer schedule yet.
+   */
+  switchgearLossKw: number | null;
+  /** The two together: the heat the electrical rooms have to reject, kW. Null if either is. */
+  electricalRoomHeatKw: number | null;
+  /** CRAHs serving the UPS and switchgear rooms. Null when the duty they carry is unknown. */
+  electricalRoomCrahs: AirUnitBank | null;
   /** True when the electrical rooms are served by the central chilled water plant. */
   electricalRoomsOnCentralPlant: boolean;
 
@@ -153,10 +167,13 @@ export interface AirCoolingResult {
    * The IT cooling requirement plus the electrical room heat when those rooms are on the
    * central plant. It does not include the delivery overlap and never will: the overlap
    * buys delivery plant, and the heat in the building is what the building makes.
+   *
+   * Null only when the electrical rooms are on the central plant AND their heat is
+   * unknown. On dedicated DX the electrical heat never enters this figure, so an unset
+   * UPS efficiency leaves the central duty perfectly knowable — a distinction worth
+   * keeping rather than nulling the whole thing on principle.
    */
-  centralRejectionKw: number;
-  /** Every air unit on the project, data hall and electrical rooms together. */
-  totalAirUnits: number;
+  centralRejectionKw: number | null;
 }
 
 /**
@@ -184,19 +201,37 @@ export function solveAirCooling(
    * loss as a share of the *input* and understates the heat by a factor of eff — about
    * 4% on a 96% unit, which sounds small until it is the difference between sizing the
    * UPS room CRAHs right and sizing them 4% short.
+   *
+   * There is no clamp. `Math.max(1, t.upsEfficiencyPct)` stood here and turned an unset
+   * field into a 1%-efficient UPS, which is not a conservative floor but a machine that
+   * draws a hundred times what it delivers. It priced a 10 MW hall at 990,000 kW of loss
+   * and 16,501 CRAHs. A clamp cannot rescue an unanswered question: the honest output is
+   * that there is not one.
    */
-  const upsEfficiency = Math.min(100, Math.max(1, t.upsEfficiencyPct)) / 100;
-  const upsLossKw = totalItKw * (1 / upsEfficiency - 1);
+  const upsEfficiencyUsable = t.upsEfficiencyPct > 0 && t.upsEfficiencyPct <= 100;
+  const upsLossKw = upsEfficiencyUsable
+    ? totalItKw * (1 / (t.upsEfficiencyPct / 100) - 1)
+    : null;
 
   /*
    * Transformer, switchgear and distribution losses, taken on the facility load.
    *
    * On the facility load rather than the IT load because the switchgear carries
    * everything the site draws — the mechanical plant included — not just the racks.
+   *
+   * Unset is unknown, not zero, for the same reason as the UPS above: no transformer
+   * dissipates nothing, so a zero here means the figure has not been taken off the
+   * transformer schedule yet. It used to read as a lossless switchboard and quietly
+   * understate every rejection duty on the project, with no advice flagging it.
    */
   const switchgearLossKw =
-    Math.max(0, facilityLoadKw) * (Math.max(0, t.switchgearLossPct) / 100);
-  const electricalRoomHeatKw = upsLossKw + switchgearLossKw;
+    t.switchgearLossPct > 0
+      ? Math.max(0, facilityLoadKw) * (t.switchgearLossPct / 100)
+      : null;
+  // Unknown plus known is unknown. Summing through a null would report the half that
+  // happens to be answered as if it were the whole electrical room load.
+  const electricalRoomHeatKw =
+    upsLossKw === null || switchgearLossKw === null ? null : upsLossKw + switchgearLossKw;
 
   const fanWalls = sizeAirBank(
     delivery.airCapacityKw,
@@ -212,13 +247,15 @@ export function solveAirCooling(
    * capacity overlap on this side: nobody builds spare UPS-room cooling against a ramp
    * that does not change the losses. The two arguments are the same figure, which keeps
    * the redundancy check meaningful without inventing a capacity input nobody would set.
+   *
+   * No duty, no bank. Sizing against an unknown heat load is what produced 16,501 CRAHs,
+   * and sizing against zero would be just as wrong in the other direction — it would
+   * report a hall needing no electrical room cooling at all.
    */
-  const electricalRoomCrahs = sizeAirBank(
-    electricalRoomHeatKw,
-    electricalRoomHeatKw,
-    t.electricalRoomCrahKw,
-    1,
-  );
+  const electricalRoomCrahs =
+    electricalRoomHeatKw === null
+      ? null
+      : sizeAirBank(electricalRoomHeatKw, electricalRoomHeatKw, t.electricalRoomCrahKw, 1);
 
   const electricalRoomsOnCentralPlant = t.electricalRoomsOnCentralPlant;
 
@@ -233,8 +270,13 @@ export function solveAirCooling(
     electricalRoomHeatKw,
     electricalRoomCrahs,
     electricalRoomsOnCentralPlant,
-    centralRejectionKw:
-      delivery.totalItCoolingKw + (electricalRoomsOnCentralPlant ? electricalRoomHeatKw : 0),
-    totalAirUnits: fanWalls.totalUnits + electricalRoomCrahs.totalUnits,
+    // Only the central-plant case depends on the electrical room heat. On dedicated DX
+    // that heat is rejected outside the chiller duty, so an unset UPS efficiency leaves
+    // this figure fully knowable and it would be wrong to null it.
+    centralRejectionKw: !electricalRoomsOnCentralPlant
+      ? delivery.totalItCoolingKw
+      : electricalRoomHeatKw === null
+        ? null
+        : delivery.totalItCoolingKw + electricalRoomHeatKw,
   };
 }

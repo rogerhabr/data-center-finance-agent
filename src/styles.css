@@ -1722,6 +1722,19 @@ i {
   color: var(--cyan);
 }
 
+/*
+ * A derived figure that has no value, because an input it needs is unset.
+ *
+ * Deliberately not styled like a number. The 30px cyan above reads as an answer, and this
+ * tile once carried "1,000,000 kW" in it on a 10 MW hall — a fabricated figure wearing the
+ * formatting of a measured one. Muted and smaller, so it reads as the absence it is.
+ */
+.loopImplied b.isUnknown {
+  font-size: 20px;
+  color: var(--muted);
+  font-style: italic;
+}
+
 /* ------------------------------------------------------------ sign-in shell */
 .authScreen {
   min-height: 100vh;

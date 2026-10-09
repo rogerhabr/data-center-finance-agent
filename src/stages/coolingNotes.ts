@@ -12,6 +12,18 @@ import type { CoolingProfile } from '../engine/reference';
 const SPLIT_SOURCE = 'the DLC and air load totals above';
 
 /**
+ * A kW figure, or the word for not having one.
+ *
+ * Every nullable quantity on this stage goes through here so that an unanswered input
+ * reads as unanswered rather than as a number. The alternative is `?? 0`, which is how a
+ * missing measurement becomes a measurement of zero — and `Math.round(null)` is 0, so the
+ * compiler will not stop anyone writing it.
+ */
+export function kwOrUnknown(kw: number | null): string {
+  return kw === null ? 'unknown' : `${Math.round(kw).toLocaleString()} kW`;
+}
+
+/**
  * The note beside the cooling technology select.
  *
  * Three cases, because the honest sentence differs in each:

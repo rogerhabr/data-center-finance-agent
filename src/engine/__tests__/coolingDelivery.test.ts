@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { present } from './present';
 import { defaultInputs, withDerivedInputs } from '../defaults';
 import {
   DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
@@ -82,7 +83,9 @@ describe('the constraints the overlap model has to hold', () => {
       ([L, A]) => runModel(at(L, A)).architecture.installedCoolingTons,
     );
     // Every configuration rejects the same heat, so every entry is the first one.
-    for (const t of tons) expect(t).toBeCloseTo(tons[0], 9);
+    for (const t of tons) {
+      expect(present(t, 'rejection tons')).toBeCloseTo(present(tons[0], 'first tons'), 9);
+    }
     // And the check that guards it agrees, on an overlapped case as on a plain one.
     expect(verdict(at(120, 80), 'heat-rejection-at-total-it')).toBe('pass');
   });

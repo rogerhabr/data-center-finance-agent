@@ -3070,19 +3070,32 @@ function buildCoverSheet(
    */
   band('AIR-SIDE DESIGN BASIS — ELECTRICAL ROOM CRAHs');
   const erc = air.electricalRoomCrahs;
-  line('UPS conversion loss', null, air.upsLossKw, FMT.num, 'kW');
-  line('Switchgear and distribution loss', null, air.switchgearLossKw, FMT.num, 'kW');
-  line('Electrical room heat', null, air.electricalRoomHeatKw, FMT.num, 'kW');
-  line('CRAH sensible capacity', null, erc.unitSensibleKw, FMT.num, 'kW each');
-  line('CRAHs required', null, erc.unitsPerSideRequired, FMT.num);
-  line('CRAHs installed', null, erc.totalUnits, FMT.num);
+  /*
+   * A quantity that is not known is written as text, not as zero.
+   *
+   * A zero in a numeric cell is indistinguishable from a measured zero once the workbook
+   * leaves this process, and a reader totalling the column would silently absorb it. The
+   * word is awkward in a spreadsheet, which is the point: it has to be answered rather
+   * than summed past.
+   */
+  const lineOrUnknown = (label: string, value: number | null, fmt: string, note?: string) =>
+    value === null
+      ? line(label, null, 'unknown — input not set', FMT.text, note)
+      : line(label, null, value, fmt, note);
+
+  lineOrUnknown('UPS conversion loss', air.upsLossKw, FMT.num, 'kW');
+  lineOrUnknown('Switchgear and distribution loss', air.switchgearLossKw, FMT.num, 'kW');
+  lineOrUnknown('Electrical room heat', air.electricalRoomHeatKw, FMT.num, 'kW');
+  lineOrUnknown('CRAH sensible capacity', erc?.unitSensibleKw ?? null, FMT.num, 'kW each');
+  lineOrUnknown('CRAHs required', erc?.unitsPerSideRequired ?? null, FMT.num);
+  lineOrUnknown('CRAHs installed', erc?.totalUnits ?? null, FMT.num);
   line(
     'Rejected by',
     null,
     air.electricalRoomsOnCentralPlant ? 'Central chilled water plant' : 'Dedicated DX',
     FMT.text,
   );
-  line('Central plant rejection duty', null, air.centralRejectionKw, FMT.num, 'kW');
+  lineOrUnknown('Central plant rejection duty', air.centralRejectionKw, FMT.num, 'kW');
   row += 1;
 
   band('ENGINEERING');
@@ -3090,7 +3103,7 @@ function buildCoverSheet(
   line('Facility load at design PUE', null, a.facilityLoadMw, FMT.mw, 'MW');
   line('UPS capacity installed', null, a.upsCapacityMw, FMT.mw, 'MW');
   line('Standby generation installed', null, a.gensetCapacityMw, FMT.mw, 'MW');
-  line('Heat rejection', null, a.coolingLoadTons, FMT.num, 'refrigeration tons');
+  lineOrUnknown('Heat rejection', a.coolingLoadTons, FMT.num, 'refrigeration tons');
   line('White space', null, a.whiteSpaceSqm, FMT.num, 'm2');
   line('Racks at design density', null, a.rackCount, FMT.num);
   line('Annual facility energy', null, a.annualEnergyMwh, FMT.num, 'MWh at full build-out');

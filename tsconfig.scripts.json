@@ -4,5 +4,5 @@
     "lib": ["ES2022", "DOM"],
     "types": ["node", "vite/client"]
   },
-  "include": ["scripts/audit-eval", "scripts/flex-parity", "scripts/rebuild", "scripts/audit"]
+  "include": ["scripts/audit-eval", "scripts/ci", "scripts/flex-parity", "scripts/rebuild", "scripts/audit"]
 }

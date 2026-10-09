@@ -4,8 +4,73 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # The parity check below is skipped when nothing it depends on changed. That is a
+    # guarantee traded for twelve minutes a push, and the trade has a hole: a file
+    # outside the dependency list that turns out to affect parity stops being checked
+    # and nothing complains. This weekly unconditional run bounds how long such a break
+    # can sit unnoticed at one week. Minute 41 rather than 0, which is congested.
+    - cron: '41 4 * * 1'
 
 jobs:
+  # Is the fourteen-minute parity check worth paying for on this push?
+  #
+  # Measured on run 37922188897: flex-parity took 827s, of which 732s was apt-get
+  # installing LibreOffice and 95s was the parity work. --no-install-recommends does not
+  # help (16 packages either way). So the cost is almost entirely fixed setup, and paying
+  # it on a commit that touched only documentation buys nothing.
+  #
+  # The job's real dependencies are its imports: scripts/flex-parity/build.ts pulls from
+  # src/engine, src/excel and src/state.ts; recalc-lo.ts pulls only node builtins and
+  # exceljs. Hence the list below. src/state.ts is in it because the workbook writer reads
+  # the stage table from there — a dependency surprising enough to be worth naming, and the
+  # reason the weekly run above exists.
+  #
+  # It fails safe rather than open. Every path that cannot establish what changed — a force
+  # push, a first push, a base commit missing from the clone, an event with no diff at all —
+  # runs the check. Only a successful diff that matched nothing skips it.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      parity: ${{ steps.filter.outputs.parity }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The diff needs the base commit present, which the default shallow clone does
+          # not guarantee. Full history is a few seconds on a repository this size.
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        # No `set -e`: the grep below is a question, and a question that answers "no" must
+        # not end the script.
+        run: |
+          set -uo pipefail
+          run_it() {
+            echo "parity=true" >> "$GITHUB_OUTPUT"
+            echo "running flex-parity: $1"
+            exit 0
+          }
+          case "${GITHUB_EVENT_NAME}" in
+            pull_request) base='${{ github.event.pull_request.base.sha }}' ;;
+            push)         base='${{ github.event.before }}' ;;
+            *)            run_it "a ${GITHUB_EVENT_NAME} event carries no diff to inspect" ;;
+          esac
+          case "${base}" in
+            ''|0000000000000000000000000000000000000000)
+              run_it "no base commit to compare against" ;;
+          esac
+          git cat-file -e "${base}^{commit}" 2>/dev/null \
+            || run_it "base ${base} is not in this clone"
+          changed=$(git diff --name-only "${base}...HEAD") \
+            || run_it "could not diff against ${base}"
+          echo "changed files:"
+          printf '%s\n' "${changed}"
+          if printf '%s\n' "${changed}" | grep -qE '^(src/engine/|src/excel/|src/state\.ts$|scripts/flex-parity/|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
+            run_it "a path flex-parity depends on changed"
+          fi
+          echo "parity=false" >> "$GITHUB_OUTPUT"
+          echo "skipping flex-parity: nothing it depends on changed"
+
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -120,6 +185,8 @@ jobs:
   # LibreOffice stands in for Excel here; scripts/flex-parity/recalc.py is the
   # Excel route on Windows.
   flex-parity:
+    needs: changes
+    if: needs.changes.outputs.parity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

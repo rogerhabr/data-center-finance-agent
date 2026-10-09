@@ -3,8 +3,11 @@
  *
  * `where` names the stage a term is entered or read on, so a definition is also
  * directions. Terms are worded as they appear on screen — a lexicon that renames
- * things is a second vocabulary to learn, not a help page.
+ * things is a second vocabulary to learn, not a help page. Where a label already exists
+ * as a constant, the entry imports it rather than retyping it, so renaming the field on
+ * screen cannot leave the lexicon describing a term nobody can find.
  */
+import { COOLING_FIELD_LABEL } from '../engine/reference';
 
 export interface LexiconEntry {
   term: string;
@@ -43,7 +46,7 @@ export const LEXICON: LexiconGroup[] = [
       { term: 'Target Uptime tier', where: '02 Architecture', meaning: 'Resilience level the client is asking for (I–IV); a check tests whether your redundancy choices actually deliver it.' },
       { term: 'Electrical redundancy', where: '02 Architecture', meaning: 'Spare capacity on UPS, generation and distribution (N, N+1, 4N/3, 2N…); raises installed plant and cost.' },
       { term: 'Mechanical redundancy', where: '02 Architecture', meaning: 'Spare capacity on chillers, pumps and heat rejection; independent of the electrical choice.' },
-      { term: 'Cooling type', where: '02 Architecture', meaning: 'Heat capture method for the DLC load — direct-to-chip or immersion; sets the rack density ceiling and PUE floor.' },
+      { term: COOLING_FIELD_LABEL, where: '02 Architecture', meaning: 'Which liquid loop the DLC load uses — direct-to-chip, immersion, or none. Sets the rack density ceiling, the PUE floor and the WUE. It does not set the air/liquid split: that is derived from the DLC and air load totals, so every option but "none" is already a hybrid.' },
       { term: 'Design PUE', where: '02 Architecture', unit: '×', meaning: 'Facility power divided by IT power; 1.20 means 20% overhead on top of every IT watt.' },
       { term: 'Average IT utilisation', where: '02 Architecture', unit: '%', meaning: 'Average draw against contracted capacity — energy cost scales with this, revenue does not.' },
       { term: 'Design ambient dry-bulb', where: '02 Architecture', unit: '°C', meaning: 'Peak site air temperature the plant is sized for; drives how many hours a year free cooling is available.' },

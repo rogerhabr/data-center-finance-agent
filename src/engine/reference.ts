@@ -596,10 +596,25 @@ export interface CoolingProfile {
   typicalFwsAir: [number, number];
 }
 
+/**
+ * What this field is called everywhere it is named: the stage, its advice, the help
+ * lexicon and the resolution steps. One definition because four copies diverge — the
+ * stage numbering carried four and said "07 Financing" for a stage that had moved to 08.
+ *
+ * It is "technology", not "type", and deliberately not "air or liquid". The field does
+ * not set the air/liquid split: that is derived from the DLC and air load totals in
+ * `resolveDeployment`. Reading it as the air-versus-liquid choice is the mistake the
+ * label is there to prevent, which is why the note beside it names where the split
+ * actually lives.
+ */
+export const COOLING_FIELD_LABEL = 'Cooling technology';
+
 export const COOLING: Record<CoolingKey, CoolingProfile> = {
   none: {
     key: 'none',
-    label: 'Air only — no liquid',
+    // Not "air only": every option here leaves a real air load behind, so "air" does not
+    // distinguish this one. What is absent is the liquid loop.
+    label: 'None — all heat to air',
     maxRackDensityKw: 0,
     kwPerSqm: 2.0,
     wueLitresPerKwh: 0.15,

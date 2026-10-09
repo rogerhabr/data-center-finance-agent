@@ -1,4 +1,5 @@
 import { runFinancing } from '../engine/financing';
+import { COOLING_FIELD_LABEL } from '../engine/reference';
 import { stageRef } from '../state';
 import { resolveCriterion, type Resolution, type ResolutionStep } from './resolve';
 import type { ModelInputs, ModelResults } from '../engine/types';
@@ -67,7 +68,7 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       `The liquid racks are at ${inputs.technical.dlcRackKw} kW, above what this cooling topology captures. Density is the input, not a result — the same load in more racks is the same hall at a density the plant can actually cool.`,
     ),
     step(
-      'Or change the Cooling type to one rated for it',
+      `Or change the ${COOLING_FIELD_LABEL} to one rated for it`,
       ARCHITECTURE,
       'Each topology carries its own density ceiling and its own capture share. Single-phase immersion takes densities direct-to-chip cannot, and it changes the whole mechanical scope with it.',
     ),

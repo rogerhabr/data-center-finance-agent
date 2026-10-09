@@ -3,6 +3,7 @@ import { designDayC } from '../engine/climate';
 import { reviewArchitecture } from '../engine/architecture';
 import {
   COOLING,
+  COOLING_FIELD_LABEL,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
@@ -25,6 +26,7 @@ import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
 import { HydraulicsRubric } from '../components/HydraulicsRubric';
+import { coolingTechnologyNote } from './coolingNotes';
 import type { Patch } from './types';
 
 interface Props {
@@ -386,11 +388,20 @@ export function ArchitectureStage({
           note={`supports ${TIER_LABELS[mechanical.tierLevel]} · ${mechanical.factor.toFixed(2)}× plant · ${mechanical.costFactor.toFixed(2)}× capex`}
           onChange={(value) => patch('technical', 'mechanicalRedundancy', value)}
         />
+        {/*
+          This field selects the liquid technology. It does not set the air/liquid split,
+          and the note says so, because the screen previously implied the opposite: the
+          options read as a mutually exclusive air-or-liquid choice, and they sit in a
+          later section than the two load fields the split is actually derived from. Every
+          option but "none" is already a hybrid — direct-to-chip captures about 80% of
+          heat to water and immersion about 95%, never 100%, because switchgear and
+          ancillaries stay on air.
+        */}
         <SelectField<CoolingKey>
-          label="Cooling type"
+          label={COOLING_FIELD_LABEL}
           value={t.coolingType}
           options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
-          note={`Max ${cooling.maxRackDensityKw} kW/rack · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`}
+          note={coolingTechnologyNote(cooling, deployment)}
           advice={adviceFor(advice, 'technical', 'coolingType')}
           onChange={(value) => patch('technical', 'coolingType', value)}
         />

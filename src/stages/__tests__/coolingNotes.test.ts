@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import type { DeploymentResult } from '../../engine/deployment';
+import { resolveDeployment } from '../../engine/deployment';
+import { defaultInputs } from '../../engine/defaults';
+import { COOLING, COOLING_FIELD_LABEL } from '../../engine/reference';
+import { coolingTechnologyNote } from '../coolingNotes';
+
+// Built through resolveDeployment rather than as a literal, so a field added to
+// DeploymentResult cannot be silently absent here. A fixture whose field is undefined
+// cannot detect that field leaking: JSON.stringify drops undefined keys, and that mistake
+// has shipped in this repository twice.
+function deployment(dlcKw: number, airKw: number): DeploymentResult {
+  const t = defaultInputs().technical;
+  return resolveDeployment({ ...t, dlcLoadKw: dlcKw, airLoadKw: airKw, dlcRackKw: 120, airRackKw: 15 });
+}
+
+describe('the cooling technology note', () => {
+  it('names where the split is set, on every liquid technology', () => {
+    for (const cooling of Object.values(COOLING)) {
+      if (cooling.defaultLiquidFractionPct <= 0) continue;
+      const note = coolingTechnologyNote(cooling, deployment(6000, 4000));
+      expect(note, cooling.key).toContain('DLC and air load totals above');
+      expect(note, cooling.key).toContain('not by this field');
+    }
+  });
+
+  it('reports the split that the loads imply', () => {
+    const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(6000, 4000));
+    expect(note).toContain('60% of heat on liquid');
+    expect(note).toContain('40% on air');
+  });
+
+  // The two halves are rounded as a pair. Rounded independently, a true 62.5% split
+  // prints "63% liquid, 38% air", which sums to 101 and is the kind of arithmetic a
+  // reviewer notices immediately.
+  it('prints two shares that sum to 100', () => {
+    for (const [dlc, air] of [
+      [625, 375],
+      [1, 2],
+      [2, 1],
+      [1000, 3],
+      [3, 1000],
+      [7, 9],
+    ]) {
+      const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(dlc, air));
+      const shares = [...note.matchAll(/(\d+)% (?:of heat on liquid|on air)/g)].map((m) => Number(m[1]));
+      expect(shares, `${dlc}/${air}`).toHaveLength(2);
+      expect(shares[0] + shares[1], `${dlc}/${air} -> ${note}`).toBe(100);
+    }
+  });
+
+  // A hall with nothing in it is not a 0%-liquid hall. Printing "0% of heat on liquid"
+  // would report an absent measurement as a measurement.
+  it('does not call an empty hall a zero-liquid hall', () => {
+    const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(0, 0));
+    expect(note).not.toMatch(/0% of heat on liquid/);
+    expect(note).toContain('hybrid by construction');
+    expect(note).toContain('Enter them to see it');
+  });
+
+  it('says how to get a hybrid when no liquid loop is selected', () => {
+    const note = coolingTechnologyNote(COOLING.none, deployment(0, 10000));
+    expect(note).toContain('No liquid loop');
+    expect(note).toContain('all heat to air');
+    expect(note).toContain('hybrid');
+    // No liquid ceiling to quote, so it must not quote one. "Max 0 kW/rack" is what the
+    // field used to print here, which reads as a hall that can carry no racks at all.
+    expect(note).not.toContain('kW/rack');
+  });
+
+  it('quotes the envelope figures from the profile, not from memory', () => {
+    const c = COOLING.immersion;
+    const note = coolingTechnologyNote(c, deployment(9500, 500));
+    expect(note).toContain(`Max ${c.maxRackDensityKw} kW/rack`);
+    expect(note).toContain(`PUE floor ${c.pueFloor.toFixed(2)}`);
+    expect(note).toContain(`WUE ${c.wueLitresPerKwh.toFixed(2)} L/kWh`);
+  });
+
+  // The whole point of the change: the field must not read as the air-versus-liquid
+  // choice, because it is not.
+  it('is named for the technology, not for the air/liquid choice', () => {
+    expect(COOLING_FIELD_LABEL).toBe('Cooling technology');
+    expect(COOLING_FIELD_LABEL).not.toMatch(/\btype\b/i);
+    expect(COOLING.none.label).not.toMatch(/^Air only/);
+  });
+
+  // Every option leaves a real air load behind, so none of them may claim otherwise.
+  it('never offers a topology that captures all heat to water', () => {
+    for (const c of Object.values(COOLING)) {
+      expect(c.defaultLiquidFractionPct, c.key).toBeLessThan(100);
+    }
+  });
+});

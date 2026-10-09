@@ -23,6 +23,9 @@ const line = (label: string, value: number, perMw: number) => ({ label, value, p
 
 export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }: Props) {
   const c = inputs.cost;
+  // Read off the architecture rather than recomputed, so the figure quoted here and the
+  // one quoted on 02 Architecture cannot disagree.
+  const overlapPct = results.architecture.coolingDelivery.overlapPct;
   const mw = inputs.technical.itLoadMw;
   const capex = results.capex;
   const basis = derivedCostBasis(
@@ -107,6 +110,28 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
             edit={editOn('cost', 'fitOutUsdPerMw')}
             gap={gapFor(gaps, 'cost', 'fitOutUsdPerMw')}
             onChange={(value) => patch('cost', 'fitOutUsdPerMw', value)}
+        />
+        {/*
+          Beside the mechanical rate it divides, because that is the only place it means
+          anything. It does nothing at all until a cooling capacity overlap is entered on
+          02 Architecture, and the note says so rather than leaving a field that appears
+          to do nothing looking broken.
+        */}
+        <NumberField
+          label="Mechanical — delivery share"
+          value={c.mechanicalDeliverySharePct}
+          unit="% of mech"
+          step={5}
+          min={0}
+          max={100}
+          note={
+            overlapPct > 0
+              ? `ESTIMATED unless taken from your BOQ. ${overlapPct.toFixed(0)} points of cooling capacity overlap raises mechanical plant by ${((c.mechanicalDeliverySharePct / 100) * overlapPct).toFixed(1)}%.`
+              : 'ESTIMATED unless taken from your BOQ. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — rather than heat rejection and the primary side. It only bites when the two cooling capacities on 02 Architecture total more than 100%.'
+          }
+          advice={adviceFor(advice, 'cost', 'mechanicalDeliverySharePct')}
+            edit={editOn('cost', 'mechanicalDeliverySharePct')}
+            onChange={(value) => patch('cost', 'mechanicalDeliverySharePct', value)}
         />
       </FormSection>
 

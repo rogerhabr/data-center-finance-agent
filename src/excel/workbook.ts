@@ -1,7 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
 import { withDerivedInputs } from '../engine/defaults';
-import { MECHANICAL_DELIVERY_SHARE } from '../engine/coolingDelivery';
 import { monthsOnlineInYear } from '../engine/finance';
 import { CONTRACTED_YIELD_TIGHTENING_PCT, leaseExpiryAt } from '../engine/leaseExpiry';
 import {
@@ -632,7 +631,8 @@ export function buildWorkbook(
     'Mechanical plant',
     'USD',
     `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}` +
-      `*(1+${IN.mechanicalDeliveryShare}*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
+      // Both terms are percentages now, so the product carries two factors of 100.
+      `*(1+(${IN.mechanicalDeliveryShare}/100)*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
     c.mechanical,
   );
   const rowFit = capexSheet.scalar('Fit-out and commissioning', 'USD', `${IN.fitOutUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.fitOut);
@@ -2798,8 +2798,8 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     {
       row: 122,
       label: 'Mechanical plant — delivery share',
-      value: MECHANICAL_DELIVERY_SHARE,
-      unit: 'share',
+      value: c.mechanicalDeliverySharePct,
+      unit: '% of mech',
       fmt: FMT.num2,
       note: 'ESTIMATED. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — and so the only part a capacity overlap scales. The rest is heat rejection and the primary side, struck on the IT load. This is a judgement about how a package divides, not a published figure, and it is the number the whole capex impact of an overlap turns on. Replace it from a mechanical BOQ where delivery and rejection are priced separately.',
     },

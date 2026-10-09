@@ -257,6 +257,24 @@ export interface CostInputs {
   /** Regional cost multiplier applied to all direct cost. */
   regionalCostIndex: number;
   /**
+   * Share of the mechanical rate that is cooling delivery rather than heat rejection, %.
+   *
+   * Delivery is what a cooling capacity overlap buys more of — CDUs, CRAHs, secondary
+   * pumps, in-hall pipework. Heat rejection and the primary side are not: they are struck
+   * on the IT load however the delivery capacity is split, so they do not scale with the
+   * overlap. This is the proportion the overlap uplift is charged against, and at 160%
+   * delivery capacity it is the difference between a 27% mechanical uplift and a 13% one.
+   *
+   * It is an input rather than a constant because the real split is a property of the
+   * project, not of the industry: an air-heavy hall on packaged DX has almost no primary
+   * side to speak of, and a liquid-heavy hall on towers and a central plant has a great
+   * deal. One global figure would be wrong in a different direction on each. The place
+   * the answer exists is the project's own mechanical bill of quantities, where the
+   * delivery and rejection packages are priced separately — so this field is where that
+   * figure goes, and the default is a labelled estimate until it is replaced.
+   */
+  mechanicalDeliverySharePct: number;
+  /**
    * True when the entered cost rates already carry financing costs, as an
    * open-book capex build-up usually does. The model then stops adding interest
    * during construction on top, which would otherwise count it twice.

@@ -75,7 +75,16 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * case is unchanged — but unchanged inputs producing changed output is exactly what a
  * version bump is for.
  */
-export const GENERATOR_VERSION = 6;
+/*
+ * Bumped 6 -> 7 by the mechanical delivery share.
+ *
+ * Every case now carries one, where every case previously had zero, and it moves the
+ * mechanical capex of any case with a cooling capacity overlap. A block measured under 6
+ * and one measured under 7 are two populations. The draw sits after every other field so
+ * each seed keeps the rest of its case, which is what kept the debt-sizing regression
+ * witness alive across the last bump.
+ */
+export const GENERATOR_VERSION = 7;
 
 export interface GeneratedCase {
   seed: string;
@@ -282,6 +291,22 @@ export function generateCase(seed: bigint): GeneratedCase {
   const airMultiple = chance(0.05) ? between(0.5, 0.95) : between(1, 4);
   inputs.technical.liquidCapacityPct = Math.round(deployedLiquidPct * liquidMultiple * 10) / 10;
   inputs.technical.airCapacityPct = Math.round(deployedAirPct * airMultiple * 10) / 10;
+
+  /*
+   * The delivery share of mechanical plant, drawn last for the same reason as the
+   * capacities and for a sharper one besides.
+   *
+   * Every generated case had it at zero, inherited from the blank cost basis. Zero makes
+   * the overlap uplift zero, so the fuzz campaign never priced an overlap and — worse —
+   * the Excel parity harness, which takes its cases from here, never evaluated the uplift
+   * term in the mechanical formula at all. That term could have been written wrongly and
+   * parity would have passed on every case. A formula no case exercises is a formula
+   * nobody has checked.
+   *
+   * Drawn across the whole plausible span including the ends: zero is a real answer
+   * (nothing in the package is delivery) and so is a hundred (all of it is).
+   */
+  inputs.cost.mechanicalDeliverySharePct = Math.round(between(0, 100) * 10) / 10;
 
   return { seed: `v${GENERATOR_VERSION}/${seed}`, inputs: withDerivedInputs(inputs) };
 }

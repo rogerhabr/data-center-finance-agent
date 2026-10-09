@@ -69,28 +69,45 @@ export interface Provenance {
  */
 const THERMAL: Provenance[] = [
   {
-    id: 'coolingDelivery.MECHANICAL_DELIVERY_SHARE',
-    label: 'Delivery share of the mechanical plant package',
+    id: 'coolingDelivery.DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT',
+    label: 'Default delivery share of the mechanical plant package',
     basis: 'estimated',
     source:
-      'Judgement on how a mechanical package divides between delivery and heat ' +
-      'rejection. Not read from a publication.',
+      'None. Searched for and not found — see the method, which records what was ' +
+      'attempted rather than implying a source that does not exist.',
     method:
       '45% of the mechanical rate taken as cooling delivery — CDUs, CRAHs, secondary ' +
-      'pumps and in-hall pipework — and 55% as heat rejection and the primary side. Only ' +
-      'the delivery share scales with a cooling capacity overlap, because rejection is ' +
-      'struck on the IT load however the delivery is split. This is the single number the ' +
-      'capex impact of the capacity-overlap feature turns on: at 160% delivery capacity it ' +
-      'sets the mechanical uplift at 27%, and halving the share would halve that. It is a ' +
-      'judgement about package structure rather than a figure anybody published, so it is ' +
-      'labelled, surfaced in the architecture rubric, and meant to be replaced per case. ' +
-      'Settle it from a mechanical bill of quantities or cost plan for a comparable hall ' +
-      'where the CDU/CRAH and chiller-plant packages are separately priced, which is the ' +
-      'only place the real split exists.',
+      'pumps and in-hall pipework — with the balance as heat rejection and the primary ' +
+      'side. Only the delivery share scales with a cooling capacity overlap, because ' +
+      'rejection is struck on the IT load however the delivery is split. It is now the ' +
+      'DEFAULT for cost.mechanicalDeliverySharePct, which a project fills in from its ' +
+      'own bill of quantities, rather than a constant the model applies regardless: the ' +
+      'real split is a property of the scheme, since an air-heavy hall on packaged DX ' +
+      'has almost no primary side and a liquid-heavy hall on a central plant and towers ' +
+      'has a great deal, so one global figure would be wrong in a different direction ' +
+      'on each. ' +
+      'Sourcing was attempted and failed. A mechanical BOQ or cost plan with the ' +
+      'delivery and rejection packages separately priced could not be reached, and ' +
+      'neither could the per-unit costs from which the split could have been derived: ' +
+      'what is publicly indexed is vendor marketing and cost blogs disagreeing by more ' +
+      'than an order of magnitude, with CDU prices spanning roughly $24 to $350/kW and ' +
+      'installed chilled-water plant from $300 to $1,800/ton, which this repository ' +
+      'does not accept as a citation. Every host that might carry a real one is refused ' +
+      'by the sandbox egress policy — Turner & Townsend, RLB, Linesight, Arcadis, ' +
+      'ASHRAE, Schneider Electric, LBNL, NREL, OSTI, NIST, WBDG and the public tender ' +
+      'portals all fail to resolve — and this session cannot use GitHub code search, so ' +
+      'the mirror route is closed as well. The figure is the midpoint of the band that ' +
+      'practitioner material clusters in, kept for its one defensible property: at an ' +
+      'overlap of zero it has no effect at all, so no case that leaves the capacity ' +
+      'feature alone can be moved by it.',
     verified: false,
     verifyAt:
-      'A mechanical BOQ or cost plan with delivery and rejection packages priced ' +
-      'separately; or a vendor budget quotation set covering both halves.',
+      "The project's own mechanical BOQ or cost plan, with the CDU/CRAH/secondary " +
+      'pumping package priced separately from the chiller-plant and primary package — ' +
+      'which is where the real number exists, and is why this is an input. Failing ' +
+      "that, Turner & Townsend's International Construction Market Survey or an " +
+      'RLB/Linesight data centre cost report at line-item level, both unreachable from ' +
+      'this sandbox: ask for network access to be widened to those hosts.',
   },
   {
     id: 'thermal.CHILLER_COP_AT_AHRI',

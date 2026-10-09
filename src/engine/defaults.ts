@@ -6,6 +6,7 @@ import {
   REGIONS,
 } from './reference';
 import { designDayC } from './climate';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
 import type {
@@ -212,6 +213,10 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       landUsd: Math.round(r.landUsdPerMw * itLoadMw),
       softCostPct: 9,
       contingencyPct: 6,
+      // The delivery share of the mechanical rate, which only a project's own bill of
+      // quantities really answers. Labelled estimate, and it has no effect at all until
+      // a cooling capacity overlap is entered on the architecture.
+      mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
       capexIncludesFinancingCosts: false,
     },
     commercial: {
@@ -379,6 +384,13 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       softCostPct: 0,
       contingencyPct: 0,
       regionalCostIndex: 1,
+      // Zero on an empty case, like every other field here. The default estimate belongs
+      // to the reference cases and to what the populate agent writes, not to a blank
+      // model: a new case carries no number a user did not enter, and 45 is a number
+      // nobody entered. Zero means "not entered", and because it would otherwise let a
+      // cooling overlap be bought for nothing, the advice on 03 Cost basis asks for it as
+      // soon as an overlap exists.
+      mechanicalDeliverySharePct: 0,
       capexIncludesFinancingCosts: false,
     },
     commercial: {

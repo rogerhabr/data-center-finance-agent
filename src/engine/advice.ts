@@ -1,4 +1,5 @@
 import { COOLING, REGIONS } from './reference';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { designDayC } from './climate';
 import type { ModelInputs } from './types';
 
@@ -92,6 +93,29 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
         message: `The air path is built below the ${Math.round(t.airLoadKw).toLocaleString()} kW its racks already make. The air side carries the network and storage the compute needs, so it is small but not optional.`,
         recommended: Math.round((Math.max(0, t.airLoadKw) / totalKw) * 100),
         basis: 'the air heat already deployed',
+      });
+    }
+  }
+  /*
+   * An overlap bought for nothing.
+   *
+   * The delivery share is zero on a case nobody has filled in, and zero makes the
+   * mechanical uplift zero however much overlap is entered — so a hall built to 160%
+   * would carry 160% of the delivery plant and none of its cost, which overstates the
+   * return. The model will not assume a share on the user's behalf, so it asks for one
+   * the moment there is an overlap to price.
+   */
+  {
+    const overlapPct = Math.max(
+      0,
+      Math.max(0, t.liquidCapacityPct) + Math.max(0, t.airCapacityPct) - 100,
+    );
+    if (totalKw > 0 && overlapPct > 0 && c.mechanicalDeliverySharePct <= 0) {
+      add({
+        section: 'cost', key: 'mechanicalDeliverySharePct', label: 'Mechanical — delivery share', level: 'check',
+        message: `There are ${overlapPct.toFixed(0)} points of cooling capacity overlap and no delivery share to price them against, so the extra CDUs and air handlers are costing nothing. Enter the share of your mechanical rate that is cooling delivery rather than heat rejection — from the bill of quantities, where the two packages are priced separately.`,
+        recommended: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+        basis: 'an estimate, labelled as one, until the BOQ replaces it',
       });
     }
   }

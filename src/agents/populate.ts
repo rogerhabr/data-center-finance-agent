@@ -8,6 +8,7 @@ import {
   withDerivedInputs,
 } from '../engine/defaults';
 import { designDayC } from '../engine/climate';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
 import {
   COOLING,
@@ -419,6 +420,11 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
       softCostPct: 9,
       contingencyPct: 6,
       capexIncludesFinancingCosts: false,
+      // Written, not left at the blank case's zero. Zero prices a cooling capacity
+      // overlap at nothing, so a case the agent wrote would understate the capex of the
+      // first overlap anyone entered on it. The agent's job is a complete case with every
+      // estimate labelled, and this is labelled below.
+      mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
     },
     energy: {
       ...blank.energy,
@@ -505,6 +511,24 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     basis: 'estimated',
     source: `${region.label} land at ${money(region.landUsdPerMw)}/MW of IT load`,
     check: 'A site-specific figure, and one of the few a broker can give you exactly.',
+  });
+  add({
+    path: 'cost.mechanicalDeliverySharePct',
+    label: 'Mechanical — delivery share',
+    value: `${DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT}% of the mechanical rate`,
+    basis: 'estimated',
+    source:
+      'Not sourced. The share of mechanical plant that is cooling delivery rather than ' +
+      'heat rejection decides what a cooling capacity overlap costs, and it is a ' +
+      'property of the scheme rather than of the industry. Replace it from the ' +
+      'mechanical bill of quantities, where the CDU/CRAH package and the chiller plant ' +
+      'are priced separately. It has no effect until the two cooling capacities total ' +
+      'more than 100%.',
+    check:
+      'Get the mechanical bill of quantities or cost plan and read off what share of the ' +
+      'package is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — ' +
+      'against heat rejection and the primary side. Until then any capacity overlap on ' +
+      'this case is costed on an estimate.',
   });
   add({
     path: 'cost.regionalCostIndex',

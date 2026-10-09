@@ -94,7 +94,10 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
    * actually being moved, which is capped at the IT load.
    */
   const mechanical =
-    c.mechanicalUsdPerMw * mw * idx * mechanicalCapacityFactor(solveCoolingDelivery(t));
+    c.mechanicalUsdPerMw *
+    mw *
+    idx *
+    mechanicalCapacityFactor(solveCoolingDelivery(t), c.mechanicalDeliverySharePct);
   const fitOut = c.fitOutUsdPerMw * mw * idx;
   const directTotal = shell + electrical + mechanical + fitOut;
   const softCost = directTotal * (c.softCostPct / 100);

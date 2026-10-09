@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultInputs, withDerivedInputs } from '../defaults';
 import {
-  MECHANICAL_DELIVERY_SHARE,
+  DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
   mechanicalCapacityFactor,
   solveCoolingDelivery,
 } from '../coolingDelivery';
@@ -126,10 +126,13 @@ describe('what the overlap does to the plant and to the cost', () => {
 
   it('charges the overlap on the delivery share of mechanical plant alone', () => {
     const d = solveCoolingDelivery(at(100, 60).technical);
-    expect(mechanicalCapacityFactor(d)).toBeCloseTo(1 + MECHANICAL_DELIVERY_SHARE * 0.6, 12);
+    expect(mechanicalCapacityFactor(d, DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT)).toBeCloseTo(
+      1 + (DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT / 100) * 0.6,
+      12,
+    );
     const plain = buildCapex(at(80, 20)).mechanical;
     const ramped = buildCapex(at(100, 60)).mechanical;
-    expect(ramped / plain).toBeCloseTo(1 + MECHANICAL_DELIVERY_SHARE * 0.6, 9);
+    expect(ramped / plain).toBeCloseTo(1 + (DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT / 100) * 0.6, 9);
   });
 
   it('leaves shell, electrical and fit-out alone, because the overlap buys cooling', () => {
@@ -162,7 +165,12 @@ describe('what the overlap does to the plant and to the cost', () => {
 describe('a hall built to its load prices exactly as it did before capacity was an input', () => {
   it('has a mechanical factor of exactly one at and below full coverage', () => {
     for (const [L, A] of [[80, 20], [90, 10], [50, 50], [30, 20], [0, 0]]) {
-      expect(mechanicalCapacityFactor(solveCoolingDelivery(at(L, A).technical))).toBe(1);
+      expect(
+        mechanicalCapacityFactor(
+          solveCoolingDelivery(at(L, A).technical),
+          DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+        ),
+      ).toBe(1);
     }
   });
 
@@ -188,7 +196,7 @@ describe('a hall built to its load prices exactly as it did before capacity was 
     const d = solveCoolingDelivery(derived);
     expect(d.coversHall).toBe(true);
     expect(d.overlapPct).toBe(0);
-    expect(mechanicalCapacityFactor(d)).toBe(1);
+    expect(mechanicalCapacityFactor(d, DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT)).toBe(1);
   });
 
   it('does not fill in the second capacity when the first has been entered', () => {
@@ -198,6 +206,62 @@ describe('a hall built to its load prices exactly as it did before capacity was 
     expect(derived.liquidCapacityPct).toBe(140);
     expect(derived.airCapacityPct).toBe(0);
     expect(solveCoolingDelivery(derived).coversHall).toBe(true);
+  });
+});
+
+/*
+ * The delivery share is the project's figure, from its bill of quantities. These hold it
+ * to being an input rather than a constant with an input-shaped wrapper.
+ */
+describe('the delivery share of mechanical plant is a project input', () => {
+  const withShare = (sharePct: number, liquid = 100, air = 60) => {
+    const i = at(liquid, air);
+    i.cost.mechanicalDeliverySharePct = sharePct;
+    return i;
+  };
+
+  it('scales the overlap uplift with the entered share, linearly', () => {
+    const base = buildCapex(withShare(0)).mechanical;
+    // At a zero delivery share no part of the mechanical package is delivery, so an
+    // overlap buys nothing extra — which is the right answer, not a degenerate one.
+    expect(base).toBeCloseTo(buildCapex(at(80, 20)).mechanical, 6);
+    for (const share of [20, 45, 80, 100]) {
+      const factor = buildCapex(withShare(share)).mechanical / base;
+      expect(factor).toBeCloseTo(1 + (share / 100) * 0.6, 9);
+    }
+  });
+
+  it('reaches the whole mechanical rate at a share of 100', () => {
+    // 60 points of overlap against a wholly-delivery package is a 60% uplift.
+    expect(buildCapex(withShare(100)).mechanical / buildCapex(withShare(0)).mechanical).toBeCloseTo(1.6, 9);
+  });
+
+  it('ignores a share outside nought to a hundred rather than inverting the cost', () => {
+    // A negative share would make an overlap reduce the cost of the plant it buys, and
+    // above a hundred it is not a share of anything.
+    expect(mechanicalCapacityFactor(solveCoolingDelivery(at(100, 60).technical), -50)).toBe(1);
+    expect(
+      mechanicalCapacityFactor(solveCoolingDelivery(at(100, 60).technical), 400),
+    ).toBeCloseTo(1.6, 9);
+  });
+
+  it('cannot move a case with no overlap, whatever the share is set to', () => {
+    // The neutrality guarantee has to survive the share becoming an input: a project
+    // that does not use the capacity feature must price identically at any share.
+    const flat = buildCapex(at(80, 20)).mechanical;
+    for (const share of [0, 45, 100]) {
+      const i = at(80, 20);
+      i.cost.mechanicalDeliverySharePct = share;
+      expect(buildCapex(i).mechanical).toBeCloseTo(flat, 6);
+    }
+  });
+
+  it('defaults to the labelled estimate, which is not a round half', () => {
+    // Recorded so that changing the default is a deliberate act with a test behind it.
+    expect(DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT).toBe(45);
+    expect(defaultInputs('dubai').cost.mechanicalDeliverySharePct).toBe(
+      DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+    );
   });
 });
 

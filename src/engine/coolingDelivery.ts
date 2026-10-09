@@ -112,26 +112,35 @@ export function solveCoolingDelivery(t: TechnicalInputs): CoolingDelivery {
  */
 
 /**
- * Share of mechanical plant cost that is delivery rather than heat rejection.
+ * Default share of mechanical plant cost that is cooling delivery, not heat rejection.
  *
- * The overlap only moves the delivery half of the mechanical package. CDUs, CRAHs,
- * secondary pumps and the pipework in the hall scale with the capacity bought;
- * chillers, towers, the primary side and the plant room do not, because rejection
- * stays at the IT load however the delivery capacity is split. Charging the whole
- * mechanical rate against the overlap would roughly double-count the plant that
- * does not move.
+ * The real figure is a project property and lives on `cost.mechanicalDeliverySharePct`,
+ * which a bill of quantities fills in. This is only what an unanswered case starts at.
  *
- * Basis: `estimated`. It is a judgement about how a mechanical package divides, not a
- * figure read from a publication, and it is the single number the capex impact of this
- * whole feature turns on. A real case should replace it from its own bill of
- * quantities, where the delivery and rejection packages are separately priced — which
- * is why the UI reports the split it used rather than burying it.
+ * Basis: `estimated`, and it stayed estimated after a deliberate attempt to source it.
+ * Searched for a mechanical bill of quantities or cost plan with the delivery and
+ * rejection packages priced separately, and for published per-unit costs from which the
+ * split could be derived. What came back was vendor marketing and cost blogs
+ * disagreeing by more than an order of magnitude — CDU prices spanning $24 to $350/kW,
+ * installed chilled-water plant from $300 to $1,800/ton — which this repository does not
+ * accept as a citation. Every host that might carry a real one is refused by the
+ * sandbox's egress policy: Turner & Townsend, RLB, Linesight, Arcadis, ASHRAE,
+ * Schneider, LBNL, NREL, OSTI, NIST, WBDG and the public tender portals all fail to
+ * resolve, and GitHub's search API is not available to this session, so the mirror route
+ * is closed too. That is recorded rather than worked around, because an unsourced figure
+ * presented as sourced is worse than one that says what it is.
  *
- * verifyAt: a mechanical BOQ or cost plan for a comparable hall with CDU/CRAH and
- * chiller-plant packages separately priced; or a vendor budget quotation set covering
- * both halves.
+ * 45% is the midpoint of the band the practitioner material clusters in, used for its
+ * one defensible property: at an overlap of zero it has no effect at all, so a case that
+ * does not use the capacity feature cannot be moved by it. It is deliberately not a
+ * round half, because half would read as arithmetic rather than as a judgement.
+ *
+ * verifyAt: the project's own mechanical BOQ or cost plan, with the CDU/CRAH/secondary
+ * pumping package and the chiller-plant/primary package separately priced. Failing that,
+ * Turner & Townsend's International Construction Market Survey or an RLB/Linesight data
+ * centre cost report at line-item level — all currently unreachable from this sandbox.
  */
-export const MECHANICAL_DELIVERY_SHARE = 0.45;
+export const DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT = 45;
 
 /**
  * Multiplier on mechanical plant cost for the delivery capacity actually bought.
@@ -149,7 +158,20 @@ export const MECHANICAL_DELIVERY_SHARE = 0.45;
  * use it — including every case saved before it existed, and every empty one — and a
  * test asserts exactly that.
  */
-export function mechanicalCapacityFactor(delivery: CoolingDelivery): number {
+export function mechanicalCapacityFactor(
+  delivery: CoolingDelivery,
+  /**
+   * Delivery share of the mechanical rate, %. The project's figure, from its BOQ.
+   *
+   * Taken as an argument rather than read from the module so the caller cannot forget
+   * that this is a property of the case: a default baked in here would be used silently
+   * by every call site that did not know it existed.
+   */
+  deliverySharePct: number,
+): number {
   if (delivery.totalItCoolingKw <= 0) return 1;
-  return 1 + (MECHANICAL_DELIVERY_SHARE * delivery.overlapPct) / 100;
+  // Clamped to a share. Outside 0-100 it is not a share of anything, and a negative one
+  // would make an overlap reduce the cost of the plant it buys.
+  const share = Math.min(100, Math.max(0, deliverySharePct)) / 100;
+  return 1 + (share * delivery.overlapPct) / 100;
 }

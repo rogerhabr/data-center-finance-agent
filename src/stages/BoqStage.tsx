@@ -1,5 +1,11 @@
 import { FormSection, SelectField } from '../components/fields';
-import { BOQ_DISCIPLINE_LABELS, type BoqDiscipline } from '../boq/taxonomy';
+import {
+  BOQ_BASIS_LABELS,
+  BOQ_BASIS_ORDER,
+  BOQ_DISCIPLINE_LABELS,
+  type BoqBasis,
+  type BoqDiscipline,
+} from '../boq/taxonomy';
 import type { BoqLine } from '../boq/engine';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { usd } from '../format';
@@ -11,7 +17,17 @@ interface Props {
   results: ModelResults;
   patch: Patch;
   /** Set a rate, a manual quantity or an override on one line. */
-  patchBoqLine: (id: string, change: { rate?: number | null; manualQuantity?: number | null; quantityOverride?: number | null }) => void;
+  patchBoqLine: (
+    id: string,
+    change: {
+      rate?: number | null;
+      manualQuantity?: number | null;
+      quantityOverride?: number | null;
+      basis?: BoqBasis | null;
+      source?: string;
+      pricedOn?: string;
+    },
+  ) => void;
 }
 
 const UNIT_LABEL: Record<string, string> = {
@@ -99,6 +115,49 @@ export function BoqStage({ inputs, results, patch, patchBoqLine }: Props) {
             }
           />
         </td>
+        {/*
+          Basis, source and date sit on the line rather than in a drawer, because a rate
+          whose provenance is one click away is a rate nobody checks. The select is
+          disabled until there is a rate: a basis without a rate is a claim about nothing.
+        */}
+        <td className="boqBasis">
+          <select
+            value={line.basis ?? ''}
+            disabled={line.rate === null}
+            aria-label={`Basis for ${line.description}`}
+            onChange={(e) =>
+              patchBoqLine(line.id, { basis: e.target.value === '' ? null : (e.target.value as BoqBasis) })
+            }
+          >
+            <option value="">{line.rate === null ? '—' : 'declare…'}</option>
+            {BOQ_BASIS_ORDER.map((b) => (
+              <option key={b} value={b}>
+                {BOQ_BASIS_LABELS[b]}
+              </option>
+            ))}
+          </select>
+          {line.basisUndeclared ? <small className="boqFlag">no basis</small> : null}
+          {line.sourceMissing ? <small className="boqFlag">needs a source</small> : null}
+        </td>
+        <td className="boqSource">
+          <input
+            type="text"
+            value={line.source}
+            disabled={line.rate === null}
+            placeholder={line.rate === null ? '' : 'vendor, project or QS ref'}
+            aria-label={`Source for ${line.description}`}
+            onChange={(e) => patchBoqLine(line.id, { source: e.target.value })}
+          />
+          <input
+            type="date"
+            value={line.pricedOn}
+            disabled={line.rate === null}
+            aria-label={`Date priced for ${line.description}`}
+            onChange={(e) => patchBoqLine(line.id, { pricedOn: e.target.value })}
+          />
+          {line.stale ? <small className="boqFlag">{line.ageMonths} months old</small> : null}
+          {line.rate !== null && line.pricedOn === '' ? <small className="boqFlag">undated</small> : null}
+        </td>
         <td className="boqTotal">{line.total === null ? <span className="fieldNote">unpriced</span> : usd(line.total)}</td>
       </tr>
     );
@@ -118,13 +177,15 @@ export function BoqStage({ inputs, results, patch, patchBoqLine }: Props) {
                 <th>Unit</th>
                 <th>Quantity</th>
                 <th>Rate</th>
+                <th>Basis</th>
+                <th>Source and date</th>
                 <th>Amount</th>
               </tr>
             </thead>
             <tbody>{lines.map(row)}</tbody>
             <tfoot>
               <tr>
-                <th colSpan={4}>
+                <th colSpan={6}>
                   {total.complete
                     ? `${BOQ_DISCIPLINE_LABELS[discipline]} — all ${total.lines} lines priced`
                     : `${BOQ_DISCIPLINE_LABELS[discipline]} — ${total.priced} of ${total.lines} lines priced`}
@@ -164,6 +225,20 @@ export function BoqStage({ inputs, results, patch, patchBoqLine }: Props) {
               : bill.complete
                 ? `Every line is priced. The bill implies ${bill.impliedUsdPerMw === null ? 'n/a' : `${usd(bill.impliedUsdPerMw)}/MW`} of direct cost, and ${onBoq ? 'it is driving the case.' : `the case is still on its rates per MW — switch the cost basis on ${stageRef('cost')} to use it.`}`
                 : `${bill.lineCount - bill.pricedCount} lines carry no rate. An unpriced line is unpriced, not free, so the bill cannot drive the cost yet: a part-priced bill over the load understates the cost per MW by exactly what is missing.`}
+          </span>
+        </div>
+        <div className="engField loopImplied">
+          <span>What the priced lines rest on</span>
+          <div>
+            <b>{bill.weakestBasis === null ? '—' : BOQ_BASIS_LABELS[bill.weakestBasis]}</b>
+            {bill.committedValueShare === null ? null : (
+              <span> · {bill.committedValueShare.toFixed(0)}% committed</span>
+            )}
+          </div>
+          <span className="fieldNote">
+            {bill.pricedCount === 0
+              ? 'Nothing priced, so nothing to attest. Each rate carries its own basis — allowance, benchmark, measured, quoted or awarded — and the bill is reported at its weakest, because a total is only as good as its weakest line.'
+              : `Weakest of the ${bill.pricedCount} priced lines, which is what the bill is worth: quoting the strongest would flatter every bill ever assembled. The committed share is struck on value, not line count — thirty-nine awarded lines and one allowance carrying half the money is a weak bill that counts well.${bill.undeclaredCount > 0 ? ` ${bill.undeclaredCount} line${bill.undeclaredCount === 1 ? '' : 's'} still carr${bill.undeclaredCount === 1 ? 'ies' : 'y'} a rate with no basis.` : ''}${bill.unevidencedCount > 0 ? ` ${bill.unevidencedCount} claim${bill.unevidencedCount === 1 ? 's' : ''} a basis with no source named.` : ''}${bill.staleCount + bill.undatedCount > 0 ? ` ${bill.staleCount} stale, ${bill.undatedCount} undated.` : ''}`}
           </span>
         </div>
         <SelectField<string>

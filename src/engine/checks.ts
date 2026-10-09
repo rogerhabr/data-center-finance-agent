@@ -5,6 +5,7 @@ import { plausibilityChecks } from './plausibility';
 // compares across the seam rather than against a second copy of it.
 import { KW_PER_TON } from './architecture';
 import { stageRef as stageRefLabel } from '../state';
+import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
@@ -335,6 +336,53 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       detail: bill.complete
         ? `The bill prices the direct cost at ${bill.impliedUsdPerMw === null ? 'n/a' : `$${Math.round(bill.impliedUsdPerMw).toLocaleString()}/MW`}, and the four rates on ${stageRefLabel('cost')} are not used. Soft cost and contingency are not added on top, because the bill carries its own.`
         : `The cost basis is set to the bill but ${bill.lineCount - bill.pricedCount} of ${bill.lineCount} lines carry no rate, so the case is priced on the four rates per MW instead. An unpriced line is unpriced, not free — pricing the bill as it stands would understate the direct cost by whatever is missing.`,
+    });
+  }
+
+  /*
+   * Does every priced line say what its rate rests on?
+   *
+   * The same discipline the provenance audit applies to reference values, applied where
+   * it costs the most. A bill of forty allowances and a bill of forty awarded contracts
+   * print the same total and are not the same answer, and the only thing that
+   * distinguishes them is whether each line declared itself. This fires whenever anything
+   * is priced, not only when the bill drives the cost, because an undeclared rate is a
+   * defect in the bill whichever instrument the case is using.
+   */
+  if (bill.pricedCount > 0) {
+    const unbacked = bill.undeclaredCount + bill.unevidencedCount;
+    checks.push({
+      id: 'boq-basis-declared',
+      label: 'Every priced line says what its rate rests on',
+      status: unbacked === 0 ? 'pass' : 'fail',
+      value:
+        bill.weakestBasis === null
+          ? `${bill.undeclaredCount} of ${bill.pricedCount} priced lines undeclared`
+          : `weakest basis: ${bill.weakestBasis}`,
+      detail:
+        unbacked === 0
+          ? `All ${bill.pricedCount} priced lines carry a basis, and the weakest is ${bill.weakestBasis}. ${bill.committedValueShare === null ? '' : `${bill.committedValueShare.toFixed(0)}% of the priced value is quoted or awarded — money a counterparty has committed to rather than ours.`}`
+          : `${bill.undeclaredCount > 0 ? `${bill.undeclaredCount} priced line${bill.undeclaredCount === 1 ? '' : 's'} carr${bill.undeclaredCount === 1 ? 'ies' : 'y'} a rate with no basis declared. ` : ''}${bill.unevidencedCount > 0 ? `${bill.unevidencedCount} claim${bill.unevidencedCount === 1 ? 's' : ''} a basis that needs a source and name${bill.unevidencedCount === 1 ? 's' : ''} none — a quotation nobody can produce is an allowance.` : ''}`,
+    });
+
+    /*
+     * And is it current? A rate is a price at a date. Reported as a warning rather than a
+     * failure because an old rate is a known risk, not a broken model — but an undated one
+     * is of unknown age, and treating that as fresh is the flattering reading.
+     */
+    const aged = bill.staleCount + bill.undatedCount;
+    checks.push({
+      id: 'boq-rates-current',
+      label: 'Priced rates are recent enough to rely on',
+      status: aged === 0 ? 'pass' : 'warn',
+      value:
+        bill.oldestRateMonths === null
+          ? `${bill.undatedCount} of ${bill.pricedCount} undated`
+          : `oldest ${bill.oldestRateMonths} months`,
+      detail:
+        aged === 0
+          ? `Every priced rate is dated and inside ${BOQ_RATE_STALE_MONTHS} months.`
+          : `${bill.staleCount > 0 ? `${bill.staleCount} rate${bill.staleCount === 1 ? ' is' : 's are'} older than ${BOQ_RATE_STALE_MONTHS} months. ` : ''}${bill.undatedCount > 0 ? `${bill.undatedCount} carr${bill.undatedCount === 1 ? 'ies' : 'y'} no date, so their age is unknown rather than current. ` : ''}Electrical long-lead packages move fastest; re-quote before the position is committed.`,
     });
   }
 

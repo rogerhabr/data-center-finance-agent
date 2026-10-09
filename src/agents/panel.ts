@@ -67,6 +67,11 @@ const OWNER: Record<string, Discipline> = {
   // mechanical. Mechanical owns it because the verdict is about whether the cooling
   // covers the load, and the electrical agent contests the loss figures themselves.
   'electrical-room-cooling': 'mechanical',
+  // The bill is procurement's: what a rate rests on, who quoted it and when are
+  // commercial facts, and the procurement discipline is the one that argues about them.
+  'boq-priced-for-cost-basis': 'procurement',
+  'boq-basis-declared': 'procurement',
+  'boq-rates-current': 'procurement',
 
   'indirects-plausible': 'financial',
   'capex-benchmark': 'financial',

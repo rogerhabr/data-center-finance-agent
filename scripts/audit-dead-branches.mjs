@@ -245,13 +245,38 @@ writeFileSync(
       * choice is reachable — and the audit would report a working check as dead code.
       */
      ['cost basis boq unpriced', (i) => void (i.cost.costBasis = 'boq')],
-     ['cost basis boq priced', (i) => {
+     /*
+      * Two priced bills, because the provenance checks need both verdicts: one fully
+      * declared, evidenced and dated, and one priced with nothing declared. With only
+      * the second, 'pass' is unreachable and the audit reports a working check as dead.
+      *
+      * The date is computed rather than written, or the audit would start failing on the
+      * day the hardcoded one aged past the staleness window — a test with an expiry date
+      * on it.
+      */
+     ['cost basis boq priced and attested', (i) => {
        i.cost.costBasis = 'boq';
+       const today = new Date().toISOString().slice(0, 10);
        i.boq = { entries: BOQ_TEMPLATE.map((l: any) => ({
          id: l.id,
          rate: 1000,
          manualQuantity: l.quantityFrom === 'manual' ? 1 : null,
          quantityOverride: null,
+         basis: 'quoted',
+         source: 'audit vendor',
+         pricedOn: today,
+         note: '',
+       })) };
+     }],
+     ['boq priced but undeclared', (i) => {
+       i.boq = { entries: BOQ_TEMPLATE.map((l: any) => ({
+         id: l.id,
+         rate: 1000,
+         manualQuantity: l.quantityFrom === 'manual' ? 1 : null,
+         quantityOverride: null,
+         basis: null,
+         source: '',
+         pricedOn: '',
          note: '',
        })) };
      }],

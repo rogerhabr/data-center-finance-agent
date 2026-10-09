@@ -44,6 +44,82 @@ export const BOQ_DISCIPLINE_LABELS: Record<BoqDiscipline, string> = {
 export type BoqUnit = 'lot' | 'nos' | 'MW' | 'MVA' | 'ton' | 'kW' | 'sqm' | 'rack' | 'm' | 'pct';
 
 /**
+ * What a rate on a line actually rests on.
+ *
+ * The same discipline this repository applies to its reference values, applied to a
+ * priced bill: a figure must say which of these it is, and a total is only as strong as
+ * the weakest line in it. Without that, a bill of forty allowances and a bill of forty
+ * awarded contracts print the same number and read as the same quality of answer.
+ *
+ * Ordered weakest to strongest, which is the order the rollup reports against. The
+ * vocabulary is procurement's rather than the `published | derived | estimated` used for
+ * reference data, because a rate's provenance is a commercial fact — who quoted it, when,
+ * against what — not a question of literature.
+ */
+export type BoqBasis =
+  /** Somebody's planning number. No quotation, no measurement, no comparable. */
+  | 'allowance'
+  /** A rate from a comparable completed project. Real, and not this project. */
+  | 'benchmark'
+  /** Measured against drawings, or taken from a priced bill for this scope. */
+  | 'measured'
+  /** A vendor quotation in hand, for this scope, at a stated date. */
+  | 'quoted'
+  /** A contract signed at this rate. The only basis that cannot move. */
+  | 'awarded';
+
+/** Weakest first. The rollup reports the weakest basis any priced line carries. */
+export const BOQ_BASIS_ORDER: BoqBasis[] = ['allowance', 'benchmark', 'measured', 'quoted', 'awarded'];
+
+export const BOQ_BASIS_LABELS: Record<BoqBasis, string> = {
+  allowance: 'Allowance',
+  benchmark: 'Benchmark — comparable project',
+  measured: 'Measured',
+  quoted: 'Quoted',
+  awarded: 'Awarded',
+};
+
+/**
+ * What each basis needs beside it before it means anything.
+ *
+ * A basis with no evidence is an assertion. `quoted` without a vendor and a date is not a
+ * quotation, it is somebody remembering one — so the rubric asks for the source, and the
+ * checks report a line that claims a strong basis without naming what backs it.
+ */
+export const BOQ_BASIS_NEEDS_SOURCE: Record<BoqBasis, boolean> = {
+  allowance: false,
+  benchmark: true,
+  measured: true,
+  quoted: true,
+  awarded: true,
+};
+
+/**
+ * Bases that represent money a counterparty has committed to.
+ *
+ * A quotation can expire and an award cannot, but both are a third party's number rather
+ * than ours — which is the line that matters when someone asks how much of a bill is real.
+ */
+export const BOQ_BASIS_COMMITTED: Record<BoqBasis, boolean> = {
+  allowance: false,
+  benchmark: false,
+  measured: false,
+  quoted: true,
+  awarded: true,
+};
+
+/**
+ * Months after which a rate is treated as stale and reported as such.
+ *
+ * Basis: `estimated`. Equipment pricing in this sector moved far enough between 2021 and
+ * 2024 that a year-old switchgear rate was not the price any more, and the long-lead
+ * electrical packages are the worst of it. Twelve months is a judgement about how fast a
+ * quotation decays, not a figure anybody published, and it only controls a warning —
+ * nothing in the cost is scaled by it.
+ */
+export const BOQ_RATE_STALE_MONTHS = 12;
+
+/**
  * Where a line's quantity comes from.
  *
  * This is the link the BOQ exists to make. A quantity the architecture already derives

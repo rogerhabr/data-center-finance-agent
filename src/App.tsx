@@ -15,6 +15,7 @@ import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
 import { BoqStage } from './stages/BoqStage';
+import type { BoqBasis } from './boq/taxonomy';
 import { PopulateStage } from './stages/PopulateStage';
 import { ProgrammeStage } from './stages/ProgrammeStage';
 import { ProcurementStage } from './stages/ProcurementStage';
@@ -152,13 +153,31 @@ export default function App() {
   const patchBoqLine = useCallback(
     (
       id: string,
-      change: { rate?: number | null; manualQuantity?: number | null; quantityOverride?: number | null },
+      change: {
+        rate?: number | null;
+        manualQuantity?: number | null;
+        quantityOverride?: number | null;
+        basis?: BoqBasis | null;
+        source?: string;
+        pricedOn?: string;
+      },
     ) => {
       setInputs((current) => {
         const entries = current.boq.entries.slice();
         const at = entries.findIndex((e) => e.id === id);
         const existing =
-          at >= 0 ? entries[at] : { id, rate: null, manualQuantity: null, quantityOverride: null, note: '' };
+          at >= 0
+            ? entries[at]
+            : {
+                id,
+                rate: null,
+                manualQuantity: null,
+                quantityOverride: null,
+                basis: null,
+                source: '',
+                pricedOn: '',
+                note: '',
+              };
         const next = { ...existing, ...change };
         if (at >= 0) entries[at] = next;
         else entries.push(next);

@@ -202,6 +202,25 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       `The load itself comes from those two. UPS loss is IT × (1/efficiency − 1), so at ${inputs.technical.upsEfficiencyPct || 96}% it is about ${(100 / (inputs.technical.upsEfficiencyPct || 96) - 1).toFixed(1)}% of the IT load; switchgear loss is struck on the facility load because the switchgear carries the mechanical plant too. Both come from procurement — the vendor efficiency curve at your design load factor, and the transformer schedule — not from an allowance.`,
     ),
   ],
+  'boq-basis-declared': ({ results }) => [
+    step(
+      'Declare what each priced rate rests on',
+      BOQ,
+      `${results.boq.undeclaredCount > 0 ? `${results.boq.undeclaredCount} priced line${results.boq.undeclaredCount === 1 ? '' : 's'} carry a rate with no basis. ` : ''}${results.boq.unevidencedCount > 0 ? `${results.boq.unevidencedCount} claim a basis that needs a source and name none. ` : ''}Allowance, benchmark, measured, quoted or awarded — and the three strongest need the vendor, project or QS reference named beside them. A quotation nobody can produce is an allowance, and a bill of allowances prints the same total as a bill of contracts.`,
+    ),
+    step(
+      'Then read the bill at its weakest line',
+      BOQ,
+      'The rubric reports the weakest basis among the priced lines and the share of priced value a counterparty has actually committed to. That share is struck on value rather than line count, because thirty-nine awarded lines and one allowance carrying half the money is a weak bill that counts well.',
+    ),
+  ],
+  'boq-rates-current': ({ results }) => [
+    step(
+      'Date every rate, and re-quote the old ones',
+      BOQ,
+      `${results.boq.undatedCount > 0 ? `${results.boq.undatedCount} priced line${results.boq.undatedCount === 1 ? '' : 's'} carry no date, so their age is unknown rather than current — treating an undated rate as fresh is the flattering reading. ` : ''}${results.boq.staleCount > 0 ? `${results.boq.staleCount} rate${results.boq.staleCount === 1 ? ' is' : 's are'} older than the staleness window. ` : ''}Electrical long-lead packages move fastest: switchgear, transformers and generators have been the volatile ones, and a rate from the last cycle is not the price.`,
+    ),
+  ],
   'boq-priced-for-cost-basis': ({ results }) => [
     step(
       'Price the remaining lines, or put the case back on rates',

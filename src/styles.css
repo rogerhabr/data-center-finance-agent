@@ -5471,3 +5471,43 @@ textarea::placeholder {
 .boqTable tfoot th:last-child {
   text-align: right;
 }
+
+/* Basis, source and date sit on the line, so they get room without crowding the rate. */
+.boqTable .boqBasis,
+.boqTable .boqSource {
+  white-space: nowrap;
+}
+.boqTable .boqBasis select {
+  width: 11rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+.boqTable .boqSource input[type='text'] {
+  width: 12rem;
+  text-align: left;
+}
+.boqTable .boqSource input[type='date'] {
+  width: 9rem;
+  margin-top: 0.25rem;
+}
+.boqTable select:disabled,
+.boqTable input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/*
+ * A flag on a line that claims more than it can show. Amber rather than coral: an
+ * undeclared rate is a gap to close, not a broken model.
+ */
+.boqTable small.boqFlag {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--amber);
+}

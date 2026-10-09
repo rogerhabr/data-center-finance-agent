@@ -22,6 +22,12 @@ const fullyPriced = (rate = 1_000): BoqInputs => ({
     // for want of something to multiply — which is the behaviour, not a workaround.
     manualQuantity: l.quantityFrom === 'manual' ? 1 : null,
     quantityOverride: null,
+    // Declared and evidenced, so a bill built by this helper is a complete one in the
+    // provenance sense as well as the pricing sense. A test that wants an undeclared
+    // line builds it explicitly.
+    basis: 'quoted' as const,
+    source: 'test vendor',
+    pricedOn: '2026-09-01',
     note: '',
   })),
 });
@@ -84,7 +90,7 @@ describe('the bill ships with a structure and no prices', () => {
 
 describe('an unpriced line is unpriced, not free', () => {
   it('reports a null total rather than zero for a missing rate', () => {
-    const bill = solve(base(), { entries: [{ id: 'elec.generators', rate: null, manualQuantity: null, quantityOverride: null, note: '' }] });
+    const bill = solve(base(), { entries: [{ id: 'elec.generators', rate: null, manualQuantity: null, quantityOverride: null, basis: null, source: 'test vendor', pricedOn: '2026-09-01', note: '' }] });
     const line = bill.lines.find((l) => l.id === 'elec.generators');
     expect(line?.quantity).toBeGreaterThan(0);
     expect(line?.rate).toBeNull();
@@ -93,13 +99,13 @@ describe('an unpriced line is unpriced, not free', () => {
 
   it('reports a null total for a priced line with no quantity', () => {
     // A lump sum nobody has measured is unmeasured, and a rate alone is not an amount.
-    const bill = solve(base(), { entries: [{ id: 'elec.lv-switchgear', rate: 500, manualQuantity: null, quantityOverride: null, note: '' }] });
+    const bill = solve(base(), { entries: [{ id: 'elec.lv-switchgear', rate: 500, manualQuantity: null, quantityOverride: null, basis: 'quoted' as const, source: 'test vendor', pricedOn: '2026-09-01', note: '' }] });
     const line = bill.lines.find((l) => l.id === 'elec.lv-switchgear');
     expect(line?.total).toBeNull();
   });
 
   it('totals only the priced part of a discipline, and says so', () => {
-    const bill = solve(base(), { entries: [{ id: 'mech.cdu', rate: 10, manualQuantity: null, quantityOverride: null, note: '' }] });
+    const bill = solve(base(), { entries: [{ id: 'mech.cdu', rate: 10, manualQuantity: null, quantityOverride: null, basis: 'quoted' as const, source: 'test vendor', pricedOn: '2026-09-01', note: '' }] });
     const mech = bill.disciplines.find((d) => d.discipline === 'mechanical')!;
     expect(mech.priced).toBe(1);
     expect(mech.complete).toBe(false);
@@ -153,7 +159,7 @@ describe('quantities come from the architecture, not from typing them twice', ()
 
   it('lets a derived quantity be overridden, and says it was', () => {
     const bill = solve(base(), {
-      entries: [{ id: 'mech.cdu', rate: null, manualQuantity: null, quantityOverride: 7, note: '' }],
+      entries: [{ id: 'mech.cdu', rate: null, manualQuantity: null, quantityOverride: 7, basis: null, source: 'test vendor', pricedOn: '2026-09-01', note: '' }],
     });
     const line = bill.lines.find((l) => l.id === 'mech.cdu');
     expect(line?.quantity).toBe(7);
@@ -215,5 +221,151 @@ describe('the cost basis: rates always available, the bill only when it is price
     const a = base((i) => { i.cost.costBasis = 'boq'; i.boq = fullyPriced(); i.cost.regionalCostIndex = 1; });
     const b = base((i) => { i.cost.costBasis = 'boq'; i.boq = fullyPriced(); i.cost.regionalCostIndex = 1.4; });
     expect(buildCapex(b).directTotal).toBeCloseTo(buildCapex(a).directTotal, 6);
+  });
+});
+
+/*
+ * Per-line provenance. The same discipline the repository applies to reference values,
+ * applied where it costs the most: a bill of forty allowances and a bill of forty awarded
+ * contracts print the same total and are not the same answer.
+ */
+describe('a priced line carries what its rate rests on', () => {
+  const AS_OF = new Date('2026-10-09T00:00:00Z');
+  const withLine = (over: Partial<BoqInputs['entries'][number]>) =>
+    solveBoq(
+      base(),
+      deriveArchitecture(base().technical, base().energy.gridIntensityKgPerKwh),
+      {
+        entries: [
+          {
+            id: 'mech.cdu',
+            rate: 100,
+            manualQuantity: null,
+            quantityOverride: null,
+            basis: 'quoted',
+            source: 'a vendor',
+            pricedOn: '2026-09-01',
+            note: '',
+            ...over,
+          },
+        ],
+      },
+      AS_OF,
+    );
+  const cdu = (over: Partial<BoqInputs['entries'][number]>) =>
+    withLine(over).lines.find((l) => l.id === 'mech.cdu')!;
+
+  it('has no basis at all while the line is unpriced', () => {
+    // A basis without a rate is a claim about nothing, so it is not carried.
+    const line = cdu({ rate: null, basis: 'awarded' });
+    expect(line.basis).toBeNull();
+    expect(line.basisUndeclared).toBe(false);
+  });
+
+  it('flags a rate with no basis declared', () => {
+    const line = cdu({ basis: null });
+    expect(line.basisUndeclared).toBe(true);
+    expect(withLine({ basis: null }).undeclaredCount).toBe(1);
+  });
+
+  it('flags a basis that needs a source and names none', () => {
+    // `quoted` with no vendor is somebody remembering a quotation.
+    expect(cdu({ source: '' }).sourceMissing).toBe(true);
+    expect(cdu({ source: '   ' }).sourceMissing).toBe(true);
+    // An allowance needs no source: it is not claiming one.
+    expect(cdu({ basis: 'allowance', source: '' }).sourceMissing).toBe(false);
+  });
+
+  it('reports the weakest basis, not the strongest', () => {
+    const bill = solveBoq(
+      base(),
+      deriveArchitecture(base().technical, base().energy.gridIntensityKgPerKwh),
+      {
+        entries: [
+          { id: 'mech.cdu', rate: 100, manualQuantity: null, quantityOverride: null, basis: 'awarded', source: 'v', pricedOn: '2026-09-01', note: '' },
+          { id: 'mech.fanwalls', rate: 100, manualQuantity: null, quantityOverride: null, basis: 'allowance', source: '', pricedOn: '2026-09-01', note: '' },
+        ],
+      },
+      AS_OF,
+    );
+    // Quoting 'awarded' here would flatter a bill half of which is a planning number.
+    expect(bill.weakestBasis).toBe('allowance');
+    expect(bill.basisMix.awarded).toBe(1);
+    expect(bill.basisMix.allowance).toBe(1);
+  });
+
+  it('strikes the committed share on value, not on line count', () => {
+    const inputs = base();
+    const arch = deriveArchitecture(inputs.technical, inputs.energy.gridIntensityKgPerKwh);
+    const bill = solveBoq(
+      inputs,
+      arch,
+      {
+        entries: [
+          // One awarded line worth little...
+          { id: 'ind.insurance', rate: 1, manualQuantity: 1, quantityOverride: null, basis: 'awarded', source: 'v', pricedOn: '2026-09-01', note: '' },
+          // ...against one allowance worth a great deal.
+          { id: 'ind.preliminaries', rate: 999, manualQuantity: 1, quantityOverride: null, basis: 'allowance', source: '', pricedOn: '2026-09-01', note: '' },
+        ],
+      },
+      AS_OF,
+    );
+    // Half the lines are awarded; a tenth of a percent of the money is.
+    expect(bill.committedValueShare).toBeCloseTo((1 / 1000) * 100, 6);
+  });
+
+  it('treats an undated rate as of unknown age, not as fresh', () => {
+    const line = cdu({ pricedOn: '' });
+    expect(line.ageMonths).toBeNull();
+    expect(line.stale).toBe(false);
+    // Not stale, but counted separately so it cannot pass as current.
+    expect(withLine({ pricedOn: '' }).undatedCount).toBe(1);
+    expect(withLine({ pricedOn: '' }).oldestRateMonths).toBeNull();
+  });
+
+  it('calls a rate older than the window stale', () => {
+    expect(cdu({ pricedOn: '2026-09-01' }).stale).toBe(false);
+    const old = cdu({ pricedOn: '2024-01-01' });
+    expect(old.ageMonths).toBe(33);
+    expect(old.stale).toBe(true);
+    expect(withLine({ pricedOn: '2024-01-01' }).staleCount).toBe(1);
+  });
+
+  it('ignores a date it cannot parse rather than inventing an age', () => {
+    expect(cdu({ pricedOn: 'last spring' }).ageMonths).toBeNull();
+  });
+});
+
+describe('the checks that report a bill’s provenance', () => {
+  const verdict = (inputs: ModelInputs, id: string) =>
+    runChecks(inputs, runModel(inputs)).find((c) => c.id === id)?.status ?? 'absent';
+
+  it('says nothing at all while nothing is priced', () => {
+    const i = base();
+    expect(verdict(i, 'boq-basis-declared')).toBe('absent');
+    expect(verdict(i, 'boq-rates-current')).toBe('absent');
+  });
+
+  it('fails on an undeclared rate, whichever instrument the case uses', () => {
+    // Deliberately on rates: an undeclared rate is a defect in the bill either way.
+    const i = base((x) => {
+      x.boq = { entries: [{ id: 'mech.cdu', rate: 100, manualQuantity: null, quantityOverride: null, basis: null, source: '', pricedOn: '2026-09-01', note: '' }] };
+    });
+    expect(i.cost.costBasis).toBe('rates');
+    expect(verdict(i, 'boq-basis-declared')).toBe('fail');
+  });
+
+  it('passes a fully declared and evidenced bill', () => {
+    const i = base((x) => void (x.boq = fullyPriced()));
+    expect(verdict(i, 'boq-basis-declared')).toBe('pass');
+  });
+
+  it('warns rather than fails on an undated rate', () => {
+    // An old rate is a known risk, not a broken model.
+    const i = base((x) => {
+      x.boq = { entries: [{ id: 'mech.cdu', rate: 100, manualQuantity: null, quantityOverride: null, basis: 'quoted', source: 'v', pricedOn: '', note: '' }] };
+    });
+    expect(verdict(i, 'boq-rates-current')).toBe('warn');
+    expect(verdict(i, 'boq-basis-declared')).toBe('pass');
   });
 });

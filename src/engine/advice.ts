@@ -550,7 +550,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
 /** Which stage a piece of advice belongs to, for the gate on Continue. */
 export const SECTION_STAGE: Record<
   AdviceSection,
-  'architecture' | 'cost' | 'assumptions' | 'programme' | 'procurement' | 'financing'
+  'architecture' | 'cost' | 'boq' | 'assumptions' | 'programme' | 'procurement' | 'financing'
 > = {
   technical: 'architecture',
   cost: 'cost',
@@ -563,5 +563,6 @@ export const SECTION_STAGE: Record<
   // do that job on their own surface.
   criteria: 'financing',
   procurement: 'procurement',
+  boq: 'boq',
   programme: 'programme',
 };

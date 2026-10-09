@@ -14,6 +14,7 @@ import type { ModelInputs, RegionKey } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
 import { AssumptionsStage } from './stages/AssumptionsStage';
 import { CostBasisStage } from './stages/CostBasisStage';
+import { BoqStage } from './stages/BoqStage';
 import { PopulateStage } from './stages/PopulateStage';
 import { ProgrammeStage } from './stages/ProgrammeStage';
 import { ProcurementStage } from './stages/ProcurementStage';
@@ -53,19 +54,23 @@ import {
 
 const APP_VERSION = '1.0.0';
 
-const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = {
-  populate: { eyebrow: 'STAGE 01', title: 'New project' },
-  architecture: { eyebrow: 'STAGE 02', title: 'Architecture' },
-  cost: { eyebrow: 'STAGE 03', title: 'Cost basis' },
-  assumptions: { eyebrow: 'STAGE 04', title: 'Assumptions' },
-  programme: { eyebrow: 'STAGE 05', title: 'Delivery programme' },
-  procurement: { eyebrow: 'STAGE 06', title: 'Procurement' },
-  financing: { eyebrow: 'STAGE 07', title: 'Project financing criteria' },
-  sensitivity: { eyebrow: 'STAGE 08', title: 'Sensitivity' },
-  review: { eyebrow: 'STAGE 09', title: 'Review' },
-  panel: { eyebrow: 'STAGE 10', title: 'Expert panel' },
-  export: { eyebrow: 'STAGE 11', title: 'Excel model' },
+/**
+ * The heading a stage shows, where its title differs from the rail's label.
+ *
+ * The stage *number* is not here. It was — twelve of them, written out beside twelve in
+ * `STAGES` — which is two copies of one quantity and they had already drifted once: the
+ * guide described six stages and numbered Architecture 01 long after the flow grew. The
+ * eyebrow is now derived from `STAGES`, so inserting a stage renumbers the headings with
+ * it and nothing has to be remembered.
+ */
+const STAGE_TITLES: Partial<Record<Stage, string>> = {
+  programme: 'Delivery programme',
+  financing: 'Project financing criteria',
 };
+
+const STAGE_COPY: Record<Stage, { eyebrow: string; title: string }> = Object.fromEntries(
+  STAGES.map((s) => [s.key, { eyebrow: `STAGE ${s.index}`, title: STAGE_TITLES[s.key] ?? s.label }]),
+) as Record<Stage, { eyebrow: string; title: string }>;
 
 export default function App() {
   const [entered, setEntered] = useState(false);
@@ -135,6 +140,34 @@ export default function App() {
     }));
     setSaveNote(null);
   }, []);
+
+  /**
+   * Set a rate, a quantity or an override on one bill line.
+   *
+   * Entries are sparse: a line the user has never touched has no entry at all, which is
+   * what makes an unpriced line distinguishable from one priced at nought. So this
+   * upserts rather than assuming the entry exists, and leaves the fields it was not asked
+   * to change alone.
+   */
+  const patchBoqLine = useCallback(
+    (
+      id: string,
+      change: { rate?: number | null; manualQuantity?: number | null; quantityOverride?: number | null },
+    ) => {
+      setInputs((current) => {
+        const entries = current.boq.entries.slice();
+        const at = entries.findIndex((e) => e.id === id);
+        const existing =
+          at >= 0 ? entries[at] : { id, rate: null, manualQuantity: null, quantityOverride: null, note: '' };
+        const next = { ...existing, ...change };
+        if (at >= 0) entries[at] = next;
+        else entries.push(next);
+        return { ...current, boq: { ...current.boq, entries } };
+      });
+      setSaveNote(null);
+    },
+    [],
+  );
 
   /**
    * Changing the site carries the design day with it — unless it was set by hand.
@@ -567,6 +600,9 @@ export default function App() {
           ) : null}
           {stage === 'cost' && !blank ? (
             <CostBasisStage inputs={inputs} results={results} patch={patch} advice={advice} gaps={gaps} editOn={editOn} />
+          ) : null}
+          {stage === 'boq' && !blank ? (
+            <BoqStage inputs={inputs} results={results} patch={patch} patchBoqLine={patchBoqLine} />
           ) : null}
           {stage === 'assumptions' && !blank ? (
             <AssumptionsStage inputs={inputs} results={results} patch={patch} advice={advice} gaps={gaps} editOn={editOn} />

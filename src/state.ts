@@ -14,6 +14,7 @@ export type Stage =
   | 'populate'
   | 'architecture'
   | 'cost'
+  | 'boq'
   | 'assumptions'
   | 'programme'
   | 'procurement'
@@ -48,7 +49,21 @@ export const STAGES: Array<{ key: Stage; index: string; label: string; phase: Ph
   { key: 'populate', index: '01', label: 'New project', phase: 'build' },
   { key: 'architecture', index: '02', label: 'Architecture', phase: 'build' },
   { key: 'cost', index: '03', label: 'Cost basis', phase: 'build' },
-  { key: 'assumptions', index: '04', label: 'Assumptions', phase: 'build' },
+  /**
+   * The bill of quantities, as its own stage.
+   *
+   * After the cost basis rather than instead of it, because the two are different
+   * instruments for different moments and both stay available. A rate per MW is the
+   * honest instrument before there are drawings to measure; a bill is the instrument
+   * once the packages are real. Putting the bill inside the cost rubric would have
+   * implied it replaces the rates, and it does not — a case chooses.
+   *
+   * Here rather than beside Procurement because it measures and prices the works, where
+   * Procurement buys packages against a programme. They share a discipline vocabulary
+   * and answer different questions.
+   */
+  { key: 'boq', index: '04', label: 'Bill of quantities', phase: 'build' },
+  { key: 'assumptions', index: '05', label: 'Assumptions', phase: 'build' },
   /**
    * The programme and procurement are two stages, not one.
    *
@@ -59,19 +74,33 @@ export const STAGES: Array<{ key: Stage; index: string; label: string; phase: Ph
    * being the same page. They are argued over by different people, they answer
    * different questions, and one page could show neither of them properly.
    */
-  { key: 'programme', index: '05', label: 'Programme', phase: 'commit' },
-  { key: 'procurement', index: '06', label: 'Procurement', phase: 'commit' },
+  { key: 'programme', index: '06', label: 'Programme', phase: 'commit' },
+  { key: 'procurement', index: '07', label: 'Procurement', phase: 'commit' },
   // The criteria read a finished debt schedule, so they sit after the
   // assumptions that build one — and before Sensitivity, because the first
   // question after "does it clear the covenants" is "by how much".
-  { key: 'financing', index: '07', label: 'Financing', phase: 'commit' },
-  { key: 'sensitivity', index: '08', label: 'Sensitivity', phase: 'test' },
-  { key: 'review', index: '09', label: 'Review', phase: 'test' },
+  { key: 'financing', index: '08', label: 'Financing', phase: 'commit' },
+  { key: 'sensitivity', index: '09', label: 'Sensitivity', phase: 'test' },
+  { key: 'review', index: '10', label: 'Review', phase: 'test' },
   // The panel reads the finished case, so it sits after Review and before the
   // workbook — the last thing anyone looks at before the file leaves the room.
-  { key: 'panel', index: '10', label: 'Expert panel', phase: 'argue' },
-  { key: 'export', index: '11', label: 'Excel model', phase: 'argue' },
+  { key: 'panel', index: '11', label: 'Expert panel', phase: 'argue' },
+  { key: 'export', index: '12', label: 'Excel model', phase: 'argue' },
 ];
+
+/**
+ * A stage as the rail prints it, e.g. "04 Bill of quantities".
+ *
+ * One place, because there were four: the rail, the app's stage headings, the guided
+ * resolutions and the sensitivity notes each wrote the numbers out, and inserting a
+ * stage meant finding all four. They had drifted before — the sensitivity page sent
+ * people to "03 Assumptions" while the rail had it at 04, so a reader hunting a field
+ * went to the stage before the one holding it.
+ */
+export const stageRef = (key: Stage): string => {
+  const stage = STAGES.find((s) => s.key === key);
+  return stage ? `${stage.index} ${stage.label}` : key;
+};
 
 export interface SavedModel {
   id: string;
@@ -272,7 +301,16 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     criteria,
     procurement,
     programme: saved.programme ?? null,
-    cost: { ...fallback.cost, ...saved.cost },
+    /*
+     * A model saved before the bill existed opens with every template line present and
+     * nothing priced, which is what an unpriced bill is. It also opens on its rates,
+     * because `cost.costBasis` falls back to 'rates' below — so the bill appearing
+     * cannot move a saved case's cost by a cent. That matters more here than anywhere:
+     * a bill that silently became the cost basis would reprice a case somebody has
+     * already shown to a lender.
+     */
+    boq: { entries: saved.boq?.entries ?? [] },
+    cost: { ...fallback.cost, ...saved.cost, costBasis: saved.cost?.costBasis ?? ('rates' as const) },
     commercial,
     energy: { ...fallback.energy, ...saved.energy },
     opex,

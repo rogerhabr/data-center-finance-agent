@@ -137,6 +137,7 @@ writeFileSync(
    import { runChecks } from '${cwd}/src/engine/checks';
    import { generateCase } from '${cwd}/src/engine/fuzz/generate';
    import { REGIONS } from '${cwd}/src/engine/reference';
+   import { BOQ_TEMPLATE } from '${cwd}/src/boq/taxonomy';
 
    const reached = new Map<string, Set<string>>();
    const sweep = (inputs: any) => {
@@ -238,6 +239,22 @@ writeFileSync(
      ['perfect ups', (i) => void (i.technical.upsEfficiencyPct = 100)],
      ['heavy switchgear loss', (i) => void (i.technical.switchgearLossPct = 5)],
      ['electrical rooms on dx', (i) => void (i.technical.electricalRoomsOnCentralPlant = false)],
+     /*
+      * The cost basis, both ways. Without these the bill is never the chosen instrument
+      * in any case the audit builds, so neither verdict of the check that guards the
+      * choice is reachable — and the audit would report a working check as dead code.
+      */
+     ['cost basis boq unpriced', (i) => void (i.cost.costBasis = 'boq')],
+     ['cost basis boq priced', (i) => {
+       i.cost.costBasis = 'boq';
+       i.boq = { entries: BOQ_TEMPLATE.map((l: any) => ({
+         id: l.id,
+         rate: 1000,
+         manualQuantity: l.quantityFrom === 'manual' ? 1 : null,
+         quantityOverride: null,
+         note: '',
+       })) };
+     }],
      ['all air', (i) => { i.technical.airLoadKw = i.technical.dlcLoadKw + i.technical.airLoadKw; i.technical.dlcLoadKw = 0; i.technical.liquidCapacityPct = 0; i.technical.airCapacityPct = 100; }],
    ];
 

@@ -4,6 +4,7 @@ import { plausibilityChecks } from './plausibility';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
 import { KW_PER_TON } from './architecture';
+import { stageRef as stageRefLabel } from '../state';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
@@ -312,6 +313,28 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
           : erc.holdsOneDown
             ? `UPS loss ${Math.round(air.upsLossKw).toLocaleString()} kW at ${t.upsEfficiencyPct}% efficiency plus ${Math.round(air.switchgearLossKw).toLocaleString()} kW of switchgear and distribution loss, carried by ${erc.unitsPerSideRequired} CRAH plus one spare at ${erc.unitSensibleKw} kW. Rejected ${air.electricalRoomsOnCentralPlant ? 'by the central plant, so it is in the chiller duty' : 'by dedicated DX, so it is outside the chiller duty'}.`
             : `One CRAH down leaves ${Math.round(erc.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(erc.loadPerSideKw).toLocaleString()} kW of electrical room load.`,
+    });
+  }
+
+  /*
+   * Is the case priced on the instrument it says it is?
+   *
+   * `costBasis` is a choice and the bill decides whether it can be honoured. A bill with
+   * unpriced lines divided by the load reads exactly like a cost per MW and understates
+   * it by whatever is missing, so the engine falls back to the rates and this is the
+   * check that says the fallback happened. Without it the case would quietly price on
+   * rates while the rubric said BOQ.
+   */
+  const bill = results.boq;
+  if (c.costBasis === 'boq') {
+    checks.push({
+      id: 'boq-priced-for-cost-basis',
+      label: 'Bill of quantities is priced where it drives the cost',
+      status: bill.complete ? 'pass' : 'fail',
+      value: `${bill.pricedCount} of ${bill.lineCount} lines priced`,
+      detail: bill.complete
+        ? `The bill prices the direct cost at ${bill.impliedUsdPerMw === null ? 'n/a' : `$${Math.round(bill.impliedUsdPerMw).toLocaleString()}/MW`}, and the four rates on ${stageRefLabel('cost')} are not used. Soft cost and contingency are not added on top, because the bill carries its own.`
+        : `The cost basis is set to the bill but ${bill.lineCount - bill.pricedCount} of ${bill.lineCount} lines carry no rate, so the case is priced on the four rates per MW instead. An unpriced line is unpriced, not free — pricing the bill as it stands would understate the direct cost by whatever is missing.`,
     });
   }
 

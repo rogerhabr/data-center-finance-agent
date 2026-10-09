@@ -1,4 +1,5 @@
 import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from './reference';
+import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { defaultCriteria } from './financing';
@@ -219,6 +220,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       // quantities really answers. Labelled estimate, and it has no effect at all until
       // a cooling capacity overlap is entered on the architecture.
       mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      // Rates per MW, which is the right instrument before there are drawings to
+      // measure and stays available for ever. The BOQ stage is the other one.
+      costBasis: 'rates' as const,
       capexIncludesFinancingCosts: false,
     },
     commercial: {
@@ -270,6 +274,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       opexEscalationPct: 3,
     },
     procurement: defaultProcurement(),
+    boq: emptyBoq(),
     criteria,
     programme: null,
     finance: {
@@ -401,6 +406,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       // cooling overlap be bought for nothing, the advice on 03 Cost basis asks for it as
       // soon as an overlap exists.
       mechanicalDeliverySharePct: 0,
+      costBasis: 'rates' as const,
       capexIncludesFinancingCosts: false,
     },
     commercial: {
@@ -448,6 +454,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     // "due soon" band is dead and a package is first heard about on the day it
     // is already late, which is the one thing this section exists to prevent.
     procurement: defaultProcurement(),
+    boq: emptyBoq(),
     criteria: defaultCriteria(),
     programme: null,
     finance: {

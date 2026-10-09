@@ -1,4 +1,5 @@
 import { runFinancing } from '../engine/financing';
+import { stageRef } from '../state';
 import { resolveCriterion, type Resolution, type ResolutionStep } from './resolve';
 import type { ModelInputs, ModelResults } from '../engine/types';
 
@@ -34,11 +35,14 @@ interface Ctx {
   issue: Issue;
 }
 
-const ARCHITECTURE = '02 Architecture';
-const COST = '03 Cost basis';
-const ASSUMPTIONS = '04 Assumptions';
-const PROGRAMME = '05 Programme';
-const REVIEW = '09 Review';
+// Derived from STAGES, so inserting a stage moves every reference with it rather than
+// leaving a resolution pointing at the stage before the one holding the field.
+const ARCHITECTURE = stageRef('architecture');
+const COST = stageRef('cost');
+const BOQ = stageRef('boq');
+const ASSUMPTIONS = stageRef('assumptions');
+const PROGRAMME = stageRef('programme');
+const REVIEW = stageRef('review');
 
 /** Advice with no figure to apply. Most engineering remedies are of this kind. */
 const step = (action: string, stage: string, why: string): ResolutionStep => ({
@@ -196,6 +200,18 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       'Then check the UPS efficiency and the switchgear loss',
       ARCHITECTURE,
       `The load itself comes from those two. UPS loss is IT × (1/efficiency − 1), so at ${inputs.technical.upsEfficiencyPct || 96}% it is about ${(100 / (inputs.technical.upsEfficiencyPct || 96) - 1).toFixed(1)}% of the IT load; switchgear loss is struck on the facility load because the switchgear carries the mechanical plant too. Both come from procurement — the vendor efficiency curve at your design load factor, and the transformer schedule — not from an allowance.`,
+    ),
+  ],
+  'boq-priced-for-cost-basis': ({ results }) => [
+    step(
+      'Price the remaining lines, or put the case back on rates',
+      BOQ,
+      `${results.boq.lineCount - results.boq.pricedCount} of ${results.boq.lineCount} lines carry no rate. The bill cannot drive the cost until every line does, because a part-priced bill divided by the load understates the cost per MW by exactly what is missing — so the case is on its four rates per MW meanwhile, and the number you are reading is theirs.`,
+    ),
+    step(
+      'Or keep the rates deliberately',
+      COST,
+      'A rate per MW is the honest instrument before there are drawings to measure, and it stays available. Set the cost basis back to rates and the bill becomes a working document rather than a half-finished input.',
     ),
   ],
   'cooling-capacity-covers-hall': ({ inputs }) => [
@@ -413,7 +429,7 @@ function contestSteps(ctx: Ctx): ResolutionStep[] {
   return [
     step(
       'Read both figures before changing either',
-      '10 Expert panel',
+      stageRef('panel'),
       `${ctx.issue.label} is computed differently by two disciplines from the same case, and the panel states what the gap costs. The disagreement is the finding: resolving it by overwriting one side loses the information that they differ.`,
     ),
     step(

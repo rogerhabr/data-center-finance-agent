@@ -46,3 +46,13 @@ __pycache__/
 audit-eval-out/
 audit-eval-real/
 audits/
+
+# Priced bills of quantities for live projects. *.xlsx is already ignored above; this is
+# for the ones that arrive under another extension.
+#
+# `src/boq/taxonomy.ts` carries the line item structure normalised from them and no
+# rates, because the rates are live commercial data for running jobs. The source
+# workbooks themselves must not enter the repository, for the same reason a P6 export
+# must not: a real priced bill is a counterparty's position.
+*.xls
+*COST_SPLIT*

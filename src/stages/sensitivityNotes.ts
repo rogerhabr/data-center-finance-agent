@@ -1,20 +1,15 @@
 import type { SensitivityAxis, SensitivityMetric } from '../engine/sensitivity';
 import type { ModelInputs } from '../engine/types';
-import { STAGES, type Stage } from '../state';
-
 /**
- * A stage as the left rail prints it, e.g. "04 Assumptions".
+ * Re-exported from `state`, which owns the stage list.
  *
- * Read off `STAGES` rather than written out, because the written-out form drifts.
- * Every note on the sensitivity page named "03 Assumptions" and "02 Cost basis"
- * while the rail had them at 04 and 03 — the flow grew to eleven stages and the
- * strings did not — so a user told to check a field went to the stage before the
- * one holding it. Deriving the number means the next insertion moves these with it.
+ * This file carried its own copy of the helper, and a copy of a numbering is a numbering
+ * that drifts: every note here named "03 Assumptions" and "02 Cost basis" while the rail
+ * had them at 04 and 03, so a reader hunting a field went to the stage before the one
+ * holding it. There is now one implementation, beside the list it reads.
  */
-export const stageRef = (key: Stage): string => {
-  const stage = STAGES.find((s) => s.key === key);
-  return stage ? `${stage.index} ${stage.label}` : key;
-};
+export { stageRef } from '../state';
+import { stageRef } from '../state';
 
 /**
  * Why a lease-term axis moves the chosen metric a little, or not at all.

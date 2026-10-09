@@ -1,4 +1,5 @@
 import { coverShortfall, sizeDebt } from '../engine/debtSizing';
+import { stageRef } from '../state';
 import { runFinancing, type Criterion } from '../engine/financing';
 import { runModel } from '../engine/model';
 import { applyAxis, type SensitivityAxis } from '../engine/sensitivity';
@@ -85,10 +86,18 @@ export interface Resolution {
  */
 const PRACTICAL_LIFT_LIMIT = 1.5;
 
-const ASSUMPTIONS = '04 Assumptions';
-const FINANCING = '07 Financing';
-const ARCHITECTURE = '02 Architecture';
-const COST = '03 Cost basis';
+// Derived, like the others. This was the fourth hardcoded copy of the stage numbering in
+// the codebase, and the one that survived three earlier passes at removing them.
+const ASSUMPTIONS = stageRef('assumptions');
+/*
+ * Derived, and not a moment too soon: this file still said "07 Financing" after the bill
+ * of quantities moved Financing to 08, and no test caught it — the guards cover the
+ * resolutions and the lexicon, not these three. They are the last hardcoded copies of the
+ * stage numbering in the codebase.
+ */
+const FINANCING = stageRef('financing');
+const ARCHITECTURE = stageRef('architecture');
+const COST = stageRef('cost');
 
 /**
  * Solve an axis for the value at which a criterion just clears its own threshold.

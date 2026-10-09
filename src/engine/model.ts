@@ -2,6 +2,7 @@ import { deriveArchitecture } from './architecture';
 import { MATERIAL_DEBT_USD } from './financing';
 import { exitValuation } from './leaseExpiry';
 import { mechanicalCapacityFactor, solveCoolingDelivery } from './coolingDelivery';
+import { solveBoq } from '../boq/engine';
 
 /**
  * Floor on `1 - loopGain` when solving the funded cost.
@@ -99,9 +100,45 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
     idx *
     mechanicalCapacityFactor(solveCoolingDelivery(t), c.mechanicalDeliverySharePct);
   const fitOut = c.fitOutUsdPerMw * mw * idx;
-  const directTotal = shell + electrical + mechanical + fitOut;
-  const softCost = directTotal * (c.softCostPct / 100);
-  const contingency = (directTotal + softCost) * (c.contingencyPct / 100);
+  const ratesDirectTotal = shell + electrical + mechanical + fitOut;
+
+  /*
+   * Direct cost from the bill of quantities, where there is a complete one.
+   *
+   * `costBasis` chooses the instrument and the bill decides whether the choice can be
+   * honoured: a bill with unpriced lines divided by the load reads exactly like a cost
+   * per MW and understates it by whatever is missing, which is the most dangerous number
+   * this model could produce. So `boq` with an incomplete bill falls back to the rates
+   * and `capexFromBoq` records that it did, rather than silently pricing the case low.
+   *
+   * The regional index is not applied on top. A bill priced from real packages is already
+   * in the market it was priced in; multiplying it by a regional factor would index a
+   * figure that is already local. The rates route keeps the index, because a benchmark
+   * rate is not.
+   */
+  /*
+   * The architecture is only derived here when the bill is actually the chosen
+   * instrument. It is not cheap, and `buildCapex` runs about nineteen times per case
+   * inside the debt sizing solver — paying for it on every case to serve the minority
+   * that use a bill would slow the whole engine for nothing.
+   */
+  const boqResult =
+    c.costBasis === 'boq'
+      ? solveBoq(inputs, deriveArchitecture(t, inputs.energy.gridIntensityKgPerKwh), inputs.boq)
+      : null;
+  const boqDrivesCost = boqResult !== null && boqResult.complete && boqResult.pricedTotal !== null;
+  const directTotal = boqDrivesCost ? (boqResult.pricedTotal as number) : ratesDirectTotal;
+
+  /*
+   * Soft cost and contingency are not added on top of a bill.
+   *
+   * The bill already carries preliminaries, project management, design fees, insurance,
+   * commissioning and its own contingency line — those are the indirect discipline. Adding
+   * the percentage-based soft cost and contingency from the rates route on top would count
+   * every one of them twice.
+   */
+  const softCost = boqDrivesCost ? 0 : directTotal * (c.softCostPct / 100);
+  const contingency = boqDrivesCost ? 0 : (directTotal + softCost) * (c.contingencyPct / 100);
   const baseCost = c.landUsd + directTotal + softCost + contingency;
 
   // Average years each construction dollar is outstanding before the final COD.
@@ -876,6 +913,9 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
 
   return {
     architecture,
+    // Solved once here, against the architecture this run derived, so the rubric and the
+    // checks read the same bill the capex did.
+    boq: solveBoq(inputs, architecture, inputs.boq),
     capex,
     periods,
     monthly: monthlyOut,

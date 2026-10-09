@@ -30,7 +30,7 @@ export const GUIDE: GuideSection[] = [
     ],
   },
   {
-    heading: 'The eleven stages, in order',
+    heading: 'The twelve stages, in order',
     steps: [
       {
         title: '01 New project — let the model fill it in',
@@ -48,42 +48,47 @@ export const GUIDE: GuideSection[] = [
           'Four direct costs in USD per MW, then indirects as percentages. The build-up multiplies your rates by the IT load from 02 and states the multiplier at the top, so a total is always traceable back to a rate. Capitalised interest and the arrangement fee are solved in closed form rather than iterated, because the funded cost depends on the debt and the debt depends on the funded cost.',
       },
       {
-        title: '04 Assumptions — what it earns, what it costs to run, how it is funded',
+        title: '04 Bill of quantities — what it costs, measured',
+        detail:
+          'The other instrument for direct cost, beside the four rates per MW on 03. Forty-odd line items in four disciplines — electrical, mechanical, systems, and indirects and contingencies — normalised from priced bills for real projects. Quantities come from 02 Architecture wherever the architecture settles them: the fan wall count, the CRAH count, the CDU count, the installed cooling tonnage, the UPS and generator capacities. Those are marked derived and are not typed twice, because a bill that asked for them again could disagree with the plant the model says is being built. Everything else is typed. Every rate starts empty, an empty rate makes its line unpriced rather than free, and the bill cannot drive the cost until every line is priced — a part-priced bill divided by the load understates the cost per MW by exactly what is missing. Until then the case stays on its rates and 10 Review says so.',
+      },
+      {
+        title: '05 Assumptions — what it earns, what it costs to run, how it is funded',
         detail:
           'Commercial terms, energy and operating cost, then financing and returns: debt/equity, interest, tenor, fees, tax, depreciation, the discount rate and the exit. This is the stage people miss: with occupancy at zero the case earns nothing however high the price. Lease term 0 is a real answer — a rolling book with no expiry — and is not a missing input.',
       },
       {
-        title: '05 Programme — when it lands',
+        title: '06 Programme — when it lands',
         detail:
           'A Primavera P6 baseline, built for you to argue with rather than from scratch. Seventeen activities on a critical path method network with real relationships and lags, calibrated so the programme’s commercial operation dates match the ones the cash flow already uses. Export it as an XER and open it in P6; import your contractor’s programme and the model reads that instead. Float, the driving path and any negative float against a must-finish-by date are reported.',
       },
       {
-        title: '06 Procurement — what has to be bought, and by when',
+        title: '07 Procurement — what has to be bought, and by when',
         detail:
           'Two halves. The commercial side is packages, budgets, quotes and awards. The tracking side is TARPS — a tracking and reporting procurement schedule — which works backwards from each package’s install date through shipment, factory acceptance, manufacture, award, evaluation and tender to the day the requisition has to be raised. A package whose requisition date has already passed is reported with the float it has lost.',
       },
       {
-        title: '07 Financing — what a lender will test it against',
+        title: '08 Financing — what a lender will test it against',
         detail:
           'The lender’s view of the structure you entered on 04. The cover series year by year, the funded position, and the covenant package a credit committee judges it against: DSCR, the distribution lock-up, interest cover, loan life and project life cover, leverage, gearing, reserve tail, debt life and the return floors. Each threshold is yours to edit. Where the structure breaches one, the page offers both remedies rather than picking for you — resize the debt to what the cash flow carries, or move the covenant to what the structure achieves.',
       },
       {
-        title: '08 Sensitivity — what breaks it',
+        title: '09 Sensitivity — what breaks it',
         detail:
           'Pick a metric and two inputs to vary. Axis values follow the model until you type your own; clear a box to hand it back to auto. The break-even solver answers "what price clears 15%?" directly, and the downside pack reports how far each assumption can move before a covenant binds.',
       },
       {
-        title: '09 Review — does it stand up',
+        title: '10 Review — does it stand up',
         detail:
           'Every return measure, the cash flow profile, and the engineering and credit checks. A check that fails names the value it tested, so the verdict traces back to an input.',
       },
       {
-        title: '10 Expert panel — five specialists argue about it',
+        title: '11 Expert panel — five specialists argue about it',
         detail:
           'Electrical, mechanical, private equity, delivery and procurement each read the same case from their own discipline, and disagree where the case is inconsistent. Each names what it needs from the others, so a contested figure — a PUE the two engineers compute differently — is shown as a disagreement with what the gap costs, rather than silently resolved. Where a discipline can name a remedy, it offers it.',
       },
       {
-        title: '11 Excel model — take it away',
+        title: '12 Excel model — take it away',
         detail:
           'Linked sheets. Change a cell on Inputs and every schedule recalculates, because the workbook carries formulas rather than pasted values. The workbook is held to the same answers as the engine by a parity harness that recalculates it and compares every cell.',
       },
@@ -140,7 +145,7 @@ export const GUIDE: GuideSection[] = [
   {
     heading: 'What a lender will test, and how the model reads it',
     points: [
-      'Debt is sized to the cover ratio, not chosen. You enter a gearing on 04 Assumptions; where the cover test will not carry it, 07 Financing says so and offers the figure the cash flow does support. A case the populate agent wrote is already sized, and the note beside the gearing names which of the two tests bound it.',
+      'Debt is sized to the cover ratio, not chosen. You enter a gearing on 05 Assumptions; where the cover test will not carry it, 08 Financing says so and offers the figure the cash flow does support. A case the populate agent wrote is already sized, and the note beside the gearing names which of the two tests bound it.',
       'A covenant the model could not evaluate is reported as untested, not as cleared. A case whose horizon ends before the debt amortises has no stabilised cover to measure, and saying nothing would let it read as compliant.',
       'A case sized to its covenant sits on it: the cushion to that covenant is nil by construction, which is what sizing means rather than a defect. The cushion that carries information is the one to the lock-up, and headroom above it is bought by gearing below what cover supports.',
       'Cover, leverage, reserve tail, debt life, gearing and the return floors are each judged against a threshold you can edit. A threshold of zero switches that test off and is reported as not applicable rather than as a pass.',

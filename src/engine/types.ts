@@ -5,6 +5,7 @@ import type { AirCoolingResult } from './airCooling';
 // here) is erased at compile time rather than becoming a runtime import cycle.
 import type { CoolingDelivery } from './coolingDelivery';
 import type { ProcurementInputs } from '../procurement/types';
+import type { BoqInputs, BoqResult } from '../boq/engine';
 import type { ProgrammeSnapshot } from '../pmo/programme';
 
 /** Input and output contracts for the data center project finance engine. */
@@ -297,6 +298,20 @@ export interface CostInputs {
   contingencyPct: number;
   /** Regional cost multiplier applied to all direct cost. */
   regionalCostIndex: number;
+  /**
+   * Where the direct cost comes from.
+   *
+   * `rates` is the four figures per MW below, and stays the default and always available:
+   * before there are drawings to measure, a benchmark rate is a more honest instrument
+   * than a bill of quantities with forty guessed rates in it. `boq` takes the direct cost
+   * from the priced bill on the BOQ stage instead.
+   *
+   * The model will not switch to `boq` behind a partially priced bill. A bill divided by
+   * the load gives a figure that reads exactly like a cost per MW and understates it by
+   * however much is unpriced — so an incomplete bill leaves the case on its rates and the
+   * rubric says why.
+   */
+  costBasis: 'rates' | 'boq';
   /**
    * Share of the mechanical rate that is cooling delivery rather than heat rejection, %.
    *
@@ -615,6 +630,15 @@ export interface ModelInputs {
    */
   procurement: ProcurementInputs;
   /**
+   * The bill of quantities, priced per project.
+   *
+   * Separate from `cost` because it is a separate instrument on a separate rubric, and
+   * separate from `procurement` because that module buys packages against a programme
+   * while this one measures and prices the works. They share a discipline vocabulary and
+   * nothing else.
+   */
+  boq: BoqInputs;
+  /**
    * A delivery programme imported from P6, or null when none has been loaded.
    *
    * Not an assumption — nobody types it — but it belongs to the case: it moves
@@ -849,6 +873,15 @@ export interface ReturnTiming {
 }
 
 export interface ModelResults {
+  /**
+   * The bill of quantities as it stands: quantities from the architecture, rates from
+   * the user, and how much of it is priced.
+   *
+   * On the results rather than inside `cost` because it is a measurement of the case, not
+   * an input to it, and because the checks and the rubric both need to say how complete
+   * it is without re-solving it.
+   */
+  boq: BoqResult;
   architecture: Architecture;
   capex: CapexBreakdown;
   periods: PeriodResult[];

@@ -5398,3 +5398,76 @@ textarea::placeholder {
   color: #93a9ba;
   opacity: 1;
 }
+
+
+/*
+ * The bill of quantities table.
+ *
+ * Built on the sensitivity grid's conventions so the two read alike, with one addition:
+ * an unpriced row is marked. A bill where a missing rate looks the same as a zero rate is
+ * a bill somebody will total by eye and get wrong.
+ */
+.boqTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.boqTable th,
+.boqTable td {
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+.boqTable thead th {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.boqTable td:nth-child(2) {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.boqTable .boqQty,
+.boqTable .boqRate,
+.boqTable .boqTotal {
+  text-align: right;
+  white-space: nowrap;
+}
+.boqTable .boqQty span small,
+.boqTable .boqTotal small {
+  display: block;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.boqTable input {
+  width: 8.5rem;
+  text-align: right;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+/* An unpriced line is visibly unpriced, not quietly nought. */
+.boqTable tr.boqUnpriced .boqTotal {
+  color: var(--muted);
+  font-style: italic;
+}
+.boqTable td small.fieldNote {
+  display: block;
+  margin-top: 0.25rem;
+  max-width: 44rem;
+}
+.boqTable tfoot th {
+  border-bottom: none;
+  border-top: 2px solid var(--line-soft);
+  font-weight: 600;
+}
+.boqTable tfoot th:last-child {
+  text-align: right;
+}

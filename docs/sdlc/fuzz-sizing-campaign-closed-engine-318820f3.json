@@ -1,0 +1,16 @@
+{
+  "campaign": "sizing",
+  "closed": "2026-10-09",
+  "closedBecause": "The engine fingerprint moved from 318820f31a665788 to 57672774eb4e62f2, and the generator from v6 to v7, when the mechanical delivery share became a project input and the generator began drawing it. Either alone makes these chunks a different population from anything measured afterwards.",
+  "engine": "318820f31a665788",
+  "generator": "v6",
+  "chunks": 4,
+  "chunksPlanned": 100,
+  "scored": 8000,
+  "refused": 673,
+  "violations": 0,
+  "scoredShareOfGenerated": 92.24,
+  "boundSupported": "Zero invariant violations in 8,000 scored cases bounds the sizing failure rate below about 1 in 2,666 at 95% confidence by the rule of three. A short run, and the bound is correspondingly weak \u2014 it is recorded because a measurement that was taken should be reported at the strength it actually supports, not discarded because it is unflattering.",
+  "note": "This checkpoint was deleted from the working tree when the campaign was restarted and recovered from git to write this record. Four chunks of measurement were nearly lost without being reported, which is the reason this file exists.",
+  "readScoredNotRate": true
+}

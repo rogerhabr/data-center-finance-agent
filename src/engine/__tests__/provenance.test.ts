@@ -138,10 +138,21 @@ describe('what the model is standing on', () => {
     // and the switchgear loss. The last two are the more consequential, because they
     // introduce a cooling load the model did not previously carry at all — the UPS and
     // switchgear rooms were producing heat that nothing rejected.
-    expect(t.total).toBe(218);
+    // Then 218 to 239 by the station each region's design conditions belong to: 21
+    // estimates, one per region, and every one of them currently null.
+    //
+    // This is the rare case where the estimate count going UP is the honest direction.
+    // Nothing became less certain. Twenty-one design-condition blocks were already
+    // representative rather than sourced, and there was no field anywhere in the type for
+    // the station, the WMO number, the elevation or the edition — so the gap was real and
+    // invisible, and the table read as if the figures were station data. Twenty-one
+    // explicit "no station identified" entries are what that gap looks like once it is
+    // written down. `npm run audit:climate` counts them and refuses to let the climate
+    // entry claim `published` while any of them is null.
+    expect(t.total).toBe(239);
     expect(t.published).toBe(21);
     expect(t.derived).toBe(3);
-    expect(t.estimated).toBe(194);
+    expect(t.estimated).toBe(215);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

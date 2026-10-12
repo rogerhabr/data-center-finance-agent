@@ -65,6 +65,48 @@ export function designDayC(climate: ClimateProfile): number {
 }
 
 /**
+ * The met station a design condition belongs to.
+ *
+ * ASHRAE's climatic design information is keyed by WMO station number, not by city, and
+ * this repository's own rule is that a design condition without a station is not a design
+ * condition. That rule was written in a comment and enforced by nothing — so twenty-one
+ * regions carried six design temperatures each with no station, no WMO number and no
+ * elevation anywhere in the type, which means there was no place to put one even for
+ * somebody who had gone and looked it up.
+ *
+ * `null` is a real and expected value: it means nobody has identified the station yet, and
+ * `audit:climate` counts it. What is NOT allowed is a region claiming a `published`
+ * climate basis while this is null, because that is the shape of an unfalsifiable
+ * citation — six precise figures and nothing to check them against.
+ *
+ * Elevation is in here because it is not decoration. Design conditions are
+ * station-specific partly through altitude: air density falls with it, so the same
+ * dry-bulb rejects a different amount of heat, and a station at the coast is not a
+ * substitute for one on a plateau forty kilometres inland.
+ */
+export interface WeatherStation {
+  /** The station as the handbook names it, e.g. 'Dubai International'. */
+  name: string;
+  /**
+   * WMO station number, as a string.
+   *
+   * A string rather than a number because these are identifiers, not quantities: they are
+   * five or six digits, they carry leading zeros that matter, and nothing should ever be
+   * able to add one to another or average them.
+   */
+  wmo: string;
+  /** Station elevation above sea level, metres. */
+  elevationM: number;
+  /**
+   * Which edition of the design conditions these came from, e.g. '2021'.
+   *
+   * ASHRAE reissues them, and the editions differ — a Gulf station can move by more than a
+   * degree between 2009 and 2021. A figure without its edition cannot be reproduced.
+   */
+  edition: string;
+}
+
+/**
  * ASHRAE annual design conditions for a station, degC. Each field is the dry-bulb
  * at a stated annual cumulative frequency.
  */

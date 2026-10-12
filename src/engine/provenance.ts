@@ -311,6 +311,28 @@ const THERMAL: Provenance[] = [
  */
 const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
   {
+    field: 'station',
+    label: 'The met station the design conditions belong to',
+    basis: 'estimated',
+    source: 'ASHRAE Handbook of Fundamentals Ch. 14, station tables keyed by WMO number',
+    url: 'https://ashrae-meteo.info/',
+    method:
+      'NOT YET IDENTIFIED for any of the 21 regions — every row is null, which is the ' +
+      'honest value and is counted by npm run audit:climate. This field exists because ' +
+      'until it did there was nowhere to record a station even for somebody who had looked ' +
+      'one up: the climate block carried six precise design temperatures with no name, no ' +
+      'WMO number, no elevation and no edition. ASHRAE keys its design information by WMO ' +
+      'station, not by city, and the editions differ — a Gulf station can move by more than ' +
+      'a degree between 2009 and 2021 — so a figure without its station and edition cannot ' +
+      'be reproduced by a reviewer. The audit refuses to let the climate entry below claim ' +
+      "'published' while this is null, which is what stops the two drifting apart.",
+    verified: false,
+    verifyAt:
+      'ashrae-meteo.info by WMO or lat/long, or the .stat and .ddy blocks at ' +
+      'climate.onebuilding.org. Both are refused by this sandbox egress policy, so this ' +
+      'needs network access widened before it can be settled from here.',
+  },
+  {
     field: 'climate',
     label: 'ASHRAE annual design conditions, six percentiles',
     basis: 'estimated',
@@ -318,11 +340,12 @@ const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
     url: 'https://ashrae-meteo.info/',
     method:
       'Representative design conditions for each city, not reconciled against the station ' +
-      'tables and carrying no station name, WMO number or elevation — all of which a real ' +
-      'design basis states. The shape of the answer is right and the ordering between ' +
-      'climates is right; individual figures are not defensible to a reviewer holding the ' +
-      'handbook. Settle each one from the .stat block for the named station: for Kuwait ' +
-      'International that is WMO 40582.',
+      'tables. The shape of the answer is right and the ordering between climates is right; ' +
+      'individual figures are not defensible to a reviewer holding the handbook. The station ' +
+      'these belong to is the separate `station` field above, null for every region — and ' +
+      'npm run audit:climate gates the combination that must never ship, a published ' +
+      'design condition with no station to check it against. It also checks each block runs ' +
+      'cold to hot, which is the likeliest error when 21 of these are copied out by hand.',
     verified: false,
     verifyAt:
       'ashrae-meteo.info by WMO/lat-long, or the .stat file at climate.onebuilding.org',

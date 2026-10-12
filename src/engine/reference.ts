@@ -1,4 +1,4 @@
-import type { ClimateProfile } from './climate';
+import type { ClimateProfile, WeatherStation } from './climate';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
@@ -47,6 +47,17 @@ export interface RegionProfile {
    * relying on the hours.
    */
   climate: ClimateProfile;
+  /**
+   * The station those design conditions belong to, or null when none is identified.
+   *
+   * Required rather than optional, so that adding a region forces an answer. Every row
+   * below is `null` today, and that is the honest value: the climate figures are
+   * representative, not reconciled against a station's tables, and saying so in the type
+   * is worth more than saying so in a paragraph nobody reads. `audit:climate` counts the
+   * nulls and gates the combination that must never ship — a `published` climate basis
+   * with no station to check it against.
+   */
+  station: WeatherStation | null;
 }
 
 /**
@@ -112,6 +123,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.7,
       cooling04C: 45.2,
     },
+    station: null,
   },
   dubai: {
     key: 'dubai',
@@ -133,6 +145,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 42.7,
       cooling04C: 44.4,
     },
+    station: null,
   },
   riyadh: {
     key: 'riyadh',
@@ -156,6 +169,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.6,
       cooling04C: 45.0,
     },
+    station: null,
   },
   jeddah: {
     key: 'jeddah',
@@ -179,6 +193,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 41.0,
       cooling04C: 42.5,
     },
+    station: null,
   },
   dammam: {
     key: 'dammam',
@@ -202,6 +217,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 45.2,
       cooling04C: 46.5,
     },
+    station: null,
   },
   doha: {
     key: 'doha',
@@ -223,6 +239,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.5,
       cooling04C: 45.0,
     },
+    station: null,
   },
   'kuwait-city': {
     key: 'kuwait-city',
@@ -246,6 +263,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 46.6,
       cooling04C: 48.0,
     },
+    station: null,
   },
   manama: {
     key: 'manama',
@@ -269,6 +287,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 40.5,
       cooling04C: 41.8,
     },
+    station: null,
   },
   muscat: {
     key: 'muscat',
@@ -290,6 +309,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.0,
       cooling04C: 44.5,
     },
+    station: null,
   },
   salalah: {
     key: 'salalah',
@@ -313,6 +333,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 34.5,
       cooling04C: 35.8,
     },
+    station: null,
   },
   lagos: {
     key: 'lagos',
@@ -336,6 +357,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 33.2,
       cooling04C: 34.0,
     },
+    station: null,
   },
   abuja: {
     key: 'abuja',
@@ -359,6 +381,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 37.5,
       cooling04C: 38.5,
     },
+    station: null,
   },
   casablanca: {
     key: 'casablanca',
@@ -382,6 +405,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 32.0,
       cooling04C: 34.5,
     },
+    station: null,
   },
   rabat: {
     key: 'rabat',
@@ -403,6 +427,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 34.0,
       cooling04C: 36.5,
     },
+    station: null,
   },
   'kuala-lumpur': {
     key: 'kuala-lumpur',
@@ -424,6 +449,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 34.0,
       cooling04C: 34.8,
     },
+    station: null,
   },
   'johor-bahru': {
     key: 'johor-bahru',
@@ -447,6 +473,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 33.6,
       cooling04C: 34.4,
     },
+    station: null,
   },
   singapore: {
     key: 'singapore',
@@ -470,6 +497,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 33.0,
       cooling04C: 33.8,
     },
+    station: null,
   },
   mumbai: {
     key: 'mumbai',
@@ -491,6 +519,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 35.5,
       cooling04C: 36.8,
     },
+    station: null,
   },
   dublin: {
     key: 'dublin',
@@ -512,6 +541,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 21.5,
       cooling04C: 23.5,
     },
+    station: null,
   },
   frankfurt: {
     key: 'frankfurt',
@@ -533,6 +563,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 30.0,
       cooling04C: 32.0,
     },
+    station: null,
   },
   'northern-virginia': {
     key: 'northern-virginia',
@@ -556,6 +587,7 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 32.8,
       cooling04C: 34.5,
     },
+    station: null,
   },
 };
 

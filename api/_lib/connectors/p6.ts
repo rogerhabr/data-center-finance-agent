@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { authenticate } from '../_lib/auth.js';
-import { handler, json } from '../_lib/http.js';
+import { authenticate } from '../auth.js';
+import { handler, json } from '../http.js';
 
 /**
  * Primavera P6 EPPM, read server-side.

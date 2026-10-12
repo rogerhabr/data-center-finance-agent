@@ -27,7 +27,15 @@ export function db(): Pool {
  * append-only record behind it and is never deleted by a user action, so the
  * corpus survives someone tidying up their own workspace.
  */
-const SCHEMA = `
+/**
+ * The DDL, exported so tests execute the real statements rather than a copy.
+ *
+ * A second copy of a schema in a test file is the same defect as a second copy
+ * of a number: they diverge, and the test then passes against a table that no
+ * deployment has. Exporting it costs nothing and means a column added here is
+ * immediately present everywhere it is asserted on.
+ */
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS models (
   id            TEXT PRIMARY KEY,
   owner_oid     TEXT NOT NULL,
@@ -146,6 +154,101 @@ CREATE TABLE IF NOT EXISTS audit_batches (
   collected_at  TIMESTAMPTZ,
   outcome       JSONB
 );
+
+-- ----------------------------------------------------------------- agent runs
+--
+-- A run is a row, not a process.
+--
+-- vercel.json caps every function at maxDuration 60, so an agent loop cannot
+-- live inside a request and survive. Instead the run's whole state is here, and
+-- a function advances it one step per invocation — driven by the browser while
+-- someone is watching, or by a cron tick when nobody is. That also makes a
+-- human-in-the-loop wait free: a run parked on an approval is a row, costing
+-- nothing until someone answers it.
+--
+-- status is the state machine:
+--   queued             created, never stepped
+--   running            a step is in flight, or the last one asked for another
+--   awaiting_approval  parked on a gate; resumes when a decision is recorded
+--   done | failed | cancelled   terminal, and never stepped again
+--
+-- lease_token and lease_until stop two steppers advancing the same run,
+-- which is a real risk the moment both a browser and a cron tick can drive it.
+-- A lease is taken by the step that claims the row and released when it commits;
+-- if the function dies mid-step the lease simply expires and the run is
+-- claimable again, with no cleanup to run and nothing wedged.
+--
+-- step_budget is enforced rather than advisory. An agent that loops is the
+-- failure mode every source warned about, and a budget checked only in the
+-- prompt is not a budget.
+--
+-- engine_rev records which build of the engine a run's numbers came from, for
+-- the same reason the fuzz campaign is keyed to an engine hash: figures measured
+-- against two different engines must never be read as one population. NULL means
+-- the deployment did not expose a revision, which is unknown, not "current".
+CREATE TABLE IF NOT EXISTS agent_runs (
+  run_id        TEXT PRIMARY KEY,
+  owner_oid     TEXT NOT NULL,
+  owner_email   TEXT NOT NULL,
+  model_id      TEXT,
+  goal          TEXT NOT NULL,
+  mode          TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  step_count    INTEGER NOT NULL DEFAULT 0,
+  step_budget   INTEGER NOT NULL,
+  engine_rev    TEXT,
+  scenario      JSONB,
+  failure       TEXT,
+  lease_token   TEXT,
+  lease_until   TIMESTAMPTZ,
+  steer_cursor  BIGINT NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS agent_runs_owner_idx ON agent_runs (owner_oid, updated_at DESC);
+-- Supports the cron tick picking up runs nobody is watching.
+CREATE INDEX IF NOT EXISTS agent_runs_claimable_idx ON agent_runs (status, lease_until);
+
+-- Append-only, and the only record of what the run actually did.
+--
+-- Deduplicated on (run_id, uuid) rather than on content, so a retried append
+-- after a timeout cannot double-write. That contract — append, load, dedup by
+-- entry uuid — is lifted from the one published session-store design aimed at
+-- stateless hosts, and it is what makes a step safe to retry at all.
+--
+-- step is stamped on every entry so the timeline can be grouped by step
+-- without joining back to a counter that has since moved on.
+CREATE TABLE IF NOT EXISTS agent_run_entries (
+  seq         BIGSERIAL PRIMARY KEY,
+  run_id      TEXT NOT NULL,
+  uuid        TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  step        INTEGER NOT NULL,
+  payload     JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_entries_uuid_idx ON agent_run_entries (run_id, uuid);
+CREATE INDEX IF NOT EXISTS agent_entries_run_idx ON agent_run_entries (run_id, seq);
+
+-- The model transcript, kept apart from the entries.
+--
+-- Two tables rather than one because they are read by different things and at
+-- different rates: the entries are what a person watches, the messages are what
+-- the next request re-sends to the model. Mixing them would mean loading a whole
+-- transcript to draw a timeline.
+CREATE TABLE IF NOT EXISTS agent_run_messages (
+  seq         BIGSERIAL PRIMARY KEY,
+  run_id      TEXT NOT NULL,
+  uuid        TEXT NOT NULL,
+  role        TEXT NOT NULL,
+  content     JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_messages_uuid_idx ON agent_run_messages (run_id, uuid);
+CREATE INDEX IF NOT EXISTS agent_messages_run_idx ON agent_run_messages (run_id, seq);
 `;
 
 let ready: Promise<void> | null = null;

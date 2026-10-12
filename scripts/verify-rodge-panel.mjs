@@ -108,6 +108,29 @@ if ((await goal.count()) === 0) {
   }
 }
 
+/*
+ * The run-time controls cannot be reached here, and that is said rather than skipped.
+ *
+ * The unattended switch, the timeline, the plan panel and the approval gate all live
+ * inside the run view, which needs a database and a model key. This environment has
+ * neither. Asserting they are absent would pass whether or not they exist; asserting
+ * they are present would fail for the wrong reason. So the audit states the boundary,
+ * and the rule behind the switch is unit-tested in shouldAutoAdvance instead.
+ */
+const runViewReachable = (await page.locator('.rodgeControls').count()) > 0;
+console.log(
+  `coverage    run-view controls ${runViewReachable ? 'reachable' : 'NOT reachable here (no backend) — timeline, plan, gate and unattended switch are unchecked in this audit'}`,
+);
+if (runViewReachable) {
+  // If a backend ever is present, check the things that only exist with one.
+  const auto = page.locator('.rodgeAuto input');
+  if ((await auto.count()) === 0) {
+    fail('no way to let a run continue on its own — a demo would need a click per step');
+  } else if (await auto.isChecked()) {
+    fail('a run continues unattended by default, which nobody asked for');
+  }
+}
+
 if (errors.length) {
   fail(`${errors.length} console error(s): ${errors.slice(0, 3).join(' | ')}`);
 }

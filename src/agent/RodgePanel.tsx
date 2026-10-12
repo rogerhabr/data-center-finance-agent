@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { httpClient, RodgeUnavailable, type RodgeClient } from './client';
 import {
-  derivedPlan,
+  planProgress,
+  shouldAutoAdvance,
+  replanCount,
+  withSkipped,
   openGate,
   spendOf,
   statusOf,
@@ -41,6 +44,7 @@ export function RodgePanel({ onClose, client = httpClient }: Props) {
   const [problem, setProblem] = useState<{ message: string; unconfigured: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [steer, setSteer] = useState('');
+  const [autoRun, setAutoRun] = useState(false);
   const streamEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -111,10 +115,38 @@ export function RodgePanel({ onClose, client = httpClient }: Props) {
       setRun(await client.cancel(run.runId));
     });
 
+  /*
+   * Drive the run without twenty clicks.
+   *
+   * Each tick takes exactly one step and then re-renders, so the stream fills in front of
+   * a reader rather than appearing at the end — which is the whole point of showing it.
+   * It stops of its own accord at a gate, at a terminal state, and on any failure, so the
+   * only way it runs away is if the server lets it, and the server has a step budget.
+   *
+   * Autonomous does not imply unattended: the switch is separate from the mode, because
+   * "Rodge may change things without asking" and "nobody is watching" are different
+   * decisions and conflating them is how a run surprises somebody.
+   */
+  useEffect(() => {
+    if (!autoRun) return;
+    if (!shouldAutoAdvance({ autoRun, run, busy, hasProblem: Boolean(problem) })) {
+      // Switch itself off rather than sitting on, so the control shows the truth: this
+      // run is not continuing, and nobody has to work out why it stopped moving.
+      if (!busy) setAutoRun(false);
+      return;
+    }
+    const timer = setTimeout(() => void advance(), 350);
+    return () => clearTimeout(timer);
+    // `advance` is recreated each render; depending on it would retrigger every tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun, run, busy, problem]);
+
   const status = run ? statusOf(run) : null;
   const spend = run ? spendOf(run) : null;
   const gate = run ? openGate(run, entries) : null;
-  const plan = derivedPlan(entries);
+  const terminal = Boolean(run && ['done', 'failed', 'cancelled'].includes(run.status));
+  const plan = withSkipped(planProgress(entries), terminal);
+  const replans = replanCount(entries);
   const items = timelineOf(entries);
 
   return (
@@ -200,6 +232,16 @@ export function RodgePanel({ onClose, client = httpClient }: Props) {
             <button type="button" disabled={!status.canStop || busy} onClick={stop}>
               Stop
             </button>
+            <label className="rodgeAuto">
+              <input
+                type="checkbox"
+                checked={autoRun}
+                disabled={!status.canStep && !autoRun}
+                onChange={(e) => setAutoRun(e.target.checked)}
+              />
+              Keep going on its own
+              <span>stops at a gate, at the end, and on any error</span>
+            </label>
           </div>
 
           {gate ? <Gate item={gate} busy={busy} onDecide={decide} /> : null}
@@ -226,20 +268,22 @@ export function RodgePanel({ onClose, client = httpClient }: Props) {
             </section>
 
             <aside className="rodgePlan" aria-label="Where things stand">
-              <h3>Plan</h3>
-              {/* Said out loud, because a derived plan cannot show a deviation from an
-                  intention nobody recorded, and implying otherwise would be a lie about
-                  what the panel knows. */}
-              <p className="rodgeEmpty">
-                Derived from what Rodge did, not stated before it acted — so it shows the
-                route taken and cannot show a departure from a plan.
-              </p>
-              {plan.length === 0 ? null : (
+              <h3>Plan{replans > 1 ? ` · re-planned ${replans - 1}×` : ''}</h3>
+              {plan.length === 0 ? (
+                <p className="rodgeEmpty">
+                  Rodge states its plan before acting. Nothing stated yet.
+                </p>
+              ) : (
                 <ol>
                   {plan.map((p) => (
-                    <li key={p.step} className={`rodgePlanStep is-${p.outcome}`}>
-                      <b>{p.what}</b>
+                    <li key={p.index} className={`rodgePlanStep is-${p.outcome}`}>
+                      <b>{p.stated ?? p.actual}</b>
+                      {/* The word, not the colour. A deviation that reads only as a hue
+                          is a deviation nobody notices. */}
                       <span>{p.outcome}</span>
+                      {p.outcome === 'changed' && p.actual ? (
+                        <em className="rodgePlanActual">did: {p.actual}</em>
+                      ) : null}
                     </li>
                   ))}
                 </ol>

@@ -6166,3 +6166,38 @@ textarea::placeholder {
     grid-template-columns: 1fr;
   }
 }
+
+/* The auto-advance switch and the plan's deviation states. */
+.rodgeAuto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rodgeAuto span {
+  color: var(--muted-2);
+  font-size: 11px;
+}
+
+.rodgePlanStep {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  align-items: baseline;
+}
+
+.rodgePlanStep.is-as-planned span { color: var(--muted-2); }
+.rodgePlanStep.is-pending span { color: var(--muted-2); }
+.rodgePlanStep.is-changed span { color: var(--amber); }
+.rodgePlanStep.is-skipped span { color: var(--coral); }
+.rodgePlanStep.is-added span { color: var(--cyan); }
+
+.rodgePlanActual {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}

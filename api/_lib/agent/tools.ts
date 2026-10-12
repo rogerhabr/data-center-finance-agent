@@ -36,6 +36,19 @@ export const TOOL_SCHEMAS = [
     input_schema: { type: 'object', properties: {}, required: [] },
   },
   {
+    name: 'plan',
+    description:
+      'State what you intend to do, as a list of short steps, BEFORE doing it. Call this once at the start, and again only if the route genuinely changes — a re-plan is recorded as a change, which is the point. Each step is one line, in the order you mean to take them.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        steps: { type: 'array', items: { type: 'string' } },
+        why: { type: 'string', description: 'One sentence on the approach, for the reader.' },
+      },
+      required: ['steps'],
+    },
+  },
+  {
     name: 'set_inputs',
     description:
       'Change one or more inputs on the scratch scenario. Supply a section (technical, cost, commercial, energy, opex, finance, criteria) and the fields to set. Never sets a provenance basis.',
@@ -109,6 +122,22 @@ export function applyTool(
   switch (tool) {
     case 'get_scenario':
       return { ok: true, result: ctx.scenario };
+
+    case 'plan': {
+      const steps = Array.isArray(args.steps)
+        ? args.steps.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        : [];
+      if (steps.length === 0) {
+        return { ok: false, result: { error: 'A plan needs at least one step.' } };
+      }
+      // Recorded and echoed back, nothing more. Stating a plan does not reserve the
+      // right to follow it: every step is still authorised when it is taken, and a
+      // plan that promised something the deny set refuses is still refused.
+      return {
+        ok: true,
+        result: { steps, why: typeof args.why === 'string' ? args.why : null, accepted: true },
+      };
+    }
 
     case 'set_inputs': {
       const section = typeof args.section === 'string' ? args.section : '';

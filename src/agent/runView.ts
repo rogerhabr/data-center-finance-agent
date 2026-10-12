@@ -265,27 +265,128 @@ export function openGate(
 }
 
 /**
- * The plan, as far as there is one.
+ * The plan, stated and then compared with what happened.
  *
- * Rodge does not yet state a plan before acting, so this derives one backwards from what
- * it has done. That is honestly weaker than a stated plan and is labelled as such on
- * screen: it shows what happened, and cannot show a deviation from an intention nobody
- * recorded. Replacing it with a real plan is the next piece of work.
+ * Rodge states its intent through the `plan` tool before acting. That is what makes a
+ * deviation visible at all: without a stated plan a panel can only list what was done and
+ * call it a plan, which is a route and not an intention.
+ *
+ * Four outcomes, because they are four different pieces of news:
+ *   as-planned   it said it would and it did
+ *   changed      it said it would, and did something else at that point
+ *   skipped      it said it would and never did
+ *   added        it did something it never said it would
+ *
+ * The research found no product that displays plan deviation. It is cheap here only
+ * because the plan and the actions are both in the same append-only log.
  */
+export type PlanOutcome = 'as-planned' | 'changed' | 'skipped' | 'added' | 'pending';
+
 export interface PlanStep {
-  step: number;
-  what: string;
-  outcome: 'done' | 'refused' | 'waiting';
+  /** Position in the stated plan, or in the run for an added step. */
+  index: number;
+  /** What Rodge said it would do, or null for a step it never announced. */
+  stated: string | null;
+  /** What it actually did at that point, or null for one it never reached. */
+  actual: string | null;
+  outcome: PlanOutcome;
 }
 
-export function derivedPlan(entries: readonly RunEntryView[]): PlanStep[] {
-  const byStep = new Map<number, PlanStep>();
-  for (const item of timelineOf(entries)) {
-    if (item.kind !== 'tool_call' && item.kind !== 'approval_request') continue;
-    const outcome: PlanStep['outcome'] =
-      item.tone === 'refused' ? 'refused' : item.kind === 'approval_request' ? 'waiting' : 'done';
-    // Last write wins within a step, so a step that ended at a gate reads as waiting.
-    byStep.set(item.step, { step: item.step, what: item.title, outcome });
+/** The latest plan Rodge stated, or an empty list if it never stated one. */
+export function statedPlan(entries: readonly RunEntryView[]): string[] {
+  let steps: string[] = [];
+  for (const e of entries) {
+    if (e.kind !== 'tool_result') continue;
+    const p = (e.payload ?? {}) as { tool?: unknown; result?: { steps?: unknown } };
+    if (p.tool !== 'plan') continue;
+    const found = p.result?.steps;
+    if (Array.isArray(found)) steps = found.filter((x): x is string => typeof x === 'string');
   }
-  return [...byStep.values()].sort((a, b) => a.step - b.step);
+  return steps;
+}
+
+/** How many times Rodge re-planned. A route that keeps changing is worth seeing. */
+export function replanCount(entries: readonly RunEntryView[]): number {
+  return entries.filter((e) => {
+    const p = (e.payload ?? {}) as { tool?: unknown };
+    return e.kind === 'tool_result' && p.tool === 'plan';
+  }).length;
+}
+
+/**
+ * Line the stated plan up against the actions taken.
+ *
+ * Matched by position rather than by text, because a model restating its own step in
+ * different words is the normal case and treating that as a deviation would make the
+ * panel cry wolf. Position is crude and it is honest about being crude: a step done out
+ * of order reads as changed, which it is.
+ */
+export function planProgress(entries: readonly RunEntryView[]): PlanStep[] {
+  const stated = statedPlan(entries);
+  const actions = timelineOf(entries)
+    .filter((i) => i.kind === 'tool_call' || i.kind === 'approval_request')
+    // The plan call itself is not a step of the plan.
+    .filter((i) => !/Called plan$/.test(i.title));
+
+  const rows: PlanStep[] = [];
+  const longest = Math.max(stated.length, actions.length);
+
+  for (let i = 0; i < longest; i += 1) {
+    const said = stated[i] ?? null;
+    const did = actions[i]?.title ?? null;
+
+    if (said && did) {
+      // Position matched: say it went to plan unless the action was refused, which is a
+      // change whatever it was called.
+      rows.push({
+        index: i,
+        stated: said,
+        actual: did,
+        outcome: actions[i].tone === 'refused' ? 'changed' : 'as-planned',
+      });
+      continue;
+    }
+    if (said && !did) {
+      rows.push({ index: i, stated: said, actual: null, outcome: 'pending' });
+      continue;
+    }
+    // Did something it never announced.
+    rows.push({ index: i, stated: null, actual: did, outcome: 'added' });
+  }
+
+  return rows;
+}
+
+/**
+ * Steps the run announced and then finished without doing.
+ *
+ * Only knowable once the run is over: a step not yet reached is pending, not skipped, and
+ * calling it skipped while the run is still going would be wrong in the most misleading
+ * direction.
+ */
+export function withSkipped(rows: readonly PlanStep[], terminal: boolean): PlanStep[] {
+  if (!terminal) return [...rows];
+  return rows.map((r) => (r.outcome === 'pending' ? { ...r, outcome: 'skipped' as const } : r));
+}
+
+
+/**
+ * Should the panel take another step on its own?
+ *
+ * Extracted from the effect that calls it because the rule is the interesting part and an
+ * effect cannot be tested without a browser and a backend. Four reasons to stop, and the
+ * last two matter most: a gate means a person is needed, and an error means continuing
+ * would pile failures on a run nobody is watching.
+ */
+export function shouldAutoAdvance(state: {
+  autoRun: boolean;
+  run: RunView | null;
+  busy: boolean;
+  hasProblem: boolean;
+}): boolean {
+  if (!state.autoRun) return false;
+  if (!state.run) return false;
+  if (state.busy) return false;
+  if (state.hasProblem) return false;
+  return statusOf(state.run).canStep;
 }

@@ -125,6 +125,55 @@ describe('running the engine', () => {
   });
 });
 
+describe('stating a plan', () => {
+  it('is allowed in both modes without asking, because saying is not doing', async () => {
+    for (const mode of ['supervised', 'autonomous'] as const) {
+      const d = deps(
+        scriptedModel([use('p1', 'plan', { steps: ['Read the scenario', 'Run the model'] })]),
+      );
+      const outcome = await makeStepper(d)({ run: run({ mode }), steers: [] });
+      expect(outcome.kind, mode).toBe('progress');
+      const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean; result: { steps: string[] } }>;
+      expect(result.ok, mode).toBe(true);
+      expect(result.result.steps, mode).toEqual(['Read the scenario', 'Run the model']);
+    }
+  });
+
+  /*
+   * Saying is not doing, and a plan is not a permit.
+   *
+   * An agent that could pre-authorise itself by announcing an intention would have found
+   * a way around the gate, which is the one thing the two modes exist to prevent.
+   */
+  it('does not pre-approve the steps it announces', async () => {
+    const d = deps(
+      scriptedModel([
+        use('p1', 'plan', { steps: ['Set the PUE to 1.7'] }),
+        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.7 }, why: 'as planned' }),
+      ]),
+    );
+    const was = d.scenario.technical.pue;
+    const outcome = await makeStepper(d)({ run: run({ mode: 'supervised' }), steers: [] });
+    expect(outcome.kind).toBe('awaiting_approval');
+    expect(d.scenario.technical.pue).toBe(was);
+  });
+
+  it('refuses an empty plan rather than recording one', async () => {
+    const d = deps(scriptedModel([use('p1', 'plan', { steps: [] })]));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean; result: { error: string } }>;
+    expect(result.ok).toBe(false);
+    expect(result.result.error).toContain('at least one step');
+  });
+
+  it('refuses a plan whose steps are all blank', async () => {
+    const d = deps(scriptedModel([use('p1', 'plan', { steps: ['', '   '] })]));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean }>;
+    expect(result.ok).toBe(false);
+  });
+});
+
 describe('the two modes differ mechanically, not by label', () => {
   it('applies a change without asking when autonomous', async () => {
     const d = deps(

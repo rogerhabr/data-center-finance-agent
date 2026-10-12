@@ -22,8 +22,12 @@ export interface Authorisation {
   why: string;
 }
 
-/** Tools that only read. Safe in both modes, because they change nothing. */
-const READ_ONLY = new Set(['run_model', 'run_checks', 'get_reference', 'get_scenario']);
+/*
+ * Tools that only read, or that only say something. Safe in both modes because they
+ * change nothing — and `plan` in particular grants no authority: stating an intention
+ * does not pre-approve it, and every step in a plan is authorised again when taken.
+ */
+const READ_ONLY = new Set(['run_model', 'run_checks', 'get_reference', 'get_scenario', 'plan']);
 
 /** Tools that change the scratch scenario. The only thing the two modes disagree about. */
 const WRITES = new Set(['set_inputs']);

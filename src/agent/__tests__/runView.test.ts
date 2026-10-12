@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  derivedPlan,
+  planProgress,
+  shouldAutoAdvance,
+  replanCount,
+  statedPlan,
+  withSkipped,
   openGate,
   spendOf,
   statusOf,
@@ -191,30 +195,148 @@ describe('the open gate', () => {
   });
 });
 
-describe('the derived plan', () => {
-  it('is one line per step, in order', () => {
-    const plan = derivedPlan([
-      entry('tool_call', { tool: 'get_scenario', decision: 'allow' }, 1),
-      entry('tool_result', { tool: 'get_scenario', ok: true }, 1),
-      entry('tool_call', { tool: 'run_model', decision: 'allow' }, 2),
+describe('the stated plan', () => {
+  const planResult = (steps: string[]) =>
+    entry('tool_result', { tool: 'plan', ok: true, result: { steps } }, 1);
+  const call = (tool: string, step: number, decision = 'allow') =>
+    entry('tool_call', { tool, decision, args: {} }, step);
+
+  it('is empty until Rodge states one', () => {
+    expect(statedPlan([call('run_model', 1)])).toEqual([]);
+    expect(planProgress([call('run_model', 1)])[0].outcome).toBe('added');
+  });
+
+  it('reads the plan Rodge stated', () => {
+    expect(statedPlan([planResult(['Read the scenario', 'Run the model'])])).toEqual([
+      'Read the scenario',
+      'Run the model',
     ]);
-    expect(plan.map((p) => p.step)).toEqual([1, 2]);
   });
 
-  it('marks a step that ended at a gate as waiting, not done', () => {
-    const plan = derivedPlan([
-      entry('tool_call', { tool: 'set_inputs', decision: 'ask' }, 1),
-      entry('approval_request', { tool: 'set_inputs', why: 'x' }, 1),
+  it('takes the latest plan when Rodge re-plans', () => {
+    const rows = [planResult(['old one', 'old two']), planResult(['new one'])];
+    expect(statedPlan(rows)).toEqual(['new one']);
+    expect(replanCount(rows)).toBe(2);
+  });
+
+  it('calls a step done at its stated position as planned', () => {
+    const rows = planProgress([
+      planResult(['Read the scenario', 'Run the model']),
+      call('get_scenario', 2),
+      call('run_model', 3),
     ]);
-    expect(plan[0].outcome).toBe('waiting');
+    expect(rows.map((r) => r.outcome)).toEqual(['as-planned', 'as-planned']);
   });
 
-  it('marks a refused step as refused', () => {
-    const plan = derivedPlan([entry('tool_call', { tool: 'nope', decision: 'deny', why: 'x' }, 1)]);
-    expect(plan[0].outcome).toBe('refused');
+  /*
+   * Matched by position, not by text.
+   *
+   * A model restating its own step in different words is the normal case, and treating
+   * that as a deviation would make the panel cry wolf until nobody reads it.
+   */
+  it('does not call a reworded step a deviation', () => {
+    const rows = planProgress([planResult(['Compute the returns']), call('run_model', 2)]);
+    expect(rows[0].outcome).toBe('as-planned');
+    expect(rows[0].stated).toBe('Compute the returns');
+    expect(rows[0].actual).toContain('run_model');
   });
 
-  it('ignores entries that are not actions', () => {
-    expect(derivedPlan([entry('note', { said: 'hello' }, 1)])).toEqual([]);
+  it('calls a refused action a change, whatever it was called', () => {
+    const rows = planProgress([
+      planResult(['Move some money']),
+      entry('tool_call', { tool: 'wire_money', decision: 'deny', why: 'no' }, 2),
+    ]);
+    expect(rows[0].outcome).toBe('changed');
+    expect(rows[0].actual).toContain('Refused');
+  });
+
+  it('calls an unannounced action added', () => {
+    const rows = planProgress([planResult(['Run the model']), call('run_model', 2), call('run_checks', 3)]);
+    expect(rows.map((r) => r.outcome)).toEqual(['as-planned', 'added']);
+  });
+
+  /*
+   * A step not yet reached is pending, not skipped.
+   *
+   * Calling it skipped while the run is still going is wrong in the most misleading
+   * direction — it tells a reader Rodge abandoned something it is about to do.
+   */
+  it('is pending while the run continues and skipped once it ends', () => {
+    const rows = planProgress([planResult(['One', 'Two', 'Three']), call('run_model', 2)]);
+    expect(rows.map((r) => r.outcome)).toEqual(['as-planned', 'pending', 'pending']);
+    expect(withSkipped(rows, false).map((r) => r.outcome)).toEqual([
+      'as-planned',
+      'pending',
+      'pending',
+    ]);
+    expect(withSkipped(rows, true).map((r) => r.outcome)).toEqual([
+      'as-planned',
+      'skipped',
+      'skipped',
+    ]);
+  });
+
+  it('does not count the plan call itself as a step of the plan', () => {
+    const rows = planProgress([
+      planResult(['Run the model']),
+      call('plan', 1),
+      call('run_model', 2),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].outcome).toBe('as-planned');
+  });
+
+  it('survives a plan whose steps are not strings', () => {
+    expect(() =>
+      statedPlan([entry('tool_result', { tool: 'plan', result: { steps: [1, null, 'ok'] } }, 1)]),
+    ).not.toThrow();
+    expect(statedPlan([entry('tool_result', { tool: 'plan', result: { steps: [1, 'ok'] } }, 1)])).toEqual(
+      ['ok'],
+    );
+  });
+});
+
+describe('continuing on its own', () => {
+  const state = (over: Record<string, unknown> = {}) => ({
+    autoRun: true,
+    run: run({ status: 'running' }),
+    busy: false,
+    hasProblem: false,
+    ...over,
+  });
+
+  it('advances a running run', () => {
+    expect(shouldAutoAdvance(state())).toBe(true);
+  });
+
+  it('does nothing unless it was asked to', () => {
+    expect(shouldAutoAdvance(state({ autoRun: false }))).toBe(false);
+  });
+
+  it('does not stack a step on top of one in flight', () => {
+    expect(shouldAutoAdvance(state({ busy: true }))).toBe(false);
+  });
+
+  /*
+   * The two that matter.
+   *
+   * A gate means a person is needed, and continuing past one would apply a change nobody
+   * approved. An error means continuing would pile failures onto a run nobody is
+   * watching, which is the specific way an unattended agent becomes expensive.
+   */
+  it('stops at a gate, because a person is needed', () => {
+    expect(shouldAutoAdvance(state({ run: run({ status: 'awaiting_approval' }) }))).toBe(false);
+  });
+
+  it('stops on an error rather than piling failures on an unwatched run', () => {
+    expect(shouldAutoAdvance(state({ hasProblem: true }))).toBe(false);
+  });
+
+  it.each(['done', 'failed', 'cancelled'] as const)('stops once the run is %s', (status) => {
+    expect(shouldAutoAdvance(state({ run: run({ status }) }))).toBe(false);
+  });
+
+  it('does nothing with no run at all', () => {
+    expect(shouldAutoAdvance(state({ run: null }))).toBe(false);
   });
 });

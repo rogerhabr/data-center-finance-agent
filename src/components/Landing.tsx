@@ -20,6 +20,14 @@ interface LandingProps {
    * opinion about who may read what.
    */
   corpus?: ReactNode;
+  /**
+   * The offer to pick unsaved work back up, or nothing.
+   *
+   * Passed in for the same reason the corpus is: whether there is a draft, and what it
+   * differs from, is a question about the store and the saved models, and a landing page
+   * is not the place to go and find out.
+   */
+  recovery?: ReactNode;
 }
 
 /**
@@ -61,6 +69,7 @@ export function Landing({
   onOpen,
   onDelete,
   corpus,
+  recovery,
 }: LandingProps) {
   return (
     <main className="loginGate">
@@ -70,6 +79,10 @@ export function Landing({
           <b>LOCAL</b> PROJECT FINANCE ENGINE
         </span>
       </nav>
+
+      {/* Before the layout, deliberately. Unsaved work is the most perishable thing
+          on this page and the reader is about to click past it. */}
+      {recovery}
 
       <section className="loginLayout">
         <div className="loginStatement">

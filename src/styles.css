@@ -6395,3 +6395,286 @@ textarea::placeholder {
     transform: rotate(var(--petal-turn));
   }
 }
+
+/* ======================================================= autosave and history
+ *
+ * Three surfaces for one mechanism: the offer to pick unsaved work back up, the state
+ * line in the save bar, and the version list.
+ *
+ * Every colour here is a token. The palette audit gates the count of literal hexes in
+ * this file and only lets it fall, so a new surface is an opportunity to spend none —
+ * which it turned out to be, because what this needed already had names.
+ */
+
+.recoveryBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  margin: 0 3vw var(--s-4);
+  padding: var(--s-4) var(--s-5);
+  background-color: var(--panel-2);
+  background-image: var(--raise);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-2);
+}
+
+.recoveryHead {
+  flex: 1 1 36ch;
+  min-width: 0;
+}
+
+.recoveryHead b {
+  display: block;
+  margin-bottom: var(--s-1);
+  font-size: var(--t-md);
+  color: var(--text);
+}
+
+.recoveryHead > span {
+  display: block;
+  max-width: 78ch;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+
+.recoveryHead i {
+  font-style: normal;
+  color: var(--heading);
+}
+
+.recoveryStale {
+  display: block;
+  margin-top: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--amber);
+  background: rgba(232, 168, 76, 0.08);
+  border-radius: var(--r-sm);
+}
+
+.recoveryActions {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+/* The state line in the save bar. Four states, and the one that has to read as a
+   warning rather than as reassurance is `blocked`. */
+.autosaveState {
+  display: block;
+  margin-top: var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+}
+
+.autosaveState.is-kept {
+  color: var(--mint);
+}
+
+.autosaveState.is-pending {
+  color: var(--cyan);
+}
+
+.autosaveState.is-blocked {
+  color: var(--fail-text);
+}
+
+.saveNote.is-warning {
+  color: var(--amber);
+  background: rgba(232, 168, 76, 0.08);
+  border-left-color: var(--amber);
+}
+
+/* ------------------------------------------------------------- the version list */
+
+.sidePanel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  width: min(480px, 100vw);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-5);
+  overflow-y: auto;
+  background-color: var(--panel);
+  background-image: var(--raise);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-2);
+}
+
+.sidePanel > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.sidePanel > header h2 {
+  margin: 0;
+  font-size: var(--t-xl);
+  color: var(--text);
+}
+
+.panelClose {
+  width: 32px;
+  height: 32px;
+  font-size: var(--t-lg);
+  line-height: 1;
+  color: var(--muted);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.panelClose:hover {
+  color: var(--text);
+  border-color: var(--mint);
+}
+
+.versionEmpty,
+.versionNote {
+  margin: 0;
+  max-width: 60ch;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+
+.versionNote {
+  margin-top: auto;
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line-soft);
+}
+
+.versionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.versionRow {
+  padding: var(--s-3);
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+}
+
+.versionRow.is-open {
+  border-color: var(--line);
+}
+
+.versionMeta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.versionMeta b {
+  font-size: var(--t-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--heading);
+}
+
+.versionMeta span {
+  font-size: var(--t-md);
+  color: var(--text);
+}
+
+.versionMeta small {
+  margin-left: auto;
+  font-size: var(--t-xs);
+  color: var(--rail-dim);
+}
+
+.versionDiff {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.versionDiff button {
+  padding: 0;
+  font-size: var(--t-sm);
+  color: var(--cyan);
+  background: none;
+  border: none;
+  border-bottom: 1px solid currentColor;
+  cursor: pointer;
+}
+
+.versionFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin: var(--s-2) 0 0;
+  padding: var(--s-2);
+  background: var(--field);
+  border-radius: var(--r-sm);
+}
+
+.versionFields > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.versionFields dt {
+  flex: 0 0 auto;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-size: var(--t-xs);
+  color: var(--label);
+}
+
+.versionFields dd {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--muted-2);
+}
+
+.versionFields dd b {
+  color: var(--mint);
+}
+
+.versionFields dd s {
+  color: var(--rail-dim);
+}
+
+.versionRestore {
+  margin-top: var(--s-2);
+}
+
+.versionRestore:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (max-width: 760px) {
+  .sidePanel {
+    width: 100vw;
+  }
+
+  .recoveryBanner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

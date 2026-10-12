@@ -45,6 +45,20 @@ import { deleteEverywhere, listAllModels, type MergedModel } from './models';
 import { SharePanel } from './components/SharePanel';
 import { AuditPanel } from './components/AuditPanel';
 import { editFor, loadEdits, type EditsByField } from './collab';
+import { RecoveryBanner } from './components/RecoveryBanner';
+import { VersionHistory } from './components/VersionHistory';
+import {
+  browserStore,
+  clearDraft,
+  forgetVersions,
+  pushVersion,
+  readDraft,
+  recoveryOf,
+  versionId,
+  type Recovery,
+  type Version,
+} from './autosave';
+import { useAutosave } from './useAutosave';
 import {
   PHASES,
   STAGES,
@@ -113,12 +127,34 @@ export default function App() {
   }, []);
 
   useEffect(refreshModels, [refreshModels]);
+
+  /*
+   * Is there unsaved work from last time?
+   *
+   * Asked once, on the first visit to the landing page, and against the models on this
+   * device rather than the merged list — the draft was written here, so the copy it has
+   * to be compared with is the one here. Waiting for the account would mean the offer
+   * appeared a second after the page did, which is a second after the reader has decided
+   * what to click.
+   */
+  useEffect(() => {
+    setRecovery(recoveryOf(readDraft(browserStore()), listSavedModels(), isBlank));
+  }, []);
   const [openModel, setOpenModel] = useState<SavedModel | null>(null);
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [rodgeOpen, setRodgeOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  /**
+   * Unsaved work found on arrival, read once.
+   *
+   * Once, deliberately: the draft is rewritten continuously while the app runs, so a
+   * recovery offer recomputed on every render would start describing the reader's own
+   * current session back to them.
+   */
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   // Who last changed each input, derived on the server from the version history.
   // Loaded per model, refreshed after every save so a collaborator's edit shows
   // up on the field the moment it lands.
@@ -258,6 +294,26 @@ export default function App() {
     },
     [],
   );
+
+  /*
+   * Keep the work without being asked.
+   *
+   * Only once a model is open and only while it has something in it: a draft of a blank
+   * case would mean every visit ended with an offer to restore nothing, and a prompt
+   * nobody needs is a prompt nobody reads.
+   *
+   * This writes the draft key and the version history. It never writes the saved models,
+   * which is what makes it safe to run continuously on a case somebody has already shown
+   * to a lender.
+   */
+  const autosave = useAutosave({
+    inputs,
+    name: saveName,
+    stage,
+    modelId: openModel?.id ?? null,
+    baseSavedAt: openModel?.savedAt ?? null,
+    enabled: entered && !isBlank(inputs),
+  });
 
   const results = useMemo(() => runModel(inputs), [inputs]);
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
@@ -421,6 +477,66 @@ export default function App() {
       refreshModels();
       if (error) setListNote(`Removed here, but not from your account: ${error}`);
     });
+    // A deleted model's history is not a model. Leaving it behind would mean the
+    // version list for a future model that happened to be issued the same id showed
+    // somebody else's case, and it would hold the budget against nothing.
+    forgetVersions(browserStore(), model.id);
+    setRecovery((current) => (current?.draft.modelId === model.id ? null : current));
+  };
+
+  /**
+   * Pick the draft back up, exactly where it was left.
+   *
+   * Including the stage, because the reader was standing somewhere when the tab closed
+   * and returning them to Architecture would make them find their place again. The
+   * model identity is restored too, so a subsequent save writes back to the model this
+   * work belonged to rather than creating a second copy of it.
+   */
+  const restoreDraft = () => {
+    if (!recovery) return;
+    const { draft } = recovery;
+    setInputs(draft.inputs);
+    setSensitivity(defaultSensitivityState(draft.inputs));
+    setOpenModel(recovery.against);
+    setSaveName(draft.name);
+    setSaveNote(
+      recovery.against
+        ? `Picked up where you left off in "${recovery.against.name}". Nothing has been written to the saved copy — save to commit it.`
+        : 'Picked up where you left off. This case has never been saved.',
+    );
+    setStage(draft.stage);
+    setEntered(true);
+    setRecovery(null);
+    refreshEdits(recovery.against?.id);
+  };
+
+  const discardDraft = () => {
+    clearDraft(browserStore());
+    setRecovery(null);
+  };
+
+  /**
+   * Go back to an earlier version of the open case.
+   *
+   * The current state is written to the history first, so this is reversible. A restore
+   * that cannot be undone is not a safety feature, it is a second way to lose work.
+   */
+  const restoreVersion = (version: Version) => {
+    const now = new Date();
+    pushVersion(browserStore(), {
+      vid: versionId(now),
+      modelId: openModel?.id ?? null,
+      name: saveName,
+      savedAt: now.toISOString(),
+      reason: 'restore',
+      inputs,
+    });
+    setInputs(version.inputs);
+    setSensitivity(defaultSensitivityState(version.inputs));
+    setSaveNote(
+      `Returned to the version from ${new Date(version.savedAt).toLocaleString()}. The state you were in was kept first, so this is reversible. Nothing has been written to the saved copy.`,
+    );
+    setHistoryOpen(false);
   };
 
   // Local first, so a save never depends on the network, then to the user's
@@ -437,6 +553,27 @@ export default function App() {
     setOpenModel(outcome.model ?? null);
     setSaveName(outcome.model?.name ?? name);
     setSaveNote(`Saved as "${outcome.model?.name}".`);
+
+    /*
+     * A save is a version, and it is the one version the reader deliberately asked for.
+     *
+     * Written against the id the save returned rather than the id the draft had, so the
+     * first save of a new case files its history under the model it has just become
+     * instead of under "never saved".
+     *
+     * And the draft goes, because there is now nothing unsaved: leaving it would mean
+     * the next visit offered to recover a copy of what is already on disk.
+     */
+    const now = new Date();
+    pushVersion(browserStore(), {
+      vid: versionId(now),
+      modelId: outcome.model?.id ?? null,
+      name: outcome.model?.name ?? name,
+      savedAt: now.toISOString(),
+      reason: 'save',
+      inputs: outcome.model?.inputs ?? inputs,
+    });
+    clearDraft(browserStore());
 
     if (!remoteEnabled) return;
     void saveRemoteModel({
@@ -473,6 +610,11 @@ export default function App() {
         onOpen={open}
         onDelete={remove}
         corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}
+        recovery={
+          recovery ? (
+            <RecoveryBanner recovery={recovery} onRestore={restoreDraft} onDiscard={discardDraft} />
+          ) : null
+        }
       />
     );
   }
@@ -702,6 +844,21 @@ export default function App() {
         <section className="saveBar">
           <div>
             <span>Save model</span>
+            {/*
+              What is actually being kept, said in the place where somebody is deciding
+              whether to trust it. `blocked` is the state that matters: a reader who
+              believes their work is being held and is wrong is worse off than one who
+              knows it is not, so it says so rather than showing a reassuring tick.
+            */}
+            <small className={`autosaveState is-${autosave.state}`}>
+              {autosave.state === 'blocked'
+                ? 'NOT BEING KEPT'
+                : autosave.state === 'pending'
+                  ? 'KEEPING…'
+                  : autosave.state === 'kept'
+                    ? 'DRAFT KEPT'
+                    : 'NO CHANGES'}
+            </small>
           </div>
           <input
             type="text"
@@ -713,8 +870,12 @@ export default function App() {
           <button type="button" className="actionPrimary" onClick={save}>
             {openModel && openModel.name === saveName.trim() ? 'Update' : 'Save'}
           </button>
+          <button type="button" className="outlineButton" onClick={() => setHistoryOpen(true)}>
+            History
+          </button>
         </section>
         {saveNote ? <p className="saveNote">{saveNote}</p> : null}
+        {autosave.note ? <p className="saveNote is-warning">{autosave.note}</p> : null}
 
         {remoteEnabled && openModel ? (
           <SharePanel modelId={openModel.id} onChanged={() => refreshEdits(openModel.id)} />
@@ -799,6 +960,14 @@ export default function App() {
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
       ) : null}
       {rodgeOpen ? <RodgePanel onClose={() => setRodgeOpen(false)} /> : null}
+      {historyOpen ? (
+        <VersionHistory
+          modelId={openModel?.id ?? null}
+          current={inputs}
+          onRestore={restoreVersion}
+          onClose={() => setHistoryOpen(false)}
+        />
+      ) : null}
     </main>
   );
 }

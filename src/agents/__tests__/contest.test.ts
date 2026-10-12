@@ -90,7 +90,9 @@ describe('the PUE contest', () => {
       ...blank,
       technical: { ...blank.technical, dlcLoadKw: 9000, airLoadKw: 3000, horizonYears: 25, pue: 1.15 },
     });
-    expect(inputs.energy.tariffUsdPerKwh).toBe(0);
+    // Null now, not zero: an unentered tariff is representable as an absence, which is
+    // the point of the change. The rule this test is named after is unaffected.
+    expect(inputs.energy.tariffUsdPerKwh).toBeNull();
 
     const contests = runContests(inputs, runModel(inputs));
     const pue = contests.find((c) => c.id === 'contest-pue');

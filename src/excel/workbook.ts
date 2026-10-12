@@ -469,7 +469,17 @@ export function buildWorkbook(
     'Delivered tariff',
     'USD/kWh',
     (y) => `${IN.tariffUsdPerKwh}*(1+${pct(IN.tariffEscalationPct)})^(${y}-1)`,
-    (y) => inputs.energy.tariffUsdPerKwh * Math.pow(1 + inputs.energy.tariffEscalationPct / 100, y - 1),
+    /*
+     * Zero when no tariff was entered, and numeric either way.
+     *
+     * Deliberately NOT the word "unknown" in this cell. It is an input the whole workbook
+     * multiplies through, so text here makes every dependent formula return #VALUE! and
+     * the file stops being a model — which is worse than the defect, because the entire
+     * point of exporting linked formulas is that the recipient can take it apart. The
+     * absence is carried instead by the note on the Assumptions input, by the unpriced
+     * banner on the Summary, and by the derived cells that nothing depends on.
+     */
+    (y) => (inputs.energy.tariffUsdPerKwh ?? 0) * Math.pow(1 + inputs.energy.tariffEscalationPct / 100, y - 1),
     { fmt: '0.000' },
   );
   const rowEnergyCost = energy.series(
@@ -2501,7 +2511,20 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     { row: 34, label: 'Churn permanently unlet', value: k.churnPct, unit: '%', fmt: FMT.pct1 },
     { row: 35, label: 'Energy recharged to tenants', value: k.powerPassThroughPct, unit: '%', fmt: FMT.pct1 },
 
-    { row: 38, label: 'Delivered power tariff', value: e.tariffUsdPerKwh, unit: 'USD/kWh', fmt: '0.000' },
+    {
+      row: 38,
+      label:
+        e.tariffUsdPerKwh === null
+          ? 'Delivered power tariff — NOT ENTERED'
+          : 'Delivered power tariff',
+      value: e.tariffUsdPerKwh ?? 0,
+      unit: 'USD/kWh',
+      fmt: '0.000',
+      note:
+        e.tariffUsdPerKwh === null
+          ? 'NOT ENTERED. This cell is a zero so the workbook still recalculates; it is not a measured tariff. Energy is the largest operating cost in this model, so EBITDA, every cover ratio and every return in this file are overstated by the whole energy line until a tariff is put here.'
+          : undefined,
+    },
     { row: 39, label: 'Tariff escalation', value: e.tariffEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
     { row: 40, label: 'Grid carbon intensity', value: e.gridIntensityKgPerKwh, unit: 'kg/kWh', fmt: FMT.num2 },
     { row: 41, label: 'Carbon price', value: e.carbonPriceUsdPerTon, unit: 'USD/t', fmt: FMT.num2 },
@@ -2952,6 +2975,36 @@ function buildCoverSheet(
     row += 1;
   };
 
+  /*
+   * What this file cannot defend, before anything it can.
+   *
+   * At the top of the Summary because a workbook is read from the top and forwarded
+   * without being read at all. Every figure below is arithmetically sound and some of
+   * them answer a question nobody asked — and the reader of a forwarded spreadsheet has
+   * no advice panel, no cockpit and no way to ask.
+   */
+  if (results.unpriced.length > 0) {
+    const warn = ws.getCell(`A${row}`);
+    warn.value = 'THIS CASE IS NOT FULLY PRICED';
+    for (let col = 1; col <= 4; col += 1) {
+      const target = ws.getCell(row, col);
+      target.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+      target.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB42318' } };
+    }
+    row += 1;
+    for (const line_ of results.unpriced) {
+      ws.getCell(`A${row}`).value = line_.label;
+      const where = ws.getCell(`B${row}`);
+      where.value = 'not entered';
+      where.font = { bold: true, color: { argb: 'FFB42318' } };
+      const why = ws.getCell(`D${row}`);
+      why.value = `${line_.consequence} Enter it on ${line_.stage}.`;
+      why.font = { size: 9, italic: true, color: { argb: 'FFB42318' } };
+      row += 1;
+    }
+    row += 1;
+  }
+
   band('CAPITAL');
   line('Total funded cost', `CAPEX!C${refs.rowTotal}`, results.capex.total);
   line('Funded cost per MW of IT load', `CAPEX!C${refs.rowTotal}/Inputs!$B$6`, results.capex.usdPerMwIt);
@@ -2988,13 +3041,25 @@ function buildCoverSheet(
   );
   line('Minimum DSCR', `Returns!C${refs.rowMinDscr}`, results.minDscr ?? 'n/a', FMT.ratio);
   line('Levelised capacity cost', `Returns!C${refs.rowLevelised}`, results.levelisedCostUsdPerKwMonth, FMT.usd2, 'USD/kW/month');
-  line(
-    'Blended energy cost',
-    `IF(${refs.stabilised.energyMwh}<=0,0,${refs.stabilised.energyCost}/(${refs.stabilised.energyMwh}*1000))`,
-    results.blendedEnergyCostUsdPerKwh,
-    '0.000',
-    'USD/kWh at stabilisation',
-  );
+  /*
+   * A derived figure, so this one can say the words.
+   *
+   * Nothing in the workbook reads this cell, which is what makes text safe here where it
+   * would be destructive in the input above. A zero in a "blended energy cost" cell is
+   * indistinguishable from a measured zero the moment the file is emailed on, and that is
+   * the exact failure this change exists to close.
+   */
+  if (results.blendedEnergyCostUsdPerKwh === null) {
+    line('Blended energy cost', null, 'no tariff entered', FMT.text, 'unknown, not nought — see the Assumptions tariff');
+  } else {
+    line(
+      'Blended energy cost',
+      `IF(${refs.stabilised.energyMwh}<=0,0,${refs.stabilised.energyCost}/(${refs.stabilised.energyMwh}*1000))`,
+      results.blendedEnergyCostUsdPerKwh,
+      '0.000',
+      'USD/kWh at stabilisation',
+    );
+  }
   row += 1;
 
   band('COOLING LOOPS');

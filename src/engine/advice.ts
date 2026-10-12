@@ -389,7 +389,24 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   }
 
   // -------------------------------------------------------------------- energy
-  if (e.tariffUsdPerKwh <= 0) {
+  /*
+   * Two different faults, and they deserve different sentences.
+   *
+   * `null` is nobody having entered a tariff, which is an unanswered question. `0` is
+   * somebody stating that power is free, which a captive generation case could genuinely
+   * be and which is therefore a position rather than a gap. Both overstate EBITDA by the
+   * largest operating line in the model, so both stop — but telling somebody they have
+   * claimed free power when they have simply not filled the field in sends them looking
+   * for a decision they never made.
+   */
+  if (e.tariffUsdPerKwh === null) {
+    add({
+      section: 'energy', key: 'tariffUsdPerKwh', label: 'Delivered tariff', level: 'stop',
+      message:
+        'No tariff has been entered, so energy is priced at nothing and EBITDA, every cover ratio and every return are overstated by the whole energy line. The workbook will say so rather than exporting a zero.',
+      recommended: region.tariffUsdPerKwh, basis: `${region.label} delivered tariff`,
+    });
+  } else if (e.tariffUsdPerKwh <= 0) {
     add({
       section: 'energy', key: 'tariffUsdPerKwh', label: 'Delivered tariff', level: 'stop',
       message: 'Free power overstates EBITDA by the entire energy line, which is the largest operating cost in the model.',

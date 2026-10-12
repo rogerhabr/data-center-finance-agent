@@ -257,37 +257,26 @@ function metricsFor(stage: Stage, inputs: ModelInputs, results: ModelResults, ch
         ),
         orUnknown('EBITDA margin', results.stabilisedEbitdaMarginPct, 'pct', 'There is no stabilised year to measure.'),
         /*
-         * Keyed off the INPUT, not the result, and that is the point.
+         * Reads the engine's own statement of what is unpriced.
          *
-         * `blendedEnergyCostUsdPerKwh` returns 0 when no tariff has been entered, which is
-         * arithmetically correct and semantically wrong: it prints an unknown cost as free
-         * energy, which is the one thing this repository's rules name explicitly.
-         *
-         * The root cause is deeper than this panel and is recorded rather than hidden:
-         * `tariffUsdPerKwh` is a plain `number`, so there is no way to represent "nobody
-         * has entered one" and zero is doing double duty as a sentinel. The same sentinel
-         * problem that made the design day disagree with itself. Fixing it properly means
-         * `number | null` through the engine, the workbook writer and every field that
-         * reads it, which is a change of its own.
-         *
-         * Until then the honest statement at this layer is about the input: no tariff
-         * entered means the cost is unknown. A deliberate zero tariff is not
-         * distinguishable from an absent one anywhere in the model today, so treating it
-         * as unknown is the safe direction — it understates certainty rather than
-         * inventing it.
+         * This used to test `inputs.energy.tariffUsdPerKwh > 0` here, and the voice
+         * console tested it separately — two copies of one decision, which is the defect
+         * this repository keeps finding and which I wrote twice in one week. The engine
+         * now derives `results.unpriced` in one place and both read it, so the question
+         * "is this case priced" has a single answer and the workbook gives the same one.
          */
-        inputs.energy.tariffUsdPerKwh > 0
-          ? orUnknown(
+        results.unpriced.some((u) => u.input === 'energy.tariffUsdPerKwh')
+          ? unknown(
+              'Blended energy cost',
+              'ratio',
+              'No tariff has been entered, so the energy cost is unknown — not zero.',
+              'USD per kWh across the horizon, after escalation.',
+            )
+          : orUnknown(
               'Blended energy cost',
               results.blendedEnergyCostUsdPerKwh,
               'ratio',
               'The energy model produced no cost for this case.',
-              'USD per kWh across the horizon, after escalation.',
-            )
-          : unknown(
-              'Blended energy cost',
-              'ratio',
-              'No tariff has been entered, so the energy cost is unknown — not zero. The engine reports it as 0 because the input cannot express "unset"; this panel will not repeat that.',
               'USD per kWh across the horizon, after escalation.',
             ),
         orUnknown('Effective PUE', results.effectivePue, 'ratio', 'The energy basis has not been set.'),

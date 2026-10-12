@@ -231,6 +231,98 @@ export function NumberField({
   );
 }
 
+interface NullableNumberFieldProps extends Omit<NumberFieldProps, 'value' | 'onChange'> {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  /** What an empty field means, shown in the box. Defaults to naming the absence. */
+  placeholder?: string;
+}
+
+/**
+ * A number that may genuinely not have been entered.
+ *
+ * The difference between this and `NumberField` is the whole point of it: an empty box is
+ * `null`, not zero. A tariff nobody has typed is unknown, and the model must be able to
+ * say so rather than reporting free power — which it did, all the way into the exported
+ * workbook, until this existed.
+ *
+ * The placeholder is the visible half of that. An empty number input looks like an empty
+ * number input; saying "not entered" in it is what stops somebody reading the blank as a
+ * zero they already dealt with.
+ */
+export function NullableNumberField({
+  label,
+  value,
+  unit,
+  step = 1,
+  min,
+  max,
+  note,
+  advice,
+  gap,
+  edit,
+  onApplyAdvice,
+  onChange,
+  placeholder = 'not entered',
+}: NullableNumberFieldProps) {
+  /*
+   * Applying a recommendation always produces a number, never a null.
+   *
+   * `onApplyAdvice` is typed `(value: number) => void` because every other field's is, and
+   * a recommendation is by definition a value somebody is proposing — there is no such
+   * thing as recommending that a field be left empty. So the fallback when there is no
+   * recommendation is the current value only if it is set, and the advice is otherwise not
+   * applicable.
+   */
+  const apply = () => {
+    const recommended = advice?.recommended ?? value;
+    if (recommended === null) return;
+    (onApplyAdvice ?? onChange)(recommended);
+  };
+  return (
+    <label
+      className={[
+        'engField',
+        advice ? `has-advice is-${advice.level}` : '',
+        gap ? `has-gap gap-${gap.standing}` : '',
+        value === null ? 'is-unentered' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <span>
+        {label}
+        {edit ? <EditMarker edit={edit} /> : null}
+        {gap ? <BenchmarkChip gap={gap} /> : null}
+      </span>
+      <div>
+        <input
+          type="number"
+          value={value === null ? '' : value}
+          placeholder={placeholder}
+          step={step}
+          min={min}
+          max={max}
+          onFocus={(event) => event.target.select()}
+          /*
+           * Empty means null, and nothing else does.
+           *
+           * Deliberately not `readNumberInput`, which exists to coerce a blank to zero for
+           * the fields where zero is the right reading. Here that coercion is the defect:
+           * clearing the box has to produce an absence, not a measurement of nothing.
+           */
+          onChange={(event) =>
+            onChange(event.target.value === '' ? null : readNumberInput(event.target))
+          }
+        />
+        {unit ? <b>{unit}</b> : null}
+      </div>
+      {advice ? <AdviceBubble advice={advice} onApply={apply} /> : null}
+      {note ? <span className="fieldNote">{note}</span> : null}
+    </label>
+  );
+}
+
 interface TextFieldProps {
   label: string;
   value: string;
@@ -330,6 +422,83 @@ interface AssumptionRowProps {
   /** An explainer for a field whose name does not give it away. */
   info?: ReactNode;
   onChange: (value: number) => void;
+}
+
+interface NullableAssumptionRowProps extends Omit<AssumptionRowProps, 'value' | 'onChange'> {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  placeholder?: string;
+}
+
+/**
+ * An assumption that may genuinely not have been entered.
+ *
+ * Same row, one difference that matters: an empty box is `null`, not zero. The tariff
+ * needed it because an unentered power price was being read as free power all the way into
+ * the exported workbook, and the other money inputs on this stage will need it for the
+ * same reason as the sentinel fix extends.
+ *
+ * `is-unentered` on the row is what makes the absence visible without reading — a blank
+ * number input looks like a number input somebody has dealt with.
+ */
+export function NullableAssumptionRow({
+  label,
+  hint,
+  value,
+  unit,
+  step = 0.1,
+  advice,
+  gap,
+  edit,
+  info,
+  onChange,
+  placeholder = 'not entered',
+}: NullableAssumptionRowProps) {
+  return (
+    <div
+      className={[
+        'assumptionRow',
+        advice ? `has-advice is-${advice.level}` : '',
+        gap ? `has-gap gap-${gap.standing}` : '',
+        value === null ? 'is-unentered' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <span>
+        <b>
+          {label}
+          {info ? <InfoHint label={label}>{info}</InfoHint> : null}
+          {edit ? <EditMarker edit={edit} /> : null}
+        </b>
+        <small>{hint}</small>
+        {gap ? <BenchmarkChip gap={gap} /> : null}
+      </span>
+      <input
+        type="number"
+        step={step}
+        value={value === null ? '' : value}
+        placeholder={placeholder}
+        onFocus={(event) => event.target.select()}
+        // Empty is null. Not `readNumberInput` alone, which coerces a blank to zero —
+        // the coercion is the defect here, not the convenience.
+        onChange={(event) =>
+          onChange(event.target.value === '' ? null : readNumberInput(event.target))
+        }
+      />
+      <em>{unit}</em>
+      {advice ? (
+        <AdviceBubble
+          advice={advice}
+          onApply={() => {
+            // A recommendation is always a value; there is no recommending emptiness.
+            const recommended = advice.recommended ?? value;
+            if (recommended !== null) onChange(recommended);
+          }}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 export function AssumptionRow({

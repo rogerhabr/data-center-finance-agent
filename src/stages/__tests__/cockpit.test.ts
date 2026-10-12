@@ -64,9 +64,11 @@ describe('an unknown is never a zero', () => {
    * layout tidy and the statement false.
    */
   it('reports an unentered tariff as unknown, not as free energy', () => {
+    // Null, which is what an unentered tariff now is. A zero means somebody stated that
+    // power is free — a different claim, which `adviseInputs` still stops on.
     const inputs = withDerivedInputs({
       ...full(),
-      energy: { ...defaultInputs().energy, tariffUsdPerKwh: 0 },
+      energy: { ...defaultInputs().energy, tariffUsdPerKwh: null },
     });
     const c = cockpit('assumptions', inputs);
     const energy = c.metrics.find((m) => m.label === 'Blended energy cost');

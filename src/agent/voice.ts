@@ -221,8 +221,15 @@ export const METRICS: readonly MetricQuery[] = Object.freeze([
     path: 'blendedEnergyCostUsdPerKwh',
     format: 'usdPerUnit',
     lead: 'The blended energy cost is ',
-    zeroMeansUnset: true,
-    unsetBecause: 'no tariff has been entered, so the cost of power is unknown rather than nothing',
+    /*
+     * No `zeroMeansUnset` here any more, and that is the sentinel fix arriving.
+     *
+     * The engine now returns null for this when no tariff has been entered, so the ref
+     * resolves to the word "unknown" on its own and this layer needs no opinion. It had
+     * one — and it was becoming wrong: a deliberate zero tariff, which a captive
+     * generation case could legitimately be, would have been reported as "no tariff
+     * entered" when one had been entered, as zero.
+     */
     tail: ' US dollars per kilowatt hour.',
   },
 ]);

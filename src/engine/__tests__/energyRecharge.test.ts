@@ -67,8 +67,13 @@ describe('the presentation changes nothing economic', () => {
     // A physical fact about the site. It must not collapse when the bill stops
     // appearing in operating cost.
     const net = on('net');
-    expect(net.blendedEnergyCostUsdPerKwh).toBeCloseTo(on('gross').blendedEnergyCostUsdPerKwh, 9);
-    expect(net.blendedEnergyCostUsdPerKwh).toBeGreaterThan(0);
+    const gross = on('gross');
+    // Both sides are known, which is the precondition the comparison needs: a case with
+    // no tariff reports this as null, and null compares equal to null for the wrong reason.
+    expect(net.blendedEnergyCostUsdPerKwh).not.toBeNull();
+    expect(gross.blendedEnergyCostUsdPerKwh).not.toBeNull();
+    expect(net.blendedEnergyCostUsdPerKwh!).toBeCloseTo(gross.blendedEnergyCostUsdPerKwh!, 9);
+    expect(net.blendedEnergyCostUsdPerKwh!).toBeGreaterThan(0);
   });
 });
 

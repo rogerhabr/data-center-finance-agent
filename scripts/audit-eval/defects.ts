@@ -102,7 +102,7 @@ export const CONTROLS: Defect[] = [
   // headroom (sizeDebt), so even a 3% cut correctly breaches DSCR. Those are real
   // findings, and a control has to be a change that should raise none.
   { id: 'exit-20x', what: 'Exit at 20x', expect: [], inputs: (i) => { i.finance.exitEbitdaMultiple = 20; } },
-  { id: 'tariff-minus-30', what: 'Tariff −30%', expect: [], inputs: (i) => { i.energy.tariffUsdPerKwh *= 0.7; } },
+  { id: 'tariff-minus-30', what: 'Tariff −30%', expect: [], inputs: (i) => { i.energy.tariffUsdPerKwh = (i.energy.tariffUsdPerKwh ?? 0) * 0.7; } },
   { id: 'capex-minus-15', what: 'Capex per MW −15%', expect: [], inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k] *= 0.85; } },
   { id: 'occupancy-94-net', what: '95% occupancy, 1% churn', expect: [], inputs: (i) => { i.commercial.targetOccupancyPct = 95; i.commercial.churnPct = 1; } },
   { id: 'dsra-9-months', what: 'Nine-month reserve', expect: [], inputs: (i) => { i.finance.dsraMonthsOfDebtService = 9; } },

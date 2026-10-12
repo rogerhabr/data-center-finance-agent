@@ -418,8 +418,24 @@ export interface CommercialInputs {
 }
 
 export interface EnergyInputs {
-  /** All-in delivered power tariff, USD per kWh. */
-  tariffUsdPerKwh: number;
+  /**
+   * All-in delivered power tariff, USD per kWh. `null` when nobody has entered one.
+   *
+   * Nullable because it was not, and zero was doing double duty as the sentinel for
+   * "unset" — so an unpriced case reported an energy cost of $0, which is not a
+   * measurement of anything. It reached the screen, the agent, and worst of all the
+   * exported workbook, where a numeric 0.000 in a tariff cell is indistinguishable from a
+   * measured zero the moment the file leaves this process.
+   *
+   * `null` and `0` are now different claims, and both are legitimate. Null is an absence.
+   * Zero is somebody saying power is free, which a captive generation case could genuinely
+   * be, and which `adviseInputs` still stops on because it overstates EBITDA by the
+   * largest operating line in the model.
+   *
+   * This is the same defect as the design day being carried twice and as the UPS clamp
+   * that produced 990,000 kW: a value standing in for an unanswered question.
+   */
+  tariffUsdPerKwh: number | null;
   tariffEscalationPct: number;
   /** Grid carbon intensity, kg CO2e per kWh. */
   gridIntensityKgPerKwh: number;
@@ -877,6 +893,29 @@ export interface ReturnTiming {
   xirrPct: number | null;
 }
 
+/**
+ * An input whose absence makes part of the money undefensible.
+ *
+ * Derived in the engine, in one place, and read by every surface that shows a figure — so
+ * the question "is this case priced" has one answer rather than one per screen. It was
+ * briefly two: the cockpit and the voice console each tested the tariff themselves, which
+ * is the same two-copies-of-one-decision defect this repository keeps finding, and both
+ * now read this instead.
+ *
+ * It is not a flag describing a value. The input is the single source of truth; this is a
+ * derived statement about what that input's absence makes unknowable.
+ */
+export interface UnpricedLine {
+  /** Dotted path to the input, e.g. `energy.tariffUsdPerKwh`. */
+  input: string;
+  /** How the field is named on screen. */
+  label: string;
+  /** Which stage it is entered on, so a reader can go and fix it. */
+  stage: string;
+  /** What its absence does to the numbers, stated plainly. */
+  consequence: string;
+}
+
 export interface ModelResults {
   /**
    * The bill of quantities as it stands: quantities from the architecture, rates from
@@ -1037,7 +1076,22 @@ export interface ModelResults {
   levelisedCostUsdPerKwMonth: number;
   /** NPV of colocation revenue on the same basis. Excludes exit proceeds. */
   levelisedRevenueUsdPerKwMonth: number;
-  blendedEnergyCostUsdPerKwh: number;
+  /**
+   * Delivered cost of a kWh at run rate, or null when it cannot be known.
+   *
+   * Null when no tariff has been entered, rather than zero. Seven consumers, all of which
+   * now have to say "unknown" — which is the point: a model whose power price nobody has
+   * entered does not have a blended energy cost, and printing 0.000 said it had one.
+   */
+  blendedEnergyCostUsdPerKwh: number | null;
+  /**
+   * Inputs that are absent and without which some of the money above is not defensible.
+   *
+   * Empty on a fully entered case. Non-empty means a figure on this result is standing in
+   * for a question nobody answered, and every surface showing those figures has to say so
+   * — including the workbook, which writes the words rather than a number.
+   */
+  unpriced: UnpricedLine[];
 }
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';

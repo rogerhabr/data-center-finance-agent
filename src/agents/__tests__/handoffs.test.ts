@@ -111,7 +111,9 @@ const PERTURBATIONS: Array<{ name: string; mutate: (i: ModelInputs) => void }> =
       );
     } },
   { name: 'go to 2N electrical', mutate: (i) => { i.technical.electricalRedundancy = '2N'; } },
-  { name: 'double the tariff', mutate: (i) => { i.energy.tariffUsdPerKwh *= 2; } },
+  // The fixture seeds the tariff from its region, so it is set. Asserted rather than
+  // coerced: `?? 0` here would turn a null fixture into free power and pass quietly.
+  { name: 'double the tariff', mutate: (i) => { expect(i.energy.tariffUsdPerKwh).not.toBeNull(); i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh! * 2; } },
   { name: 'stretch the construction programme', mutate: (i) => { i.technical.constructionMonths += 18; } },
   { name: 'change the phasing', mutate: (i) => { i.technical.phases = 6; i.technical.phaseSpacingMonths = 4; } },
   { name: 'raise the contingency', mutate: (i) => { i.cost.contingencyPct += 8; } },

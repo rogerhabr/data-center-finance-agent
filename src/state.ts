@@ -312,7 +312,35 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     boq: { entries: saved.boq?.entries ?? [] },
     cost: { ...fallback.cost, ...saved.cost, costBasis: saved.cost?.costBasis ?? ('rates' as const) },
     commercial,
-    energy: { ...fallback.energy, ...saved.energy },
+    /*
+     * The tariff migration, and the one place in `hydrate` that deliberately breaks the
+     * rule the rest of it follows.
+     *
+     * Every other branch here keeps a saved model behaving exactly as it did when it was
+     * saved, because silently moving somebody's numbers on open is unacceptable. This one
+     * changes what a saved case displays, on purpose: a tariff of zero used to mean
+     * "nobody entered one" and was shown as free power — an energy cost of $0, EBITDA
+     * overstated by the largest operating line in the model, and a numeric 0.000 exported
+     * into the tariff cell of a workbook that may already have been emailed to a lender.
+     *
+     * Keeping that would be keeping a defect, not keeping a behaviour. So a legacy zero
+     * becomes null and the case now says the tariff is unknown wherever it is shown. No
+     * computed figure moves — energy is still priced at nothing, because `?? 0` in the
+     * engine keeps the accounting identities intact — what changes is that the model stops
+     * claiming the nought was measured.
+     *
+     * A model saved with a real tariff is untouched, which is every case anyone has
+     * actually worked on: `defaultInputs` seeds it from the region and the Populate stage
+     * writes it, so only a case someone opened and never filled in carries a zero.
+     */
+    energy: {
+      ...fallback.energy,
+      ...saved.energy,
+      tariffUsdPerKwh:
+        saved.energy?.tariffUsdPerKwh === undefined || saved.energy.tariffUsdPerKwh === 0
+          ? null
+          : saved.energy.tariffUsdPerKwh,
+    },
     opex,
     finance,
   });

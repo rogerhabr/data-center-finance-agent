@@ -49,6 +49,7 @@ import type {
   CapexBreakdown,
   CapexCurve,
   ModelInputs,
+  UnpricedLine,
   ModelResults,
   MonthlyFlow,
   PeriodResult,
@@ -422,7 +423,31 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     const capexThisYear = sumRange(monthlyCapex, (year - 1) * MONTHS, year * MONTHS);
     cumulativeCapex += capexThisYear;
 
-    const energyCost = energyMwh * 1000 * e.tariffUsdPerKwh * escTariff;
+    /*
+     * An absent tariff prices energy at nothing, and the model says so rather than
+     * pretending otherwise.
+     *
+     * The honest arithmetic here would be `null`, and that was the first design. It was
+     * abandoned deliberately: `energyCost` feeds `opexTotal`, which feeds `ebitda`, which
+     * feeds CFADS, the cover ratios, the tax computation and every return — fifty-one
+     * consumers and thirty-nine fuzz invariants, one of them the EBITDA identity itself.
+     * Threading null through that on a model people are using at work is a refactor with
+     * a far larger blast radius than the defect it fixes, and it would take the accounting
+     * identities down with it.
+     *
+     * So the identities hold, and the absence is carried instead in `unpriced` on the
+     * result — derived once, read by every surface that shows a figure, and written into
+     * the workbook as words rather than a number. The one thing that must never happen is
+     * a nought reaching a reader as though somebody had measured it, and that is now
+     * closed at every exit.
+     *
+     * What remains undone and is stated plainly: EBITDA on an unpriced case is overstated
+     * by the whole energy line. `adviseInputs` stops on it, every surface flags it, and the
+     * number is still the number. Making it unknown is the next step and needs its own
+     * change.
+     */
+    const tariff = e.tariffUsdPerKwh ?? 0;
+    const energyCost = energyMwh * 1000 * tariff * escTariff;
     const passThroughRevenue = energyCost * (k.powerPassThroughPct / 100);
     // What the recharge actually recovers, and what it earns above cost. The two
     // are separated because they are different things: recovery is not income,
@@ -1046,11 +1071,58 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     // The delivered cost of a kWh, which is a physical fact about the site and
     // has nothing to do with who ends up paying for it. Reads the gross bill so
     // it does not collapse to zero the moment the recharge is shown net.
+    /*
+     * Null, not zero, when there is no tariff to blend.
+     *
+     * This one is a leaf — seven consumers — so it carries the absence properly rather
+     * than being papered over at each display. A delivered cost per kWh on a case whose
+     * power price nobody entered does not exist, and 0.000 claimed it did.
+     */
     blendedEnergyCostUsdPerKwh:
-      stabilisedPeriod && stabilisedPeriod.energyMwh > 0
-        ? stabilisedPeriod.energyCostGross / (stabilisedPeriod.energyMwh * 1000)
-        : 0,
+      e.tariffUsdPerKwh === null
+        ? null
+        : stabilisedPeriod && stabilisedPeriod.energyMwh > 0
+          ? stabilisedPeriod.energyCostGross / (stabilisedPeriod.energyMwh * 1000)
+          : 0,
+    unpriced: unpricedLines(inputs),
   };
+}
+
+/**
+ * Which inputs are absent, and what their absence costs the reader.
+ *
+ * One definition. The cockpit and the voice console each tested the tariff themselves for
+ * a while, which is two copies of one decision and exactly the defect that has bitten this
+ * repository most — so both now read this. The workbook reads it too, which is the
+ * surface that matters most: a figure on screen can be questioned, a figure in a
+ * spreadsheet somebody has emailed onward cannot.
+ */
+function unpricedLines(inputs: ModelInputs): UnpricedLine[] {
+  const lines: UnpricedLine[] = [];
+  if (inputs.energy.tariffUsdPerKwh === null) {
+    lines.push({
+      input: 'energy.tariffUsdPerKwh',
+      label: 'Delivered power tariff',
+      stage: stageRefForUnpriced('assumptions'),
+      consequence:
+        'Energy is the largest operating cost in this model and it is priced at nothing, ' +
+        'so EBITDA, every cover ratio and every return above are overstated by the whole ' +
+        'energy line. They are not wrong arithmetic; they are answers to a question nobody ' +
+        'has asked yet.',
+    });
+  }
+  return lines;
+}
+
+/**
+ * Where an input is entered, as the rail prints it.
+ *
+ * Written out rather than imported from `src/state.ts`, because the engine does not depend
+ * on the app's navigation and should not start: a finance engine that cannot be used
+ * without a stage rail is a worse engine.
+ */
+function stageRefForUnpriced(stage: 'assumptions'): string {
+  return stage === 'assumptions' ? '05 Assumptions' : stage;
 }
 
 /**

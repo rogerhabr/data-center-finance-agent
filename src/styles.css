@@ -7274,3 +7274,27 @@ textarea::placeholder {
     gap: var(--s-1);
   }
 }
+
+/* ===================================================== an input nobody has entered
+ *
+ * The visible half of the sentinel fix. A blank number input looks exactly like one
+ * somebody has already dealt with, so an unentered value says so in the box and the row
+ * carries the same amber the cockpit uses for an unknown figure — because it is the same
+ * fact, seen from the input side rather than the output side.
+ */
+
+.engField.is-unentered input,
+.assumptionRow.is-unentered input {
+  border-color: var(--amber);
+  background: rgba(232, 168, 76, 0.06);
+}
+
+.engField.is-unentered input::placeholder,
+.assumptionRow.is-unentered input::placeholder {
+  font-style: italic;
+  /* --label rather than --muted-2: this sits on an amber-tinted field, and a placeholder
+     that says "not entered" has to be legible or the absence is invisible again.
+     --label measures 7.31:1 on the darkest panel and clears AA comfortably here. */
+  color: var(--label);
+  opacity: 1;
+}

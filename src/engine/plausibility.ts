@@ -106,14 +106,19 @@ export function plausibilityChecks(inputs: ModelInputs, results: ModelResults): 
   }
 
   const tariff = gap('energy', 'tariffUsdPerKwh');
-  if (tariff && tariff.benchmark.value > 0) {
-    const dev = ((e.tariffUsdPerKwh - tariff.benchmark.value) / tariff.benchmark.value) * 100;
+  // A tariff nobody entered cannot be within reach of the regulated rate or outside it.
+  // Skipped rather than compared against zero, which would report every unpriced case as
+  // a hundred percent below market — a finding about the absence dressed up as one about
+  // the market.
+  if (tariff && tariff.benchmark.value > 0 && e.tariffUsdPerKwh !== null) {
+    const entered = e.tariffUsdPerKwh;
+    const dev = ((entered - tariff.benchmark.value) / tariff.benchmark.value) * 100;
     const off = dev < BAND.tariffLowPct || dev > BAND.tariffHighPct;
     out.push({
       id: 'tariff-vs-market',
       label: 'Power tariff within reach of the regulated rate',
       status: off ? 'warn' : 'pass',
-      value: `$${e.tariffUsdPerKwh.toFixed(3)} vs $${tariff.benchmark.value.toFixed(3)} (${pctOf(dev)})`,
+      value: `$${entered.toFixed(3)} vs $${tariff.benchmark.value.toFixed(3)} (${pctOf(dev)})`,
       detail: off
         ? `Energy is the largest operating cost of a data centre; a tariff ${pctOf(dev)} from ${tariff.benchmark.source} moves the margin more than any other single input. Evidence it with a PPA or a tariff schedule.`
         : `Within band of ${tariff.benchmark.source}.`,

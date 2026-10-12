@@ -98,7 +98,7 @@ describe('the gap itself', () => {
   });
 
   it('reads a value under the reference as below it', () => {
-    const cheaper = caseOf((i) => { i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh * 0.5; });
+    const cheaper = caseOf((i) => { i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh! * 0.5; });
     const gap = gapFor(gapsFor(cheaper), 'energy', 'tariffUsdPerKwh')!;
     expect(gap.standing).toBe('below');
     expect(gap.deltaPct).toBeCloseTo(-50, 6);
@@ -111,7 +111,7 @@ describe('the gap itself', () => {
    * nearest thousand.
    */
   it('treats a value within one per cent as on the reference', () => {
-    const nudged = caseOf((i) => { i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh * 1.005; });
+    const nudged = caseOf((i) => { i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh! * 1.005; });
     expect(gapFor(gapsFor(nudged), 'energy', 'tariffUsdPerKwh')!.standing).toBe('at');
   });
 
@@ -168,7 +168,7 @@ describe('the summary line', () => {
   it('counts rather than averages, because the units do not add up', () => {
     const inputs = caseOf((i) => {
       i.cost.electricalUsdPerMw *= 1.4;
-      i.energy.tariffUsdPerKwh *= 0.6;
+      i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh! * 0.6;
     });
     const s = benchmarkSummary(gapsFor(inputs));
     expect(s.total).toBeGreaterThan(5);

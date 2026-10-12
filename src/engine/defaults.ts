@@ -426,7 +426,9 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       energyRecharge: 'net',
     },
     energy: {
-      tariffUsdPerKwh: 0,
+      // Null, not zero: an empty case has no tariff, and until this field could say so
+      // the zero was read as free power all the way into the exported workbook.
+      tariffUsdPerKwh: null,
       tariffEscalationPct: 0,
       gridIntensityKgPerKwh: 0,
       carbonPriceUsdPerTon: 0,

@@ -323,11 +323,14 @@ describe('a figure Rodge says out loud is an engine figure', () => {
     const base = defaultInputs();
     const noTariff = withDerivedInputs({
       ...base,
-      energy: { ...base.energy, tariffUsdPerKwh: 0 },
+      energy: { ...base.energy, tariffUsdPerKwh: null },
     });
+    // The engine returns null for the blended cost now, so the reference resolves to the
+    // word on its own — this layer needs no opinion, which is the sentinel fix arriving.
+    expect(results(noTariff).blendedEnergyCostUsdPerKwh).toBeNull();
     const spoken = answerFor(METRICS.find((m) => m.key === 'energyCost')!, results(noTariff), noTariff);
     expect(spoken.text).toContain('unknown');
-    expect(spoken.text).toMatch(/not zero|rather than nothing/i);
+    expect(spoken.text).not.toMatch(/\$0/);
   });
 
   it('says an empty case is empty, once, rather than answering with zeros', () => {
@@ -390,7 +393,6 @@ describe('a figure Rodge says out loud is an engine figure', () => {
       [
         'capex',
         'capexPerMw',
-        'energyCost',
         'facilityLoad',
         'payback',
         'pue',

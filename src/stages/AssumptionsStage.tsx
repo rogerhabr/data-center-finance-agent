@@ -1,4 +1,6 @@
-import { AssumptionRow, InfoHint } from '../components/fields';
+import { AssumptionRow, InfoHint,
+  NullableAssumptionRow,
+} from '../components/fields';
 import type {
   CoverDenominator,
   DiscountBasis,
@@ -318,7 +320,10 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
 
         <section className="assumptionGroup">
           <h2>Energy and operating cost</h2>
-          <AssumptionRow
+          {/* Nullable, because an unentered power price is not free power. Clearing this
+              box makes the energy cost unknown throughout — on screen, to the agent, and
+              in the workbook — rather than nought. */}
+          <NullableAssumptionRow
             label="Delivered tariff"
             hint="All-in delivered"
             value={e.tariffUsdPerKwh}

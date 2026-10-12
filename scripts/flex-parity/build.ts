@@ -137,7 +137,7 @@ const FLEXES: FlexSpec[] = [
   { name: 'rate+200bp', section: 'finance', key: 'interestRatePct', cell: 'interestRatePct', value: (i) => i.finance.interestRatePct + 2 },
   { name: 'fee+1pt', section: 'finance', key: 'arrangementFeePct', cell: 'arrangementFeePct', value: (i) => i.finance.arrangementFeePct + 1 },
   { name: 'tax0', section: 'finance', key: 'taxRatePct', cell: 'taxRatePct', value: () => 0 },
-  { name: 'tariff+20%', section: 'energy', key: 'tariffUsdPerKwh', cell: 'tariffUsdPerKwh', value: (i) => +(i.energy.tariffUsdPerKwh * 1.2).toFixed(6) },
+  { name: 'tariff+20%', section: 'energy', key: 'tariffUsdPerKwh', cell: 'tariffUsdPerKwh', value: (i) => +(((i.energy.tariffUsdPerKwh ?? 0) || 0) * 1.2).toFixed(6) },
   {
     name: 'exitx-4',
     section: 'finance',

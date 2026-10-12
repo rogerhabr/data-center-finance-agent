@@ -117,8 +117,14 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     },
     {
       label: 'BLENDED ENERGY COST',
-      value: `$${results.blendedEnergyCostUsdPerKwh.toFixed(3)}`,
-      detail: `/kWh · ${num(stabilised?.energyMwh ?? 0)} MWh`,
+      value:
+        results.blendedEnergyCostUsdPerKwh === null
+          ? 'unknown'
+          : `$${results.blendedEnergyCostUsdPerKwh.toFixed(3)}`,
+      detail:
+        results.blendedEnergyCostUsdPerKwh === null
+          ? `no tariff entered, so the cost of power is unknown rather than nought · ${num(stabilised?.energyMwh ?? 0)} MWh`
+          : `/kWh · ${num(stabilised?.energyMwh ?? 0)} MWh`,
     },
     {
       label: 'TERMINAL VALUE (POST TAX)',

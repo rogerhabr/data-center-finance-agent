@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid';
+import { RodgeMark } from './agent/RodgeMark';
 import { RodgePanel } from './agent/RodgePanel';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
@@ -482,6 +483,9 @@ export default function App() {
 
   return (
     <main className="engineeringApp">
+      {/* The corner mark, on every page after the landing one. It opens Rodge, so the
+          thing that shows his state is also the way to reach him. */}
+      <RodgeMark size="corner" onClick={() => setRodgeOpen(true)} />
       <header className="appHeader">
         <div>
           <span className="brand">data-center-finance-agent</span>

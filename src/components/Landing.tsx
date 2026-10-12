@@ -1,3 +1,4 @@
+import { RodgeMark } from '../agent/RodgeMark';
 import type { ReactNode } from 'react';
 import type { MergedModel } from '../models';
 import { STARTER_CASES, type StarterCase } from '../engine/cases';
@@ -72,6 +73,9 @@ export function Landing({
 
       <section className="loginLayout">
         <div className="loginStatement">
+          {/* Rodge, centred and moving, before anything else is read. It is idle here
+              because nothing is running — and it says so, rather than implying work. */}
+          <RodgeMark size="hero" />
           <p className="eyebrow">ENGINEERING-LED INVESTMENT MODELLING</p>
           <h1>
             data-center-

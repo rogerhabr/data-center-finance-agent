@@ -6201,3 +6201,129 @@ textarea::placeholder {
   font-size: 11px;
   font-style: normal;
 }
+
+/* ------------------------------------------------------------- Rodge's mark */
+/*
+ * Three overlapping ellipses on incommensurate rotations. The silhouette changes
+ * continuously without animating a path `d` — which browsers disagree about —
+ * and without an SVG filter, which is what would cost battery on a shape that is
+ * on screen all day.
+ *
+ * `--mark-period` comes from the state: idle breathes, working moves, waiting
+ * moves fastest because it is the only state that needs somebody to notice.
+ */
+.rodgeMark {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan);
+  --mark-period: 12s;
+}
+
+.rodgeMark svg {
+  display: block;
+  overflow: visible;
+}
+
+.rodgeMark.is-hero {
+  /*
+   * Block-level, so `margin: auto` can centre it. As an inline-flex element the auto
+   * margins did nothing and it sat against the left edge of the column looking like a
+   * background artefact rather than the agent.
+   */
+  display: flex;
+  margin: 0 auto 30px;
+}
+
+.rodgeMark.is-hero svg {
+  width: clamp(130px, 18vw, 200px);
+  height: clamp(130px, 18vw, 200px);
+}
+
+.rodgeMark.is-corner {
+  cursor: pointer;
+}
+
+.rodgeMark.is-corner svg {
+  width: 38px;
+  height: 38px;
+}
+
+.rodgeMarkPetals ellipse {
+  fill: currentColor;
+  /*
+   * `center`, not a pixel pair. With transform-box: fill-box a length origin is measured
+   * from each ellipse's own box rather than from the SVG's user space, so "50px 50px"
+   * put every petal's pivot in a different place and the shape flew apart instead of
+   * turning about a common centre. The ellipses are concentric, so their own centres are
+   * the same point and `center` is both correct and obviously correct.
+   */
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: rodgeTurn calc(var(--mark-period) * var(--petal-rate)) linear infinite;
+}
+
+.rodgeMarkCore {
+  fill: currentColor;
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: rodgeBreathe var(--mark-period) ease-in-out infinite;
+}
+
+@keyframes rodgeTurn {
+  from { transform: rotate(var(--petal-turn)) scale(1); }
+  50%  { transform: rotate(calc(var(--petal-turn) + 180deg)) scale(1.08); }
+  to   { transform: rotate(calc(var(--petal-turn) + 360deg)) scale(1); }
+}
+
+@keyframes rodgeBreathe {
+  from, to { transform: scale(0.88); opacity: 0.75; }
+  50%      { transform: scale(1.12); opacity: 1; }
+}
+
+/* The state is never colour alone — the caption and the title say it in words — but
+   the colour is what makes it readable at a glance from across a desk. */
+/* Idle is quieter than working but not grey: this is the hero of the landing page, and
+   a dead colour there says the product is asleep rather than ready. */
+.rodgeMark.is-idle { color: color-mix(in srgb, var(--cyan) 60%, var(--muted)); }
+.rodgeMark.is-working { color: var(--cyan); }
+.rodgeMark.is-waiting { color: var(--amber); }
+.rodgeMark.is-settled { color: var(--mint); }
+.rodgeMark.is-stopped { color: var(--coral); }
+
+.rodgeMarkCaption {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  max-width: 34ch;
+  line-height: 1.5;
+}
+
+.rodgeMark.is-corner {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 40;
+}
+
+/*
+ * Stillness, for anyone who asked for it.
+ *
+ * The mark stays and stops moving, rather than disappearing: it is a status
+ * indicator, and removing it would remove the status. Handled here rather than in
+ * JavaScript so there is no moment during load where a reader who asked for no
+ * motion gets some.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .rodgeMarkPetals ellipse,
+  .rodgeMarkCore {
+    animation: none;
+  }
+  .rodgeMarkPetals ellipse {
+    transform: rotate(var(--petal-turn));
+  }
+}

@@ -50,17 +50,58 @@ nothing while the engine is changing, because:
 - **a generator change invalidates it too**, separately. `GENERATOR_VERSION` went 5 to
   8 over the same period as cases gained cooling capacities, a delivery share and the
   air-side inputs.
-- **it cannot run unattended in an ephemeral container.** The container is reclaimed
-  every twenty to forty minutes. A self-bound scheduled trigger queues a notification
-  and does not wake an idle session: seventy-nine hourly firings produced zero chunks.
-  The checkpointing is sound and `scripts/campaign-run.sh` resumes correctly, but
-  something has to restart it, and that something has to be a live session or an
-  external runner.
+- **it needs something to keep the session alive.** The container is reclaimed after a
+  period of inactivity. A self-bound scheduled trigger queues a notification and does
+  not wake an idle session: seventy-nine hourly firings produced zero chunks. The
+  checkpointing is sound and `scripts/campaign-run.sh` resumes correctly, but something
+  has to hold the session open.
+
+  **That something has now been found, and the campaign has been run to completion.**
+  A harness background task — a shell command started with `run_in_background` — keeps
+  the session active for as long as it runs and notifies when it exits. The campaign
+  ran 4,787 seconds (80 minutes) straight through under one, on four cores, and closed
+  with all 132 chunks recorded. The container was not reclaimed. The earlier claim in
+  this file that it "cannot run unattended here" was true of scheduled triggers and
+  false in general, and it is corrected rather than deleted because the distinction is
+  the useful part: a queued notification does not wake an idle session, a running
+  process keeps it from going idle.
+
+  One caveat earned the hard way during that run: anything else that wants CPU competes
+  with it directly. The first four chunks took five minutes with the cores free and
+  twenty-five while audits, builds and browsers ran alongside. Start the campaign, then
+  stay off the machine.
 
 So: freeze the engine, run it once, record the bound it actually supports, and stop.
 Do not leave it running in the background between changes — that is how three
 separate runs came to be closed at 86,000, 8,000 and zero scored cases, each a
 different population, none of them supporting the claim the campaign is for.
+
+### The campaign of 2026-10-12, closed
+
+Engine `12a84392662f3fbd` at commit `98cbf74`, generator 8. Record in
+`fuzz-campaign-closed-engine-12a84392.json`.
+
+```
+ran        3,279,370 cases in 4787.3s  (685/s)
+skipped      280,731 the product refuses (stop-level advice)
+scored     2,998,639 cases
+failing            0 cases
+bound      < 1.000e-6 at 95% (rule of three on 2,998,639 scored)
+supports   1 in 999,546
+```
+
+**It supports 1 in 999,546, not 1 in 1,000,000.** The difference is 1,361 scored cases
+and it is worth stating rather than rounding away, because rounding it away is the exact
+habit this section exists to break. The shortfall is the skip rate: the 100k pilot
+refused 8.52% of cases and the campaign refused 8.56%, so 3,279,370 seeds yielded 1,361
+fewer scored cases than the pilot's rate predicted. The seed count needed is a function
+of a refusal rate you do not know until you have run it.
+
+`--offset` samples a fresh region of the space and would add the missing seeds in about
+a minute, under the same engine hash, which is a legitimate population to add to this
+denominator. It is not what was done: a single run whose own output states its bound is
+an artifact a reviewer can check, and a denominator summed by hand across two runs asks
+them to trust arithmetic in a commit message instead.
 
 **State the bound the run supports, not the target.** Zero violations in 91,481
 scored bounds the rate below about 1 in 30,000. It is not 1 in a million, and saying

@@ -284,14 +284,23 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   }
 
   // ---------------------------------------------------------------- cost basis
-  const directRates: Array<[string, number, number, string]> = [
+  const directRates: Array<[string, number | null, number, string]> = [
     ['shellUsdPerMw', c.shellUsdPerMw, 2_100_000, 'Shell and civil'],
     ['electricalUsdPerMw', c.electricalUsdPerMw, 3_940_000, 'Electrical plant'],
     ['mechanicalUsdPerMw', c.mechanicalUsdPerMw, 3_100_000, 'Mechanical plant'],
     ['fitOutUsdPerMw', c.fitOutUsdPerMw, 850_000, 'Fit-out and commissioning'],
   ];
   for (const [key, value, reference, label] of directRates) {
-    if (value <= 0) {
+    // An absent rate and a rate of zero are different faults. Zero is somebody saying this
+    // discipline is free; null is nobody having said anything. Both understate the funded
+    // cost and both stop, but only one of them is a position somebody took.
+    if (value === null) {
+      add({
+        section: 'cost', key, label, level: 'stop',
+        message: 'No rate has been entered, so this discipline contributes nothing to the funded cost and the capex, the gearing sized against it and every return are struck on a build missing part of itself.',
+        recommended: reference, basis: 'regional reference rate',
+      });
+    } else if (value <= 0) {
       add({
         section: 'cost', key, label, level: 'stop',
         message: 'A direct cost of zero removes this discipline from the build entirely and understates the funded cost.',
@@ -351,12 +360,20 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   // rate is deliberately left at zero and ignored. Reading it anyway flagged a
   // perfectly good case as producing no usable output, and offered a fix that
   // patched a field the engine does not consult.
-  if (k.pricingMode === 'price' && k.priceUsdPerKwMonth <= 0) {
+  if (k.pricingMode === 'price') {
+   if (k.priceUsdPerKwMonth === null) {
+    add({
+      section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'stop',
+      message: 'No contract rate has been entered, so there is no revenue and the margin, the cover ratios, every return and the whole sensitivity grid are measuring a hall that earns nothing.',
+      recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
+    });
+   } else if (k.priceUsdPerKwMonth <= 0) {
     add({
       section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'stop',
       message: 'With no contract price there is no revenue, so every return and the whole sensitivity grid read n/a.',
       recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
     });
+   }
   }
   // The yield-mode equivalent: what breaks the solve is a target of zero, not a
   // rate of zero.

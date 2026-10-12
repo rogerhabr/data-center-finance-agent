@@ -1,4 +1,6 @@
-import { FormSection, NumberField } from '../components/fields';
+import { FormSection, NumberField,
+  NullableNumberField,
+} from '../components/fields';
 import { derivedCostBasis } from '../engine/defaults';
 import { CAPEX_BENCHMARK_USD_PER_MW } from '../engine/reference';
 import type { ModelInputs, ModelResults } from '../engine/types';
@@ -70,8 +72,12 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
         </div>
       ) : null}
 
+      {/* Nullable, all four. An unentered rate is not a discipline that costs nothing —
+          it is a discipline nobody has priced, and until these fields could say so the
+          funded cost silently excluded whichever ones were blank. Clearing a box makes
+          the capex say it is missing part of the build, on screen and in the workbook. */}
       <FormSection title="Direct cost basis" className="costBasisSection">
-        <NumberField
+        <NullableNumberField
           label="Shell and civil"
           value={c.shellUsdPerMw}
           unit="USD/MW"
@@ -81,7 +87,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
             gap={gapFor(gaps, 'cost', 'shellUsdPerMw')}
             onChange={(value) => patch('cost', 'shellUsdPerMw', value)}
         />
-        <NumberField
+        <NullableNumberField
           label="Electrical plant"
           value={c.electricalUsdPerMw}
           unit="USD/MW"
@@ -91,7 +97,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
             gap={gapFor(gaps, 'cost', 'electricalUsdPerMw')}
             onChange={(value) => patch('cost', 'electricalUsdPerMw', value)}
         />
-        <NumberField
+        <NullableNumberField
           label="Mechanical plant"
           value={c.mechanicalUsdPerMw}
           unit="USD/MW"
@@ -101,7 +107,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
             gap={gapFor(gaps, 'cost', 'mechanicalUsdPerMw')}
             onChange={(value) => patch('cost', 'mechanicalUsdPerMw', value)}
         />
-        <NumberField
+        <NullableNumberField
           label="Fit-out and commissioning"
           value={c.fitOutUsdPerMw}
           unit="USD/MW"

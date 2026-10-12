@@ -94,7 +94,10 @@ export function ReviewStage({ inputs, results, checks }: Props) {
     },
     {
       label: 'CONTRACT PRICE',
-      value: `$${results.effectivePriceUsdPerKwMonth.toFixed(2)}`,
+      value:
+        results.effectivePriceUsdPerKwMonth === null
+          ? 'unknown'
+          : `$${results.effectivePriceUsdPerKwMonth.toFixed(2)}`,
       detail:
         inputs.commercial.pricingMode === 'yield'
           ? `Implied by a ${inputs.commercial.targetYieldOnCostPct}% target yield on cost`

@@ -391,10 +391,12 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       startDate: firstOfNextYear(),
     },
     cost: {
-      shellUsdPerMw: 0,
-      electricalUsdPerMw: 0,
-      mechanicalUsdPerMw: 0,
-      fitOutUsdPerMw: 0,
+      // Null, not zero. An empty case has no rates, and until these could say so the
+      // funded cost of a blank model read as a real nought rather than as unpriced.
+      shellUsdPerMw: null,
+      electricalUsdPerMw: null,
+      mechanicalUsdPerMw: null,
+      fitOutUsdPerMw: null,
       landUsd: 0,
       softCostPct: 0,
       contingencyPct: 0,
@@ -416,7 +418,9 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       nonRecurringRevenueUsd: 0,
       reservationRevenueUsdPerYear: 0,
       workingCapitalPctOfRevenue: 0,
-      priceUsdPerKwMonth: 0,
+      // Null for the same reason: a hall nobody has priced earns an unknown amount, not
+      // nothing.
+      priceUsdPerKwMonth: null,
       priceEscalationPct: 0,
       targetOccupancyPct: 0,
       leaseUpMonths: 0,

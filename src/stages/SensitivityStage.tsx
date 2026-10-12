@@ -165,14 +165,27 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
     const { priceUsdPerKwMonth, targetOccupancyPct } = inputs.commercial;
     const missing: string[] = [];
     if (targetOccupancyPct <= 0) missing.push('Stabilised occupancy');
-    if (priceUsdPerKwMonth <= 0 && grid.columnAxis !== 'lease-price' && grid.rowAxis !== 'lease-price')
-      missing.push('Contract price');
+    // Null joins zero here. The sentence below says the input "is zero on Assumptions",
+    // which was accurate when zero was the only way to express it and is not now — so an
+    // absent rate is named as not entered and a stated zero still reads as zero.
+    if (
+      (priceUsdPerKwMonth === null || priceUsdPerKwMonth <= 0) &&
+      grid.columnAxis !== 'lease-price' &&
+      grid.rowAxis !== 'lease-price'
+    )
+      missing.push(priceUsdPerKwMonth === null ? 'Contract price (not entered)' : 'Contract price');
     if (missing.length) {
       return `Every cell is n/a because the case earns nothing: ${missing.join(' and ')} ${
         missing.length > 1 ? 'are' : 'is'
-      } zero on ${stageRef('assumptions')}. Varying ${grid.columnLabel.split(' (')[0].toLowerCase()} cannot produce a return on revenue that does not exist.`;
+      } missing on ${stageRef('assumptions')}. Varying ${grid.columnLabel.split(' (')[0].toLowerCase()} cannot produce a return on revenue that does not exist.`;
     }
-    if (inputs.cost.shellUsdPerMw + inputs.cost.electricalUsdPerMw + inputs.cost.mechanicalUsdPerMw <= 0)
+    // An absent rate contributes nothing to the sum, which is exactly what it contributes
+    // to the funded cost — so the test is unchanged in meaning by the nullability.
+    const direct =
+      (inputs.cost.shellUsdPerMw ?? 0) +
+      (inputs.cost.electricalUsdPerMw ?? 0) +
+      (inputs.cost.mechanicalUsdPerMw ?? 0);
+    if (direct <= 0)
       return `Every cell is n/a because the case has no capex on ${stageRef('cost')}, so there is no investment to earn a return on.`;
     return `Every cell is n/a: the base case has no solvable return either. Check ${stageRef('assumptions')} — a metric carrying terminal value also needs an exit year and an exit multiple.`;
   }, [grid, inputs, isRatio]);
@@ -184,7 +197,7 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
   const breakEven = useMemo(() => {
     const bracket: [number, number] =
       state.columnAxis === 'lease-price'
-        ? [1, Math.max(1000, inputs.commercial.priceUsdPerKwMonth * 5)]
+        ? [1, Math.max(1000, (inputs.commercial.priceUsdPerKwMonth ?? 0) * 5)]
         : state.columnAxis === 'yield-on-cost'
           ? [1, 40]
           : state.columnAxis === 'lease-term'

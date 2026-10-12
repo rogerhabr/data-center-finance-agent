@@ -34,9 +34,9 @@ export const DEFECTS: Defect[] = [
   { id: 'pue-impossible', what: 'Design PUE 1.03', expect: ['energy-pue'],
     inputs: (i) => { i.technical.pue = 1.03; } },
   { id: 'price-double', what: 'Contract price doubled', expect: ['revenue-pricing', 'returns'],
-    inputs: (i) => { i.commercial.priceUsdPerKwMonth *= 2; } },
+    inputs: (i) => { i.commercial.priceUsdPerKwMonth! *= 2; } },
   { id: 'price-below-cost', what: 'Contract price at 40%', expect: ['revenue-pricing', 'returns', 'covenant'],
-    inputs: (i) => { i.commercial.priceUsdPerKwMonth *= 0.4; } },
+    inputs: (i) => { i.commercial.priceUsdPerKwMonth! *= 0.4; } },
   { id: 'gearing-breach', what: 'Gearing 20 points above the maximum-gearing covenant', expect: ['covenant'],
     inputs: (i) => { i.finance.gearingPct = Math.min(95, i.criteria.maxGearingPct + 20); } },
   { id: 'rate-shock', what: 'Interest rate +600bp at the sized gearing', expect: ['covenant'],
@@ -50,7 +50,7 @@ export const DEFECTS: Defect[] = [
   { id: 'occupancy-perfect', what: '100% occupancy, no churn', expect: ['occupancy'],
     inputs: (i) => { i.commercial.targetOccupancyPct = 100; i.commercial.churnPct = 0; } },
   { id: 'capex-halved', what: 'Capex per MW halved', expect: ['capex'],
-    inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k] *= 0.5; } },
+    inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k]! *= 0.5; } },
   { id: 'no-dsra', what: 'No debt service reserve on a levered case', expect: ['reserve', 'covenant'],
     inputs: (i) => { i.finance.dsraMonthsOfDebtService = 0; } },
   { id: 'margin-drift', what: 'Opex flat while price escalates 5%/yr', expect: ['opex', 'revenue-pricing'],
@@ -97,13 +97,13 @@ export const DEFECTS: Defect[] = [
  * recall being bought by flagging everything.
  */
 export const CONTROLS: Defect[] = [
-  { id: 'price-plus-25', what: 'Contract price +25%', expect: [], inputs: (i) => { i.commercial.priceUsdPerKwMonth *= 1.25; } },
+  { id: 'price-plus-25', what: 'Contract price +25%', expect: [], inputs: (i) => { i.commercial.priceUsdPerKwMonth! *= 1.25; } },
   // No price-down control: the bases carry debt sized to the covenant with zero
   // headroom (sizeDebt), so even a 3% cut correctly breaches DSCR. Those are real
   // findings, and a control has to be a change that should raise none.
   { id: 'exit-20x', what: 'Exit at 20x', expect: [], inputs: (i) => { i.finance.exitEbitdaMultiple = 20; } },
   { id: 'tariff-minus-30', what: 'Tariff −30%', expect: [], inputs: (i) => { i.energy.tariffUsdPerKwh = (i.energy.tariffUsdPerKwh ?? 0) * 0.7; } },
-  { id: 'capex-minus-15', what: 'Capex per MW −15%', expect: [], inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k] *= 0.85; } },
+  { id: 'capex-minus-15', what: 'Capex per MW −15%', expect: [], inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k]! *= 0.85; } },
   { id: 'occupancy-94-net', what: '95% occupancy, 1% churn', expect: [], inputs: (i) => { i.commercial.targetOccupancyPct = 95; i.commercial.churnPct = 1; } },
   { id: 'dsra-9-months', what: 'Nine-month reserve', expect: [], inputs: (i) => { i.finance.dsraMonthsOfDebtService = 9; } },
   { id: 'escalation-1pt-gap', what: 'Price 3.5%/yr against cost 2.5%/yr', expect: [], inputs: (i) => { i.commercial.priceEscalationPct = 3.5; i.opex.opexEscalationPct = 2.5; } },

@@ -872,7 +872,12 @@ function capexOfRedundancyStep(inputs: ModelInputs): number {
     technical: { ...inputs.technical, electricalRedundancy: 'N' },
     cost: {
       ...inputs.cost,
-      electricalUsdPerMw: inputs.cost.electricalUsdPerMw * (bareFactor / chosen),
+      // Null stays null: there is no bare-redundancy variant of a rate nobody entered,
+      // and scaling an absent rate would invent one.
+      electricalUsdPerMw:
+        inputs.cost.electricalUsdPerMw === null
+          ? null
+          : inputs.cost.electricalUsdPerMw * (bareFactor / chosen),
     },
   });
   return Math.max(0, base.capex.total - bare.capex.total);

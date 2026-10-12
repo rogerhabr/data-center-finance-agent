@@ -151,7 +151,7 @@ const FLEXES: FlexSpec[] = [
     section: 'commercial',
     key: 'priceUsdPerKwMonth',
     cell: 'priceUsdPerKwMonth',
-    value: (i) => +(i.commercial.priceUsdPerKwMonth * 0.9).toFixed(4),
+    value: (i) => +((i.commercial.priceUsdPerKwMonth ?? 0) * 0.9).toFixed(4),
     applies: (i) => i.commercial.pricingMode === 'price',
   },
 ];

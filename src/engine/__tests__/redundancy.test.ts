@@ -150,10 +150,10 @@ describe('electrical and mechanical are independent', () => {
     const richerElectrical = derivedCostBasis('dubai', 'none', '2N', 'N+1');
     const richerMechanical = derivedCostBasis('dubai', 'none', 'N+1', '2N');
 
-    expect(richerElectrical.electricalUsdPerMw).toBeGreaterThan(base.electricalUsdPerMw);
+    expect(richerElectrical.electricalUsdPerMw).toBeGreaterThan(base.electricalUsdPerMw!);
     expect(richerElectrical.mechanicalUsdPerMw).toBe(base.mechanicalUsdPerMw);
 
-    expect(richerMechanical.mechanicalUsdPerMw).toBeGreaterThan(base.mechanicalUsdPerMw);
+    expect(richerMechanical.mechanicalUsdPerMw).toBeGreaterThan(base.mechanicalUsdPerMw!);
     expect(richerMechanical.electricalUsdPerMw).toBe(base.electricalUsdPerMw);
   });
 

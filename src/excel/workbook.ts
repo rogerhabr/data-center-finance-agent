@@ -550,7 +550,7 @@ export function buildWorkbook(
     // solved from the capex base rather than typed. Caching the entered field
     // here made the cached column disagree with its own formula in yield mode.
     (y) =>
-      results.effectivePriceUsdPerKwMonth *
+      (results.effectivePriceUsdPerKwMonth ?? 0) *
       Math.pow(1 + inputs.commercial.priceEscalationPct / 100, y - 1),
     { fmt: FMT.usd2 },
   );
@@ -2208,6 +2208,41 @@ interface InputRowSpec {
   fmt?: string;
 }
 
+/**
+ * An input row whose value may genuinely not have been entered.
+ *
+ * The cell stays numeric at zero, always. These are inputs the rest of the workbook
+ * multiplies through, so text in one makes every dependent formula return #VALUE! and the
+ * file stops being a model — which is worse than the defect, because linked formulas the
+ * recipient can take apart are the whole reason for exporting one. The absence goes into
+ * the label and the note, and the Cover sheet opens with a banner listing every one.
+ *
+ * Declared once rather than written out at each of the five call sites, so the wording a
+ * reader of a forwarded file depends on cannot drift between them.
+ */
+function unentered(spec: {
+  row: number;
+  label: string;
+  value: number | null;
+  unit: string;
+  fmt?: string;
+  note?: string;
+  /** False where an empty field is correct rather than missing, as in yield mode. */
+  flag?: boolean;
+}): InputRowSpec {
+  const absent = spec.value === null && spec.flag !== false;
+  return {
+    row: spec.row,
+    label: absent ? `${spec.label} — NOT ENTERED` : spec.label,
+    value: spec.value ?? 0,
+    unit: spec.unit,
+    fmt: spec.fmt,
+    note: absent
+      ? `NOT ENTERED. This cell is a zero so the workbook still recalculates; it is not a measured figure. Every total and every return in this file that depends on it is understating the case until something is put here.${spec.note ? ` ${spec.note}` : ''}`
+      : spec.note,
+  };
+}
+
 /** Column layout of the Monthly sheet, in order. */
 const MONTHLY_COLUMNS = [
   { key: 'month', label: 'Model month', fmt: FMT.num, width: 12 },
@@ -2427,7 +2462,7 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     { row: 5, label: 'Region', value: REGIONS[t.region].label, unit: 'text', fmt: FMT.text },
     { row: 6, label: 'Critical IT load at full build-out', value: t.itLoadMw, unit: 'MW', fmt: FMT.mw },
     { row: 7, label: 'Design PUE', value: t.pue, unit: 'x', fmt: FMT.num2, note: 'Sizes the plant and the redundancy checks.' },
-    {
+    unentered({
       row: 85,
       label: 'Contract price used',
       value: results.effectivePriceUsdPerKwMonth,
@@ -2437,7 +2472,10 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
         inputs.commercial.pricingMode === 'yield'
           ? `Implied by a ${inputs.commercial.targetYieldOnCostPct}% target yield on cost against the funded capex base.`
           : 'As entered.',
-    },
+      // In yield mode this is the solved rate and an empty one would be a failed solve,
+      // not an unentered field, so the flag follows the mode exactly as the input row does.
+      flag: inputs.commercial.pricingMode === 'price',
+    }),
     {
       row: 84,
       label: 'PUE used for the energy line',
@@ -2487,16 +2525,31 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       note: 'Changing this does not add columns to the schedules — regenerate the workbook.',
     },
 
-    { row: 19, label: 'Shell and civil', value: c.shellUsdPerMw, unit: 'USD/MW' },
-    { row: 20, label: 'Electrical plant', value: c.electricalUsdPerMw, unit: 'USD/MW' },
-    { row: 21, label: 'Mechanical plant', value: c.mechanicalUsdPerMw, unit: 'USD/MW' },
-    { row: 22, label: 'Fit-out and commissioning', value: c.fitOutUsdPerMw, unit: 'USD/MW' },
+    unentered({ row: 19, label: 'Shell and civil', value: c.shellUsdPerMw, unit: 'USD/MW' }),
+    unentered({ row: 20, label: 'Electrical plant', value: c.electricalUsdPerMw, unit: 'USD/MW' }),
+    unentered({ row: 21, label: 'Mechanical plant', value: c.mechanicalUsdPerMw, unit: 'USD/MW' }),
+    unentered({
+      row: 22,
+      label: 'Fit-out and commissioning',
+      value: c.fitOutUsdPerMw,
+      unit: 'USD/MW',
+    }),
     { row: 23, label: 'Land', value: c.landUsd, unit: 'USD' },
     { row: 24, label: "Design, PM and owner's cost", value: c.softCostPct, unit: '%', fmt: FMT.pct1 },
     { row: 25, label: 'Contingency', value: c.contingencyPct, unit: '%', fmt: FMT.pct1 },
     { row: 26, label: 'Regional cost index', value: c.regionalCostIndex, unit: 'x', fmt: FMT.num2 },
 
-    { row: 29, label: 'Contract price', value: k.priceUsdPerKwMonth, unit: 'USD/kW/mo', fmt: FMT.usd2 },
+    unentered({
+      row: 29,
+      label: 'Contract price',
+      value: k.priceUsdPerKwMonth,
+      unit: 'USD/kW/mo',
+      fmt: FMT.usd2,
+      // Only an absence in price mode. In yield mode the rate is solved from the target and
+      // this field is deliberately ignored, so an empty one is correct rather than missing
+      // — flagging it there would be the false positive advice already records making once.
+      flag: k.pricingMode === 'price',
+    }),
     { row: 30, label: 'Price escalation', value: k.priceEscalationPct, unit: '%/yr', fmt: FMT.pct1 },
     { row: 31, label: 'Stabilised occupancy', value: k.targetOccupancyPct, unit: '%', fmt: FMT.pct1 },
     { row: 32, label: 'Lease-up period', value: k.leaseUpMonths, unit: 'months', fmt: FMT.num },
@@ -3257,7 +3310,7 @@ const RESOLVED_INPUTS: Array<{
   entered: string;
   value: (i: ModelInputs) => number;
 }> = [
-  { axis: 'lease-price', row: 101, label: 'Contract price in use', unit: 'USD/kW/mo', fmt: FMT.usd2, entered: IN.priceUsdPerKwMonthEntered, value: (i) => i.commercial.priceUsdPerKwMonth },
+  { axis: 'lease-price', row: 101, label: 'Contract price in use', unit: 'USD/kW/mo', fmt: FMT.usd2, entered: IN.priceUsdPerKwMonthEntered, value: (i) => i.commercial.priceUsdPerKwMonth ?? 0 },
   { axis: 'yield-on-cost', row: 102, label: 'Target yield on cost in use', unit: '%', fmt: FMT.pct2, entered: IN.targetYieldOnCostPctEntered, value: (i) => i.commercial.targetYieldOnCostPct },
   { axis: 'lease-term', row: 103, label: 'Lease term in use', unit: 'years', fmt: FMT.num, entered: IN.leaseTermYearsEntered, value: (i) => i.commercial.leaseTermYears },
   { axis: 'capex-index', row: 104, label: 'Regional cost index in use', unit: 'x', fmt: FMT.num2, entered: IN.regionalCostIndexEntered, value: (i) => i.cost.regionalCostIndex },

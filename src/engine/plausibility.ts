@@ -90,7 +90,11 @@ export function plausibilityChecks(inputs: ModelInputs, results: ModelResults): 
   // the input nothing consults (the false positive that taught this codebase
   // to read pricingMode first).
   const price = gap('commercial', 'priceUsdPerKwMonth');
-  if (price && price.benchmark.value > 0) {
+  // And a rate nobody entered is neither within reach of the market nor outside it.
+  // Skipped rather than compared against zero, which would report every unpriced case as
+  // a hundred percent below market — a finding about the absence dressed as one about the
+  // market, the same trap the tariff comparison had.
+  if (price && price.benchmark.value > 0 && results.effectivePriceUsdPerKwMonth !== null) {
     const charged = results.effectivePriceUsdPerKwMonth;
     const dev = ((charged - price.benchmark.value) / price.benchmark.value) * 100;
     out.push({

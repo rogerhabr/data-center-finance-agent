@@ -135,7 +135,7 @@ describe('the downside break-evens', () => {
     const runAt = (factor: number) =>
       runModel({
         ...base,
-        commercial: { ...base.commercial, pricingMode: 'price' as const, priceUsdPerKwMonth: price * factor },
+        commercial: { ...base.commercial, pricingMode: 'price' as const, priceUsdPerKwMonth: price! * factor },
       });
     const edge = 1 - (fall ?? 0) / 100;
     expect(runAt(edge + 0.02).exitEquityValue).toBeGreaterThan(0);
@@ -211,11 +211,11 @@ describe('break-evens solved together match solving them apart', () => {
       inputs.commercial.pricingMode === 'yield'
         ? runModel(inputs).effectivePriceUsdPerKwMonth
         : inputs.commercial.priceUsdPerKwMonth;
-    if (!(entered > 0)) return null;
+    if (!(entered! > 0)) return null;
     const at = (factor: number) =>
       runModel({
         ...inputs,
-        commercial: { ...inputs.commercial, pricingMode: 'price', priceUsdPerKwMonth: entered * factor },
+        commercial: { ...inputs.commercial, pricingMode: 'price', priceUsdPerKwMonth: entered! * factor },
       });
     if (broken(at(1))) return 0;
     if (!broken(at(0))) return null;

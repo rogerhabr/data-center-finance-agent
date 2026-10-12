@@ -161,7 +161,7 @@ describe('the pulse fires on a change and not otherwise', () => {
    */
   it('moves only for the disciplines a change reaches', () => {
     const before = progressFor(caseOf());
-    const after = progressFor(caseOf((i) => { i.cost.electricalUsdPerMw *= 1.5; }));
+    const after = progressFor(caseOf((i) => { i.cost.electricalUsdPerMw! *= 1.5; }));
     const moved = new Set(
       after.filter((r, n) => r.signature !== before[n].signature).map((r) => r.discipline),
     );

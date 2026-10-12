@@ -78,8 +78,23 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
   const idx = c.regionalCostIndex;
   const mw = t.itLoadMw;
 
-  const shell = c.shellUsdPerMw * mw * idx;
-  const electrical = c.electricalUsdPerMw * mw * idx;
+  /*
+   * A rate nobody entered costs nothing here, and the model says so elsewhere.
+   *
+   * Same reasoning as the tariff, and the same deliberate limit: `capex.total` is read by
+   * the debt sizing solver about nineteen times a case, by every sensitivity cell and by
+   * the whole returns chain, so making it nullable would take all of that with it. The
+   * identities hold, the absence is carried in `unpriced` on the result, and the workbook
+   * writes the words beside the cell rather than exporting a bare nought.
+   *
+   * Zero and null are different claims here too. A shell rate of zero is somebody saying
+   * the building is free — which `adviseInputs` stops on — and a null is nobody having
+   * said anything yet.
+   */
+  const ratePerMw = (value: number | null): number => value ?? 0;
+
+  const shell = ratePerMw(c.shellUsdPerMw) * mw * idx;
+  const electrical = ratePerMw(c.electricalUsdPerMw) * mw * idx;
   /*
    * Mechanical plant carries the cooling delivery overlap; nothing else does.
    *
@@ -96,11 +111,11 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
    * actually being moved, which is capped at the IT load.
    */
   const mechanical =
-    c.mechanicalUsdPerMw *
+    ratePerMw(c.mechanicalUsdPerMw) *
     mw *
     idx *
     mechanicalCapacityFactor(solveCoolingDelivery(t), c.mechanicalDeliverySharePct);
-  const fitOut = c.fitOutUsdPerMw * mw * idx;
+  const fitOut = ratePerMw(c.fitOutUsdPerMw) * mw * idx;
   const ratesDirectTotal = shell + electrical + mechanical + fitOut;
 
   /*
@@ -214,6 +229,7 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
     arrangementFee: fee,
     avgOutstandingYears,
     financingLoopGain: loopGain,
+    costFromBill: boqDrivesCost,
     maintainableBase: directTotal + softCost + contingency,
     total,
     usdPerMwIt: mw > 0 ? total / mw : 0,
@@ -408,7 +424,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       onlineMwMonths += onlineMw;
       contractedMwMonths += contractedMw;
       billedMwMonths += billedMw;
-      const monthColo = billedMw * 1000 * effectivePrice * escPrice;
+      const monthColo = billedMw * 1000 * (effectivePrice ?? 0) * escPrice;
       const monthEnergy = contractedMw * utilisation * effectivePue * HOURS_PER_MONTH;
       coloRevenue += monthColo;
       energyMwh += monthEnergy;
@@ -1043,7 +1059,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       effectivePue > 0
         ? architecture.annualEnergyMwh * (architecture.thermal.pueNoEconomiser / effectivePue)
         : architecture.annualEnergyMwh,
-    yieldOnCostPct: yieldOnCostPct(inputs, effectivePrice, capex.total),
+    yieldOnCostPct: yieldOnCostPct(inputs, effectivePrice ?? 0, capex.total),
     // The same year and the same denominator as the yield on cost, so the two
     // are directly comparable. The stabilised figure below is a later year and
     // carries escalation, which is why it reads higher.
@@ -1084,7 +1100,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         : stabilisedPeriod && stabilisedPeriod.energyMwh > 0
           ? stabilisedPeriod.energyCostGross / (stabilisedPeriod.energyMwh * 1000)
           : 0,
-    unpriced: unpricedLines(inputs),
+    unpriced: unpricedLines(inputs, capex.costFromBill),
   };
 }
 
@@ -1097,8 +1113,58 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
  * surface that matters most: a figure on screen can be questioned, a figure in a
  * spreadsheet somebody has emailed onward cannot.
  */
-function unpricedLines(inputs: ModelInputs): UnpricedLine[] {
+function unpricedLines(inputs: ModelInputs, boqDrivesCost: boolean): UnpricedLine[] {
   const lines: UnpricedLine[] = [];
+
+  /*
+   * The cost rates, but only when the rates are the instrument actually in use.
+   *
+   * `boqDrivesCost` is the engine's own test and it is stricter than the chosen basis: a
+   * case set to `boq` whose bill is incomplete or unpriced falls back to the rates, so the
+   * rates are load-bearing there too. Reading `costBasis === 'rates'` instead would have
+   * stayed silent on exactly the case that needs the warning most — a bill half filled in
+   * and the cost quietly coming from rates nobody set.
+   */
+  if (!boqDrivesCost) {
+    const rates: Array<[keyof typeof inputs.cost, string]> = [
+      ['shellUsdPerMw', 'Shell and civil rate'],
+      ['electricalUsdPerMw', 'Electrical plant rate'],
+      ['mechanicalUsdPerMw', 'Mechanical plant rate'],
+      ['fitOutUsdPerMw', 'Fit-out and commissioning rate'],
+    ];
+    const absent = rates.filter(([key]) => inputs.cost[key] === null);
+    for (const [key, label] of absent) {
+      lines.push({
+        input: `cost.${key}`,
+        label,
+        stage: stageRefForUnpriced('cost'),
+        consequence:
+          'This discipline contributes nothing to the funded cost, so the capital ' +
+          'expenditure, the interest during construction, the gearing sized against it and ' +
+          'every return above are all struck on a build that is missing part of itself.',
+      });
+    }
+  }
+
+  /*
+   * The contract rate, but only in price mode.
+   *
+   * In yield mode the rate is the answer rather than an input — it is solved from the
+   * target and the funded cost, and the entered field is deliberately ignored. Flagging it
+   * there would report a perfectly good case as unpriced, which is the mistake
+   * `adviseInputs` already records having made once.
+   */
+  if (inputs.commercial.pricingMode === 'price' && inputs.commercial.priceUsdPerKwMonth === null) {
+    lines.push({
+      input: 'commercial.priceUsdPerKwMonth',
+      label: 'Contract price',
+      stage: stageRefForUnpriced('assumptions'),
+      consequence:
+        'With no contract rate there is no revenue, so the margin, the cover ratios, every ' +
+        'return and the whole sensitivity grid are measuring a hall that earns nothing.',
+    });
+  }
+
   if (inputs.energy.tariffUsdPerKwh === null) {
     lines.push({
       input: 'energy.tariffUsdPerKwh',
@@ -1121,8 +1187,8 @@ function unpricedLines(inputs: ModelInputs): UnpricedLine[] {
  * on the app's navigation and should not start: a finance engine that cannot be used
  * without a stage rail is a worse engine.
  */
-function stageRefForUnpriced(stage: 'assumptions'): string {
-  return stage === 'assumptions' ? '05 Assumptions' : stage;
+function stageRefForUnpriced(stage: 'assumptions' | 'cost'): string {
+  return stage === 'assumptions' ? '05 Assumptions' : '03 Cost basis';
 }
 
 /**

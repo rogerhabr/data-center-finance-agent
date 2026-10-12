@@ -6,6 +6,7 @@ import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
 import { runModel } from '../model';
 import { hydrate } from '../../state';
 import { buildWorkbook, workbookToBuffer } from '../../excel/workbook';
+import { BOQ_TEMPLATE, DERIVED_LINE_IDS } from '../../boq/taxonomy';
 import type { ModelInputs } from '../types';
 
 /**
@@ -290,5 +291,392 @@ describe('the workbook, which is the copy that leaves the building', () => {
     expect(found).not.toBeNull();
     // A formula with a cached numeric result, which is what every other figure here is.
     expect(typeof found === 'object' && found !== null && 'formula' in (found as object)).toBe(true);
+  });
+});
+
+/* =============================================== the cost rates and the contract price */
+
+/**
+ * The same sentinel, in the two other places it was doing the same damage.
+ *
+ * A shell rate of zero meant nobody had entered one, and the funded cost quietly excluded
+ * the discipline. A contract price of zero meant nobody had set one, and the revenue read
+ * as a hall let for nothing. Both reached the exported workbook as numeric noughts.
+ *
+ * Two wrinkles the tariff did not have, and both are the interesting part:
+ *
+ *  - the rates only matter when the rates are the instrument in use, and that is NOT the
+ *    same as the chosen basis — a case set to `boq` whose bill is incomplete falls back to
+ *    the rates, so they are load-bearing there too;
+ *  - the contract price only matters in price mode, because in yield mode it is solved
+ *    from the target and the entered field is deliberately ignored.
+ */
+
+const noRates = (): ModelInputs => {
+  const base = priced();
+  return withDerivedInputs({
+    ...base,
+    cost: {
+      ...base.cost,
+      shellUsdPerMw: null,
+      electricalUsdPerMw: null,
+      mechanicalUsdPerMw: null,
+      fitOutUsdPerMw: null,
+    },
+  });
+};
+
+const noPrice = (): ModelInputs => {
+  const base = priced();
+  return withDerivedInputs({
+    ...base,
+    commercial: { ...base.commercial, pricingMode: 'price', priceUsdPerKwMonth: null },
+  });
+};
+
+describe('the cost rates', () => {
+  it('are each named as unpriced, with the stage and the consequence', () => {
+    const lines = runModel(noRates()).unpriced.filter((u) => u.input.startsWith('cost.'));
+    expect(lines).toHaveLength(4);
+    for (const line of lines) {
+      expect(line.stage).toMatch(/cost basis/i);
+      expect(line.consequence).toMatch(/contributes nothing/i);
+      expect(line.consequence).toMatch(/funded cost/i);
+      expect(line.consequence).toMatch(/interest during construction/i);
+      expect(line.consequence).toMatch(/gearing/i);
+      expect(line.consequence).toMatch(/missing part of itself/i);
+      expect(line.consequence).not.toMatch(/\d/);
+    }
+    // Each discipline named separately, so a reader knows which one to go and price.
+    expect(lines.map((l) => l.input).sort()).toEqual([
+      'cost.electricalUsdPerMw',
+      'cost.fitOutUsdPerMw',
+      'cost.mechanicalUsdPerMw',
+      'cost.shellUsdPerMw',
+    ]);
+  });
+
+  it('report only the ones actually absent', () => {
+    const base = priced();
+    const partial = withDerivedInputs({
+      ...base,
+      cost: { ...base.cost, mechanicalUsdPerMw: null },
+    });
+    const lines = runModel(partial).unpriced.filter((u) => u.input.startsWith('cost.'));
+    expect(lines.map((l) => l.input)).toEqual(['cost.mechanicalUsdPerMw']);
+  });
+
+  it('say nothing on a fully rated case', () => {
+    expect(runModel(priced()).unpriced.filter((u) => u.input.startsWith('cost.'))).toEqual([]);
+  });
+
+  it('still contribute nothing to the cost, so the totals hold', () => {
+    // The deliberate limit, same as the tariff: the capex is lower, not unknown. What is
+    // closed is the figure looking measured.
+    const full = runModel(priced());
+    const stripped = runModel(noRates());
+    expect(stripped.capex.total).toBeLessThan(full.capex.total);
+    expect(stripped.capex.directTotal).toBe(0);
+    // And the identity still holds on the stripped case.
+    expect(stripped.capex.total).toBeGreaterThan(0); // land, soft cost and IDC remain
+  });
+
+  /*
+   * The wrinkle. A case on the BOQ basis whose bill is complete and priced does not need
+   * the rates at all, so flagging them would be a false alarm on a perfectly good case.
+   */
+  /*
+   * The exemption, tested against a bill that is genuinely complete.
+   *
+   * The first version of this put both outcomes behind an `if (costFromBill)` and asserted
+   * whichever branch happened to run — which is the vacuous-assertion shape this
+   * repository has shipped before. It ran the wrong branch: pricing only the non-derived
+   * template lines leaves 38 of 47 priced and `complete` false, because the derived lines
+   * have a derived QUANTITY and still need a rate. Every line priced, and the exemption is
+   * reachable and actually exercised.
+   */
+  const completeBill = () => {
+    const base = noRates();
+    const entries = BOQ_TEMPLATE.map((line) => ({
+      id: line.id,
+      rate: 1_000,
+      manualQuantity: DERIVED_LINE_IDS.has(line.id) ? null : 10,
+      quantityOverride: null,
+      basis: 'quoted' as const,
+      source: 'test fixture',
+      pricedOn: '2026-10-01',
+      note: '',
+    }));
+    return withDerivedInputs({
+      ...base,
+      cost: { ...base.cost, costBasis: 'boq' },
+      boq: { entries },
+    });
+  };
+
+  it('are not reported when a complete priced bill is driving the cost', () => {
+    const results = runModel(completeBill());
+    // The precondition, asserted rather than assumed — this is the branch that was not
+    // being reached.
+    expect(results.boq.complete).toBe(true);
+    expect(results.capex.costFromBill).toBe(true);
+    expect(results.unpriced.filter((u) => u.input.startsWith('cost.'))).toEqual([]);
+  });
+
+  it('are reported on a boq case whose bill is not complete, because the cost falls back', () => {
+    // The case the chosen basis alone would have stayed silent on, and the reason
+    // `unpricedLines` reads the engine's own `costFromBill` rather than `costBasis`.
+    const base = noRates();
+    const bill = withDerivedInputs({ ...base, cost: { ...base.cost, costBasis: 'boq' }, boq: { entries: [] } });
+    const results = runModel(bill);
+    expect(results.capex.costFromBill).toBe(false);
+    expect(results.unpriced.filter((u) => u.input.startsWith('cost.'))).toHaveLength(4);
+  });
+
+  it('tells an absent rate from a stated zero in the advice', () => {
+    const absent = adviseInputs(noRates()).find((a) => a.key === 'shellUsdPerMw');
+    expect(absent?.level).toBe('stop');
+    expect(absent?.message).toMatch(/no rate has been entered/i);
+
+    const base = priced();
+    const free = withDerivedInputs({ ...base, cost: { ...base.cost, shellUsdPerMw: 0 } });
+    const stated = adviseInputs(free).find((a) => a.key === 'shellUsdPerMw');
+    expect(stated?.level).toBe('stop');
+    expect(stated?.message).toMatch(/direct cost of zero/i);
+    expect(stated?.message).not.toMatch(/no rate has been entered/i);
+  });
+});
+
+describe('the contract price', () => {
+  it('is named as unpriced in price mode', () => {
+    const lines = runModel(noPrice()).unpriced.filter((u) => u.input.startsWith('commercial.'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0].input).toBe('commercial.priceUsdPerKwMonth');
+    expect(lines[0].stage).toMatch(/assumptions/i);
+    /*
+     * Clause by clause, because the sentence is concatenated from parts and checking one
+     * phrase lets a mutation delete the rest. Exactly the gap the tariff consequence had.
+     */
+    expect(lines[0].consequence).toMatch(/no contract rate/i);
+    expect(lines[0].consequence).toMatch(/no revenue/i);
+    expect(lines[0].consequence).toMatch(/margin/i);
+    expect(lines[0].consequence).toMatch(/cover ratios/i);
+    expect(lines[0].consequence).toMatch(/sensitivity grid/i);
+    expect(lines[0].consequence).toMatch(/earns nothing/i);
+    expect(lines[0].consequence).not.toMatch(/\d/);
+  });
+
+  it('reports the effective rate as unknown rather than as nought', () => {
+    expect(runModel(noPrice()).effectivePriceUsdPerKwMonth).toBeNull();
+    expect(runModel(priced()).effectivePriceUsdPerKwMonth).toBeGreaterThan(0);
+  });
+
+  /*
+   * The second wrinkle, and the one with a false positive already on record.
+   *
+   * In yield mode the rate is the answer, solved from the target and the funded cost, and
+   * the entered field is deliberately ignored. Reporting it as unpriced there would flag a
+   * perfectly good case — which `adviseInputs` carries a comment about having done once.
+   */
+  it('is not reported in yield mode, where the rate is solved rather than entered', () => {
+    const base = priced();
+    const onYield = withDerivedInputs({
+      ...base,
+      commercial: {
+        ...base.commercial,
+        pricingMode: 'yield',
+        priceUsdPerKwMonth: null,
+        targetYieldOnCostPct: 11,
+      },
+    });
+    const results = runModel(onYield);
+    expect(results.unpriced.filter((u) => u.input.startsWith('commercial.'))).toEqual([]);
+    // And the solve produced a rate, so the figure is known.
+    expect(results.effectivePriceUsdPerKwMonth).toBeGreaterThan(0);
+  });
+
+  it('tells an absent rate from a stated zero in the advice', () => {
+    const absent = adviseInputs(noPrice()).find((a) => a.key === 'priceUsdPerKwMonth');
+    expect(absent?.message).toMatch(/no contract rate has been entered/i);
+
+    const base = priced();
+    const free = withDerivedInputs({
+      ...base,
+      commercial: { ...base.commercial, pricingMode: 'price', priceUsdPerKwMonth: 0 },
+    });
+    const stated = adviseInputs(free).find((a) => a.key === 'priceUsdPerKwMonth');
+    expect(stated?.message).toMatch(/with no contract price/i);
+    expect(stated?.message).not.toMatch(/no contract rate has been entered/i);
+  });
+
+  it('still earns nothing, so the revenue identity holds', () => {
+    const r = runModel(noPrice());
+    for (const p of r.periods) expect(p.coloRevenue).toBe(0);
+    expect(r.stabilisedRevenue).toBe(0);
+  });
+});
+
+describe('the migration, for the rates and the price', () => {
+  it('reads a legacy zero rate as an absence', () => {
+    const base = priced();
+    const saved = JSON.parse(
+      JSON.stringify({ ...base, cost: { ...base.cost, shellUsdPerMw: 0, fitOutUsdPerMw: 0 } }),
+    );
+    const reopened = hydrate(saved);
+    expect(reopened.cost.shellUsdPerMw).toBeNull();
+    expect(reopened.cost.fitOutUsdPerMw).toBeNull();
+    // The ones that had a rate keep it.
+    expect(reopened.cost.electricalUsdPerMw).toBe(base.cost.electricalUsdPerMw);
+  });
+
+  it('reads a legacy zero contract price as an absence', () => {
+    const base = priced();
+    const saved = JSON.parse(
+      JSON.stringify({ ...base, commercial: { ...base.commercial, priceUsdPerKwMonth: 0 } }),
+    );
+    expect(hydrate(saved).commercial.priceUsdPerKwMonth).toBeNull();
+  });
+
+  it('moves no figure on a saved case that has rates and a price', () => {
+    // The guarantee for anybody using this at work: not "about the same" — the same.
+    const saved = JSON.parse(JSON.stringify(priced()));
+    const direct = runModel(priced());
+    const reopened = runModel(hydrate(saved));
+    expect(reopened.capex.total).toBe(direct.capex.total);
+    expect(reopened.capex.directTotal).toBe(direct.capex.directTotal);
+    expect(reopened.stabilisedRevenue).toBe(direct.stabilisedRevenue);
+    expect(reopened.stabilisedEbitda).toBe(direct.stabilisedEbitda);
+    expect(reopened.equityIrrWithTvPct).toBe(direct.equityIrrWithTvPct);
+    expect(reopened.minDscr).toBe(direct.minDscr);
+    expect(reopened.effectivePriceUsdPerKwMonth).toBe(direct.effectivePriceUsdPerKwMonth);
+    expect(reopened.unpriced).toEqual([]);
+  });
+
+  it('starts a new case with no rates and no price', () => {
+    const blank = blankInputs('dubai');
+    expect(blank.cost.shellUsdPerMw).toBeNull();
+    expect(blank.cost.electricalUsdPerMw).toBeNull();
+    expect(blank.cost.mechanicalUsdPerMw).toBeNull();
+    expect(blank.cost.fitOutUsdPerMw).toBeNull();
+    expect(blank.commercial.priceUsdPerKwMonth).toBeNull();
+  });
+});
+
+describe('the workbook, for the rates and the price', () => {
+  let noRatesBook: ExcelJS.Workbook;
+  let noPriceBook: ExcelJS.Workbook;
+  let onYieldBook: ExcelJS.Workbook;
+
+  const build = async (inputs: ModelInputs) => {
+    const results = runModel(inputs);
+    const wb = buildWorkbook(inputs, results, runChecks(inputs, results), {
+      generatedAt: new Date('2026-10-12T00:00:00.000Z'),
+      appVersion: '1.0.0',
+    });
+    const reloaded = new ExcelJS.Workbook();
+    await reloaded.xlsx.load(await workbookToBuffer(wb));
+    return reloaded;
+  };
+
+  beforeAll(async () => {
+    noRatesBook = await build(noRates());
+    noPriceBook = await build(noPrice());
+    const base = priced();
+    onYieldBook = await build(
+      withDerivedInputs({
+        ...base,
+        commercial: {
+          ...base.commercial,
+          pricingMode: 'yield',
+          priceUsdPerKwMonth: null,
+          targetYieldOnCostPct: 11,
+        },
+      }),
+    );
+  });
+
+  const sheetText = (wb: ExcelJS.Workbook, sheet: string): string => {
+    const ws = wb.getWorksheet(sheet);
+    if (!ws) return '';
+    const parts: string[] = [];
+    ws.eachRow((rowObj) => {
+      rowObj.eachCell({ includeEmpty: false }, (cell) => {
+        if (typeof cell.value === 'string') parts.push(cell.value);
+      });
+    });
+    return parts.join(' | ');
+  };
+
+  /*
+   * The constraint that shaped the whole change, asserted on all five input cells.
+   *
+   * These are inputs the workbook multiplies through. Text in any of them makes every
+   * dependent formula return #VALUE! and the file stops being a model, which is worse than
+   * the defect — linked formulas the recipient can take apart are the reason for exporting
+   * one at all. Three mutations survived until this existed.
+   */
+  it('keeps every absent input cell numeric, so the file still recalculates', () => {
+    const inputsSheet = noRatesBook.getWorksheet('Inputs')!;
+    for (const row of [19, 20, 21, 22]) {
+      const cell = inputsSheet.getCell(`B${row}`);
+      expect(typeof cell.value, `row ${row}`).toBe('number');
+      expect(cell.value, `row ${row}`).toBe(0);
+    }
+    const priceCell = noPriceBook.getWorksheet('Inputs')!.getCell('B29');
+    expect(typeof priceCell.value).toBe('number');
+    expect(priceCell.value).toBe(0);
+  });
+
+  it('labels each absent rate as not entered, right beside the zero', () => {
+    const ws = noRatesBook.getWorksheet('Inputs')!;
+    for (const row of [19, 20, 21, 22]) {
+      expect(String(ws.getCell(`A${row}`).value), `row ${row}`).toMatch(/NOT ENTERED/);
+      const note = String(ws.getCell(`D${row}`).value ?? '');
+      expect(note, `row ${row}`).toMatch(/not a measured figure/i);
+      expect(note, `row ${row}`).toMatch(/still recalculates/i);
+    }
+  });
+
+  it('labels an absent contract price the same way', () => {
+    const ws = noPriceBook.getWorksheet('Inputs')!;
+    expect(String(ws.getCell('A29').value)).toMatch(/NOT ENTERED/);
+    expect(String(ws.getCell('D29').value ?? '')).toMatch(/not a measured figure/i);
+  });
+
+  it('leaves the labels alone when the values are there', () => {
+    const ws = noPriceBook.getWorksheet('Inputs')!;
+    // This case has rates; only its price is missing.
+    for (const row of [19, 20, 21, 22]) {
+      expect(String(ws.getCell(`A${row}`).value), `row ${row}`).not.toMatch(/NOT ENTERED/);
+      expect(ws.getCell(`B${row}`).value, `row ${row}`).toBeGreaterThan(0);
+    }
+  });
+
+  /*
+   * The wrinkle, in the file. In yield mode the contract rate is solved from the target and
+   * the entered field is deliberately ignored, so an empty one is correct rather than
+   * missing — labelling it NOT ENTERED would send a reader to fill in a field the model
+   * does not consult.
+   */
+  it('does not call the contract price unentered in yield mode', () => {
+    const ws = onYieldBook.getWorksheet('Inputs')!;
+    expect(String(ws.getCell('A29').value)).not.toMatch(/NOT ENTERED/);
+    expect(sheetText(onYieldBook, 'Cover')).not.toMatch(/Contract price/);
+  });
+
+  it('lists every absent rate on the Cover banner', () => {
+    const cover = sheetText(noRatesBook, 'Cover');
+    expect(cover).toMatch(/NOT FULLY PRICED/i);
+    for (const label of ['Shell and civil', 'Electrical plant', 'Mechanical plant', 'Fit-out']) {
+      expect(cover, label).toContain(label);
+    }
+    expect(cover).toMatch(/03 Cost basis/);
+  });
+
+  it('lists an absent contract price on the Cover banner', () => {
+    const cover = sheetText(noPriceBook, 'Cover');
+    expect(cover).toMatch(/NOT FULLY PRICED/i);
+    expect(cover).toContain('Contract price');
+    expect(cover).toMatch(/05 Assumptions/);
   });
 });

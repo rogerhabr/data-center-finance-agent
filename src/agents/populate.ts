@@ -590,7 +590,9 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     add({
       path: `cost.${key}`,
       label: `${label} per MW`,
-      value: money(costBasis[key]),
+      // `derivedCostBasis` always returns a rate, so this is never absent here — but it
+      // is read through the nullable type, so the absence is named rather than coerced.
+      value: costBasis[key] === null ? 'not entered' : money(costBasis[key] as number),
       basis: 'estimated',
       source:
         key === 'electricalUsdPerMw'

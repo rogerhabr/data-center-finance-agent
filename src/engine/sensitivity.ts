@@ -228,7 +228,13 @@ export function defaultColumns(inputs: ModelInputs, axis: SensitivityAxis): numb
       // something is worth more than one that is arithmetically honest and
       // entirely blank.
       const entered = inputs.commercial.priceUsdPerKwMonth;
-      const base = entered > 0 ? entered : REGIONS[inputs.technical.region].priceUsdPerKwMonth;
+      // Null falls back the same way a zero did: the comment above is the reasoning and it
+      // is unchanged by the rate becoming nullable. An absent rate and a rate of nothing
+      // both leave the ladder with nothing to spread around.
+      const base =
+        entered !== null && entered > 0
+          ? entered
+          : REGIONS[inputs.technical.region].priceUsdPerKwMonth;
       return [0.85, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3].map(
         (f) => Math.round(base * f * 2) / 2,
       );

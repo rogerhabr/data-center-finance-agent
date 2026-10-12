@@ -616,7 +616,11 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     value: `$${levRevenue.toFixed(0)} vs $${levCost.toFixed(0)}/kW/mo`,
     detail:
       spread <= 0
-        ? `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo the rent does not cover capex plus retained opex over the life, so the return depends on the exit rather than on operations. The exit is in the four IRRs above; it is deliberately not in this number.`
+        ? `${
+            results.effectivePriceUsdPerKwMonth === null
+              ? 'With no contract rate entered'
+              : `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo`
+          } the rent does not cover capex plus retained opex over the life, so the return depends on the exit rather than on operations. The exit is in the four IRRs above; it is deliberately not in this number.`
         : `${(spreadPct * 100).toFixed(1)}% levelised spread over the full horizon, before any exit. Below 5% the return is carried by the terminal value rather than by the lease.`,
   });
 

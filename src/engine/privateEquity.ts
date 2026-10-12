@@ -325,7 +325,14 @@ class PriceLadder {
   private readonly runs = new Map<number, ModelResults>();
 
   /** The rate every factor is a fraction of. */
-  readonly entered: number;
+  /**
+   * The rate every factor is applied to, or null when there is none to apply one to.
+   *
+   * Null in price mode with no rate entered. A break-even solve on a hall with no contract
+   * rate has nothing to scale: ten per cent off nothing is nothing, and reporting a
+   * break-even found that way would be a figure about an absence.
+   */
+  readonly entered: number | null;
 
   /** Model runs actually performed, which is the thing being reduced. */
   runCount = 0;
@@ -360,7 +367,9 @@ class PriceLadder {
       commercial: {
         ...this.inputs.commercial,
         pricingMode: 'price' as const,
-        priceUsdPerKwMonth: this.entered * factor,
+        // Null times a factor is still null, so an absent rate stays absent through the
+        // sweep rather than becoming a zero the grid would price.
+        priceUsdPerKwMonth: this.entered === null ? null : this.entered * factor,
       },
     });
     this.runs.set(factor, out);
@@ -400,7 +409,10 @@ function solveBreakEvens<K extends string>(
   tests: ReadonlyArray<BreakEven<K>>,
 ): Record<K, number | null> {
   const out = {} as Record<K, number | null>;
-  if (!(ladder.entered > 0)) {
+  // Null reads as "no rate to scale", which is what the existing guard already concluded
+  // for a zero: ten per cent off nothing is nothing, and a break-even found that way would
+  // be a figure about an absence.
+  if (ladder.entered === null || !(ladder.entered > 0)) {
     for (const t of tests) out[t.key] = null;
     return out;
   }

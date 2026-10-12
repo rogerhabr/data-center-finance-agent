@@ -142,6 +142,28 @@ export function listSavedModels(): SavedModel[] {
  * no `procurement` key, and the first thing to read `procurement.packages`
  * threw and took the whole page to black. Every load path runs through this.
  */
+/**
+ * Read a legacy zero as the absence it always was.
+ *
+ * Shared by every field that used to carry zero as its "unset" sentinel, so the rule is
+ * stated once rather than repeated per field — five copies of it would be five chances to
+ * get one of them subtly different.
+ *
+ * `undefined` maps to null too: a payload saved before the field existed never had a
+ * value, which is the same claim.
+ */
+function unenteredIfZero<T extends object, K extends keyof T>(
+  section: T | undefined,
+  keys: readonly K[],
+): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  for (const key of keys) {
+    const value = section?.[key] as number | null | undefined;
+    out[key as string] = value === undefined || value === 0 ? null : value;
+  }
+  return out;
+}
+
 export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   const fallback = defaultInputs();
   // Models saved before electrical and mechanical redundancy were separated
@@ -169,6 +191,7 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   const commercial = {
     ...fallback.commercial,
     ...saved.commercial,
+    ...unenteredIfZero(saved.commercial, ['priceUsdPerKwMonth']),
     leaseUpMode: saved.commercial?.leaseUpMode ?? ('absorption' as const),
     // A model saved before the recharge had a basis was built gross, and its
     // revenue and margin were read and quoted on that footing. Re-presenting it
@@ -310,7 +333,35 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
      * already shown to a lender.
      */
     boq: { entries: saved.boq?.entries ?? [] },
-    cost: { ...fallback.cost, ...saved.cost, costBasis: saved.cost?.costBasis ?? ('rates' as const) },
+    /*
+     * The cost rates and the contract price, migrated the same way the tariff was.
+     *
+     * A legacy zero in any of these was never a measurement. A shell rate of zero meant
+     * nobody had entered one, and the funded cost quietly excluded the discipline; a
+     * contract price of zero meant nobody had set one, and the revenue read as a hall let
+     * for nothing. Both reached the exported workbook as numeric noughts, which is
+     * indistinguishable from a measured zero once the file is forwarded.
+     *
+     * As with the tariff, no computed figure moves — the engine still treats an absent
+     * rate as contributing nothing, so the identities and the totals are unchanged. What
+     * changes is that the model stops claiming those noughts were measured.
+     *
+     * One case is deliberately left alone by this: a model saved in yield mode carries a
+     * price of zero *on purpose*, because the rate is solved from the target and the field
+     * is ignored. Nulling it is correct there too and changes nothing, because
+     * `unpricedLines` only reports the rate in price mode.
+     */
+    cost: {
+      ...fallback.cost,
+      ...saved.cost,
+      costBasis: saved.cost?.costBasis ?? ('rates' as const),
+      ...unenteredIfZero(saved.cost, [
+        'shellUsdPerMw',
+        'electricalUsdPerMw',
+        'mechanicalUsdPerMw',
+        'fitOutUsdPerMw',
+      ]),
+    },
     commercial,
     /*
      * The tariff migration, and the one place in `hydrate` that deliberately breaks the

@@ -115,7 +115,7 @@ describe('capacity and revenue', () => {
     // committed from handover and earns nothing until the free months run out.
     for (const p of results.periods) {
       const price =
-        base.commercial.priceUsdPerKwMonth *
+        base.commercial.priceUsdPerKwMonth! *
         Math.pow(1 + base.commercial.priceEscalationPct / 100, p.year - 1);
       expect(p.coloRevenue).toBeCloseTo(p.billedMw * 1000 * 12 * price, 4);
     }
@@ -227,7 +227,7 @@ describe('returns', () => {
   });
 
   it('moves equity IRR the right way when the price rises', () => {
-    const better = runModel(clone((i) => (i.commercial.priceUsdPerKwMonth *= 1.2)));
+    const better = runModel(clone((i) => (i.commercial.priceUsdPerKwMonth! *= 1.2)));
     expect(better.equityIrrWithTvPct as number).toBeGreaterThan(results.equityIrrWithTvPct as number);
   });
 
@@ -287,7 +287,7 @@ describe('returns', () => {
   });
 
   it('widens the levelised spread when the price rises', () => {
-    const better = runModel(clone((i) => (i.commercial.priceUsdPerKwMonth *= 1.2)));
+    const better = runModel(clone((i) => (i.commercial.priceUsdPerKwMonth! *= 1.2)));
     const baseSpread =
       results.levelisedRevenueUsdPerKwMonth - results.levelisedCostUsdPerKwMonth;
     const betterSpread =

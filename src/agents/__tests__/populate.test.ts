@@ -138,8 +138,8 @@ describe('what it derives from the four things it is told', () => {
   it('costs a higher tier more, which is the point of asking', () => {
     const cheap = populateProject(brief({ targetTierLevel: 1 })).inputs.cost;
     const dear = populateProject(brief({ targetTierLevel: 4 })).inputs.cost;
-    expect(dear.electricalUsdPerMw).toBeGreaterThan(cheap.electricalUsdPerMw);
-    expect(dear.mechanicalUsdPerMw).toBeGreaterThan(cheap.mechanicalUsdPerMw);
+    expect(dear.electricalUsdPerMw).toBeGreaterThan(cheap.electricalUsdPerMw!);
+    expect(dear.mechanicalUsdPerMw).toBeGreaterThan(cheap.mechanicalUsdPerMw!);
   });
 
   it('takes the design day from the region rather than a round number', () => {

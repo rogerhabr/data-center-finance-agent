@@ -264,7 +264,7 @@ describe('the price and the multiple, solved', () => {
     const inputs = overGeared();
     const { step } = stepFor(inputs, 'llcr', /Raise Contract price to/);
     const solved = Number(/to ([\d.]+)/.exec(step.action)![1]);
-    expect(solved).toBeGreaterThan(inputs.commercial.priceUsdPerKwMonth * 1.5);
+    expect(solved).toBeGreaterThan(inputs.commercial.priceUsdPerKwMonth! * 1.5);
     // Still stated, because "no sane price fixes loan life cover" is the useful part.
     expect(step.apply, 'a 280% price rise is offered as a button').toBeNull();
     expect(step.why).toMatch(/different scheme/i);

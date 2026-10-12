@@ -505,9 +505,9 @@ describe('schedules read the values the engine used', () => {
       i.commercial.pricingMode = 'yield';
       i.commercial.targetYieldOnCostPct = 11;
     });
-    expect(r.effectivePriceUsdPerKwMonth).not.toBeCloseTo(inputs.commercial.priceUsdPerKwMonth, 2);
+    expect(r.effectivePriceUsdPerKwMonth).not.toBeCloseTo(inputs.commercial.priceUsdPerKwMonth!, 2);
     expect(valueOf(rl, 'Inputs', 'Contract price used')).toBeCloseTo(
-      r.effectivePriceUsdPerKwMonth,
+      r.effectivePriceUsdPerKwMonth!,
       2,
     );
   });

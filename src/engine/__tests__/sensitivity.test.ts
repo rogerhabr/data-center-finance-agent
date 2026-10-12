@@ -103,8 +103,8 @@ describe('grids', () => {
   it('offers axis defaults derived from the case', () => {
     const prices = defaultColumns(base, 'lease-price');
     expect(prices.length).toBeGreaterThan(3);
-    expect(Math.min(...prices)).toBeLessThan(base.commercial.priceUsdPerKwMonth);
-    expect(Math.max(...prices)).toBeGreaterThan(base.commercial.priceUsdPerKwMonth);
+    expect(Math.min(...prices)).toBeLessThan(base.commercial.priceUsdPerKwMonth!);
+    expect(Math.max(...prices)).toBeGreaterThan(base.commercial.priceUsdPerKwMonth!);
     expect(defaultColumns(base, 'lease-term')).toContain(10);
   });
 });

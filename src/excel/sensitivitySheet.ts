@@ -277,7 +277,9 @@ export function buildSensitivitySheet(
 function currentAxisValue(inputs: ModelInputs, axis: SensitivityAxis): number {
   switch (axis) {
     case 'lease-price':
-      return inputs.commercial.priceUsdPerKwMonth;
+      // Zero when absent. This feeds a numeric cell the sheet's own formulas read, so text
+      // here would break the grid; the unpriced banner on the Cover carries the absence.
+      return inputs.commercial.priceUsdPerKwMonth ?? 0;
     case 'yield-on-cost':
       return inputs.commercial.targetYieldOnCostPct;
     case 'lease-term':

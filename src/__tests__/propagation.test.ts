@@ -250,7 +250,7 @@ const probes: Probe[] = [
   },
   {
     what: 'the contracted rate',
-    mutate: (i) => ({ ...i, commercial: { ...i.commercial, priceUsdPerKwMonth: i.commercial.priceUsdPerKwMonth * 0.7 } }),
+    mutate: (i) => ({ ...i, commercial: { ...i.commercial, priceUsdPerKwMonth: i.commercial.priceUsdPerKwMonth! * 0.7 } }),
     mustMove: ['minDscr', 'tvpi', 'dpi', 'cfadsHeadroomPct'],
     // Revenue does not build anything or buy anything.
     mustHold: ['capexTotal', 'idc', 'requiredFinish', 'programmeFinish', 'firstRequisition', 'procurementForecast'],
@@ -492,7 +492,7 @@ describe('the pipeline backwards: every reported figure answers to something', (
     // total on its own, or the build-up is not a build-up.
     const lines = ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const;
     for (const line of lines) {
-      const bumped: ModelInputs = { ...base, cost: { ...base.cost, [line]: base.cost[line] * 1.25 } };
+      const bumped: ModelInputs = { ...base, cost: { ...base.cost, [line]: base.cost[line]! * 1.25 } };
       expect(buildCapex(bumped).total, `${line} does not reach the funded cost`).toBeGreaterThan(
         buildCapex(base).total,
       );
@@ -514,7 +514,7 @@ describe('the pipeline backwards: every reported figure answers to something', (
       { ...base, finance: { ...base.finance, gearingPct: 40 } },
       { ...base, finance: { ...base.finance, exitEbitdaMultiple: 25 } },
       { ...base, commercial: { ...base.commercial, priceUsdPerKwMonth: 300 } },
-      { ...base, cost: { ...base.cost, shellUsdPerMw: base.cost.shellUsdPerMw * 2 } },
+      { ...base, cost: { ...base.cost, shellUsdPerMw: base.cost.shellUsdPerMw! * 2 } },
     ]) {
       expect(dateOf(other)).toBe(reference);
     }
@@ -563,7 +563,7 @@ describe('inside the populate agent, each step reads the one before it', () => {
     // tier -> redundancy
     expect(high.inputs.technical.electricalRedundancy).not.toBe(low.inputs.technical.electricalRedundancy);
     // redundancy -> cost rates
-    expect(high.inputs.cost.electricalUsdPerMw).toBeGreaterThan(low.inputs.cost.electricalUsdPerMw);
+    expect(high.inputs.cost.electricalUsdPerMw).toBeGreaterThan(low.inputs.cost.electricalUsdPerMw!);
     // cost rates -> funded cost
     expect(buildCapex(high.inputs).total).toBeGreaterThan(buildCapex(low.inputs).total);
   });

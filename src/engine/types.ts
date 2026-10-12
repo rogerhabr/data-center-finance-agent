@@ -286,10 +286,10 @@ export interface TechnicalInputs {
 
 export interface CostInputs {
   /** USD per MW of critical IT load. */
-  shellUsdPerMw: number;
-  electricalUsdPerMw: number;
-  mechanicalUsdPerMw: number;
-  fitOutUsdPerMw: number;
+  shellUsdPerMw: number | null;
+  electricalUsdPerMw: number | null;
+  mechanicalUsdPerMw: number | null;
+  fitOutUsdPerMw: number | null;
   /** Land acquisition, USD total, spent at contract closing. */
   landUsd: number;
   /** Design, PM, legal and owner's cost, % of direct cost. */
@@ -351,7 +351,7 @@ export interface CommercialInputs {
   /** Target stabilised EBITDA over total funded cost, %. Used when mode is `yield`. */
   targetYieldOnCostPct: number;
   /** Contracted colocation price, USD per kW of IT capacity per month. */
-  priceUsdPerKwMonth: number;
+  priceUsdPerKwMonth: number | null;
   /**
    * One-off revenue recognised at the final COD — fit-out delivery, connection
    * or mobilisation charges. Entered, never derived.
@@ -750,6 +750,17 @@ export interface CapexBreakdown {
    */
   financingLoopGain: number;
   /**
+   * Whether the bill of quantities, rather than the per-MW rates, produced this cost.
+   *
+   * Carried here because it is decided here and needed elsewhere. It is stricter than the
+   * chosen basis: a case set to `boq` whose bill is incomplete or unpriced falls back to
+   * the rates, so this is the only honest answer to "which instrument is the cost actually
+   * standing on". `unpricedLines` reads it to decide whether an absent rate matters, and
+   * recomputing the test there would have been a second copy of a decision that has only
+   * one right answer.
+   */
+  costFromBill: boolean;
+  /**
    * The part of the funded cost that is actually plant: direct cost, soft cost
    * and contingency. Land, interest during construction and the arrangement fee
    * are excluded — you do not maintain capitalised interest, and land is not
@@ -1013,7 +1024,14 @@ export interface ModelResults {
    * Contracted rate the model actually used. Equal to the entered price in
    * `price` mode; solved from the target yield on cost in `yield` mode.
    */
-  effectivePriceUsdPerKwMonth: number;
+  /**
+   * The contract rate the model actually used, or null when there is none.
+   *
+   * Null in price mode with no rate entered: a hall with no contract rate does not have an
+   * effective price, and reporting $0 said it had one of nothing. In yield mode this is
+   * the solved rate and is a number whenever the solve succeeds.
+   */
+  effectivePriceUsdPerKwMonth: number | null;
   equityPaybackYears: number | null;
   equityMoic: number | null;
   /** EBITDA in the exit year, the base for the terminal value. */

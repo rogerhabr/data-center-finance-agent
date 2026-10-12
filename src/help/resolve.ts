@@ -248,8 +248,17 @@ function coverSteps(inputs: ModelInputs, results: ModelResults, level: number, c
  * it carries a figure.
  */
 function priceStep(inputs: ModelInputs, criterion: Criterion): ResolutionStep {
+  /*
+   * The entered rate, narrowed to "a rate that exists and is positive".
+   *
+   * This function already drew that distinction — it fell back to a search bracket and
+   * dropped the percentage clause when there was no rate to be a percentage of. Null
+   * joins zero on the same side of it: an absent rate and a rate of nothing both leave
+   * nothing to measure a lift against.
+   */
   const current = inputs.commercial.priceUsdPerKwMonth;
-  const base = current > 0 ? current : 100;
+  const entered = current !== null && current > 0 ? current : null;
+  const base = entered ?? 100;
   const solved = solveAxis(inputs, 'lease-price', criterion, [base, base * 4]);
 
   if (solved === null) {
@@ -264,14 +273,16 @@ function priceStep(inputs: ModelInputs, criterion: Criterion): ResolutionStep {
     };
   }
 
-  const lift = current > 0 ? ((solved - current) / current) * 100 : null;
-  const drastic = current > 0 && solved > current * PRACTICAL_LIFT_LIMIT;
+  const lift = entered === null ? null : ((solved - entered) / entered) * 100;
+  const drastic = entered !== null && solved > entered * PRACTICAL_LIFT_LIMIT;
   return {
     action: `Raise Contract price to ${solved.toFixed(2)}`,
     stage: ASSUMPTIONS,
     why:
       `The price at which ${criterion.label} just reaches ${criterion.threshold.toFixed(2)}${criterion.unit}` +
-      (lift === null ? '' : `, which is ${lift > 0 ? 'up' : 'down'} ${Math.abs(lift).toFixed(0)}% on the ${current.toFixed(2)} entered`) +
+      (lift === null || entered === null
+        ? ''
+        : `, which is ${lift > 0 ? 'up' : 'down'} ${Math.abs(lift).toFixed(0)}% on the ${entered.toFixed(2)} entered`) +
       '. ' +
       (drastic
         ? `That is more than half again on the price, which makes it a different scheme rather than a fix to this one — so it is offered as evidence that revenue is not the lever on ${criterion.label}, not as a change to make. The cost base or the structure is where this one is resolved.`

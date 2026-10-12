@@ -89,7 +89,7 @@ describe('a case seeded from the reference has no gaps', () => {
 
 describe('the gap itself', () => {
   it('reports the direction and the size of a departure', () => {
-    const dearer = caseOf((i) => { i.cost.electricalUsdPerMw = i.cost.electricalUsdPerMw * 1.25; });
+    const dearer = caseOf((i) => { i.cost.electricalUsdPerMw = i.cost.electricalUsdPerMw! * 1.25; });
     const gap = gapFor(gapsFor(dearer), 'cost', 'electricalUsdPerMw')!;
     expect(gap.standing).toBe('above');
     expect(gap.deltaPct).toBeCloseTo(25, 6);
@@ -167,7 +167,7 @@ describe('the gap itself', () => {
 describe('the summary line', () => {
   it('counts rather than averages, because the units do not add up', () => {
     const inputs = caseOf((i) => {
-      i.cost.electricalUsdPerMw *= 1.4;
+      i.cost.electricalUsdPerMw! *= 1.4;
       i.energy.tariffUsdPerKwh = i.energy.tariffUsdPerKwh! * 0.6;
     });
     const s = benchmarkSummary(gapsFor(inputs));
@@ -178,7 +178,7 @@ describe('the summary line', () => {
   });
 
   it('names the widest single departure', () => {
-    const inputs = caseOf((i) => { i.cost.electricalUsdPerMw *= 3; });
+    const inputs = caseOf((i) => { i.cost.electricalUsdPerMw! *= 3; });
     const s = benchmarkSummary(gapsFor(inputs));
     expect(s.widest?.benchmark.key).toBe('electricalUsdPerMw');
   });
@@ -198,7 +198,7 @@ describe('the summary line', () => {
   it('does not rank a value inside its published band as a departure', () => {
     const inBandButOffMidpoint = caseOf((i) => {
       i.technical.pue = REGIONS.dubai.puePlausible[0];
-      i.cost.electricalUsdPerMw *= 1.1;
+      i.cost.electricalUsdPerMw! *= 1.1;
     });
     const s = benchmarkSummary(gapsFor(inBandButOffMidpoint));
     expect(s.widest?.benchmark.key).toBe('electricalUsdPerMw');

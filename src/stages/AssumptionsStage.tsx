@@ -79,20 +79,23 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
                       the solve needs a target, a capacity and a cost, and it is
                       almost always the cost basis that is not entered yet. */}
                   <small>
-                    {impliedPrice > 0
+                    {impliedPrice !== null && impliedPrice > 0
                       ? 'Solved to deliver the target yield'
                       : 'Needs a target yield, a contracted capacity and a cost basis'}
                   </small>
                 </span>
                 <b>
-                  {impliedPrice > 0 ? impliedPrice.toFixed(2) : 'not yet'}
+                  {impliedPrice !== null && impliedPrice > 0 ? impliedPrice.toFixed(2) : 'not yet'}
                 </b>
                 <em>USD/kW/mo</em>
               </div>
             </>
           ) : (
             <>
-              <AssumptionRow
+              {/* Nullable: a hall with no contract rate earns nothing, which is not the
+                  same as a hall let at nothing. Only in price mode — in yield mode the
+                  rate is solved and this field is not shown at all. */}
+              <NullableAssumptionRow
                 label="Contract price"
                 hint="Per kW/month"
                 value={k.priceUsdPerKwMonth}

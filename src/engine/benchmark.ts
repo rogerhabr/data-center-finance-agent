@@ -200,25 +200,27 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
   out.push(
     {
       section: 'cost', key: 'shellUsdPerMw', label: 'Shell and civils',
-      value: basis.shellUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
+      // The baseline comes from `derivedCostBasis`, which always produces a rate, so the
+      // fallback here is unreachable rather than a default being chosen.
+      value: basis.shellUsdPerMw ?? 0, unit: 'usdPerMw', direction: 'higherCostsMore',
       source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON, provenance: 'bundled',
     },
     {
       section: 'cost', key: 'electricalUsdPerMw', label: 'Electrical',
-      value: basis.electricalUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
+      value: basis.electricalUsdPerMw ?? 0, unit: 'usdPerMw', direction: 'higherCostsMore',
       source: `Baseline direct cost at ${t.electricalRedundancy}`, checkedOn: REFERENCE_CHECKED_ON,
       provenance: 'bundled',
     },
     {
       section: 'cost', key: 'mechanicalUsdPerMw', label: 'Mechanical',
-      value: basis.mechanicalUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
+      value: basis.mechanicalUsdPerMw ?? 0, unit: 'usdPerMw', direction: 'higherCostsMore',
       source: `Baseline direct cost, ${cooling.label} at ${t.mechanicalRedundancy}`,
       checkedOn: REFERENCE_CHECKED_ON,
       provenance: 'bundled',
     },
     {
       section: 'cost', key: 'fitOutUsdPerMw', label: 'Fit-out',
-      value: basis.fitOutUsdPerMw, unit: 'usdPerMw', direction: 'higherCostsMore',
+      value: basis.fitOutUsdPerMw ?? 0, unit: 'usdPerMw', direction: 'higherCostsMore',
       source: 'Baseline direct cost per MW', checkedOn: REFERENCE_CHECKED_ON, provenance: 'bundled',
     },
   );

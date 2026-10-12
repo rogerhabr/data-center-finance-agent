@@ -99,9 +99,9 @@ describe('the edge set itself', () => {
 const PERTURBATIONS: Array<{ name: string; mutate: (i: ModelInputs) => void }> = [
   { name: 'double the IT load', mutate: (i) => { i.technical.dlcLoadKw *= 2; i.technical.airLoadKw *= 2; } },
   { name: 'worsen the PUE', mutate: (i) => { i.technical.pue = 1.8; i.technical.energyBasis = 'entered'; } },
-  { name: 'raise the electrical rate', mutate: (i) => { i.cost.electricalUsdPerMw *= 1.6; } },
-  { name: 'raise the mechanical rate', mutate: (i) => { i.cost.mechanicalUsdPerMw *= 1.6; } },
-  { name: 'raise the shell and fit-out rates', mutate: (i) => { i.cost.shellUsdPerMw *= 1.5; i.cost.fitOutUsdPerMw *= 1.5; } },
+  { name: 'raise the electrical rate', mutate: (i) => { i.cost.electricalUsdPerMw! *= 1.6; } },
+  { name: 'raise the mechanical rate', mutate: (i) => { i.cost.mechanicalUsdPerMw! *= 1.6; } },
+  { name: 'raise the shell and fit-out rates', mutate: (i) => { i.cost.shellUsdPerMw! *= 1.5; i.cost.fitOutUsdPerMw! *= 1.5; } },
   // Re-rating a package is the only thing that moves the BOQ forecast away from
   // the allowances: a standard BOQ reconciles to them by construction, so a
   // change to a cost rate alone leaves a seeded book reading exactly as before.

@@ -26,7 +26,8 @@
     "parity": "npx tsx scripts/parity-worker.ts",
     "fuzz:panel": "npx tsx scripts/panel-worker.ts",
     "parity:triage": "npx tsx scripts/parity-triage.ts",
-    "verify:sensitivity": "node scripts/verify-sensitivity.mjs"
+    "verify:sensitivity": "node scripts/verify-sensitivity.mjs",
+    "rodge:live": "node --import tsx scripts/rodge-live.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

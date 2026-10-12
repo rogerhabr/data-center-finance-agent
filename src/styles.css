@@ -5524,3 +5524,263 @@ textarea::placeholder {
   text-transform: uppercase;
   color: var(--amber);
 }
+
+/* ------------------------------------------------- provenance grid overlay */
+/*
+ * Regions down, reference values across. The shape is the argument: one field
+ * saying "estimate" means little, a column of twenty-one where eighteen are
+ * estimates says exactly where the model is weak.
+ *
+ * Every basis carries a word as well as a colour. A reader who cannot tell the
+ * hues apart, or who prints this, or who screenshots it into a deck, must still
+ * be able to tell a published figure from a guess.
+ */
+.provOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 3vh 3vw;
+  background: rgba(4, 10, 17, 0.94);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: auto;
+}
+
+.provHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.provHead h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  color: var(--text);
+}
+
+.provLede {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.provFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.provFilter {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.provFilter.is-on {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.provGap {
+  color: var(--fail-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.provScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.provTable {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.provTable th,
+.provTable td {
+  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+/* The header and the region column stay put while the grid scrolls both ways;
+   a cell is meaningless once its row and column labels have gone. */
+.provTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-2);
+  min-width: 128px;
+}
+
+.provTable .provRegion,
+.provTable .provCorner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel-2);
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.provTable .provCorner {
+  z-index: 3;
+}
+
+.provColLabel {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+  max-width: 180px;
+  white-space: normal;
+}
+
+.provColTally,
+.provCountry {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.provCell.is-dim {
+  opacity: 0.25;
+}
+
+.provCellButton {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.provValue {
+  display: block;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.provBadge {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.provBadge.is-published {
+  color: var(--mint);
+}
+
+.provBadge.is-derived {
+  color: var(--cyan);
+}
+
+.provBadge.is-estimated {
+  color: var(--amber);
+}
+
+.provBadge.is-none {
+  color: var(--fail-text);
+}
+
+.provUnchecked {
+  color: var(--coral);
+}
+
+.provDetail {
+  border: 1px solid var(--cyan);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 14px 16px;
+}
+
+.provDetailHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.provDetail dl {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.provDetail dt {
+  color: var(--muted);
+}
+
+.provDetail dd {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.provGlobals {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.provGlobals ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+
+.provGlobals strong {
+  color: var(--text);
+}
+
+.provMethod,
+.provSource {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .provDetail dl {
+    grid-template-columns: 1fr;
+  }
+  .provHead {
+    flex-direction: column;
+  }
+}

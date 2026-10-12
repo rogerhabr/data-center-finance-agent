@@ -140,6 +140,7 @@ const audits = [
   ['landing', 'scripts/audit-landing.mjs'],
   ['sensitivity grid', 'scripts/verify-sensitivity.mjs'],
   ['cooling capacity', 'scripts/verify-cooling-capacity.mjs'],
+  ['provenance grid', 'scripts/verify-provenance-grid.mjs'],
 ];
 
 const results = [];

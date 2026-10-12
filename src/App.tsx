@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
+import { ProvenanceGrid } from './provenance/ProvenanceGrid';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
@@ -114,6 +115,7 @@ export default function App() {
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [provenanceOpen, setProvenanceOpen] = useState(false);
   // Who last changed each input, derived on the server from the version history.
   // Loaded per model, refreshed after every save so a collaborator's edit shows
   // up on the field the moment it lands.
@@ -548,6 +550,17 @@ export default function App() {
             <b>?</b>
             Help
           </button>
+          {/* Also outside the sequence, and for a sharper reason than help is:
+              the question "where did this number come from" is asked about a
+              figure on whatever stage you are standing on, never as a step. */}
+          <button
+            type="button"
+            className="helpButton"
+            onClick={() => setProvenanceOpen(true)}
+          >
+            <b>§</b>
+            Sources
+          </button>
         </nav>
       </header>
 
@@ -770,6 +783,9 @@ export default function App() {
         </div>
       </div>
       {helpOpen ? <HelpPanel onClose={() => setHelpOpen(false)} /> : null}
+      {provenanceOpen ? (
+        <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
+      ) : null}
     </main>
   );
 }

@@ -1,22 +1,31 @@
 {
-  "ran": 100000,
-  "skipped": 8519,
-  "scored": 91481,
-  "failing": 0,
-  "rate": 0,
-  "seconds": 139.25325,
-  "chunks": 4,
+  "ran": 4000,
+  "skipped": 327,
+  "scored": 3673,
+  "failing": 4,
+  "rate": 0.0010890280424720937,
+  "seconds": 6.15975,
+  "chunks": 1,
   "chunkSize": 25000,
-  "wallSeconds": 140.365,
+  "wallSeconds": 24.665,
   "offset": 1,
-  "mutate": false,
+  "mutate": true,
   "mode": "engine",
   "generator": 8,
-  "bound95": 0.00003279369486560051,
-  "supports": 30493,
-  "engine": "7d7b9cf0f4df0b41",
-  "commit": "bfecc33215e3e467aa7f39adc0e6a54a93c0146c",
-  "head": "bfecc33215e3e467aa7f39adc0e6a54a93c0146c",
-  "at": "2026-10-12T11:05:59.347Z",
-  "byInvariant": {}
+  "bound95": 0.001984265739414442,
+  "supports": 503,
+  "engine": "e1e700443f398a7d",
+  "commit": "c13ff664664d172c2b902405f7557ad77c7e200e",
+  "head": "c13ff664664d172c2b902405f7557ad77c7e200e",
+  "at": "2026-10-12T13:40:01.617Z",
+  "byInvariant": {
+    "A5": {
+      "cases": 4,
+      "example": {
+        "seed": "1000",
+        "id": "A5",
+        "detail": "effectivePue 0.5 is below 1"
+      }
+    }
+  }
 }

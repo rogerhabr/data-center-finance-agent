@@ -498,7 +498,14 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       straightLineCharge(meAdditions, f.meDepreciationYears, year);
 
     // Debt: drawn pro-rata with capex, interest capitalised until the final COD,
-    // then amortised as a level annuity over the tenor.
+    // then amortised on equal principal instalments over the tenor — see
+    // `scheduledPrincipal` above, which is where that choice is made and argued.
+    //
+    // This comment said "level annuity" until a backtest went looking for one. It is not
+    // an annuity and never has been: `scheduledPrincipal` is the facility divided by the
+    // tenor, so the principal is level and the service declines as the balance reduces.
+    // Two statements about one quantity, a hundred and sixty lines apart, disagreeing —
+    // and the wrong one was the one sitting next to the code that does the work.
     const debtDrawn = gearing * capexThisYear;
     debtBalance += debtDrawn;
     debtFunded += debtDrawn;

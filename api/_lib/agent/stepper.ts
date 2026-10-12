@@ -4,6 +4,7 @@ import {
   type Fragment,
   type RecordedCall,
 } from '../../../src/agent/valueRef.js';
+import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { authorise } from './authorise.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
@@ -145,11 +146,33 @@ export function makeStepper(deps: StepperDeps): Stepper {
       }
 
       if (verdict.decision === 'ask') {
-        // Park before applying. The change is described, not made, so approval applies it
-        // against the scenario as it stands when the decision is taken.
+        /*
+         * Park before applying, and show what it would do.
+         *
+         * The change is described, not made, so approval applies it against the scenario
+         * as it stands when the decision is taken. The diff is computed on a copy, which
+         * is what lets the gate answer the question a reviewer actually has: not "set PUE
+         * to 1.25" but what that does to the minimum DSCR. Every surveyed product shows
+         * the proposal; none shows the consequence, and on a finance model the
+         * consequence is the decision.
+         */
+        const diff =
+          name === 'set_inputs' && typeof args.section === 'string'
+            ? diffScenario(deps.scenario, {
+                section: args.section,
+                values: (args.values ?? {}) as Record<string, unknown>,
+              })
+            : null;
         entries.push({
           kind: 'approval_request',
-          payload: { tool: name, args, why: verdict.why, toolUseId: id },
+          payload: {
+            tool: name,
+            args,
+            why: verdict.why,
+            toolUseId: id,
+            diff,
+            verdict: diff ? verdictOf(diff) : null,
+          },
         });
         return { kind: 'awaiting_approval', entries };
       }

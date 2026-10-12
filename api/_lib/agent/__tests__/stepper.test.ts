@@ -137,6 +137,35 @@ describe('the two modes differ mechanically, not by label', () => {
     expect(d.scenario.technical.pue).toBe(1.3);
   });
 
+  /*
+   * The gate carries the consequence, not only the proposal.
+   *
+   * "Set PUE to 1.6" is not a decision a reviewer can take; "this moves minimum DSCR to
+   * X and equity IRR down Y points" is. The diff is computed on a copy at the moment the
+   * gate opens, so the scenario is still untouched while it is being shown.
+   */
+  it('shows what the change would do, with the scenario still untouched', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.7 }, why: 'worse' }),
+      ]),
+    );
+    const was = d.scenario.technical.pue;
+    const outcome = await makeStepper(d)({ run: run({ mode: 'supervised' }), steers: [] });
+
+    expect(outcome.kind).toBe('awaiting_approval');
+    const request = payloads(outcome).find(
+      (p) => (p as { toolUseId?: string })?.toolUseId === 't1',
+    ) as { diff: { metrics: Array<{ key: string; before: number; after: number }> }; verdict: string };
+
+    expect(request.diff, 'a gate on an input change must carry its consequence').toBeTruthy();
+    const irr = request.diff.metrics.find((m) => m.key === 'equityIrrWithTvPct');
+    expect(irr?.before).not.toBe(irr?.after);
+    expect(request.verdict).toBeTruthy();
+    // And the live scenario is still as it was.
+    expect(d.scenario.technical.pue).toBe(was);
+  });
+
   it('parks the same change when supervised', async () => {
     const d = deps(
       scriptedModel([

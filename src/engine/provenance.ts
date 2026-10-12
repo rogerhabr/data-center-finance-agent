@@ -1,4 +1,5 @@
 import { nvidiaProvenance } from './nvidia/requirements';
+import { scenarioProvenance } from './scenarios';
 /**
  * Where every reference value came from.
  *
@@ -742,6 +743,9 @@ export function allProvenance(regionKeys: readonly string[]): Provenance[] {
     // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
     // with estimates nobody made.
     ...nvidiaProvenance(),
+    // Market movements the named scenarios apply. Emitted from the move
+    // definitions in `scenarios.ts`, so the entry cannot drift from the constant.
+    ...scenarioProvenance(),
   ];
 }
 

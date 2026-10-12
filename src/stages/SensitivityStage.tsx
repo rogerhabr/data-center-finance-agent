@@ -9,6 +9,7 @@ import {
   type SensitivityMetric,
 } from '../engine/sensitivity';
 import { pairIsIncoherent } from '../engine/sensitivityPack';
+import { ScenarioTable } from './ScenarioTable';
 import type { ModelInputs } from '../engine/types';
 import { ratio } from '../format';
 import { stageRef, termAxisNote } from './sensitivityNotes';
@@ -394,6 +395,8 @@ export function SensitivityStage({ inputs, state, onAxesChange }: Props) {
           </table>
         </div>
       </section>
+
+      <ScenarioTable inputs={inputs} />
 
       <div className="actionBar">
         <div>

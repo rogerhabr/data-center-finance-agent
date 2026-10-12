@@ -149,10 +149,24 @@ describe('what the model is standing on', () => {
     // explicit "no station identified" entries are what that gap looks like once it is
     // written down. `npm run audit:climate` counts them and refuses to let the climate
     // entry claim `published` while any of them is null.
-    expect(t.total).toBe(239);
+    // Then 239 to 245 by the named scenarios: six moves across five columns, five
+    // of them estimates and one derived (the downside price leg, the exact
+    // reciprocal of the growth factor).
+    //
+    // This one is NOT the honest direction in the way the climate entries were.
+    // Those twenty-one recorded a gap that already existed; these six are new
+    // quantities, newly introduced, and five of them are guesses in the precise
+    // sense that nobody here has opened the publication the figure is attributed
+    // to. Turner & Townsend, CBRE and the Federal Reserve all fail at DNS from
+    // this sandbox. The count that is meant to fall went up by five to buy a
+    // scenario grid, and the three `verifyAt` addresses are what makes that a
+    // debt with a repayment schedule rather than a write-off. Three of the eight
+    // scenario columns — the break-evens — carry no assumed figure at all, which
+    // is why they are the ones to lead with.
+    expect(t.total).toBe(245);
     expect(t.published).toBe(21);
-    expect(t.derived).toBe(3);
-    expect(t.estimated).toBe(215);
+    expect(t.derived).toBe(4);
+    expect(t.estimated).toBe(220);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

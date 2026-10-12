@@ -19,12 +19,14 @@ import {
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
 import { buildCovenantSheet } from './covenantSheet';
+import { buildScenarioSheet } from './scenarioSheet';
 import { buildSensitivitySheet } from './sensitivitySheet';
 import { registerDataTables, workbookToBuffer } from './dataTable';
 // Re-exported so every caller reaches the serialiser through the module that
 // built the workbook, and none of them can accidentally bypass the injection.
 export { workbookToBuffer } from './dataTable';
 import type { SensitivityRequest } from '../engine/sensitivity';
+import { scenarioMatrix } from '../engine/scenarios';
 import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
 
@@ -1897,6 +1899,13 @@ export function buildWorkbook(
     'development-yield': rowMetricDevYield,
   });
   registerDataTables(wb, dataTables);
+
+  // ---------------------------------------------------------------- Scenarios
+  // The missing middle. Sensitivity moves one assumption or two; this moves
+  // several at once and solves three break-evens, neither of which a data table
+  // can express. Values rather than formulas, labelled as a snapshot on the
+  // sheet, with each move's basis printed under the table.
+  buildScenarioSheet(sheets.Scenarios, scenarioMatrix(inputs));
 
   // -------------------------------------------------------------------- Cover
   buildCoverSheet(sheets.Cover, inputs, results, checks, meta, {

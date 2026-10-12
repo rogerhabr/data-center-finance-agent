@@ -1607,6 +1607,195 @@ i {
   font-style: italic;
 }
 
+/* ------------------------------------------------------------- scenarios */
+
+/* Named scenarios and solved break-evens. Shares the sensitivity grid's
+   geometry but not its meets/misses colouring: a scenario column has no single
+   threshold to be on the right side of, so the signal here is the direction of
+   the delta against the base, not pass or fail. */
+
+.scenarioGrid {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.scenarioGrid th,
+.scenarioGrid td {
+  padding: 8px 11px;
+  font-size: var(--t-sm);
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+.scenarioGrid thead th {
+  font-size: var(--t-xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  white-space: normal;
+  max-width: 150px;
+}
+
+.scenarioGrid thead th:first-child,
+.scenarioGrid tbody th {
+  text-align: left;
+  color: var(--cyan);
+  font-weight: 700;
+  white-space: normal;
+}
+
+.scenarioGrid tbody td {
+  color: var(--text);
+}
+
+.scenarioGrid td.na {
+  color: var(--amber);
+  font-style: italic;
+}
+
+/* A "solved" column is a different kind of claim from an assumed one, and the
+   distinction is the whole point of the table — so it is marked, not just
+   described in the prose above. */
+.scenarioTag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--mint);
+  text-transform: uppercase;
+}
+
+.scenarioMoveRow th {
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--label);
+}
+
+.scenarioMove {
+  display: block;
+  font-weight: 600;
+  color: var(--label);
+}
+
+/* Amber on an estimated move, the same amber this app uses everywhere else for
+   "not entered" and "not sourced". One meaning per colour. */
+.scenarioMove.is-estimate {
+  color: var(--amber);
+}
+
+/* --label, not --rail-dim. The browser measured rail-dim at 4.05:1 against the
+   grid header's panel-2 background — under AA for body text. That token was
+   derived for two surfaces and this is a third; the same shortfall was found
+   once before on this token, which is the argument for measuring rather than
+   reusing by eye. */
+.scenarioBase {
+  color: var(--label);
+  font-style: italic;
+}
+
+.scenarioUnreached {
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.scenarioDelta {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.scenarioDelta.is-up {
+  color: var(--mint);
+}
+
+.scenarioDelta.is-down {
+  color: var(--coral);
+}
+
+.scenarioBasis {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+
+.scenarioBasis summary {
+  cursor: pointer;
+  font-size: var(--t-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scenarioEstimateCount {
+  color: var(--amber);
+}
+
+.scenarioBasis > p {
+  margin: 10px 0 0;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--label);
+}
+
+.scenarioBasis ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scenarioBasis li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+
+.scenarioBadge {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--label);
+}
+
+.scenarioBadge.is-estimate {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.scenarioSource {
+  color: var(--text);
+}
+
+.scenarioMethod,
+.scenarioVerifyAt {
+  color: var(--label);
+}
+
+.scenarioVerifyAt {
+  font-style: italic;
+  word-break: break-all;
+}
+
+.gridNote.is-warning {
+  color: var(--amber);
+  font-weight: 600;
+}
+
 /* ---------------------------------------------------------- saved models */
 
 .savedList {

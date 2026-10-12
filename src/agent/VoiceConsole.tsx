@@ -7,7 +7,8 @@ import { METRICS, SETTABLE } from './voice';
  * Talking to Rodge, on screen.
  *
  * The mark is the centrepiece rather than an ornament in the corner: it is red while the
- * microphone is live and orange while Rodge is speaking, and it keeps morphing throughout,
+ * microphone is live and green while Rodge is speaking, its petals modulating by a fifth
+ * either way, and it keeps morphing throughout,
  * so there is never a moment where somebody has to wonder whether they are being listened
  * to. That is a privacy affordance as much as a visual one.
  *

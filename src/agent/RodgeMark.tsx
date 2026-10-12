@@ -11,7 +11,7 @@ interface Props {
    *
    * Takes precedence over the run inside `markStateOf`: a live microphone is the thing a
    * person most needs to see, so it is red and it is the fastest rhythm in the product,
-   * and speaking is orange. Defaults to 'off', so every existing call site keeps showing
+   * and speaking is green. Defaults to 'off', so every existing call site keeps showing
    * the run exactly as it did.
    */
   voice?: VoiceState;
@@ -52,18 +52,29 @@ export function RodgeMark({ size, run = null, voice = 'off', onClick }: Props) {
         {!onClick ? <title>{view.label}</title> : null}
         <g className="rodgeMarkPetals">
           {PETALS.map((petal, i) => (
-            <ellipse
+            /*
+             * Each petal is wrapped, and the wrapper is what carries the size.
+             *
+             * The ellipse animates `transform` for its rotation, and CSS cannot compose
+             * two transform animations on one element — the second just wins. So the
+             * +/-20% modulation Rodge does while listening or speaking lives on this
+             * group, which leaves rotation and size independent and makes the outline
+             * change shape rather than merely pulse.
+             *
+             * The custom properties sit here rather than on the ellipse because custom
+             * properties inherit: the group needs the rate for its own breath and the
+             * ellipse needs both for its rotation, so declaring them once is enough.
+             */
+            <g
               key={i}
-              cx="50"
-              cy="50"
-              rx={petal.rx}
-              ry={petal.ry}
-              opacity={petal.opacity}
+              className="rodgeMarkPetal"
               style={{
                 ['--petal-turn' as string]: `${petal.turn}deg`,
                 ['--petal-rate' as string]: String(petal.rate),
               }}
-            />
+            >
+              <ellipse cx="50" cy="50" rx={petal.rx} ry={petal.ry} opacity={petal.opacity} />
+            </g>
           ))}
         </g>
         {/* The core carries the pulse. It is the part a reader tracks, so it keeps the

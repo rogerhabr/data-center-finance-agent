@@ -5,7 +5,8 @@ import { launchChromium } from './lib/browser.mjs';
  *
  * The grammar is unit-tested and 30 of 30 mutations to it are caught, which proves the
  * rules. What a unit test cannot see is whether the console renders, whether the mark is
- * red while the microphone is live and orange while Rodge speaks, and whether a dictated
+ * red while the microphone is live and green while Rodge speaks, whether its petals really
+ * modulate by a fifth either way, and whether a dictated
  * instruction reaches the model through the same path a typed field uses.
  *
  * The Web Speech API has no headless implementation, so this does two things:
@@ -27,7 +28,7 @@ const BASE = `http://localhost:${PORT}`;
 const SELFTEST = process.env.SELFTEST === '1';
 
 const LISTEN = 'rgb(255, 59, 48)'; // --voice-listen #ff3b30
-const SPEAK = 'rgb(255, 140, 26)'; // --voice-speak  #ff8c1a
+const SPEAK = 'rgb(0, 200, 83)'; // --voice-speak  #00c853
 
 const findings = [];
 const checked = [];
@@ -240,6 +241,111 @@ async function drive(page) {
     `corner label: ${corner?.label}`,
   );
 
+  /*
+   * The +/-20% size modulation, sampled rather than eyeballed.
+   *
+   * "The petals modulate by a fifth either way" is a measurable claim, and a CSS animation
+   * that silently fails to apply — a selector that no longer matches, a transform
+   * overwritten by the rotation it has to compose with — looks exactly like one that works
+   * in a screenshot. So this reads the computed transform matrix off each petal group many
+   * times over a couple of seconds and checks the range it actually covers.
+   */
+  const scales = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const groups = [...document.querySelectorAll('.voiceConsole .rodgeMarkPetal')];
+        if (groups.length === 0) {
+          resolve({ groups: 0, animated: 0, samples: 0, min: null, max: null, perPetal: [] });
+          return;
+        }
+        const animated = groups.filter((g) => getComputedStyle(g).animationName !== 'none').length;
+        const seen = groups.map(() => []);
+        let n = 0;
+        const tick = () => {
+          groups.forEach((g, i) => {
+            // The animation is a uniform scale, so the matrix's x scale is enough.
+            seen[i].push(new DOMMatrixReadOnly(getComputedStyle(g).transform).a);
+          });
+          n += 1;
+          if (n < 140) requestAnimationFrame(tick);
+          else {
+            const flat = seen.flat();
+            /*
+             * The spread at a single instant, which is what "out of phase" means.
+             *
+             * The first version of this compared each petal's minimum over the whole
+             * window — and since all three sweep the full range, all three reach 0.800 and
+             * the check reported lockstep on a mark that was visibly morphing. It was
+             * measuring amplitude a second time. Three petals in true lockstep have the
+             * same scale as each other at every instant; out of phase, they do not.
+             */
+            const spreads = seen[0].map((_, i) => {
+              const at = seen.map((v) => v[i]);
+              return Math.max(...at) - Math.min(...at);
+            });
+            resolve({
+              groups: groups.length,
+              animated,
+              samples: flat.length,
+              min: Math.min(...flat),
+              max: Math.max(...flat),
+              perPetal: seen.map((v) => [Math.min(...v), Math.max(...v)]),
+              widestSpread: Math.max(...spreads),
+            });
+          }
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+
+  check(
+    'every petal is wrapped in a group that can carry a scale',
+    scales.groups === 3,
+    `found ${scales.groups} petal groups, expected 3`,
+  );
+  check(
+    'and every one is actually animating while listening',
+    scales.animated === 3,
+    `${scales.animated} of ${scales.groups} groups have an animation; a selector that stopped matching looks exactly like one that works`,
+  );
+  check(
+    'the petals reach a fifth below full size',
+    scales.min !== null && scales.min <= 0.85,
+    `smallest observed scale ${scales.min} over ${scales.samples} samples, expected to reach about 0.8`,
+  );
+  check(
+    'and a fifth above it',
+    scales.max !== null && scales.max >= 1.15,
+    `largest observed scale ${scales.max} over ${scales.samples} samples, expected to reach about 1.2`,
+  );
+  check(
+    'without overshooting the fifth either way',
+    scales.min !== null && scales.min >= 0.78 && scales.max <= 1.22,
+    `observed ${scales.min} to ${scales.max}, which is wider than the +/-20% asked for`,
+  );
+  /*
+   * Each petal has to cover the range on its own. Taking the range across all three would
+   * pass if one petal breathed and two sat still, which is what a selector typo produces.
+   */
+  check(
+    'each petal covers the range on its own, not just the three together',
+    Array.isArray(scales.perPetal) && scales.perPetal.every(([lo, hi]) => lo <= 0.9 && hi >= 1.1),
+    `per-petal ranges ${JSON.stringify(scales.perPetal)}`,
+  );
+  /*
+   * Out of phase, measured at an instant rather than over the window.
+   *
+   * A tenth is a deliberate floor rather than "anything above zero": the three petals
+   * carry rates of 1, 1.47 and 0.83, so at some point in a couple of seconds two of them
+   * are at opposite ends of the breath and the spread is most of the full 0.4 range. A
+   * mark whose widest instantaneous spread is under a tenth is pulsing, not morphing.
+   */
+  check(
+    'and they are out of phase at any instant, so the outline changes shape and not only size',
+    typeof scales.widestSpread === 'number' && scales.widestSpread > 0.1,
+    `widest spread between the three petals at a single instant was ${scales.widestSpread}, so they are breathing in lockstep`,
+  );
+
   // ------------------------------------------- 3. a spoken question gets an answer
   /*
    * The facility load, because it is the figure this case actually has.
@@ -264,10 +370,10 @@ async function drive(page) {
     `spoken: ${spoken[0]}`,
   );
 
-  // -------------------------------------------- 4. orange while Rodge is speaking
+  // --------------------------------------------- 4. green while Rodge is speaking
   const speaking = await markColour(page);
   check(
-    'the mark turns orange while speaking',
+    'the mark turns green while speaking',
     speaking === SPEAK,
     `mark colour is ${speaking}, expected ${SPEAK}`,
   );
@@ -280,7 +386,7 @@ async function drive(page) {
   await page.waitForTimeout(300);
   const afterSpeaking = await markColour(page);
   check(
-    'and it stops being orange when it stops speaking',
+    'and it stops being green when it stops speaking',
     afterSpeaking !== SPEAK,
     `still ${afterSpeaking} after the utterance ended`,
   );
@@ -376,6 +482,21 @@ async function drive(page) {
     `spoken: ${capex}`,
   );
 
+  // ------------------------------- 8b. the modulation belongs to the voice states only
+  await page.evaluate(() => window.__finishSpeaking());
+  await page.waitForTimeout(400);
+  const idleAnimated = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('.voiceConsole .rodgeMarkPetal')].filter(
+        (g) => getComputedStyle(g).animationName !== 'none',
+      ).length,
+  );
+  check(
+    'the modulation stops when Rodge is neither listening nor speaking',
+    idleAnimated === 0,
+    `${idleAnimated} petal groups still modulating with no voice session; a mark that always breathes at a fifth says nothing`,
+  );
+
   // --------------------------------------- 9. the corner mark follows the same state
   await page.getByRole('button', { name: /^Close$/ }).first().click();
   await page.waitForTimeout(300);
@@ -399,8 +520,8 @@ async function run() {
   }
 
   console.log(`\nchecked ${checked.length} behaviours`);
-  if (checked.length < 24) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 24`);
+  if (checked.length < 32) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 32`);
     process.exit(1);
   }
   if (findings.length) {
@@ -408,7 +529,10 @@ async function run() {
     for (const f of findings) console.log(`  - ${f}`);
     process.exit(1);
   }
-  console.log('Rodge listens in red, speaks in orange, writes down what it says, and will not apply a heard number unasked.');
+  console.log(
+    'Rodge listens in red and speaks in green, its petals modulating a fifth either way and out of phase, ' +
+      'it writes down what it says, and it will not apply a heard number unasked.',
+  );
 }
 
 /**
@@ -433,7 +557,16 @@ async function selftest() {
       'listening and speaking are painted the same colour',
       'listening and speaking are different colours',
       () => {
-        const css = '.rodgeMark.is-listening { color: rgb(255,140,26) !important; }';
+        /*
+         * The speaking colour, which is green now.
+         *
+         * This break painted listening orange — the colour speaking used to be — and once
+         * speaking became green the two were still different and the break stopped
+         * breaking anything. A selftest case that hard-codes a colour has to move when the
+         * colour does, and this one did not, which is exactly the rot the selftest exists
+         * to catch in the audit.
+         */
+        const css = '.rodgeMark.is-listening { color: rgb(0,200,83) !important; }';
         setInterval(() => {
           if (!document.documentElement || document.getElementById('break-css')) return;
           const style = document.createElement('style');
@@ -469,7 +602,83 @@ async function selftest() {
          * read. It was caught on one run and missed on the next with no change to the
          * product, which is the least useful possible behaviour from a selftest.
          */
-        setInterval(() => document.querySelector('.voicePrivacy')?.remove(), 80);
+        /*
+         * A MutationObserver, not a timer.
+         *
+         * On an interval this raced React re-inserting the element: the break was missed
+         * on one run and caught on the next with no change to the product, which is the
+         * least useful behaviour a selftest can have. An observer removes it in the same
+         * microtask it appears in, so it can never survive to be read.
+         */
+        const strip = () => document.querySelectorAll('.voicePrivacy').forEach((el) => el.remove());
+        /*
+         * Registered once the document exists, then left to an observer.
+         *
+         * `addInitScript` runs before `document.documentElement` is there, so calling
+         * `.observe()` straight away throws and the break silently never installs — the
+         * same trap both colour breaks fell into. The timer here only waits for a document;
+         * the observer does the work, so there is no race with React re-inserting the
+         * element afterwards.
+         */
+        const arm = setInterval(() => {
+          if (!document.documentElement) return;
+          clearInterval(arm);
+          new MutationObserver(strip).observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+          });
+          strip();
+        }, 20);
+      },
+    ],
+    [
+      'the petal modulation never runs',
+      'and every one is actually animating while listening',
+      () => {
+        const css = '.rodgeMark.is-listening .rodgeMarkPetal, .rodgeMark.is-speaking .rodgeMarkPetal { animation: none !important; }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-css')) return;
+          const style = document.createElement('style');
+          style.id = 'break-css';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
+      },
+    ],
+    [
+      'the modulation runs at half the amplitude asked for',
+      'the petals reach a fifth below full size',
+      () => {
+        /*
+         * A tenth either way rather than a fifth. This is the break worth having: the
+         * animation still runs, the mark still visibly breathes, and only a measurement
+         * can tell that it is half the depth that was asked for.
+         */
+        const css =
+          '@keyframes rodgeModulate { from, to { transform: scale(0.9); } 50% { transform: scale(1.1); } }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-css')) return;
+          const style = document.createElement('style');
+          style.id = 'break-css';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
+      },
+    ],
+    [
+      'all three petals breathe in lockstep',
+      'and they are out of phase at any instant, so the outline changes shape and not only size',
+      () => {
+        // Same period for every petal, so the silhouette pulses instead of morphing.
+        const css =
+          '.rodgeMark.is-listening .rodgeMarkPetal, .rodgeMark.is-speaking .rodgeMarkPetal { animation-duration: 1.4s !important; animation-delay: 0s !important; }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-css')) return;
+          const style = document.createElement('style');
+          style.id = 'break-css';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
       },
     ],
     [

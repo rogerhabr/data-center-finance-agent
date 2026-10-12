@@ -62,26 +62,29 @@
   --fail-fill: #b42318;
   /* ----------------------------------------------------------- the voice states
    *
-   * Red while the microphone is live, orange while Rodge is speaking. Both are graphics
+   * Red while the microphone is live, green while Rodge is speaking. Both are graphics
    * rather than text, so WCAG 1.4.11 asks 3:1 against what they sit on — but both clear
    * 4.5:1 anyway, which matters because the hero mark prints its caption in the same
    * colour.
    *
    * Basis: `derived`. Chosen by measurement on the two surfaces the mark is painted on,
-   * and by RGB separation from the four colours the other mark states already use, so no
-   * two states can be confused:
+   * and by RGB separation from the colours the other mark states already use, so no two
+   * states can be confused:
    *
    *   --voice-listen #ff3b30   5.35:1 on --ink, 5.00:1 on --panel
    *                            distance 75 from --coral (the stopped state)
-   *   --voice-speak  #ff8c1a   8.15:1 on --ink, 7.62:1 on --panel
-   *                            distance 62 from --amber (the waiting state)
+   *   --voice-speak  #00c853   8.48:1 on --ink, 7.93:1 on --panel
+   *                            distance 131 from --mint (the settled state),
+   *                            293 from --voice-listen
    *
-   * #ffa033 was the first orange tried and was rejected at a distance of 35 from --amber:
-   * close enough that "waiting on you" and "speaking" would read as the same signal, which
-   * defeats the point of colouring states at all.
+   * Two candidates were rejected on separation rather than on contrast, which is the
+   * measurement that actually matters for a state colour. #3ddc84 and #4ade80 both sit 55
+   * from --mint — close enough that "Rodge has finished" and "Rodge is speaking" would
+   * read as the same signal, which defeats the point of colouring states at all. It is
+   * the same trap an earlier orange fell into at 35 from --amber.
    */
   --voice-listen: #ff3b30;
-  --voice-speak: #ff8c1a;
+  --voice-speak: #00c853;
 
   --field: #091522;
   --field-line: #29445c;
@@ -6365,6 +6368,49 @@ textarea::placeholder {
   animation: rodgeBreathe var(--mark-period) ease-in-out infinite;
 }
 
+/*
+ * The voice breath: each petal modulates +/-20% in size while Rodge listens or speaks.
+ *
+ * On a wrapper group rather than on the ellipse, and that is the whole trick. The ellipse
+ * already animates `transform` for its rotation, and CSS cannot compose two transform
+ * animations on one element — the second simply wins. A `<g>` around each ellipse gives
+ * the scale its own element, so size and rotation run independently and the silhouette
+ * changes shape as well as size.
+ *
+ * `fill-box` makes the origin each group's own bounding box centre. The petals are
+ * concentric, so all three resolve to the same point and they breathe about a common
+ * centre rather than drifting apart — the same correction the ellipses themselves needed.
+ */
+.rodgeMarkPetal {
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.rodgeMark.is-listening .rodgeMarkPetal,
+.rodgeMark.is-speaking .rodgeMarkPetal {
+  /*
+   * The period is the petal's own rotation period times the golden ratio conjugate.
+   *
+   * 0.618 rather than a tidier fraction because the point is that the size and the
+   * rotation must never resynchronise: at 0.5 or 0.75 the two would return to the same
+   * relative phase every few cycles and the shape would visibly repeat. Phi-conjugate is
+   * the standard choice for a ratio with no short common period, which is what makes the
+   * modulation read as seamless rather than as a loop.
+   *
+   * The three petals already carry incommensurate rates (1, 1.47, 0.83), so each breathes
+   * at its own speed on top of that and the outline never returns to a pose it has held.
+   */
+  animation: rodgeModulate calc(var(--mark-period) * var(--petal-rate) * 0.618) ease-in-out
+    infinite;
+}
+
+@keyframes rodgeModulate {
+  /* Seamless: the first and last frames are the same scale, so there is no step at the
+     loop boundary. 0.8 to 1.2 is the +/-20% asked for, about a midpoint of 1. */
+  from, to { transform: scale(0.8); }
+  50%      { transform: scale(1.2); }
+}
+
 @keyframes rodgeTurn {
   from { transform: rotate(var(--petal-turn)) scale(1); }
   50%  { transform: rotate(calc(var(--petal-turn) + 180deg)) scale(1.08); }
@@ -6385,7 +6431,7 @@ textarea::placeholder {
 .rodgeMark.is-waiting { color: var(--amber); }
 .rodgeMark.is-settled { color: var(--mint); }
 .rodgeMark.is-stopped { color: var(--coral); }
-/* Voice. Red listening, orange speaking — and the morph keeps running underneath, because
+/* Voice. Red listening, green speaking — and the morph keeps running underneath, because
    the colour says what Rodge is doing and the motion says it is still there. */
 .rodgeMark.is-listening { color: var(--voice-listen); }
 .rodgeMark.is-speaking { color: var(--voice-speak); }
@@ -6426,6 +6472,7 @@ textarea::placeholder {
  */
 @media (prefers-reduced-motion: reduce) {
   .rodgeMarkPetals ellipse,
+  .rodgeMarkPetal,
   .rodgeMarkCore {
     animation: none;
   }
@@ -7010,7 +7057,7 @@ textarea::placeholder {
 /* ==================================================================== the voice console
  *
  * Talking to Rodge. The mark is the centrepiece rather than an ornament: red while the
- * microphone is live, orange while Rodge speaks, morphing throughout — so there is never
+ * microphone is live, green while Rodge speaks, morphing throughout — so there is never
  * a moment where somebody has to wonder whether they are being listened to.
  */
 
@@ -7113,13 +7160,22 @@ textarea::placeholder {
 }
 
 /* A change heard and not yet applied. The safeguard, on screen as well as in the ear. */
+/*
+ * Amber, not the speaking colour.
+ *
+ * This box used to take `--voice-speak`, which was orange and read correctly as something
+ * outstanding. Now that speaking is green, borrowing it here would put a green border
+ * around "waiting on you to confirm" — which reads as approved, the opposite of what the
+ * box is for. It takes the same amber as the mark's waiting state, because it is the same
+ * fact: Rodge needs a person.
+ */
 .voicePending {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
   padding: var(--s-4);
   background: var(--panel-2);
-  border: 1px solid var(--voice-speak);
+  border: 1px solid var(--amber);
   border-radius: var(--r);
 }
 
@@ -7128,7 +7184,7 @@ textarea::placeholder {
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--voice-speak);
+  color: var(--amber);
 }
 
 .voicePending > span {

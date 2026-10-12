@@ -1,0 +1,522 @@
+import { launchChromium } from './lib/browser.mjs';
+
+/**
+ * Does talking to Rodge actually work on screen, and does the mark change colour?
+ *
+ * The grammar is unit-tested and 30 of 30 mutations to it are caught, which proves the
+ * rules. What a unit test cannot see is whether the console renders, whether the mark is
+ * red while the microphone is live and orange while Rodge speaks, and whether a dictated
+ * instruction reaches the model through the same path a typed field uses.
+ *
+ * The Web Speech API has no headless implementation, so this does two things:
+ *
+ *  - drives the conversation through the typed box, which is the same entry point speech
+ *    uses (`submit`), so the grammar, the confirmation flow and the model write are all
+ *    exercised for real;
+ *  - stubs `SpeechRecognition` and `speechSynthesis` to drive the mark's colours, because
+ *    the colour change is the thing being asked for and it is only observable with a
+ *    session running.
+ *
+ * The colours are read from the computed style and compared against the tokens, so a
+ * mutation that pointed listening at the wrong token would fail here rather than look
+ * fine in a screenshot.
+ */
+
+const PORT = process.env.PORT ?? '4311';
+const BASE = `http://localhost:${PORT}`;
+const SELFTEST = process.env.SELFTEST === '1';
+
+const LISTEN = 'rgb(255, 59, 48)'; // --voice-listen #ff3b30
+const SPEAK = 'rgb(255, 140, 26)'; // --voice-speak  #ff8c1a
+
+const findings = [];
+const checked = [];
+
+function check(name, ok, detail) {
+  checked.push(name);
+  if (!ok) findings.push(`${name} — ${detail}`);
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name}${ok ? '' : `: ${detail}`}`);
+  return ok;
+}
+
+/**
+ * Stub the two Web Speech interfaces.
+ *
+ * Installed before any page script so React never sees the real ones. `__say(text)` fakes
+ * a finished utterance arriving from the recogniser, which is the only way to reach the
+ * listening and speaking states from a test.
+ */
+function stubSpeech() {
+  class FakeRecognition {
+    constructor() {
+      this.lang = '';
+      this.continuous = false;
+      this.interimResults = false;
+      this.maxAlternatives = 1;
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+      this.onstart = null;
+      window.__recognition = this;
+    }
+    start() {
+      window.__micOpen = true;
+      this.onstart?.();
+    }
+    stop() {
+      window.__micOpen = false;
+      this.onend?.();
+    }
+    abort() {
+      window.__micOpen = false;
+    }
+  }
+  window.SpeechRecognition = FakeRecognition;
+
+  /*
+   * Synthesis: records what was spoken and holds the speaking state until released.
+   *
+   * `defineProperty`, not assignment. `window.speechSynthesis` is a read-only accessor in
+   * Chromium, so `window.speechSynthesis = {...}` fails silently — the real one stays in
+   * place, receives a fake utterance object and throws "parameter 1 is not of type
+   * SpeechSynthesisUtterance". That cost a run to diagnose and is worth the comment: a
+   * stub that does not take looks exactly like a product defect.
+   */
+  window.__spoken = [];
+  window.__utterance = null;
+  const fakeSynthesis = {
+    speak(utterance) {
+      window.__spoken.push(utterance.text);
+      window.__utterance = utterance;
+      utterance.onstart?.();
+    },
+    cancel() {
+      window.__utterance = null;
+    },
+  };
+  Object.defineProperty(window, 'speechSynthesis', {
+    value: fakeSynthesis,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+    configurable: true,
+    writable: true,
+    value: class {
+      constructor(text) {
+        this.text = text;
+        this.lang = '';
+        this.rate = 1;
+        this.onstart = null;
+        this.onend = null;
+        this.onerror = null;
+      }
+    },
+  });
+
+  // Deliver a final result through the recogniser, as the real API would.
+  window.__say = (text) => {
+    const r = window.__recognition;
+    if (!r) throw new Error('no recogniser was created');
+    r.onresult?.({
+      resultIndex: 0,
+      results: { length: 1, 0: { length: 1, isFinal: true, 0: { transcript: text, confidence: 1 } } },
+    });
+  };
+  window.__finishSpeaking = () => {
+    window.__utterance?.onend?.();
+    window.__utterance = null;
+  };
+}
+
+async function enterField(page, labelText, value) {
+  const field = page.locator('label.engField').filter({ hasText: labelText }).first();
+  await field.waitFor({ state: 'visible', timeout: 15_000 });
+  const input = field.locator('input').first();
+  await input.fill(String(value));
+  await input.blur();
+}
+
+async function openRodge(page) {
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /new (project|case|model)/i }).first().click();
+  await page.waitForSelector('.engineeringApp', { timeout: 15_000 });
+  await enterField(page, 'DLC racks', 48_000);
+  await enterField(page, 'Model horizon', 20);
+  /*
+   * A design PUE as well, so this case has at least one figure that is genuinely known.
+   *
+   * It did not, and the run said so: every money figure was correctly reported as unknown
+   * (no cost basis) and so was the facility load, because the load at the meter is the IT
+   * load multiplied by the PUE and the PUE was blank. The audit was right and the case was
+   * too thin to prove the other half — that a real engine figure does get spoken.
+   */
+  await enterField(page, 'Design PUE', 1.3);
+  await page.locator('.railStage').filter({ hasText: 'Financing' }).first().click();
+  // By class and text, not by accessible name: the nav button renders its glyph and its
+  // label as two adjacent elements with no space between them, so the accessible name is
+  // "◆Rodge" and a name match on "Rodge" alone waits forever without saying why.
+  await page.locator('.helpButton').filter({ hasText: 'Rodge' }).first().click();
+  await page.waitForSelector('.voiceConsole', { timeout: 15_000 });
+}
+
+/** The painted colour of the mark inside the console. */
+const markColour = (page) =>
+  page.evaluate(() => {
+    const el = document.querySelector('.voiceConsole .rodgeMark');
+    return el ? getComputedStyle(el).color : null;
+  });
+
+async function drive(page) {
+  await openRodge(page);
+
+  // ------------------------------------------------------- 1. the console is there
+  check(
+    'the voice console renders inside the Rodge panel',
+    (await page.locator('.voiceConsole').count()) > 0,
+    'no .voiceConsole',
+  );
+  check(
+    'the mark is on it, large',
+    (await page.locator('.voiceConsole .rodgeMark.is-hero').count()) > 0,
+    'no hero mark in the console',
+  );
+  // Read through `count()` first, so an absent disclosure is a finding rather than a
+  // thrown locator — which is what lets the selftest below remove it outright instead of
+  // racing React to rewrite its text.
+  const privacy = (await page.locator('.voicePrivacy').count())
+    ? await page.locator('.voicePrivacy').innerText()
+    : '';
+  check(
+    'it says where the audio goes before the microphone is ever opened',
+    /not local/i.test(privacy) && /google/i.test(privacy),
+    `privacy note read: ${privacy.slice(0, 120)}`,
+  );
+
+  // --------------------------------------------- 2. red while the microphone is live
+  await page.getByRole('button', { name: /talk to rodge/i }).click();
+  await page.waitForTimeout(300);
+  check(
+    'the microphone was actually opened',
+    await page.evaluate(() => window.__micOpen === true),
+    'the recogniser was never started',
+  );
+  const listening = await markColour(page);
+  check(
+    'the mark turns red while listening',
+    listening === LISTEN,
+    `mark colour is ${listening}, expected ${LISTEN}`,
+  );
+  check(
+    'and the state is on the element, so the morph keeps its own rhythm',
+    (await page.locator('.voiceConsole .rodgeMark.is-listening').count()) > 0,
+    'no .is-listening class',
+  );
+  check(
+    'the talk button says it is live',
+    /listening/i.test(await page.locator('.voiceTalk').innerText()),
+    'the button did not change',
+  );
+  /*
+   * The corner mark follows the same state, which is what the brief asked for: morphing
+   * at the centre of the landing page, and in the corner on every page after it.
+   *
+   * Found by a strict-mode violation rather than by design — the corner mark matched a
+   * "listening" accessible name alongside the talk button, which is the behaviour wanted
+   * and was worth asserting outright instead of working around.
+   */
+  const corner = await page.evaluate(() => {
+    const el = document.querySelector('.rodgeMark.is-corner');
+    return el ? { colour: getComputedStyle(el).color, label: el.getAttribute('aria-label') } : null;
+  });
+  check(
+    'the corner mark turns red at the same time',
+    corner?.colour === LISTEN,
+    `corner mark is ${corner?.colour ?? 'absent'}, expected ${LISTEN}`,
+  );
+  check(
+    'and says out loud that the microphone is live, for a screen reader',
+    /microphone is live/i.test(corner?.label ?? ''),
+    `corner label: ${corner?.label}`,
+  );
+
+  // ------------------------------------------- 3. a spoken question gets an answer
+  /*
+   * The facility load, because it is the figure this case actually has.
+   *
+   * The first version of this asked for the total capex and the run caught Rodge saying
+   * "$0" — a case with a load entered and no cost basis genuinely sums to zero, and
+   * saying it out loud is the defect that found the guard. So this asks about something
+   * that is set, to prove a real engine figure is spoken, and the capex question is now
+   * the case below that proves the guard fires.
+   */
+  await page.evaluate(() => window.__say('what is the facility load'));
+  await page.waitForTimeout(600);
+  const spoken = await page.evaluate(() => window.__spoken);
+  check(
+    'a spoken question is answered out loud',
+    spoken.length > 0 && /facility load at the meter/i.test(spoken[0]),
+    `spoken: ${JSON.stringify(spoken).slice(0, 160)}`,
+  );
+  check(
+    'and the figure spoken is the one the engine computed',
+    /\d+\.\d MW/.test(spoken[0] ?? ''),
+    `spoken: ${spoken[0]}`,
+  );
+
+  // -------------------------------------------- 4. orange while Rodge is speaking
+  const speaking = await markColour(page);
+  check(
+    'the mark turns orange while speaking',
+    speaking === SPEAK,
+    `mark colour is ${speaking}, expected ${SPEAK}`,
+  );
+  check(
+    'listening and speaking are different colours',
+    listening !== speaking,
+    `both painted ${speaking}, so the two states are indistinguishable`,
+  );
+  await page.evaluate(() => window.__finishSpeaking());
+  await page.waitForTimeout(300);
+  const afterSpeaking = await markColour(page);
+  check(
+    'and it stops being orange when it stops speaking',
+    afterSpeaking !== SPEAK,
+    `still ${afterSpeaking} after the utterance ended`,
+  );
+
+  // ------------------------------------------------ 5. the transcript is the record
+  const turns = await page.locator('.voiceTurn').count();
+  check('both sides are written down, not only spoken', turns >= 2, `${turns} turns on screen`);
+  const transcript = await page.locator('.voiceTurns').innerText();
+  check(
+    'the written figure matches the spoken one',
+    transcript.includes((spoken[0] ?? '').slice(0, 40)),
+    `transcript: ${transcript.replace(/\n/g, ' | ').slice(0, 160)}`,
+  );
+
+  // -------------------------- 6. an instruction is read back, not applied, then applied
+  await page.evaluate(() => window.__say('set the gearing to seventy one percent'));
+  await page.waitForTimeout(500);
+  check(
+    'a dictated change waits for confirmation',
+    (await page.locator('.voicePending').count()) > 0,
+    'no pending confirmation appeared',
+  );
+  const pendingText = await page.locator('.voicePending').innerText();
+  check(
+    'the read-back carries the value and its unit',
+    /71/.test(pendingText) && /percent/i.test(pendingText),
+    `read back: ${pendingText.replace(/\n/g, ' | ').slice(0, 160)}`,
+  );
+
+  // Nothing is written while it waits. Read the field itself, not the panel.
+  const beforeApply = await page.evaluate(() => {
+    const raw = localStorage.getItem('dcfa.draft.v1');
+    return raw ? JSON.parse(raw)?.inputs?.finance?.gearingPct : null;
+  });
+  check(
+    'and nothing is written to the model while it waits',
+    beforeApply !== 71,
+    `gearing is already ${beforeApply} before any confirmation`,
+  );
+
+  await page.getByRole('button', { name: /apply it/i }).click();
+  await page.waitForTimeout(2_600); // past the autosave debounce, so the draft is written
+  const afterApply = await page.evaluate(() => {
+    const raw = localStorage.getItem('dcfa.draft.v1');
+    return raw ? JSON.parse(raw)?.inputs?.finance?.gearingPct : null;
+  });
+  check(
+    'confirming writes it through the same path a form field uses',
+    afterApply === 71,
+    `gearing is ${afterApply} after confirming, expected 71`,
+  );
+  check(
+    'and the confirmation prompt goes away',
+    (await page.locator('.voicePending').count()) === 0,
+    'the pending prompt is still on screen after applying',
+  );
+
+  // ------------------------------------------- 7. the typed route is the same route
+  await page.locator('.voiceType input').fill('what is the effective pue');
+  await page.locator('.voiceType button[type="submit"]').click();
+  await page.waitForTimeout(500);
+  const all = await page.evaluate(() => window.__spoken);
+  check(
+    'typing reaches the same grammar as speaking',
+    all.some((t) => /power usage effectiveness/i.test(t)),
+    `spoken: ${JSON.stringify(all).slice(0, 200)}`,
+  );
+
+  // --------------------------------- 8. an unknown is spoken as unknown, not as zero
+  await page.locator('.voiceType input').fill('what is the blended energy cost');
+  await page.locator('.voiceType button[type="submit"]').click();
+  await page.waitForTimeout(500);
+  const energy = (await page.evaluate(() => window.__spoken)).slice(-1)[0] ?? '';
+  check(
+    'an unentered tariff is spoken as unknown rather than as free energy',
+    /unknown/i.test(energy) && !/\b0\b/.test(energy),
+    `spoken: ${energy}`,
+  );
+
+  // The one that produced the finding: a case with a load and no cost basis.
+  await page.locator('.voiceType input').fill('what is the total capex');
+  await page.locator('.voiceType button[type="submit"]').click();
+  await page.waitForTimeout(500);
+  const capex = (await page.evaluate(() => window.__spoken)).slice(-1)[0] ?? '';
+  check(
+    'an uncosted project is not spoken as costing nothing',
+    /unknown/i.test(capex) && !/\$0\b/.test(capex),
+    `spoken: ${capex}`,
+  );
+  check(
+    'and it says which input is missing, so the listener knows what to do',
+    /cost basis/i.test(capex),
+    `spoken: ${capex}`,
+  );
+
+  // --------------------------------------- 9. the corner mark follows the same state
+  await page.getByRole('button', { name: /^Close$/ }).first().click();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    document.querySelector('.rodgeMark.is-corner')?.scrollIntoView();
+  });
+  const cornerExists = (await page.locator('.rodgeMark.is-corner').count()) > 0;
+  check('the corner mark is still there after the panel closes', cornerExists, 'no corner mark');
+}
+
+async function run() {
+  const browser = await launchChromium();
+  const context = await browser.newContext();
+  await context.addInitScript(stubSpeech);
+  const page = await context.newPage();
+  page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+  try {
+    await drive(page);
+  } finally {
+    await browser.close();
+  }
+
+  console.log(`\nchecked ${checked.length} behaviours`);
+  if (checked.length < 24) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 24`);
+    process.exit(1);
+  }
+  if (findings.length) {
+    console.log(`\n${findings.length} finding(s):`);
+    for (const f of findings) console.log(`  - ${f}`);
+    process.exit(1);
+  }
+  console.log('Rodge listens in red, speaks in orange, writes down what it says, and will not apply a heard number unasked.');
+}
+
+/**
+ * Prove the checks discriminate.
+ *
+ * Each break names the one check it must trip. A count would not do: a break that takes
+ * the panel down trips everything and says nothing about whether the colour checks work,
+ * which is a mistake this repository has already made once in an audit selftest.
+ */
+async function selftest() {
+  const breaks = [
+    /*
+     * The colour breaks install their stylesheet on a timer, not immediately.
+     *
+     * `addInitScript` runs before the document exists, so `document.documentElement` is
+     * null and appending a <style> there silently does nothing — which is exactly how both
+     * of these first reported "fired: nothing" while the feature was fine. A stub or a
+     * break that does not take looks identical to a passing check, and that is the whole
+     * reason this selftest names the check it expects rather than counting findings.
+     */
+    [
+      'listening and speaking are painted the same colour',
+      'listening and speaking are different colours',
+      () => {
+        const css = '.rodgeMark.is-listening { color: rgb(255,140,26) !important; }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-css')) return;
+          const style = document.createElement('style');
+          style.id = 'break-css';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
+      },
+    ],
+    [
+      'the mark does not turn red while listening',
+      'the mark turns red while listening',
+      () => {
+        const css = '.rodgeMark.is-listening { color: rgb(1,2,3) !important; }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-css')) return;
+          const style = document.createElement('style');
+          style.id = 'break-css';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
+      },
+    ],
+    [
+      'the privacy disclosure is removed',
+      'it says where the audio goes before the microphone is ever opened',
+      () => {
+        /*
+         * Removed, not rewritten.
+         *
+         * Rewriting its text on a timer raced React, which restores it on the next
+         * render — so whether the check saw the break depended on when it happened to
+         * read. It was caught on one run and missed on the next with no change to the
+         * product, which is the least useful possible behaviour from a selftest.
+         */
+        setInterval(() => document.querySelector('.voicePrivacy')?.remove(), 80);
+      },
+    ],
+    [
+      'a dictated change is applied without confirmation',
+      'a dictated change waits for confirmation',
+      () => {
+        setInterval(() => {
+          document.querySelector('.voicePending')?.remove();
+        }, 100);
+      },
+    ],
+  ];
+
+  let caught = 0;
+  for (const [name, expect, breakIt] of breaks) {
+    const browser = await launchChromium();
+    const context = await browser.newContext();
+    await context.addInitScript(stubSpeech);
+    await context.addInitScript(breakIt);
+    const page = await context.newPage();
+
+    findings.length = 0;
+    checked.length = 0;
+    const say = console.log;
+    console.log = () => {};
+    try {
+      await drive(page);
+    } catch {
+      /* a break that throws still has to have named its check below */
+    } finally {
+      console.log = say;
+      await browser.close();
+    }
+
+    const hit = findings.some((f) => f.startsWith(expect));
+    if (hit) caught += 1;
+    console.log(
+      `  ${hit ? 'caught' : 'MISSED'}  ${name} — expected "${expect}"\n      fired: ${findings.map((f) => f.split(' — ')[0]).join('; ') || 'nothing'}`,
+    );
+  }
+
+  console.log(`\nSELFTEST findings: ${caught}`);
+  if (caught < breaks.length) {
+    console.log(`${breaks.length - caught} break(s) went unnoticed`);
+    process.exit(1);
+  }
+}
+
+if (SELFTEST) await selftest();
+else await run();

@@ -11,8 +11,20 @@
 // never pretending to work when it is not, and when it is waiting on a person it says so
 // in a different colour and a different rhythm.
 import type { RunView } from './runView';
+import { voiceMarkView, type VoiceState } from './voice';
 
-export type MarkState = 'idle' | 'working' | 'waiting' | 'settled' | 'stopped';
+export type MarkState =
+  | 'idle'
+  | 'working'
+  | 'waiting'
+  | 'settled'
+  | 'stopped'
+  // The three voice states. They are part of this union rather than a parallel one so
+  // that no screen can show a sixth shape, and so the CSS has exactly one list of states
+  // to colour.
+  | 'listening'
+  | 'speaking'
+  | 'thinking';
 
 export interface MarkView {
   state: MarkState;
@@ -52,15 +64,31 @@ const VIEWS: Record<MarkState, Omit<MarkView, 'state'>> = {
     label: 'Rodge stopped.',
     period: 20,
   },
+  /*
+   * The voice states' periods and labels live in `voice.ts`, next to the reasoning about
+   * why listening is the most urgent thing this interface can be doing. These entries are
+   * the fallbacks for a state asked for without a voice session, which should not happen
+   * and must not produce an undefined period if it does.
+   */
+  listening: { label: 'Rodge is listening.', period: 1.4 },
+  speaking: { label: 'Rodge is speaking.', period: 2.6 },
+  thinking: { label: 'Rodge is working out an answer.', period: 3.2 },
 };
 
 /**
  * Which shape to draw for a run, or for no run at all.
  *
  * Takes the run rather than a status string so there is one mapping from the engine's
- * states to the visible ones, and no screen can invent a sixth.
+ * states to the visible ones, and no screen can invent a ninth.
+ *
+ * Voice wins when it is happening. A live microphone and a speaking agent are the two
+ * things a person has to be able to see without going looking for them, and a run that is
+ * grinding away underneath is the less urgent fact. When there is no voice session this
+ * falls through to the run exactly as before.
  */
-export function markStateOf(run: RunView | null): MarkView {
+export function markStateOf(run: RunView | null, voice: VoiceState = 'off'): MarkView {
+  const spoken = voiceMarkView(voice);
+  if (spoken) return spoken;
   const state = stateFor(run);
   return { state, ...VIEWS[state] };
 }

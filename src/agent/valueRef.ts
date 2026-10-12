@@ -20,7 +20,24 @@
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../engine/reference';
 
 /** How a resolved figure is written out. Presentation only; never a new number. */
-export type RefFormat = 'number' | 'integer' | 'percent' | 'usd' | 'ratio' | 'mw' | 'kw' | 'years';
+export type RefFormat =
+  | 'number'
+  | 'integer'
+  | 'percent'
+  | 'usd'
+  | 'ratio'
+  | 'mw'
+  | 'kw'
+  | 'years'
+  /**
+   * A unit price, to four decimals.
+   *
+   * Added for the energy tariff, which `number` renders to two decimals — so a blended
+   * cost of $0.1043/kWh was being said as "zero point one", losing four percent of the
+   * figure. On a line that multiplies by hundreds of gigawatt hours, two decimals is not
+   * enough precision to quote.
+   */
+  | 'usdPerUnit';
 
 export interface ValueRef {
   /** The recorded tool call whose result holds the figure. */
@@ -125,6 +142,7 @@ const FORMATTERS: Record<RefFormat, (v: number) => string> = {
   mw: (v) => `${v.toFixed(1)} MW`,
   kw: (v) => `${Math.round(v).toLocaleString('en-US')} kW`,
   years: (v) => `${v.toFixed(1)} years`,
+  usdPerUnit: (v) => `$${v.toFixed(4)}`,
 };
 
 /**

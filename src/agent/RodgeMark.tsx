@@ -1,10 +1,20 @@
 import { markStateOf, PETALS, type MarkView } from './mark';
 import type { RunView } from './runView';
+import type { VoiceState } from './voice';
 
 interface Props {
   /** Large and centred on the landing page; small and fixed in the corner elsewhere. */
   size: 'hero' | 'corner';
   run?: RunView | null;
+  /**
+   * The voice session's state, when there is one.
+   *
+   * Takes precedence over the run inside `markStateOf`: a live microphone is the thing a
+   * person most needs to see, so it is red and it is the fastest rhythm in the product,
+   * and speaking is orange. Defaults to 'off', so every existing call site keeps showing
+   * the run exactly as it did.
+   */
+  voice?: VoiceState;
   /** The corner mark is a button; the hero one is not. */
   onClick?: () => void;
 }
@@ -25,8 +35,8 @@ interface Props {
  * JavaScript loads — and the mark remains visible and still rather than disappearing,
  * because it is a status indicator and removing it would remove the status.
  */
-export function RodgeMark({ size, run = null, onClick }: Props) {
-  const view: MarkView = markStateOf(run);
+export function RodgeMark({ size, run = null, voice = 'off', onClick }: Props) {
+  const view: MarkView = markStateOf(run, voice);
   const Tag = onClick ? 'button' : 'div';
 
   return (

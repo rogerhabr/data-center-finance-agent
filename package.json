@@ -31,7 +31,8 @@
     "rodge:live": "node --import tsx scripts/rodge-live.mjs",
     "audit:autosave": "node scripts/audit-autosave.mjs",
     "audit:climate": "node scripts/audit-climate.mjs",
-    "verify:cockpit": "node scripts/verify-cockpit.mjs"
+    "verify:cockpit": "node scripts/verify-cockpit.mjs",
+    "verify:voice": "node scripts/verify-voice.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

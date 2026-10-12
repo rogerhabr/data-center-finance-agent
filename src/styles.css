@@ -60,6 +60,29 @@
    */
   --fail-text: #cc6961;
   --fail-fill: #b42318;
+  /* ----------------------------------------------------------- the voice states
+   *
+   * Red while the microphone is live, orange while Rodge is speaking. Both are graphics
+   * rather than text, so WCAG 1.4.11 asks 3:1 against what they sit on — but both clear
+   * 4.5:1 anyway, which matters because the hero mark prints its caption in the same
+   * colour.
+   *
+   * Basis: `derived`. Chosen by measurement on the two surfaces the mark is painted on,
+   * and by RGB separation from the four colours the other mark states already use, so no
+   * two states can be confused:
+   *
+   *   --voice-listen #ff3b30   5.35:1 on --ink, 5.00:1 on --panel
+   *                            distance 75 from --coral (the stopped state)
+   *   --voice-speak  #ff8c1a   8.15:1 on --ink, 7.62:1 on --panel
+   *                            distance 62 from --amber (the waiting state)
+   *
+   * #ffa033 was the first orange tried and was rejected at a distance of 35 from --amber:
+   * close enough that "waiting on you" and "speaking" would read as the same signal, which
+   * defeats the point of colouring states at all.
+   */
+  --voice-listen: #ff3b30;
+  --voice-speak: #ff8c1a;
+
   --field: #091522;
   --field-line: #29445c;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -6362,6 +6385,21 @@ textarea::placeholder {
 .rodgeMark.is-waiting { color: var(--amber); }
 .rodgeMark.is-settled { color: var(--mint); }
 .rodgeMark.is-stopped { color: var(--coral); }
+/* Voice. Red listening, orange speaking — and the morph keeps running underneath, because
+   the colour says what Rodge is doing and the motion says it is still there. */
+.rodgeMark.is-listening { color: var(--voice-listen); }
+.rodgeMark.is-speaking { color: var(--voice-speak); }
+.rodgeMark.is-thinking { color: var(--cyan); }
+
+/* Listening is the only state that gets a halo. A live microphone in a tool holding
+   commercial figures is worth more than a colour change, and this is visible from across
+   a room — which is the point during a demo. It is a box-shadow on the wrapper rather
+   than an SVG filter, so it costs nothing to animate. */
+.rodgeMark.is-listening svg {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--voice-listen) 55%, transparent),
+    0 0 18px 2px color-mix(in srgb, var(--voice-listen) 30%, transparent);
+}
 
 .rodgeMarkCaption {
   color: var(--muted);
@@ -6966,5 +7004,273 @@ textarea::placeholder {
 
   .cockpitPhase {
     order: -1;
+  }
+}
+
+/* ==================================================================== the voice console
+ *
+ * Talking to Rodge. The mark is the centrepiece rather than an ornament: red while the
+ * microphone is live, orange while Rodge speaks, morphing throughout — so there is never
+ * a moment where somebody has to wonder whether they are being listened to.
+ */
+
+.voiceConsole {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-5);
+  background-color: var(--panel);
+  background-image: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.voiceStage {
+  display: flex;
+  justify-content: center;
+  padding: var(--s-2) 0;
+}
+
+.voiceControls {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* The one button that opens a microphone, so it is the one that looks like it does. */
+.voiceTalk {
+  padding: var(--s-3) var(--s-5);
+  font-size: var(--t-md);
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--mint);
+  border: none;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+
+.voiceTalk.is-live {
+  color: var(--text);
+  background: var(--voice-listen);
+}
+
+.voiceTalk:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voicePrivacy,
+.voiceNote,
+.voiceProblem {
+  margin: 0;
+  max-width: 78ch;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+
+.voicePrivacy {
+  padding: var(--s-3);
+  background: var(--field);
+  border-left: 3px solid var(--cyan);
+  border-radius: var(--r-sm);
+}
+
+.voicePrivacy b {
+  color: var(--text);
+}
+
+.voiceNote {
+  padding: var(--s-2) var(--s-3);
+  color: var(--amber);
+}
+
+.voiceProblem {
+  padding: var(--s-3);
+  color: var(--fail-text);
+  background: var(--field);
+  border-left: 3px solid var(--fail-text);
+  border-radius: var(--r-sm);
+}
+
+.voiceInterim {
+  margin: 0;
+  font-size: var(--t-md);
+  font-style: italic;
+  color: var(--voice-listen);
+}
+
+.voiceInterim i {
+  margin-right: var(--s-2);
+  font-size: var(--t-xs);
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+/* A change heard and not yet applied. The safeguard, on screen as well as in the ear. */
+.voicePending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  background: var(--panel-2);
+  border: 1px solid var(--voice-speak);
+  border-radius: var(--r);
+}
+
+.voicePending b {
+  font-size: var(--t-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--voice-speak);
+}
+
+.voicePending > span {
+  font-size: var(--t-lg);
+  color: var(--text);
+}
+
+.voicePending i {
+  font-style: normal;
+  color: var(--heading);
+}
+
+.voicePending > div {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.voicePending small {
+  font-size: var(--t-xs);
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+/* The transcript. Not a convenience — a spoken figure cannot be checked, so this is the
+   audit trail for the conversation. */
+.voiceTurns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  max-height: 320px;
+  margin: 0;
+  padding: var(--s-3);
+  overflow-y: auto;
+  list-style: none;
+  background: var(--field);
+  border-radius: var(--r);
+}
+
+.voiceEmpty {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.voiceTurn {
+  display: flex;
+  gap: var(--s-3);
+  align-items: baseline;
+  font-size: var(--t-md);
+  line-height: 1.5;
+}
+
+.voiceTurn b {
+  flex: 0 0 56px;
+  font-size: var(--t-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.voiceTurn.is-you b {
+  color: var(--label);
+}
+
+.voiceTurn.is-you span {
+  color: var(--muted-2);
+}
+
+.voiceTurn.is-rodge b {
+  color: var(--voice-speak);
+}
+
+.voiceTurn.is-rodge span {
+  color: var(--text);
+}
+
+.voiceType {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.voiceType input {
+  flex: 1;
+  height: 44px;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-md);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  outline: none;
+  color-scheme: dark;
+}
+
+.voiceType input:focus {
+  border-color: var(--mint);
+}
+
+.voiceGrammar summary {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--heading);
+  cursor: pointer;
+}
+
+.voiceGrammar > div {
+  padding-top: var(--s-3);
+}
+
+.voiceGrammar p {
+  margin: 0 0 var(--s-2);
+  max-width: 78ch;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+
+.voiceGrammar b {
+  color: var(--text);
+}
+
+.voiceGrammar ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  margin: 0 0 var(--s-3);
+  padding: 0 0 0 var(--s-4);
+}
+
+.voiceGrammar li {
+  font-size: var(--t-xs);
+  color: var(--label);
+}
+
+@media (max-width: 760px) {
+  .voiceConsole {
+    padding: var(--s-4);
+  }
+
+  .voiceTurn {
+    flex-direction: column;
+    gap: var(--s-1);
   }
 }

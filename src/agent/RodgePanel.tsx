@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { VoiceConsole } from './VoiceConsole';
+import type { Conversation } from './useConversation';
 import { httpClient, RodgeUnavailable, type RodgeClient } from './client';
 import {
   planProgress,
@@ -19,6 +21,15 @@ interface Props {
   onClose: () => void;
   /** Injectable so the panel can be driven without a server. */
   client?: RodgeClient;
+  /**
+   * The voice conversation, owned by `App`.
+   *
+   * Passed in rather than started here, because the corner mark has to turn red while the
+   * microphone is live and that mark is in `App`. A session owned by this panel would
+   * leave the mark unable to show the one state a person most needs to see — and closing
+   * the panel would end a conversation mid-sentence.
+   */
+  conversation?: Conversation;
 }
 
 type Mode = RunView['mode'];
@@ -36,7 +47,7 @@ type Mode = RunView['mode'];
  * honest about being derived rather than stated — Rodge does not yet declare intent before
  * acting, so this shows what it did and says so.
  */
-export function RodgePanel({ onClose, client = httpClient }: Props) {
+export function RodgePanel({ onClose, client = httpClient, conversation }: Props) {
   const [mode, setMode] = useState<Mode>('supervised');
   const [goal, setGoal] = useState('');
   const [run, setRun] = useState<RunView | null>(null);
@@ -165,7 +176,24 @@ export function RodgePanel({ onClose, client = httpClient }: Props) {
         </button>
       </div>
 
-      {/* The mode choice is first and is never hidden behind a setting. */}
+      {/*
+        Talking to Rodge, first.
+
+        Above the mode selector on purpose: a person who opened this panel to ask a
+        question should not have to make an autonomy decision first. The questions the
+        console answers are read straight off the engine and change nothing, so they need
+        no mode — and the modes below govern what the agent may do, which is a different
+        question from what it may say.
+      */}
+      {conversation ? (
+        <VoiceConsole
+          conversation={conversation}
+          agentConfigured={!problem?.unconfigured}
+        />
+      ) : null}
+
+      {/* The mode choice is first among the things that change the case, and is never
+          hidden behind a setting. */}
       <div className="rodgeModes" role="radiogroup" aria-label="How much Rodge may do without asking">
         {(['supervised', 'autonomous'] as const).map((m) => (
           <button

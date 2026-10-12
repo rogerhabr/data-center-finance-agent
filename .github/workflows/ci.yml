@@ -197,6 +197,23 @@ jobs:
       # are aimed at. Its first version counted findings instead of naming them, and all
       # four breaks "passed" while writing no draft at all — a blank case disables
       # autosave, and the selftest was not entering enough of a case to turn it on.
+      - name: Prove the voice audit still discriminates
+        # Four breaks, each tripping the one check aimed at it. Two of them install a
+        # stylesheet on a timer rather than at init, because addInitScript runs before
+        # document.documentElement exists and appending there silently does nothing — both
+        # colour breaks first reported "fired: nothing" while the feature was fine.
+        shell: bash
+        run: |
+          set -o pipefail
+          npx vite preview --port 4321 --strictPort &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4321/ && break; sleep 0.5; done
+          SELFTEST=1 PORT=4321 npm run verify:voice 2>&1 | tee voice-selftest.log
+          found=$(grep -oP '(?<=SELFTEST findings: )\d+' voice-selftest.log | tail -1)
+          echo "selftest findings: ${found:-none}"
+          if [ -z "${found}" ] || [ "${found}" -lt 4 ]; then
+            echo "the voice audit caught ${found:-no} of its 4 deliberate breaks"
+            exit 1
+          fi
       - name: Prove the cockpit audit still discriminates
         # Four breaks, each of which must trip the one check aimed at it. Its first
         # version launched its own browser inside the audit, so the selftest's prepared

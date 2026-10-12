@@ -4,6 +4,8 @@ import { HelpPanel } from './help/HelpPanel';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid';
 import { RodgeMark } from './agent/RodgeMark';
 import { RodgePanel } from './agent/RodgePanel';
+import { useConversation } from './agent/useConversation';
+import type { Change } from './agent/voice';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
@@ -405,6 +407,52 @@ export default function App() {
   const panelState = usePanel(inputs, results);
   const panel = panelState.report;
 
+  /*
+   * Talking to Rodge.
+   *
+   * Owned here rather than in the panel for one reason: the corner mark has to turn red
+   * while the microphone is live, and it is rendered here. A session owned by the panel
+   * would leave the mark unable to show the one state a person most needs to see, and
+   * closing the panel would cut a conversation off mid-sentence.
+   *
+   * `results` is passed as a function, not a value. A question asked two minutes into a
+   * session must be answered against the case as it is then, and a captured value would
+   * answer it against the case as it was when the microphone opened.
+   */
+  const latestResults = useRef(results);
+  latestResults.current = results;
+  const latestInputs = useRef(inputs);
+  latestInputs.current = inputs;
+
+  const conversation = useConversation({
+    results: () => latestResults.current,
+    inputs: () => latestInputs.current,
+    /*
+     * A spoken change goes through the same `patch` a form field uses.
+     *
+     * Deliberately not its own write path. One way into the model means autosave, the
+     * version history, the advice engine and the provenance audit all see a dictated
+     * value exactly as they see a typed one — and it means there is no voice-only route
+     * that could skip a check the form does not.
+     */
+    apply: (change: Change) => {
+      if (change.section === 'technical' && change.key === 'region') {
+        // Through `changeRegion`, because the region carries the design day with it unless
+        // that was set by hand. Writing it with `patch` would set the label and leave the
+        // climate behind, which is the shape of defect this repository keeps finding.
+        changeRegion(change.value as RegionKey);
+        return;
+      }
+      patch(change.section as never, change.key as never, change.value as never);
+    },
+    onHandoff: () => {
+      // Deliberately nothing beyond opening the panel. The utterance is already in the
+      // transcript, and answering it would need the agent — which cannot be reached
+      // without a key. Inventing an answer here is the one thing that must not happen.
+      setRodgeOpen(true);
+    },
+  });
+
   const gaps = useMemo(() => {
     const region = inputs.technical.region;
     const marks = applyLive(benchmarksFor(inputs), region, (metric) => {
@@ -656,7 +704,7 @@ export default function App() {
     <main className="engineeringApp">
       {/* The corner mark, on every page after the landing one. It opens Rodge, so the
           thing that shows his state is also the way to reach him. */}
-      <RodgeMark size="corner" onClick={() => setRodgeOpen(true)} />
+      <RodgeMark size="corner" voice={conversation.voice.state} onClick={() => setRodgeOpen(true)} />
       <header className="appHeader">
         <div>
           <span className="brand">data-center-finance-agent</span>
@@ -1005,7 +1053,9 @@ export default function App() {
       {provenanceOpen ? (
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
       ) : null}
-      {rodgeOpen ? <RodgePanel onClose={() => setRodgeOpen(false)} /> : null}
+      {rodgeOpen ? (
+        <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} />
+      ) : null}
       {historyOpen ? (
         <VersionHistory
           modelId={openModel?.id ?? null}

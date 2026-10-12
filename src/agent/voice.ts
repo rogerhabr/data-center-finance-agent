@@ -1,0 +1,845 @@
+import { isBlank } from '../engine/defaults';
+import { REGIONS } from '../engine/reference';
+import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
+import {
+  renderStatement,
+  resolveRef,
+  type Fragment,
+  type RecordedCall,
+  type RefFormat,
+} from './valueRef';
+
+/**
+ * Talking to Rodge, and Rodge talking back.
+ *
+ * The whole of this file is the part that can be reasoned about without a microphone: what
+ * a heard sentence means, what may be said in reply, and what a reply is allowed to
+ * contain. The browser plumbing is in `useVoice.ts` and is deliberately thin.
+ *
+ * **The rule that makes a voice interface defensible at all.** A spoken figure cannot be
+ * checked. There is no hover, no provenance badge, no cell to click — it is a number
+ * arriving in somebody's ear, and if it is wrong they will act on it and never know where
+ * it came from. So every answer here is assembled as `Fragment[]` and passed through
+ * `renderStatement`, exactly as the agent's written conclusions are: prose fragments are
+ * linted for digits and rejected if they carry any, and every quantity is a `ValueRef`
+ * resolved against a real engine result. A figure Rodge says out loud is therefore, by
+ * construction, a number the engine computed on this case.
+ *
+ * It also means a null stays a null: `resolveRef` renders it as the word "unknown", so
+ * Rodge says "the minimum DSCR is unknown" rather than reading out a zero.
+ *
+ * **And the rule that makes populating by voice safe.** Speech recognition confuses
+ * "forty" with "fourteen" and "sixty" with "sixteen" routinely. A misheard number that
+ * silently repriced a case would be the worst defect this product could ship, so an
+ * instruction is never applied when it is heard: it is read back with its units and
+ * applied only on a confirmation. That is one extra second and it is not negotiable.
+ */
+
+export type VoiceState = 'off' | 'listening' | 'thinking' | 'speaking' | 'blocked';
+
+/* ------------------------------------------------------------------ what was heard */
+
+/** A question about the case, answerable from the engine with no model in the loop. */
+export interface MetricQuery {
+  key: string;
+  /** How the question gets asked out loud. Matched longest-first. */
+  phrases: readonly string[];
+  /** Dotted path into `ModelResults`. */
+  path: string;
+  format: RefFormat;
+  /** The sentence around the figure. Must contain no digits; the lint enforces it. */
+  lead: string;
+  tail?: string;
+  /**
+   * Zero is not a value this quantity can take, so a zero means nobody entered the input.
+   *
+   * Declared per figure rather than inferred, and only where it is true by the nature of
+   * the measurement: a data centre cannot cost nothing, reject heat at a PUE of nothing,
+   * draw nothing at the meter, hold no racks, or buy power for nothing. For those, zero
+   * is an absence wearing the clothes of a measurement.
+   *
+   * It is NOT set on the figures that can legitimately be zero or negative — an NPV, an
+   * IRR, a margin — because suppressing a real zero is the same class of error in the
+   * other direction.
+   *
+   * This exists because a browser run caught Rodge saying "total capital expenditure is
+   * zero dollars" on a case with no cost basis entered, out loud, where nobody can check
+   * it. The engine is arithmetically right: no rates were entered, so the sum is zero. The
+   * root cause is that these inputs are plain numbers with no way to express "unset", so
+   * zero does double duty as a sentinel — the same defect the cockpit found and the same
+   * one that once made the design day disagree with itself. Fixing it properly means
+   * `number | null` through the engine and the workbook writer. This is the guard at the
+   * one layer where being wrong is unrecoverable, because a spoken figure cannot be
+   * checked after the fact.
+   */
+  zeroMeansUnset?: true;
+  /** What to say instead, when zero turns out to mean nobody entered it. */
+  unsetBecause?: string;
+}
+
+/**
+ * The questions Rodge can answer on its own.
+ *
+ * Deliberately a fixed registry rather than a model call. These are the figures somebody
+ * asks about out loud, they all exist on `ModelResults`, and routing them locally means
+ * the answer needs no API key, no network, and cannot be hallucinated — the path either
+ * resolves or the reply says it could not.
+ *
+ * Anything not here becomes a handoff to the agent, which is where open-ended questions
+ * belong.
+ */
+export const METRICS: readonly MetricQuery[] = Object.freeze([
+  {
+    key: 'minDscr',
+    phrases: ['minimum dscr', 'min dscr', 'lowest dscr', 'dscr', 'debt service cover', 'cover ratio'],
+    path: 'minDscr',
+    format: 'ratio',
+    lead: 'The minimum debt service cover ratio is ',
+  },
+  {
+    key: 'equityIrr',
+    phrases: ['equity irr', 'equity return', 'return on equity', 'irr'],
+    path: 'equityIrrWithTvPct',
+    format: 'percent',
+    lead: 'The equity internal rate of return, including the terminal value, is ',
+  },
+  {
+    key: 'projectIrr',
+    phrases: ['project irr', 'project return', 'unlevered return'],
+    path: 'projectIrrWithTvPct',
+    format: 'percent',
+    lead: 'The project internal rate of return is ',
+  },
+  {
+    key: 'capex',
+    phrases: ['total capex', 'capex', 'capital cost', 'what does it cost to build', 'build cost'],
+    path: 'capex.total',
+    format: 'usd',
+    lead: 'Total capital expenditure is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no cost basis has been entered, so the works are unpriced \u2014 which is not the same as costing nothing',
+  },
+  {
+    key: 'capexPerMw',
+    phrases: ['capex per megawatt', 'cost per megawatt', 'capex per mw', 'per megawatt'],
+    path: 'capex.usdPerMwIt',
+    format: 'usd',
+    lead: 'Capital expenditure is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no cost basis has been entered, so there is no rate per megawatt to report',
+    tail: ' per megawatt of critical IT load.',
+  },
+  {
+    key: 'pue',
+    phrases: ['effective pue', 'pue', 'power usage effectiveness'],
+    path: 'effectivePue',
+    format: 'ratio',
+    lead: 'The effective power usage effectiveness is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'the energy basis has not been set, and a power usage effectiveness below one is not physically possible',
+  },
+  {
+    key: 'npv',
+    phrases: ['net present value', 'npv', 'present value'],
+    path: 'projectNpv',
+    format: 'usd',
+    lead: 'The project net present value is ',
+  },
+  {
+    key: 'wacc',
+    phrases: ['wacc', 'weighted average cost of capital', 'cost of capital', 'discount rate'],
+    path: 'waccPct',
+    format: 'percent',
+    lead: 'The weighted average cost of capital is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no cost of debt or equity has been entered, and capital with no cost is not a case',
+  },
+  {
+    key: 'revenue',
+    phrases: ['stabilised revenue', 'stabilized revenue', 'revenue', 'top line'],
+    path: 'stabilisedRevenue',
+    format: 'usd',
+    lead: 'Revenue at run rate is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no colocation price has been entered, so there is no revenue to report rather than none to earn',
+    tail: ' a year.',
+  },
+  {
+    key: 'ebitda',
+    phrases: ['stabilised ebitda', 'stabilized ebitda', 'ebitda'],
+    path: 'stabilisedEbitda',
+    format: 'usd',
+    lead: 'Earnings before interest, tax, depreciation and amortisation at run rate are ',
+    tail: ' a year.',
+  },
+  {
+    key: 'margin',
+    phrases: ['ebitda margin', 'margin'],
+    path: 'stabilisedEbitdaMarginPct',
+    format: 'percent',
+    lead: 'The margin on earnings at run rate is ',
+  },
+  {
+    key: 'payback',
+    phrases: ['equity payback', 'payback', 'how long to pay back'],
+    path: 'equityPaybackYears',
+    format: 'years',
+    lead: 'Equity pays back in ',
+    zeroMeansUnset: true,
+    unsetBecause: 'there is no capital outlay and no revenue yet, so nothing has to be paid back',
+  },
+  {
+    key: 'moic',
+    phrases: ['moic', 'multiple on invested capital', 'money multiple'],
+    path: 'equityMoic',
+    format: 'ratio',
+    lead: 'The multiple on invested capital is ',
+  },
+  {
+    key: 'facilityLoad',
+    phrases: ['facility load', 'total load', 'load at the meter', 'grid load'],
+    path: 'architecture.facilityLoadMw',
+    format: 'mw',
+    lead: 'The facility load at the meter is ',
+    zeroMeansUnset: true,
+    unsetBecause:
+      'the design power usage effectiveness has not been entered, and the load at the meter is the IT load multiplied by it',
+  },
+  {
+    key: 'racks',
+    phrases: ['how many racks', 'rack count', 'racks'],
+    path: 'architecture.deployment.totalRacks',
+    format: 'integer',
+    lead: 'The deployment is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no rack density has been entered, so the load cannot be divided into racks',
+    tail: ' racks.',
+  },
+  {
+    key: 'energyCost',
+    phrases: ['blended energy cost', 'energy cost', 'cost of power', 'power cost'],
+    path: 'blendedEnergyCostUsdPerKwh',
+    format: 'usdPerUnit',
+    lead: 'The blended energy cost is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no tariff has been entered, so the cost of power is unknown rather than nothing',
+    tail: ' US dollars per kilowatt hour.',
+  },
+]);
+
+/** A change an instruction asks for. Never applied when heard; only on confirmation. */
+export interface Change {
+  section: keyof ModelInputs & string;
+  key: string;
+  /** The value to write. A region is a string; everything else is a number. */
+  value: number | string;
+  /** How to read it back, e.g. "the liquid cooled load to 40,000 kW". */
+  spoken: string;
+}
+
+interface Settable {
+  phrases: readonly string[];
+  section: Change['section'];
+  key: string;
+  /** What the spoken number means, and how to turn it into the stored unit. */
+  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'plain';
+  /** How the field is named when read back. */
+  name: string;
+}
+
+/**
+ * The fields that can be populated by voice.
+ *
+ * A deliberately small set: the handful somebody would actually dictate while looking at a
+ * screen, each a single scalar whose units can be said out loud unambiguously. Dictating a
+ * bill of quantities is not a thing anybody wants to do, and offering it would make the
+ * grammar worse for the cases that matter.
+ */
+export const SETTABLE: readonly Settable[] = Object.freeze([
+  {
+    phrases: ['liquid cooled load', 'liquid load', 'dlc load', 'direct liquid load'],
+    section: 'technical',
+    key: 'dlcLoadKw',
+    unit: 'mw-or-kw',
+    name: 'the direct liquid cooled load',
+  },
+  {
+    phrases: ['air cooled load', 'air load'],
+    section: 'technical',
+    key: 'airLoadKw',
+    unit: 'mw-or-kw',
+    name: 'the air cooled load',
+  },
+  {
+    phrases: ['model horizon', 'horizon'],
+    section: 'technical',
+    key: 'horizonYears',
+    unit: 'years',
+    name: 'the model horizon',
+  },
+  {
+    phrases: ['gearing', 'leverage'],
+    section: 'finance',
+    key: 'gearingPct',
+    unit: 'percent',
+    name: 'the gearing',
+  },
+  {
+    phrases: ['interest rate', 'coupon', 'cost of debt'],
+    section: 'finance',
+    key: 'interestRatePct',
+    unit: 'percent',
+    name: 'the interest rate',
+  },
+  {
+    phrases: ['debt tenor', 'tenor'],
+    section: 'finance',
+    key: 'debtTenorYears',
+    unit: 'years',
+    name: 'the debt tenor',
+  },
+  {
+    phrases: ['tax rate', 'corporate tax'],
+    section: 'finance',
+    key: 'taxRatePct',
+    unit: 'percent',
+    name: 'the tax rate',
+  },
+  {
+    phrases: ['colocation price', 'colo price', 'price per kilowatt', 'rental rate'],
+    section: 'commercial',
+    key: 'priceUsdPerKwMonth',
+    unit: 'usd',
+    name: 'the colocation price',
+  },
+  {
+    phrases: ['power tariff', 'electricity tariff', 'tariff', 'electricity price'],
+    section: 'energy',
+    key: 'tariffUsdPerKwh',
+    unit: 'plain',
+    name: 'the power tariff',
+  },
+]);
+
+export type Heard =
+  | { kind: 'question'; metric: MetricQuery; said: string }
+  | { kind: 'instruction'; change: Change; said: string }
+  | { kind: 'confirm'; said: string }
+  | { kind: 'cancel'; said: string }
+  | { kind: 'unknowns'; said: string }
+  | { kind: 'handoff'; said: string }
+  | { kind: 'nothing'; said: string };
+
+/* -------------------------------------------------------------- hearing a number */
+
+const UNITS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const TENS: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70,
+  eighty: 80, ninety: 90,
+};
+const SCALES: Record<string, number> = { hundred: 100, thousand: 1_000, million: 1_000_000 };
+
+/**
+ * A number as somebody says it.
+ *
+ * Recognisers are inconsistent about this: the same engine returns "40" for one utterance
+ * and "forty" for the next, and "one point three" rather than "1.3" often enough to matter
+ * on a DSCR covenant. So both forms are read, and a decimal spoken as words is handled
+ * because the covenant figures in this model are all of that shape.
+ *
+ * Returns null rather than guessing. A heard instruction with no number in it is a
+ * question about a field, not an instruction, and treating an absent number as zero would
+ * set somebody's gearing to nothing.
+ */
+export function parseSpokenNumber(said: string): number | null {
+  const text = said.toLowerCase().replace(/,/g, '');
+
+  // Digits win when present: they are unambiguous and they are what most recognisers emit.
+  const digits = text.match(/\d+(?:\.\d+)?/);
+  if (digits) {
+    const value = Number(digits[0]);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  // "one point three" and friends.
+  const point = text.match(/\b([a-z\s-]+?)\s+point\s+([a-z\s-]+)\b/);
+  if (point) {
+    const whole = wordsToNumber(point[1]);
+    const decimals = point[2]
+      .trim()
+      .split(/[\s-]+/)
+      .map((w) => UNITS[w]);
+    if (whole !== null && decimals.length && decimals.every((d) => d !== undefined)) {
+      return Number(`${whole}.${decimals.join('')}`);
+    }
+  }
+
+  return wordsToNumber(text);
+}
+
+/** "forty two thousand" → 42000. Null when there is no number in there at all. */
+function wordsToNumber(said: string): number | null {
+  const words = said.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  let total = 0;
+  let current = 0;
+  let saw = false;
+
+  for (const word of words) {
+    if (word in UNITS) {
+      current += UNITS[word];
+      saw = true;
+    } else if (word in TENS) {
+      current += TENS[word];
+      saw = true;
+    } else if (word in SCALES) {
+      if (!saw) return null;
+      const scale = SCALES[word];
+      // "a hundred thousand": hundreds multiply what is pending, thousand and million
+      // close off a group.
+      if (scale === 100) {
+        current *= 100;
+      } else {
+        total += (current === 0 ? 1 : current) * scale;
+        current = 0;
+      }
+    }
+  }
+  if (!saw) return null;
+  return total + current;
+}
+
+/** Was a megawatt figure said, or a kilowatt one? */
+function scaleForLoad(said: string, value: number): number {
+  const text = said.toLowerCase();
+  if (/\bmegawatts?\b|\bmw\b/.test(text)) return value * 1_000;
+  if (/\bkilowatts?\b|\bkw\b/.test(text)) return value;
+  /*
+   * Neither unit said. Megawatts, because that is how a data centre's load is spoken —
+   * "a forty megawatt hall" — and because the alternative reading is absurd by three
+   * orders of magnitude and therefore obvious when it is read back for confirmation.
+   * This is a guess, and the confirmation step is what makes guessing acceptable here.
+   */
+  return value * 1_000;
+}
+
+/* ---------------------------------------------------------------- understanding */
+
+const CONFIRM = /^(yes|yeah|yep|confirm|confirmed|do it|go ahead|apply|correct|that'?s right)\b/;
+const CANCEL = /^(no|nope|cancel|stop|forget it|never mind|nevermind|discard)\b/;
+const ASKS_UNKNOWN = /(what|which).*(unknown|missing|not known)|what('s| is) unknown/;
+const SETS = /\b(set|make|change|use|populate|put|let'?s? (?:use|make)|update)\b/;
+
+/**
+ * What did that sentence mean?
+ *
+ * Ordered on purpose. Confirmation and cancellation are matched first and anchored to the
+ * start of the utterance, because "no, what is the DSCR" has to cancel a pending change
+ * rather than be read as a question that silently leaves it pending. An instruction is
+ * matched before a question because "set the gearing" contains "gearing", which is also
+ * how somebody asks about it.
+ *
+ * Phrases are matched longest-first throughout. "min dscr" has to win over "dscr", and
+ * "capex per megawatt" over "capex", or every long question collapses into a short one.
+ */
+export function interpret(said: string): Heard {
+  const text = said.toLowerCase().trim();
+  if (!text) return { kind: 'nothing', said };
+
+  if (CONFIRM.test(text)) return { kind: 'confirm', said };
+  if (CANCEL.test(text)) return { kind: 'cancel', said };
+  if (ASKS_UNKNOWN.test(text)) return { kind: 'unknowns', said };
+
+  if (SETS.test(text)) {
+    const region = matchRegion(text);
+    if (region) {
+      return {
+        kind: 'instruction',
+        said,
+        change: {
+          section: 'technical',
+          key: 'region',
+          value: region,
+          spoken: `the region to ${REGIONS[region].label}`,
+        },
+      };
+    }
+    const field = longest(SETTABLE, (s) => s.phrases, text);
+    if (field) {
+      const value = parseSpokenNumber(text);
+      if (value === null) {
+        // An instruction with no number is not an instruction. Handing it off rather than
+        // guessing is the only honest option: a zero here would wipe a field.
+        return { kind: 'handoff', said };
+      }
+      const stored = storedValue(field, value, text);
+      return {
+        kind: 'instruction',
+        said,
+        change: {
+          section: field.section,
+          key: field.key,
+          value: stored,
+          spoken: `${field.name} to ${describe(field, stored)}`,
+        },
+      };
+    }
+  }
+
+  const metric = longest(METRICS, (m) => m.phrases, text);
+  if (metric) return { kind: 'question', metric, said };
+
+  return { kind: 'handoff', said };
+}
+
+/** Longest phrase wins, so a specific question is never swallowed by a general one. */
+function longest<T>(
+  items: readonly T[],
+  phrasesOf: (item: T) => readonly string[],
+  text: string,
+): T | null {
+  let best: T | null = null;
+  let bestLength = 0;
+  for (const item of items) {
+    for (const phrase of phrasesOf(item)) {
+      if (phrase.length > bestLength && text.includes(phrase)) {
+        best = item;
+        bestLength = phrase.length;
+      }
+    }
+  }
+  return best;
+}
+
+function matchRegion(text: string): RegionKey | null {
+  let best: RegionKey | null = null;
+  let bestLength = 0;
+  for (const region of Object.values(REGIONS)) {
+    const name = region.label.toLowerCase();
+    if (name.length > bestLength && text.includes(name)) {
+      best = region.key;
+      bestLength = name.length;
+    }
+  }
+  return best;
+}
+
+function storedValue(field: Settable, value: number, said: string): number {
+  return field.unit === 'mw-or-kw' ? Math.round(scaleForLoad(said, value)) : value;
+}
+
+/** How a value is read back, with its units, so a mishearing is audible. */
+function describe(field: Settable, value: number): string {
+  switch (field.unit) {
+    case 'mw-or-kw':
+      return `${value.toLocaleString('en-US')} kilowatts`;
+    case 'percent':
+      return `${value} percent`;
+    case 'years':
+      return `${value} years`;
+    case 'usd':
+      return `${value} US dollars`;
+    default:
+      return String(value);
+  }
+}
+
+/* ------------------------------------------------------------------- answering */
+
+/** The engine's output, shaped as the recorded call a `ValueRef` resolves against. */
+export function asRecordedCall(results: ModelResults): RecordedCall {
+  return { id: 'model', tool: 'run_model', result: results };
+}
+
+export type Spoken =
+  | { ok: true; text: string }
+  | { ok: false; text: string; why: string };
+
+/**
+ * Build what Rodge says about one figure, or refuse to say anything.
+ *
+ * Through `renderStatement`, which is the whole point: the lead and tail are prose and are
+ * linted for digits, the figure is a reference, and a path that does not resolve produces
+ * a refusal rather than a sentence with a hole in it. A voice interface that said "the
+ * minimum DSCR is" and trailed off would be better than one that invented the rest, and
+ * this does neither — it says it could not answer.
+ */
+export function answerFor(
+  metric: MetricQuery,
+  results: ModelResults,
+  /*
+   * The inputs, so an empty case can be said to be empty.
+   *
+   * Optional, because every other caller has a real case. Without it a blank model
+   * answered sixteen questions with zeros — "revenue at run rate is zero dollars a year",
+   * "equity pays back in zero years" — each of which is an absence wearing the clothes of
+   * a measurement, and all of which are better answered once, honestly.
+   *
+   * This is the case-level guard; `zeroMeansUnset` above is the field-level one, for a
+   * case that has a load but no cost basis. Two granularities because the two situations
+   * are different and conflating them would mean either over-reporting on a real case or
+   * under-reporting on an empty one.
+   */
+  inputs?: ModelInputs,
+): Spoken {
+  if (inputs && isBlank(inputs)) {
+    return {
+      ok: true,
+      text: 'This case is empty — nothing has been entered yet, so there is no figure to report. Tell me the load to start, or enter it on the Architecture stage.',
+    };
+  }
+
+  /*
+   * A zero that is really an absence is said as an absence.
+   *
+   * Checked before the statement is built, because once it is built there is nothing left
+   * to distinguish a measured zero from an unentered one — and the figure is about to be
+   * spoken, which is the one place a wrong number can never be caught afterwards.
+   */
+  if (metric.zeroMeansUnset) {
+    const probe = resolveRef({ call: 'model', path: metric.path, format: metric.format }, [
+      asRecordedCall(results),
+    ]);
+    if (probe.ok && probe.value === 0) {
+      return {
+        ok: true,
+        text: `${metric.lead}unknown, because ${metric.unsetBecause ?? 'the inputs it depends on have not been entered'}.`,
+      };
+    }
+  }
+
+  const fragments: Fragment[] = [
+    { text: metric.lead },
+    { ref: { call: 'model', path: metric.path, format: metric.format } },
+    { text: metric.tail ?? '.' },
+  ];
+  const rendered = renderStatement(fragments, [asRecordedCall(results)]);
+  if (!rendered.ok) {
+    const why = [
+      ...rendered.lint.map((f) => `prose fragment ${f.index} carries the figure ${f.offending}`),
+      ...rendered.unresolved.map((u) => u.detail),
+    ].join('; ');
+    return {
+      ok: false,
+      text: `I cannot answer that from this case. ${metric.path} did not resolve, so I will not say a number for it.`,
+      why,
+    };
+  }
+  return { ok: true, text: rendered.text };
+}
+
+/**
+ * Which headline figures are unknown on this case.
+ *
+ * Deliberately names them rather than counting them. A count is a quantity, the lint
+ * rejects quantities in prose, and there is no engine path that returns "how many of my
+ * outputs are null" — so the honest sentence lists the names and leaves the arithmetic to
+ * the person. Which is also the more useful sentence: "three are unknown" tells nobody
+ * what to go and fill in.
+ */
+export function unknownsIn(
+  results: ModelResults,
+  /*
+   * Injectable so the guard below can be tested at all.
+   *
+   * A mutation that reported an unresolvable path as an unknown survived the whole suite,
+   * because every entry in the real registry resolves — which is asserted elsewhere and
+   * is the right thing to assert. The distinction the guard draws is real and worth
+   * keeping: a path that does not resolve is a defect in this file, not a gap in the
+   * user's case, and telling somebody their DSCR is unknown when the truth is that a
+   * developer mistyped a path sends them to fill in a field that was never the problem.
+   */
+  metrics: readonly MetricQuery[] = METRICS,
+  /** Passed through so an empty case is reported as empty rather than as all-unknown. */
+  inputs?: ModelInputs,
+): string[] {
+  const call = asRecordedCall(results);
+  const names: string[] = [];
+  for (const metric of metrics) {
+    const rendered = renderStatement(
+      [{ ref: { call: 'model', path: metric.path, format: metric.format } }],
+      [call],
+    );
+    // An unresolved path is a defect in this registry, not an unknown on the case, so it
+    // is not reported here as one.
+    //
+    // `answerFor` is asked rather than `renderStatement` alone, so that a figure whose
+    // zero means "unset" is listed here too. Otherwise "what is unknown" would answer
+    // differently from the question about the figure itself, and the two disagreeing is
+    // worse than either being wrong on its own.
+    const spoken = answerFor(metric, results, inputs);
+    if (spoken.ok && spoken.text.includes('unknown')) names.push(metric.key);
+    void rendered;
+  }
+  return names;
+}
+
+/* ------------------------------------------------------------------ the session */
+
+export interface Turn {
+  who: 'you' | 'rodge';
+  text: string;
+  at: string;
+}
+
+export interface Session {
+  /** A change heard but not yet applied. Nothing is written while this is set. */
+  pending: Change | null;
+  turns: Turn[];
+}
+
+export const emptySession = (): Session => ({ pending: null, turns: [] });
+
+export interface Reply {
+  session: Session;
+  /** What to speak, or nothing. */
+  say: string | null;
+  /** A change to apply now, having been confirmed. */
+  apply: Change | null;
+  /** An utterance to hand to the agent, because this file could not answer it. */
+  handoff: string | null;
+}
+
+/**
+ * One turn of the conversation.
+ *
+ * Pure, so the whole grammar can be driven in a test without a microphone, a speaker or a
+ * browser — which matters more here than usual, because the Web Speech API cannot be
+ * exercised headlessly and this is therefore the only place the behaviour can be proven.
+ */
+export function respond(
+  session: Session,
+  heard: Heard,
+  results: ModelResults,
+  now: Date = new Date(),
+  inputs?: ModelInputs,
+): Reply {
+  const at = now.toISOString();
+  const withYou = (text: string): Turn[] => [...session.turns, { who: 'you', text, at }];
+
+  const reply = (turns: Turn[], say: string, over: Partial<Reply> = {}): Reply => ({
+    session: { pending: null, turns: [...turns, { who: 'rodge', text: say, at }] },
+    say,
+    apply: null,
+    handoff: null,
+    ...over,
+  });
+
+  switch (heard.kind) {
+    case 'nothing':
+      return { session, say: null, apply: null, handoff: null };
+
+    case 'confirm': {
+      if (!session.pending) {
+        return reply(withYou(heard.said), 'There is nothing waiting for me to apply.');
+      }
+      const change = session.pending;
+      const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}.`);
+      return { ...out, apply: change };
+    }
+
+    case 'cancel': {
+      if (!session.pending) {
+        return reply(withYou(heard.said), 'Nothing was pending, so there was nothing to drop.');
+      }
+      return reply(withYou(heard.said), 'Dropped. Nothing was changed.');
+    }
+
+    case 'instruction': {
+      /*
+       * Read back, not applied.
+       *
+       * This is the safeguard, and it is the reason the session carries a `pending` at
+       * all. "Forty" and "fourteen" are routinely confused, and so are "sixty" and
+       * "sixteen" — a silent apply would reprice a case on a mishearing with nothing on
+       * screen to catch it.
+       */
+      const say = `I heard: set ${heard.change.spoken}. Say yes to apply it, or no to drop it.`;
+      return {
+        session: {
+          pending: heard.change,
+          turns: [...withYou(heard.said), { who: 'rodge', text: say, at }],
+        },
+        say,
+        apply: null,
+        handoff: null,
+      };
+    }
+
+    case 'question': {
+      const spoken = answerFor(heard.metric, results, inputs);
+      // A pending change survives a question: asking what the DSCR is before confirming a
+      // gearing change is exactly what somebody would do, and losing the pending change
+      // for it would be a rude surprise.
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: spoken.text, at }];
+      return {
+        session: { pending: session.pending, turns },
+        say: spoken.text,
+        apply: null,
+        handoff: null,
+      };
+    }
+
+    case 'unknowns': {
+      const names = unknownsIn(results, METRICS, inputs);
+      const say = names.length
+        ? `These are unknown on this case: ${names.map(readable).join(', ')}. Each is unknown because something it depends on has not been entered.`
+        : 'Every headline figure on this case is known.';
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns }, say, apply: null, handoff: null };
+    }
+
+    case 'handoff': {
+      const turns = withYou(heard.said);
+      return {
+        session: { pending: session.pending, turns },
+        say: null,
+        apply: null,
+        handoff: heard.said,
+      };
+    }
+  }
+}
+
+/** A metric key as it is said out loud. */
+function readable(key: string): string {
+  const metric = METRICS.find((m) => m.key === key);
+  if (!metric) return key;
+  // The first phrase is the fullest one, by the ordering convention in the registry.
+  return metric.phrases[0];
+}
+
+/* ------------------------------------------------------------------- the mark */
+
+/**
+ * What the mark should look like while a voice session is running.
+ *
+ * Returns null when voice is not the thing to show, so the mark falls back to the run's
+ * own state. Listening and speaking take precedence over everything else when they are
+ * happening, because they are the states a person needs to see without looking for them —
+ * you need to know whether the microphone is live.
+ */
+export function voiceMarkView(
+  state: VoiceState,
+): { state: 'listening' | 'speaking' | 'thinking'; label: string; period: number } | null {
+  switch (state) {
+    case 'listening':
+      /*
+       * Fastest of any state in the product, and red.
+       *
+       * A live microphone in a tool holding commercial figures is the single most
+       * consequential thing this interface can be doing, so it gets the most urgent
+       * rhythm and the one colour nothing else uses.
+       */
+      return { state: 'listening', label: 'Rodge is listening. Your microphone is live.', period: 1.4 };
+    case 'speaking':
+      return { state: 'speaking', label: 'Rodge is speaking.', period: 2.6 };
+    case 'thinking':
+      return { state: 'thinking', label: 'Rodge is working out an answer.', period: 3.2 };
+    default:
+      return null;
+  }
+}

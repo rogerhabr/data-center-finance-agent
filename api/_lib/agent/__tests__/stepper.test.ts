@@ -1,0 +1,342 @@
+import { describe, expect, it } from 'vitest';
+import { defaultInputs } from '../../../../src/engine/defaults.js';
+import { runModel } from '../../../../src/engine/model.js';
+import type { RecordedCall } from '../../../../src/agent/valueRef.js';
+import { authorise } from '../authorise.js';
+import type { AgentRun, NewEntry, StepOutcome } from '../runStore.js';
+import { makeStepper, type ModelBlock, type ModelCall, type ModelMessage } from '../stepper.js';
+
+/**
+ * The agent's one turn, driven by a scripted model.
+ *
+ * No network and no key: the model is a dependency, so every property here is a property
+ * of the stepper rather than of whatever the model happened to say that day. The cases
+ * that matter are the refusals — a model that invents a figure, a model that reaches for a
+ * tool it is not allowed, a model that writes a number in prose — because those are the
+ * behaviours the product promises will not reach a reader.
+ */
+
+const run = (over: Partial<AgentRun> = {}): AgentRun => ({
+  runId: 'r1',
+  ownerOid: 'oid',
+  ownerEmail: 'a@example.com',
+  modelId: null,
+  goal: 'Size the Dubai case and tell me if it clears the hurdle',
+  mode: 'autonomous',
+  status: 'running',
+  stepCount: 0,
+  stepBudget: 40,
+  engineRev: null,
+  scenario: null,
+  failure: null,
+  steerCursor: 0,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  ...over,
+});
+
+/** A model that replies with the given blocks, one reply per call. */
+function scriptedModel(...replies: ModelBlock[][]): ModelCall & { seen: ModelMessage[][] } {
+  let i = 0;
+  const seen: ModelMessage[][] = [];
+  const call = (async (req) => {
+    seen.push(JSON.parse(JSON.stringify(req.messages)) as ModelMessage[]);
+    return { content: replies[Math.min(i++, replies.length - 1)] };
+  }) as ModelCall & { seen: ModelMessage[][] };
+  call.seen = seen;
+  return call;
+}
+
+const use = (id: string, name: string, input: Record<string, unknown> = {}): ModelBlock => ({
+  type: 'tool_use',
+  id,
+  name,
+  input,
+});
+
+function deps(call: ModelCall, recorded: RecordedCall[] = []) {
+  return { call, scenario: defaultInputs(), recorded, messages: [] as ModelMessage[] };
+}
+
+const kinds = (o: StepOutcome): string[] => o.entries.map((e: NewEntry) => e.kind);
+const payloads = (o: StepOutcome): unknown[] => o.entries.map((e: NewEntry) => e.payload);
+/** Payloads of one entry kind. Selecting by a payload field alone matches the tool_call
+ *  and the tool_result alike, because both carry the tool name. */
+const of = (o: StepOutcome, kind: string): unknown[] =>
+  o.entries.filter((e: NewEntry) => e.kind === kind).map((e) => e.payload);
+
+describe('running the engine', () => {
+  it('records the whole result so a later statement can cite it', async () => {
+    const d = deps(scriptedModel([use('t1', 'run_model')]));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+
+    expect(outcome.kind).toBe('progress');
+    expect(kinds(outcome)).toContain('tool_result');
+    expect(d.recorded).toHaveLength(1);
+    expect(d.recorded[0].id).toBe('t1');
+    // The real engine ran, not a stub. These are flat on the result, which is also why
+    // the finish cases below cite real paths rather than invented ones.
+    expect(d.recorded[0].result).toHaveProperty('equityIrrWithTvPct');
+    expect(d.recorded[0].result).toHaveProperty('minDscr');
+  });
+
+  it('changes an input and reports what it was before', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.25 }, why: 'tighter' }),
+      ]),
+    );
+    const before = d.scenario.technical.pue;
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+
+    expect(d.scenario.technical.pue).toBe(1.25);
+    const [result] = of(outcome, 'tool_result') as Array<{
+      result: { before: Record<string, unknown> };
+    }>;
+    expect(result.result.before).toEqual({ pue: before });
+  });
+
+  it('refuses a section that does not exist', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'vibes', values: { pue: 1.1 }, why: 'x' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean; result: { error: string } }>;
+    expect(result.ok).toBe(false);
+    expect(result.result.error).toContain('vibes');
+  });
+
+  it('refuses a field that does not exist rather than quietly storing it', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'technical', values: { pue2: 9 }, why: 'typo' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{
+      ok: boolean;
+      result: { error: string };
+    }>;
+    expect(result.ok).toBe(false);
+    expect(result.result.error).toContain('pue2');
+    expect('pue2' in d.scenario.technical).toBe(false);
+  });
+});
+
+describe('the two modes differ mechanically, not by label', () => {
+  it('applies a change without asking when autonomous', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.3 }, why: 'x' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous' }), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(d.scenario.technical.pue).toBe(1.3);
+  });
+
+  it('parks the same change when supervised', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.3 }, why: 'x' }),
+      ]),
+    );
+    const was = d.scenario.technical.pue;
+    const outcome = await makeStepper(d)({ run: run({ mode: 'supervised' }), steers: [] });
+
+    expect(outcome.kind).toBe('awaiting_approval');
+    expect(kinds(outcome)).toContain('approval_request');
+    // Nothing applied. Approving later applies the change against the scenario as it
+    // stands then, rather than committing a copy taken now.
+    expect(d.scenario.technical.pue).toBe(was);
+  });
+
+  it('reads freely in both modes', async () => {
+    for (const mode of ['supervised', 'autonomous'] as const) {
+      const d = deps(scriptedModel([use('t1', 'run_model')]));
+      const outcome = await makeStepper(d)({ run: run({ mode }), steers: [] });
+      expect(outcome.kind, mode).toBe('progress');
+    }
+  });
+});
+
+describe('the deny set, which no mode suspends', () => {
+  it.each(['supervised', 'autonomous'] as const)('refuses a saved model target when %s', async (mode) => {
+    const v = authorise({
+      tool: 'set_inputs',
+      args: { section: 'technical', values: {}, modelId: 'saved-1' },
+      mode,
+    });
+    expect(v.decision).toBe('deny');
+  });
+
+  it.each(['supervised', 'autonomous'] as const)('refuses to let the agent set a basis when %s', async (mode) => {
+    const v = authorise({
+      tool: 'set_inputs',
+      args: { section: 'technical', values: {}, basis: 'published' },
+      mode,
+    });
+    expect(v.decision).toBe('deny');
+  });
+
+  it.each(['supervised', 'autonomous'] as const)('refuses an invented tool when %s', async (mode) => {
+    expect(authorise({ tool: 'rm_rf', args: {}, mode }).decision).toBe('deny');
+  });
+
+  it('records a refusal and keeps going rather than failing the run', async () => {
+    const d = deps(scriptedModel([use('t1', 'wire_money', { to: 'me' })]));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(kinds(outcome)).toContain('error');
+  });
+
+  /*
+   * The deny set is evaluated before the mode, not after.
+   *
+   * This is the ordering that makes a deny a rule rather than a default. An autonomous
+   * short-circuit placed above the deny block would turn choosing "autonomous" into a
+   * permission escalation, and the suite would not notice unless something asserts the
+   * order — so this pins it by checking that a denied call is still denied when every
+   * mode-dependent branch would have allowed it.
+   */
+  it('denies before it consults the mode', () => {
+    // run_model is read-only, so the mode branch allows it in both modes. Wrapping the
+    // same call in a denied argument must still deny: if the mode were consulted first,
+    // this would come back allow.
+    expect(authorise({ tool: 'definitely_not_a_tool', args: {}, mode: 'autonomous' }).decision).toBe('deny');
+    expect(
+      authorise({ tool: 'set_inputs', args: { modelId: 'saved' }, mode: 'autonomous' }).decision,
+    ).toBe('deny');
+    // And the control: with the denied argument removed, autonomous does allow it.
+    expect(authorise({ tool: 'set_inputs', args: {}, mode: 'autonomous' }).decision).toBe('allow');
+  });
+
+  // Autonomy buys fewer interruptions, never more authority. If this ever inverts, the
+  // mode has become a permission escalation.
+  it('denies in autonomous everything it denies in supervised', async () => {
+    const cases = [
+      { tool: 'set_inputs', args: { modelId: 'x' } },
+      { tool: 'set_inputs', args: { basis: 'published' } },
+      { tool: 'nonsense', args: {} },
+    ];
+    for (const c of cases) {
+      const sup = authorise({ ...c, mode: 'supervised' }).decision;
+      const auto = authorise({ ...c, mode: 'autonomous' }).decision;
+      expect(sup, JSON.stringify(c)).toBe('deny');
+      expect(auto, JSON.stringify(c)).toBe('deny');
+    }
+  });
+});
+
+describe('finishing', () => {
+  /*
+   * Real engine output, not a fixture.
+   *
+   * A hand-written result would let a test pass against paths the engine does not
+   * actually produce, which is the exact failure this gate exists to catch — the first
+   * version of these tests cited returns.equityIrrPct, a path that has never existed.
+   */
+  const engineResult = runModel(defaultInputs()) as unknown as Record<string, unknown>;
+  const recorded: RecordedCall[] = [{ id: 'm1', tool: 'run_model', result: engineResult }];
+
+  it('accepts a conclusion whose every figure is a reference', async () => {
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', {
+          fragments: [
+            { text: 'Equity IRR is ' },
+            { ref: { call: 'm1', path: 'equityIrrWithTvPct', format: 'percent' } },
+            { text: ', which clears the hurdle.' },
+          ],
+        }),
+      ]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('done');
+    const note = payloads(outcome).find((p) => (p as { conclusion?: string })?.conclusion);
+    const conclusion = (note as { conclusion: string }).conclusion;
+    // The figure in the sentence is the engine's, to the digit.
+    const expected = (engineResult.equityIrrWithTvPct as number).toFixed(2);
+    expect(conclusion).toBe(`Equity IRR is ${expected}%, which clears the hurdle.`);
+  });
+
+  // The case the product is built for: the model states a figure from memory.
+  it('refuses a conclusion with a figure written in prose, and does not finish', async () => {
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', { fragments: [{ text: 'Equity IRR is about 15.5%, fine.' }] }),
+      ]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).not.toBe('done');
+    expect(outcome.kind).toBe('progress');
+    const err = payloads(outcome).find((p) => (p as { rejected?: string })?.rejected === 'finish');
+    expect(JSON.stringify(err)).toContain('15.5');
+  });
+
+  it('refuses a conclusion citing a figure the engine never produced', async () => {
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', {
+          fragments: [{ text: 'MOIC is ' }, { ref: { call: 'm1', path: 'leveredMoicAfterTax' } }],
+        }),
+      ]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(JSON.stringify(payloads(outcome))).toContain('leveredMoicAfterTax');
+  });
+
+  it('tells the model exactly what was wrong, so the next turn can fix it', async () => {
+    const d = deps(
+      scriptedModel([use('f1', 'finish', { fragments: [{ text: 'IRR is 15%.' }] })]),
+      recorded,
+    );
+    await makeStepper(d)({ run: run(), steers: [] });
+    const lastTurn = d.messages[d.messages.length - 1];
+    expect(JSON.stringify(lastTurn.content)).toContain('must be a ref');
+  });
+
+  it('refuses fragments that are not a list', async () => {
+    const d = deps(scriptedModel([use('f1', 'finish', { fragments: 'all good' })]), recorded);
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('progress');
+  });
+});
+
+describe('steering', () => {
+  it('reaches the model as an ordinary turn at the boundary', async () => {
+    const model = scriptedModel([use('t1', 'run_model')]);
+    const d = deps(model);
+    await makeStepper(d)({ run: run(), steers: ['use Riyadh instead'] });
+    expect(JSON.stringify(model.seen[0])).toContain('use Riyadh instead');
+  });
+
+  it('is recorded, so the timeline shows when it took effect', async () => {
+    const d = deps(scriptedModel([use('t1', 'run_model')]));
+    const outcome = await makeStepper(d)({ run: run(), steers: ['stop at 20 MW'] });
+    expect(JSON.stringify(payloads(outcome))).toContain('steerApplied');
+  });
+});
+
+describe('a turn that does nothing', () => {
+  it('is recorded and costs a step rather than looping for free', async () => {
+    const d = deps(scriptedModel([{ type: 'text', text: 'Let me think about this.' }]));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(kinds(outcome)).toContain('note');
+  });
+
+  it('caps how many tools one turn may fire', async () => {
+    const many = Array.from({ length: 9 }, (_, i) => use(`t${i}`, 'run_model'));
+    const d = deps(scriptedModel(many));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(d.recorded.length).toBeLessThanOrEqual(4);
+    expect(outcome.kind).toBe('progress');
+  });
+});

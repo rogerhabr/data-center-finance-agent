@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../../engine/reference';
+import {
+  ALLOWED_TOKENS,
+  lintFragments,
+  renderStatement,
+  resolveRef,
+  type Fragment,
+  type RecordedCall,
+} from '../valueRef';
+
+const calls: RecordedCall[] = [
+  {
+    id: 'call_1',
+    tool: 'run_model',
+    result: {
+      returns: { equityIrrPct: 14.237, npvUsd: 48_210_900, dscrMin: 1.42 },
+      architecture: { coolingLoadTons: null, facilityLoadMw: 13.2 },
+      label: 'Dubai 10 MW',
+    },
+  },
+];
+
+describe('the lint on text fragments', () => {
+  it('passes prose with no digits', () => {
+    expect(lintFragments([{ text: 'The equity return clears the hurdle.' }])).toHaveLength(0);
+  });
+
+  it.each([
+    ['a bare integer', 'The IRR is 14 percent.'],
+    ['a decimal', 'The IRR is 14.2%.'],
+    ['a thousands separator', 'Capex is 48,210,900 dollars.'],
+    ['a year', 'Closing is in 2027.'],
+    ['a count', 'There are 12 chillers.'],
+    ['a hedged quantity', 'Roughly 20 megawatts.'],
+    ['a digit inside a word', 'Phase2 is funded.'],
+  ])('rejects %s', (_label, text) => {
+    expect(lintFragments([{ text }])).toHaveLength(1);
+  });
+
+  // No exceptions for the convenient cases. A rule that lets years and counts through is
+  // the rule this one replaces.
+  it('offers no allowance for years or counts', () => {
+    const findings = lintFragments([{ text: 'In 2027 the 3 banks fund 60 percent.' }]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].offending).toContain('2027');
+    expect(findings[0].offending).toContain('3');
+    expect(findings[0].offending).toContain('60');
+  });
+
+  it('never flags a reference, only text', () => {
+    const fragments: Fragment[] = [
+      { text: 'Equity IRR is ' },
+      { ref: { call: 'call_1', path: 'returns.equityIrrPct', format: 'percent' } },
+    ];
+    expect(lintFragments(fragments)).toHaveLength(0);
+  });
+
+  it('reports which fragment offended, so the agent can be told', () => {
+    const findings = lintFragments([{ text: 'fine' }, { text: 'not 7 fine' }]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].index).toBe(1);
+    expect(findings[0].offending).toBe('7');
+  });
+});
+
+describe('the redundancy topologies, which are names and not quantities', () => {
+  it('derives its allowlist from the tables rather than a typed list', () => {
+    expect(ALLOWED_TOKENS.length).toBeGreaterThan(0);
+    for (const token of ALLOWED_TOKENS) expect(token).toMatch(/\d/);
+  });
+
+  it('accepts every digit-bearing topology the product actually offers', () => {
+    const keys = [
+      ...Object.keys(ELECTRICAL_REDUNDANCY),
+      ...Object.keys(MECHANICAL_REDUNDANCY),
+    ].filter((k) => /\d/.test(k));
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(lintFragments([{ text: `The plant is ${key} throughout.` }]), key).toHaveLength(0);
+    }
+  });
+
+  // Longest-first matching. "2(N+1)" must be consumed whole, or its inner "2N"-ish
+  // fragments leave stray digits behind and a legitimate term is rejected.
+  it('consumes a compound topology whole', () => {
+    expect(lintFragments([{ text: 'Electrically 2(N+1), mechanically N+1.' }])).toHaveLength(0);
+  });
+
+  it('still rejects a quantity sitting next to a topology', () => {
+    expect(lintFragments([{ text: 'N+1 plant at 85 percent load.' }])).toHaveLength(1);
+  });
+});
+
+describe('resolving a reference', () => {
+  it('reads the figure the engine recorded', () => {
+    const r = resolveRef({ call: 'call_1', path: 'returns.equityIrrPct', format: 'percent' }, calls);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value).toBeCloseTo(14.237, 3);
+    expect(r.rendered).toBe('14.24%');
+  });
+
+  it('refuses a call that was never made', () => {
+    const r = resolveRef({ call: 'call_nope', path: 'returns.equityIrrPct' }, calls);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('unknown_call');
+  });
+
+  // The case the whole design exists for: the model cites a figure it imagined.
+  it('refuses a path the engine never produced', () => {
+    const r = resolveRef({ call: 'call_1', path: 'returns.leveredMoic' }, calls);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('missing_path');
+  });
+
+  it('refuses a path that is not a number', () => {
+    const r = resolveRef({ call: 'call_1', path: 'label' }, calls);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('not_a_number');
+  });
+
+  // null is the engine's answer for a quantity it cannot work out. It must reach the
+  // reader as unknown — not as zero, and not as a broken reference either.
+  it('renders an engine null as unknown rather than zero', () => {
+    const r = resolveRef({ call: 'call_1', path: 'architecture.coolingLoadTons' }, calls);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value).toBeNull();
+    expect(r.rendered).toBe('unknown');
+    expect(r.rendered).not.toContain('0');
+  });
+
+  it('formats without changing the figure', () => {
+    const asUsd = resolveRef({ call: 'call_1', path: 'returns.npvUsd', format: 'usd' }, calls);
+    const asNumber = resolveRef({ call: 'call_1', path: 'returns.npvUsd' }, calls);
+    expect(asUsd.ok && asNumber.ok).toBe(true);
+    if (!asUsd.ok || !asNumber.ok) return;
+    expect(asUsd.value).toBe(asNumber.value);
+    expect(asUsd.rendered).toBe('$48,210,900');
+  });
+
+  it('appends a unit as a label', () => {
+    const r = resolveRef(
+      { call: 'call_1', path: 'architecture.facilityLoadMw', format: 'number', unit: 'MW' },
+      calls,
+    );
+    expect(r.ok && r.rendered).toBe('13.2 MW');
+  });
+});
+
+describe('rendering a whole statement', () => {
+  it('interleaves text and resolved figures', () => {
+    const out = renderStatement(
+      [
+        { text: 'Equity IRR is ' },
+        { ref: { call: 'call_1', path: 'returns.equityIrrPct', format: 'percent' } },
+        { text: ' against a minimum DSCR of ' },
+        { ref: { call: 'call_1', path: 'returns.dscrMin', format: 'ratio' } },
+        { text: '.' },
+      ],
+      calls,
+    );
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.text).toBe('Equity IRR is 14.24% against a minimum DSCR of 1.42×.');
+  });
+
+  // Fail closed, both ways. A statement nine-tenths sourced reads exactly like one that
+  // is entirely sourced, so neither is rendered partially.
+  it('refuses the whole statement when one reference does not resolve', () => {
+    const out = renderStatement(
+      [{ text: 'The levered multiple is ' }, { ref: { call: 'call_1', path: 'returns.moic' } }],
+      calls,
+    );
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.unresolved).toHaveLength(1);
+    expect(out.unresolved[0].detail).toContain('moic');
+  });
+
+  it('refuses the whole statement when text carries a digit', () => {
+    const out = renderStatement([{ text: 'The IRR is about 14%.' }], calls);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.lint).toHaveLength(1);
+  });
+
+  it('reports lint and unresolved references together, not one at a time', () => {
+    const out = renderStatement(
+      [{ text: 'Capex 48m and ' }, { ref: { call: 'call_1', path: 'nope' } }],
+      calls,
+    );
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.lint).toHaveLength(1);
+    expect(out.unresolved).toHaveLength(1);
+  });
+
+  it('renders an unknown figure inside an otherwise good statement', () => {
+    const out = renderStatement(
+      [
+        { text: 'Rejection duty is ' },
+        { ref: { call: 'call_1', path: 'architecture.coolingLoadTons', format: 'integer' } },
+        { text: '.' },
+      ],
+      calls,
+    );
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.text).toBe('Rejection duty is unknown.');
+  });
+});

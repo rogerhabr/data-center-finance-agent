@@ -1,0 +1,181 @@
+import { runChecks } from '../../../src/engine/checks.js';
+import { defaultInputs } from '../../../src/engine/defaults.js';
+import { runModel } from '../../../src/engine/model.js';
+import { REGIONS } from '../../../src/engine/reference.js';
+import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
+
+/**
+ * Everything the agent is allowed to do to a case, and nothing else.
+ *
+ * Every tool is deterministic and every tool runs the real engine. That is the point:
+ * the agent chooses what to compute and the engine computes it, so a figure on screen was
+ * produced by the same code that produces it when a person clicks the button. There is no
+ * tool that asks the model for a number, and there is no path by which one could be added
+ * without it being obvious in this file.
+ *
+ * Results are recorded whole and referenced by call id, which is what lets a statement
+ * cite a figure rather than restate it. See src/agent/valueRef.ts.
+ */
+
+export interface ToolContext {
+  /** The run's scratch inputs. Mutated only through set_inputs. */
+  scenario: ModelInputs;
+}
+
+export interface ToolResult {
+  ok: boolean;
+  result: unknown;
+}
+
+/** The schema handed to the model. Kept beside the implementations deliberately. */
+export const TOOL_SCHEMAS = [
+  {
+    name: 'get_scenario',
+    description:
+      'Read the current scratch scenario: every input the engine will run on. Call this before changing anything.',
+    input_schema: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'set_inputs',
+    description:
+      'Change one or more inputs on the scratch scenario. Supply a section (technical, cost, commercial, energy, opex, finance, criteria) and the fields to set. Never sets a provenance basis.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        section: { type: 'string' },
+        values: { type: 'object' },
+        why: { type: 'string', description: 'One sentence on why this change, for the reviewer.' },
+      },
+      required: ['section', 'values', 'why'],
+    },
+  },
+  {
+    name: 'run_model',
+    description:
+      'Run the finance engine on the current scenario and return the full results. This is the only source of a computed figure.',
+    input_schema: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'run_checks',
+    description:
+      'Run the engine checks against the current scenario and return each check with its status, value and detail.',
+    input_schema: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'get_reference',
+    description:
+      'Read the published reference profile for a region: cost index, tariff, grid intensity, tax, land, pricing and climate band.',
+    input_schema: {
+      type: 'object',
+      properties: { region: { type: 'string' } },
+      required: ['region'],
+    },
+  },
+  {
+    name: 'finish',
+    description:
+      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no digits, or {"ref": {"call": "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|ratio|number|integer|mw|kw|years", "unit": "optional"}}. Every figure must be a ref to a run_model or run_checks result. A statement containing a digit in text, or a ref that does not resolve, is rejected and the run continues.',
+    input_schema: {
+      type: 'object',
+      properties: { fragments: { type: 'array' }, headline: { type: 'string' } },
+      required: ['fragments'],
+    },
+  },
+] as const;
+
+const SECTIONS = new Set([
+  'technical',
+  'cost',
+  'commercial',
+  'energy',
+  'opex',
+  'finance',
+  'criteria',
+]);
+
+/**
+ * Apply a tool call.
+ *
+ * Returns `ok: false` with a reason rather than throwing, because a bad tool call is
+ * ordinary agent behaviour and the correct response is to tell it what was wrong and let
+ * it try again — not to fail the run. A thrown engine error is different and is left to
+ * propagate, because that is a defect in the engine and should be loud.
+ */
+export function applyTool(
+  ctx: ToolContext,
+  tool: string,
+  args: Record<string, unknown>,
+): ToolResult {
+  switch (tool) {
+    case 'get_scenario':
+      return { ok: true, result: ctx.scenario };
+
+    case 'set_inputs': {
+      const section = typeof args.section === 'string' ? args.section : '';
+      if (!SECTIONS.has(section)) {
+        return {
+          ok: false,
+          result: { error: `Unknown section "${section}". Use one of ${[...SECTIONS].join(', ')}.` },
+        };
+      }
+      const values = args.values;
+      if (!values || typeof values !== 'object' || Array.isArray(values)) {
+        return { ok: false, result: { error: 'values must be an object of field: value.' } };
+      }
+      // Via unknown: the sections are specific interfaces with no index signature, and
+      // widening them is what lets an agent address a field by name. The unknown-key
+      // guard below is what keeps that from being a hole.
+      const current = ctx.scenario[section as keyof ModelInputs] as unknown as Record<
+        string,
+        unknown
+      >;
+      const unknownKeys = Object.keys(values).filter((k) => !(k in current));
+      if (unknownKeys.length) {
+        // Refused rather than merged. An unknown key would sit in the scenario doing
+        // nothing while the agent believed it had changed something, which is the quiet
+        // kind of wrong this project exists to avoid.
+        return {
+          ok: false,
+          result: {
+            error: `No such field on ${section}: ${unknownKeys.join(', ')}.`,
+            available: Object.keys(current),
+          },
+        };
+      }
+      const before: Record<string, unknown> = {};
+      for (const key of Object.keys(values)) before[key] = current[key];
+      Object.assign(current, values);
+      return { ok: true, result: { section, before, after: values } };
+    }
+
+    case 'run_model': {
+      const results = runModel(ctx.scenario);
+      return { ok: true, result: results };
+    }
+
+    case 'run_checks': {
+      const results = runModel(ctx.scenario);
+      return { ok: true, result: { checks: runChecks(ctx.scenario, results) } };
+    }
+
+    case 'get_reference': {
+      const region = typeof args.region === 'string' ? args.region : '';
+      const profile = (REGIONS as Record<string, unknown>)[region];
+      if (!profile) {
+        return {
+          ok: false,
+          result: { error: `No region "${region}".`, available: Object.keys(REGIONS) },
+        };
+      }
+      return { ok: true, result: profile };
+    }
+
+    default:
+      return { ok: false, result: { error: `No tool called "${tool}".` } };
+  }
+}
+
+/** A fresh scratch scenario when a run was started without one. */
+export function freshScenario(region: RegionKey = 'dubai'): ModelInputs {
+  return defaultInputs(region);
+}

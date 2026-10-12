@@ -209,6 +209,7 @@ Verification checklist before reporting a change complete:
 npm run typecheck
 npx vitest run
 npm run audit:provenance
+npm run audit:palette       # the count of literal colours, which only falls
 npm run audit:layout          # and SELFTEST=1 to prove the detectors fire
 npm run audit:landing
 npm run build

@@ -94,6 +94,10 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+      - name: Palette
+        # The literal-colour count, gated so it only falls. A design system with a
+        # hundred colours outside its tokens is not a design system.
+        run: npm run audit:palette
       - name: Build
         run: npm run build
 

@@ -17,6 +17,7 @@
     "audit:browser": "node scripts/audit-browser.mjs",
     "verify:cooling-capacity": "node scripts/verify-cooling-capacity.mjs",
     "audit:provenance": "node scripts/audit-provenance.mjs",
+    "audit:palette": "node scripts/audit-palette.mjs",
     "audit:nvidia": "node scripts/audit-nvidia.mjs",
     "audit:resolutions": "node scripts/audit-resolutions.mjs",
     "audit:dead-branches": "node scripts/audit-dead-branches.mjs",

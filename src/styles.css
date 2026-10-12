@@ -63,6 +63,61 @@
   --field: #091522;
   --field-line: #29445c;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  /* ------------------------------------------------------------ two more greys
+   *
+   * Both were literal hexes at their call sites — #9aead3 on the section headings and
+   * #9bafc1 on the field labels — which is the same defect as a number with no name: two
+   * quantities doing a job with no way to change them together, and nothing to stop a
+   * third appearing a shade away. The values are unchanged, so nothing moves on screen;
+   * only the divergence is closed.
+   */
+  --heading: #9aead3;
+  --label: #9bafc1;
+
+  /* ------------------------------------------------------------- the scales
+   *
+   * Spacing, radius and type were loose numbers scattered through the file — 14px here,
+   * 18px 20px there, 9px, 7px — which is what a layout looks like when every decision was
+   * taken once, locally, and never compared with the others. A scale is not decoration:
+   * it is what makes two panels written months apart line up.
+   *
+   * A 4px base, because every existing value in this file is a multiple or near-multiple
+   * of it, so adopting it moves almost nothing.
+   */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+
+  /*
+   * Radius. The interface had none at all, anywhere, and that is most of what reads as
+   * rigid: every panel, field and input was a hard rectangle, so the eye found no
+   * grouping and the whole page read as one undifferentiated grid.
+   */
+  --r-sm: 4px;
+  --r: 8px;
+  --r-lg: 12px;
+
+  /* Type. Four steps that are actually distinct, rather than a cluster of 11-14px. */
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 14px;
+  --t-lg: 17px;
+  --t-xl: 22px;
+
+  /*
+   * Elevation, not outline.
+   *
+   * Panels were flat fills inside 1px borders, which is why nothing looked raised and
+   * everything looked like a table. A one-pixel top highlight and a soft shadow do what
+   * the border was being asked to do and do not fight the dark surface.
+   */
+  --raise: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 120px);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 6px 20px -8px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -250,7 +305,7 @@ i {
 .loginPanel {
   position: relative;
   padding: 7vh 4vw;
-  background: linear-gradient(145deg, #0f2031 0%, #091522 100%);
+  background: linear-gradient(145deg, var(--panel-2) 0%, var(--field) 100%);
 }
 
 .loginPanel::before {
@@ -385,7 +440,7 @@ i {
   font-weight: 900;
   letter-spacing: 0.14em;
   color: #667b8d;
-  background: #091522;
+  background: var(--field);
   border-top: 1px solid var(--line);
 }
 
@@ -666,22 +721,27 @@ i {
 /* ------------------------------------------------------------------ forms */
 
 .formSection {
-  margin-bottom: 14px;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  margin-bottom: var(--s-4);
+  /* Fill plus a top highlight, so the panel is lit rather than outlined. */
+  background: var(--raise), var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-1);
 }
 
 .formSection h2,
 .assumptionGroup h2,
 .modelChecks h2 {
   margin: 0;
-  padding: 16px 20px;
-  font-size: 12px;
+  padding: var(--s-4) var(--s-5);
+  font-size: var(--t-sm);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #9aead3;
+  color: var(--heading);
   background: var(--panel-2);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-soft);
+  /* Follows the panel's corners, or the header squares off a rounded box. */
+  border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
 }
 
 .formGrid {
@@ -692,23 +752,28 @@ i {
 .engField {
   display: block;
   min-width: 0;
-  padding: 18px 20px;
-  border-right: 1px solid var(--line-soft);
+  padding: var(--s-4) var(--s-5);
+  /*
+   * The cell borders are what made a form read as a spreadsheet. Keeping only the
+   * horizontal rule, and softening it, groups the fields into rows without drawing a
+   * table around every value.
+   */
   border-bottom: 1px solid var(--line-soft);
 }
 
 .engField > span {
   display: block;
-  margin-bottom: 9px;
-  font-size: 11px;
+  margin-bottom: var(--s-2);
+  font-size: var(--t-xs);
   font-weight: 700;
-  color: #9bafc1;
+  letter-spacing: 0.02em;
+  color: var(--label);
 }
 
 .engField > div {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
 }
 
 .engField input,
@@ -716,13 +781,16 @@ i {
   width: 100%;
   min-width: 0;
   height: 40px;
-  padding: 8px 10px;
-  font-size: 14px;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-md);
   color: var(--text);
   background: var(--field);
   border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
   outline: none;
   color-scheme: dark;
+  /* Figures line up column to column; a model is read by comparing them. */
+  font-variant-numeric: tabular-nums;
 }
 
 .engField input:focus,
@@ -1487,7 +1555,7 @@ i {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #9bafc1;
+  color: var(--label);
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
 }
@@ -1751,7 +1819,7 @@ i {
   margin: 0;
   font-size: 20px;
   letter-spacing: 0.04em;
-  color: #9aead3;
+  color: var(--heading);
 }
 
 .authScreen p {
@@ -1792,7 +1860,7 @@ i {
 
 .authBar button {
   font: inherit;
-  color: #9aead3;
+  color: var(--heading);
   background: none;
   border: 0;
   padding: 0;
@@ -1918,7 +1986,7 @@ i {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #9aead3;
+  color: var(--heading);
 }
 
 .helpGuide p {
@@ -1943,7 +2011,7 @@ i {
 
 .helpSteps b {
   display: block;
-  color: #eef5f8;
+  color: var(--text);
 }
 
 .helpSteps span {
@@ -1999,7 +2067,7 @@ i {
   padding: 11px 16px 11px 0;
   font-size: 13px;
   font-weight: 600;
-  color: #eef5f8;
+  color: var(--text);
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -2188,7 +2256,7 @@ i {
 .adviceGate i {
   font-style: normal;
   font-weight: 700;
-  color: #eef5f8;
+  color: var(--text);
 }
 
 .adviceGate li button,
@@ -2306,7 +2374,7 @@ i {
 .fcBand > span {
   font-size: 12px;
   font-weight: 600;
-  color: #eef5f8;
+  color: var(--text);
 }
 
 .fcBand > b {
@@ -2565,7 +2633,7 @@ i {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #9aead3;
+  color: var(--heading);
 }
 
 .shareIntro,
@@ -2601,7 +2669,7 @@ i {
 .shareList b {
   display: block;
   font-size: 13px;
-  color: #eef5f8;
+  color: var(--text);
 }
 
 .shareList small {
@@ -2883,7 +2951,7 @@ i {
   padding: 16px 16px 12px;
 }
 
-.agentCard.is-electrical { border-top-color: #e8a84c; }
+.agentCard.is-electrical { border-top-color: var(--amber); }
 .agentCard.is-mechanical { border-top-color: var(--cyan); }
 .agentCard.is-financial { border-top-color: var(--mint); }
 .agentCard.is-pmo { border-top-color: #9b8cff; }
@@ -3023,7 +3091,7 @@ i {
 .agentFlow li > em { display: block; font-size: 10px; font-style: normal; color: var(--cyan); }
 /* A feedback edge reads differently everywhere it appears, because it is the
    thing a linear reading of the process misses. */
-.agentFlow li.is-feedback > b::before { content: '↩ '; color: #e8a84c; }
+.agentFlow li.is-feedback > b::before { content: '↩ '; color: var(--amber); }
 
 .agentFindings { margin-top: 12px; }
 .agentFindings > summary {
@@ -3037,8 +3105,8 @@ i {
   padding-left: 10px;
   border-left: 2px solid var(--line-soft);
 }
-.agentFindings li.is-fail { border-left-color: #ef6a68; }
-.agentFindings li.is-warn { border-left-color: #e8a84c; }
+.agentFindings li.is-fail { border-left-color: var(--coral); }
+.agentFindings li.is-warn { border-left-color: var(--amber); }
 .agentFindings li.is-pass { border-left-color: var(--mint); }
 /* Informational: reported, not judged. */
 .agentFindings li.is-note { border-left-color: #4a6478; }
@@ -3105,7 +3173,7 @@ i {
   stroke-width: 1.5;
   transition: fill 260ms ease, stroke 260ms ease;
 }
-.agentNode.is-electrical.is-done > rect { stroke: #e8a84c; }
+.agentNode.is-electrical.is-done > rect { stroke: var(--amber); }
 .agentNode.is-mechanical.is-done > rect { stroke: var(--cyan); }
 .agentNode.is-financial.is-done > rect { stroke: var(--mint); }
 .agentNode.is-pmo.is-done > rect { stroke: #9b8cff; }
@@ -3131,7 +3199,7 @@ i {
 .agentEdge > path {
   fill: none;
   /* The resting graph is what the diagram is for, so the edges have to carry at
-     rest. The first pass drew them at #2b4159 on a #0f2031 panel, which was
+     rest. The first pass drew them at #2b4159 on a var(--panel-2) panel, which was
      close enough to invisible that the dashed feedback edges could not be told
      from the solid ones — losing the one thing the picture exists to show. */
   stroke: #6f8daa;
@@ -3152,7 +3220,7 @@ i {
   color: var(--mint);
   stroke-width: 3;
 }
-.agentEdge.is-active.is-feedback > path { stroke: #e8a84c; color: #e8a84c; }
+.agentEdge.is-active.is-feedback > path { stroke: var(--amber); color: var(--amber); }
 /* The dash crawl is what makes a hand-off read as movement rather than a line. */
 .agentEdge.is-active > path { animation: agentFlow 1s linear infinite; }
 
@@ -3190,7 +3258,7 @@ i {
   border-radius: 50%;
   cursor: pointer;
 }
-.agentReplayDot.is-feedback { border-color: #e8a84c; }
+.agentReplayDot.is-feedback { border-color: var(--amber); }
 .agentReplayDot.is-active { background: var(--mint); border-color: var(--mint); }
 
 .agentStepCard {
@@ -3209,7 +3277,7 @@ i {
   font-size: 8px;
   font-style: normal;
   color: #06202e;
-  background: #e8a84c;
+  background: var(--amber);
   border-radius: 8px;
 }
 .agentStepCard > b { display: block; margin-top: 5px; font-size: 14px; color: #dce8ed; }
@@ -4687,7 +4755,7 @@ i {
  * appears: against electrical's amber it measured ΔE 6.4 at normal vision and
  * 2.8 under deuteranopia, which is not two colours, it is one.
  */
-.pulseBar.is-electrical .pulseTrack i { background: #e8a84c; }
+.pulseBar.is-electrical .pulseTrack i { background: var(--amber); }
 .pulseBar.is-mechanical .pulseTrack i { background: var(--cyan); }
 .pulseBar.is-financial .pulseTrack i { background: var(--mint); }
 .pulseBar.is-pmo .pulseTrack i { background: #9b8cff; }
@@ -4957,7 +5025,7 @@ i {
 }
 /* Colour carries the same meaning as everywhere else: amber is somebody's
    judgement, cyan is arithmetic, mint is a source you can open. */
-.basisChip.is-estimated { border-color: #e8a84c; color: #e8a84c; }
+.basisChip.is-estimated { border-color: var(--amber); color: var(--amber); }
 .basisChip.is-derived { border-color: var(--cyan); color: var(--cyan); }
 .basisChip.is-published { border-color: var(--mint); color: var(--mint); }
 .basisChip > b { font-weight: 600; }
@@ -5014,7 +5082,7 @@ i {
   font-size: 12px;
 }
 .populateApply:disabled { opacity: 0.45; cursor: not-allowed; }
-.populateHint { display: block; margin-top: 6px; font-size: 9px; color: #e8a84c; }
+.populateHint { display: block; margin-top: 6px; font-size: 9px; color: var(--amber); }
 .populateDone {
   margin-top: 12px;
   padding: 10px;
@@ -5055,12 +5123,12 @@ i {
   margin-top: 3px;
   font-size: 9px;
   font-style: normal;
-  color: #e8a84c;
+  color: var(--amber);
 }
 /* A left edge in the basis colour, so the eye can scan the column without
    reading the chips. The list is sorted worst-first, so the amber band is the
    top of the table and it is meant to be the first thing seen. */
-.populateFields tr.is-estimated td:first-child { border-left: 2px solid #e8a84c; }
+.populateFields tr.is-estimated td:first-child { border-left: 2px solid var(--amber); }
 .populateFields tr.is-derived td:first-child { border-left: 2px solid var(--cyan); }
 .populateFields tr.is-published td:first-child { border-left: 2px solid var(--mint); }
 
@@ -5071,8 +5139,8 @@ i {
   line-height: 1.5;
   color: var(--muted-2);
 }
-.programmeTotals article.is-late > b { color: #ef6a68; }
-.programmeTotals article.is-due > b { color: #e8a84c; }
+.programmeTotals article.is-late > b { color: var(--coral); }
+.programmeTotals article.is-due > b { color: var(--amber); }
 .programmeActions {
   display: flex;
   align-items: center;
@@ -5117,8 +5185,8 @@ i {
 }
 /* The driving path, marked on the row rather than only listed underneath: a
    planner reads a programme by finding the path first. */
-.baselineRow.is-critical td:first-child { border-left: 2px solid #ef6a68; }
-.baselineRow.is-late td.num { color: #ef6a68; }
+.baselineRow.is-critical td:first-child { border-left: 2px solid var(--coral); }
+.baselineRow.is-late td.num { color: var(--coral); }
 .drivingPath { margin: 10px 0 0; padding-left: 18px; }
 .drivingPath li { margin-bottom: 8px; }
 .drivingPath li > b { display: block; font-size: 10px; color: #c2d4e0; }
@@ -5184,16 +5252,16 @@ i {
 .tarpsTable td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tarpsTable td.sticky > b { display: block; font-size: 10px; color: #e6f0f6; }
 .tarpsTable td.sticky > small { display: block; font-size: 9px; color: var(--muted-2); }
-.tarpsRow.is-late td.sticky { border-left: 2px solid #ef6a68; }
-.tarpsRow.is-tight td.sticky { border-left: 2px solid #e8a84c; }
+.tarpsRow.is-late td.sticky { border-left: 2px solid var(--coral); }
+.tarpsRow.is-tight td.sticky { border-left: 2px solid var(--amber); }
 .tarpsRow.is-onTrack td.sticky { border-left: 2px solid var(--mint); }
 /* A cell that has happened, one still ahead, and one whose date has passed
    without it happening. The third is the only one anybody needs to see. */
 .tarpsCell.is-done { color: #4a6478; }
 .tarpsCell.is-ahead { color: #c2d4e0; }
-.tarpsCell.is-late { color: #ef6a68; font-weight: 600; }
-.tarpsTable td.is-late { color: #ef6a68; }
-.tarpsNote { text-align: left !important; color: #e8a84c; white-space: normal; }
+.tarpsCell.is-late { color: var(--coral); font-weight: 600; }
+.tarpsTable td.is-late { color: var(--coral); }
+.tarpsNote { text-align: left !important; color: var(--amber); white-space: normal; }
 .deliveryEmpty { font-size: 11px; color: var(--muted-2); }
 
 @media (max-width: 900px) {
@@ -5264,8 +5332,8 @@ i {
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.02);
 }
-.actionBalloon.is-fail { border-left-color: #ef6a68; }
-.actionBalloon.is-warn { border-left-color: #e8a84c; }
+.actionBalloon.is-fail { border-left-color: var(--coral); }
+.actionBalloon.is-warn { border-left-color: var(--amber); }
 .actionBalloon.is-note { border-left-color: var(--cyan); }
 
 .balloonBody > b {

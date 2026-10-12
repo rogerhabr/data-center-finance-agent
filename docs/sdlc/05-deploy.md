@@ -90,18 +90,47 @@ bound      < 1.000e-6 at 95% (rule of three on 2,998,639 scored)
 supports   1 in 999,546
 ```
 
-**It supports 1 in 999,546, not 1 in 1,000,000.** The difference is 1,361 scored cases
-and it is worth stating rather than rounding away, because rounding it away is the exact
-habit this section exists to break. The shortfall is the skip rate: the 100k pilot
-refused 8.52% of cases and the campaign refused 8.56%, so 3,279,370 seeds yielded 1,361
-fewer scored cases than the pilot's rate predicted. The seed count needed is a function
-of a refusal rate you do not know until you have run it.
+That run supports 1 in 999,546, not 1 in 1,000,000 — short by 1,361 scored cases.
 
-`--offset` samples a fresh region of the space and would add the missing seeds in about
-a minute, under the same engine hash, which is a legitimate population to add to this
-denominator. It is not what was done: a single run whose own output states its bound is
-an artifact a reviewer can check, and a denominator summed by hand across two runs asks
-them to trust arithmetic in a commit message instead.
+**Why a full re-run did not fix it.** The seed count a target needs is computed from the
+refusal rate observed in the previous run, and that rate is only known after the fact, so
+the estimate lands on the boundary every time. A second 78-minute run at `--n 3280859`
+closed at 2,999,981 scored: **nineteen** cases short. Two runs of eighty minutes bought
+1,361 cases and then 19.
+
+The rate itself is not the problem — it is remarkably stable, 8.5605% against 8.5611%
+across the two full runs, six ten-thousandths of a point apart over 3.28M cases each.
+That stability is exactly why the shortfall was small and persistent rather than erratic,
+and why chasing it with more full runs was never going to converge.
+
+**What closed it.** `--offset` samples a fresh region of the seed space. Five thousand
+seeds from 3,280,860 scored 4,581 more cases in seven seconds, and adding them is
+legitimate because the two runs measured the same population: identical engine
+fingerprint, identical generator version, disjoint seed ranges.
+
+```
+run 2   seeds 1 .. 3,280,859          2,999,981 scored   0 failing
+offset  seeds 3,280,860 .. 3,285,859      4,581 scored   0 failing
+                                      -------------------------------
+combined                              3,004,562 scored   0 failing
+bound < 9.9848e-7 at 95%  (rule of three)    supports 1 in 1,001,520
+```
+
+**A summed denominator is a claim, so it is a test and not a sentence.**
+`src/engine/__tests__/campaign.test.ts` reads both run records off disk and recomputes
+all of it: that both carry engine `12a84392662f3fbd` and generator 8, that neither is a
+mutation or sizing run, that the ranges are disjoint, that `scored + skipped == ran` in
+each, that neither found a failing case, and that 3 / 3,004,562 is below 1e-6. It fails
+if a figure in this document is edited without the record behind it, and it fails if the
+two runs ever stop being combinable. Eight mutations of the records were seeded against
+it and all eight were caught.
+
+One correction worth keeping, because it was an error of the kind this file is about: the
+first version of that test required the two runs' refusal rates to agree within a tenth
+of a percentage point, and failed at 0.18. That was the assertion being wrong, not the
+runs disagreeing — a 5,000-case sample cannot pin a rate that tightly, and at p = 0.0856
+one standard error is 0.40 points. The tolerance is now computed from the binomial
+standard error of the smaller sample rather than chosen.
 
 **State the bound the run supports, not the target.** Zero violations in 91,481
 scored bounds the rate below about 1 in 30,000. It is not 1 in a million, and saying

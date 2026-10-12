@@ -1,0 +1,22 @@
+{
+  "ran": 3280859,
+  "skipped": 280878,
+  "scored": 2999981,
+  "failing": 0,
+  "rate": 0,
+  "seconds": 4698.492999999999,
+  "chunks": 132,
+  "chunkSize": 25000,
+  "wallSeconds": 4728.437,
+  "offset": 1,
+  "mutate": false,
+  "mode": "engine",
+  "generator": 8,
+  "bound95": 0.0000010000063333734447,
+  "supports": 999993,
+  "engine": "12a84392662f3fbd",
+  "commit": "f12f2bf10c0bea19e8776ee30f194d3e67cf716f",
+  "head": "f12f2bf10c0bea19e8776ee30f194d3e67cf716f",
+  "at": "2026-10-12T22:11:27.128Z",
+  "byInvariant": {}
+}

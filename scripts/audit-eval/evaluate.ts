@@ -33,18 +33,29 @@ export function cleanBase(region: RegionKey): ModelInputs {
   return withSizedDebt(defaultInputs(region));
 }
 
-/** The three deterministic layers, normalised. Only warn/fail-equivalent findings. */
-export function deterministic(inputs: ModelInputs, results: ModelResults): Finding[] {
+/**
+ * The three deterministic layers, normalised. Only warn/fail-equivalent findings.
+ *
+ * `blind` suppresses a layer entirely, which is how the selftest proves this harness is
+ * measuring the detectors rather than reporting success unconditionally. A hundred per
+ * cent recall is exactly the suspiciously perfect reading this repository has been caught
+ * by before, and it means nothing until blinding the stack drives it to zero.
+ */
+export function deterministic(
+  inputs: ModelInputs,
+  results: ModelResults,
+  blind: ReadonlySet<Layer> = new Set(),
+): Finding[] {
   const out: Finding[] = [];
-  for (const c of runChecks(inputs, results)) {
+  for (const c of blind.has('checks') ? [] : runChecks(inputs, results)) {
     if (c.status === 'pass') continue;
     out.push({ layer: 'checks', key: c.id, tag: CHECK_TAGS[c.id] ?? 'technical-design', detail: `${c.label}: ${c.detail}` });
   }
-  for (const c of runFinancing(inputs, results).criteria) {
+  for (const c of blind.has('criteria') ? [] : runFinancing(inputs, results).criteria) {
     if (c.status !== 'fail' && c.status !== 'marginal') continue;
     out.push({ layer: 'criteria', key: c.id, tag: CRITERION_TAGS[c.id] ?? 'covenant', detail: `${c.label}: ${c.detail}` });
   }
-  for (const c of runIntegrity(inputs, results as unknown as StoredResults)) {
+  for (const c of blind.has('integrity') ? [] : runIntegrity(inputs, results as unknown as StoredResults)) {
     if (c.status === 'pass') continue;
     out.push({ layer: 'integrity', key: c.id, tag: INTEGRITY_TAGS[c.id] ?? 'data-integrity', detail: `${c.label}: ${c.detail}` });
   }
@@ -61,8 +72,9 @@ export interface CaseScore {
 
 const keyOf = (f: Finding) => `${f.layer}:${f.key}`;
 
-export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]; controls?: Defect[]; reviewer?: Reviewer } = {}) {
+export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]; controls?: Defect[]; reviewer?: Reviewer; blind?: ReadonlySet<Layer> } = {}) {
   const regions = opts.regions ?? BASE_REGIONS;
+  const blind = opts.blind ?? new Set<Layer>();
   const defects = opts.defects ?? DEFECTS;
   const controls = opts.controls ?? CONTROLS;
   const scores: CaseScore[] = [];
@@ -84,7 +96,7 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
   for (const region of regions) {
     const baseInputs = cleanBase(region);
     const baseResults = runModel(baseInputs);
-    const baseDet = deterministic(baseInputs, baseResults);
+    const baseDet = deterministic(baseInputs, baseResults, blind);
     const baseLlm = (await review(`clean ${region}`, baseInputs, baseResults, baseDet)) ?? [];
     cleanNoise[region] = [...baseDet, ...baseLlm];
     const before = new Set([...baseDet, ...baseLlm].map(keyOf));
@@ -94,7 +106,7 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
       d.inputs?.(inputs);
       const results = d.results ? structuredClone(baseResults) : runModel(inputs);
       d.results?.(results);
-      const det = deterministic(inputs, results);
+      const det = deterministic(inputs, results, blind);
       const llmOrNull = await review(`${d.id} @ ${region}`, inputs, results, det);
       const llm = llmOrNull ?? [];
       const fresh = [...det, ...llm].filter((f) => !before.has(keyOf(f)) && d.expect.includes(f.tag));
@@ -114,7 +126,7 @@ export async function evaluate(opts: { regions?: RegionKey[]; defects?: Defect[]
       const inputs = structuredClone(baseInputs);
       c.inputs?.(inputs);
       const results = runModel(inputs);
-      const det = deterministic(inputs, results);
+      const det = deterministic(inputs, results, blind);
       const llm = (await review(`${c.id} @ ${region}`, inputs, results, det)) ?? [];
       for (const f of [...det, ...llm].filter((x) => !before.has(keyOf(x)))) {
         falseAlarms.push({ control: c.id, base: region, finding: `${keyOf(f)} — ${f.detail}` });
@@ -139,5 +151,32 @@ export function summarise(scores: CaseScore[]) {
   const missedByDeterministic = [...new Set(
     scores.filter((s) => !['checks', 'criteria', 'integrity'].some((l) => s.layers[l as Layer]?.caught)).map((s) => s.defect),
   )];
-  return { per, deterministic: { caught: deterministicCaught, of: scores.length }, any: { caught: anyCaught, of: scores.length }, missedByDeterministic };
+  /*
+   * Sole catches: defects no other deterministic layer would have caught.
+   *
+   * The number that says whether a layer is load-bearing for detection. A layer with
+   * none of these is not useless — the criteria layer's job is reporting covenant status
+   * and it does that whether or not it is the first to notice — but it is not what is
+   * holding the recall up, and a report that implied otherwise would be flattering three
+   * layers for the work of one.
+   */
+  const det: Layer[] = ['checks', 'criteria', 'integrity'];
+  const sole = Object.fromEntries(
+    det.map((l) => [
+      l,
+      scores.filter((s) => s.layers[l]?.caught && det.every((o) => o === l || !s.layers[o]?.caught))
+        .length,
+    ]),
+  ) as Record<string, number>;
+  const soleDefects = Object.fromEntries(
+    det.map((l) => [
+      l,
+      [...new Set(
+        scores
+          .filter((s) => s.layers[l]?.caught && det.every((o) => o === l || !s.layers[o]?.caught))
+          .map((s) => s.defect),
+      )],
+    ]),
+  ) as Record<string, string[]>;
+  return { per, deterministic: { caught: deterministicCaught, of: scores.length }, any: { caught: anyCaught, of: scores.length }, missedByDeterministic, sole, soleDefects };
 }

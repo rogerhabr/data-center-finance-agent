@@ -115,6 +115,17 @@ jobs:
             echo "the climate audit caught ${found:-no} of its 6 deliberate breaks"
             exit 1
           fi
+      - name: Audit evaluation
+        # Does the review stack catch what a model reviewer would? 23 seeded defects
+        # across 3 regions, plus 21 near-miss controls that must raise nothing. The
+        # harness existed for days without ever being run or wired to anything, which is
+        # the same as not having it: a measurement nobody takes is not a measurement.
+        run: npm run audit:eval -- --out audit-eval-out
+      - name: Prove the audit evaluation can fail
+        # It scores 69 of 69, which is exactly the suspiciously perfect reading this
+        # repository has been caught by before. Blinding every layer must take it to zero,
+        # and at least one layer must catch something the others miss.
+        run: npm run audit:eval:selftest
       - name: Build
         run: npm run build
 

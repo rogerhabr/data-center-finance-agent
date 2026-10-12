@@ -163,14 +163,28 @@ describe('what the model is standing on', () => {
     // debt with a repayment schedule rather than a write-off. Three of the eight
     // scenario columns — the break-evens — carry no assumed figure at all, which
     // is why they are the ones to lead with.
+    // Then 220 estimates to 199, without the total moving: the 21 station entries went
+    // from estimated to published. Every region now names the met station its design
+    // conditions belong to, read from klimaat/StationFinder's MIT-licensed mirror of the
+    // ASHRAE station list — the repository was cloned and js/stations_2025.json opened, so
+    // this is `published` and `verified` in the narrow sense the registry means: somebody
+    // here opened the file and saw these rows.
+    //
+    // It settles the station IDENTITY and nothing else. The six design temperatures in
+    // every climate block are still estimates, because ASHRAE's design values are licensed
+    // and a public mirror does not carry them. `audit:climate` check 3 now refuses a
+    // `published` claim on a `.climate` entry outright, rather than only while a station
+    // was missing — the old wording stopped being able to fire the moment the stations
+    // were filled in, and its own selftest break went unnoticed, which is what a selftest
+    // is for.
     expect(t.total).toBe(245);
-    expect(t.published).toBe(21);
+    expect(t.published).toBe(42);
     expect(t.derived).toBe(4);
-    expect(t.estimated).toBe(220);
+    expect(t.estimated).toBe(199);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.
-    expect(t.verified).toBe(23);
+    expect(t.verified).toBe(44);
   });
 
   it('has grid intensity verified for every region, since that source is reachable', () => {

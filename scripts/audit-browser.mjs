@@ -143,6 +143,7 @@ const audits = [
   ['provenance grid', 'scripts/verify-provenance-grid.mjs'],
   ['rodge panel', 'scripts/verify-rodge-panel.mjs'],
   ['rodge mark', 'scripts/verify-rodge-mark.mjs'],
+  ['cockpit', 'scripts/verify-cockpit.mjs'],
   // Last, because it is the slowest here: it drives seven separate cases through the
   // real app and two of them deliberately wait out the autosave debounce.
   ['autosave', 'scripts/audit-autosave.mjs'],

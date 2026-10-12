@@ -47,6 +47,8 @@ import { AuditPanel } from './components/AuditPanel';
 import { editFor, loadEdits, type EditsByField } from './collab';
 import { RecoveryBanner } from './components/RecoveryBanner';
 import { VersionHistory } from './components/VersionHistory';
+import { StageCockpit } from './components/StageCockpit';
+import { cockpitFor } from './stages/cockpit';
 import {
   browserStore,
   clearDraft,
@@ -349,6 +351,33 @@ export default function App() {
     // already at the top.
     stageHeading.current?.focus({ preventScroll: true });
   }, [stage]);
+
+  /*
+   * Alt and an arrow key moves a stage.
+   *
+   * Alt rather than the bare arrows, deliberately: this page is mostly number fields, and
+   * a bare ArrowUp in a number input increments it. Binding the plain arrows would mean a
+   * reader stepping through a figure occasionally left the page instead, which is worse
+   * than having no shortcut.
+   *
+   * Registered on the window rather than on the workspace so it works wherever focus
+   * happens to be, and skipped while a modifier combination the browser owns is held.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey) return;
+      const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (delta === 0) return;
+      event.preventDefault();
+      setStage((current) => {
+        const at = STAGES.findIndex((s) => s.key === current);
+        const to = Math.min(STAGES.length - 1, Math.max(0, at + delta));
+        return STAGES[to].key;
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const [live, setLive] = useState<LiveBenchmarkSet>(EMPTY_LIVE);
   useEffect(() => {
@@ -746,6 +775,23 @@ export default function App() {
               and every schedule here fills in. Nothing is assumed on your behalf.
             </span>
           </div>
+        ) : null}
+
+        {/*
+          What this stage decides, what it has produced, and whether anything is stopping
+          you — above the form rather than instead of it.
+
+          Not rendered on an empty case: a cockpit whose every figure is unknown is a
+          screen of apologies, and the empty-case banner above already says the one thing
+          that needs saying. Architecture is the exception, because that is the page that
+          takes the load, so somebody standing there needs to know what it will produce.
+        */}
+        {!blank || stage === 'architecture' ? (
+          <StageCockpit
+            cockpit={cockpitFor(stage, inputs, results, checks, advice)}
+            onGo={setStage}
+            onApply={(section, key, value) => patch(section as never, key as never, value as never)}
+          />
         ) : null}
 
         {/* The panel's own state, on every stage. The specialists read the

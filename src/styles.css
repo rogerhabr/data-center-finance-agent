@@ -6601,7 +6601,11 @@ textarea::placeholder {
 .versionMeta small {
   margin-left: auto;
   font-size: var(--t-xs);
-  color: var(--rail-dim);
+  /* Same correction, and this one was a latent failure rather than a caught one: --panel-2
+     puts --rail-dim at 4.05:1, the worst of the four surfaces. The layout audit never saw
+     it because this panel is behind a button and the audit does not open it — a detector
+     that never reaches a surface reports it clean exactly like a clean surface does. */
+  color: var(--muted-2);
 }
 
 .versionDiff {
@@ -6656,6 +6660,9 @@ textarea::placeholder {
 }
 
 .versionFields dd s {
+  /* 4.51:1 on --field, which clears AA by a hair. Left as --rail-dim deliberately: the
+     struck-through previous value should read as receded, and this is the one surface the
+     token was actually measured against. */
   color: var(--rail-dim);
 }
 
@@ -6676,5 +6683,288 @@ textarea::placeholder {
   .recoveryBanner {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+/* ================================================================ the stage cockpit
+ *
+ * What this page decides, what it has produced, and whether anything is stopping you.
+ * Above the form, on every stage.
+ *
+ * Every colour is a token. The one rule with teeth is `.cockpitUnknown`: an unknown
+ * figure must not read like a measurement, so it is the word rather than a dash and it
+ * carries the amber of something outstanding rather than the grey of something absent.
+ */
+
+.cockpit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
+  padding: var(--s-5);
+  background-color: var(--panel);
+  background-image: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.cockpitHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.cockpitDecides {
+  margin: 0;
+  max-width: 80ch;
+  font-size: var(--t-lg);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.cockpitNeeds {
+  margin: 0;
+  max-width: 80ch;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+
+.cockpitNeeds i {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--label);
+}
+
+/* ------------------------------------------------------------------- the figures */
+
+.cockpitMetrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cockpitMetrics > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-3);
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+}
+
+.cockpitMetrics > li.is-unknown {
+  border-color: var(--amber);
+  background: rgba(232, 168, 76, 0.06);
+}
+
+.cockpitMetricLabel {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+
+.cockpitMetrics b {
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cockpitMetrics b small {
+  margin-left: 2px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--muted-2);
+}
+
+/* An unknown is a word, not a dash, and it is amber because it is outstanding work
+   rather than an absence. A dash reads as "nothing here"; zero reads as a measurement. */
+.cockpitUnknown {
+  font-size: var(--t-lg) !important;
+  font-style: italic;
+  color: var(--amber) !important;
+}
+
+.cockpitMetrics small {
+  font-size: var(--t-xs);
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.cockpitWhy {
+  color: var(--amber) !important;
+}
+
+/* --------------------------------------------------------------------- the verdict */
+
+.cockpitFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-4);
+}
+
+.cockpitFlow {
+  flex: 1 1 32ch;
+  padding: var(--s-3);
+  border-left: 3px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.cockpitFlow b {
+  display: block;
+  margin-bottom: var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cockpitFlow span {
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+
+.cockpitFlow.is-clear {
+  border-left-color: var(--mint);
+}
+
+.cockpitFlow.is-clear b {
+  color: var(--mint);
+}
+
+.cockpitFlow.is-check {
+  border-left-color: var(--amber);
+}
+
+.cockpitFlow.is-check b {
+  color: var(--amber);
+}
+
+.cockpitFlow.is-stop {
+  border-left-color: var(--fail-text);
+}
+
+.cockpitFlow.is-stop b {
+  color: var(--fail-text);
+}
+
+.cockpitTouched {
+  flex: 1 1 28ch;
+  margin: 0;
+  padding: var(--s-3);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.cockpitTouched b {
+  font-size: var(--t-lg);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ flagged values */
+
+.cockpitOpen {
+  padding: var(--s-3);
+  background: var(--field);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+}
+
+.cockpitOpen summary {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--heading);
+  cursor: pointer;
+}
+
+.cockpitOpen ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cockpitOpen li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.cockpitOpen li i {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cockpitOpen li.is-stop i {
+  color: var(--fail-text);
+}
+
+.cockpitOpen li button {
+  flex: 0 0 auto;
+  padding: var(--s-1) var(--s-2);
+  font-size: var(--t-xs);
+  color: var(--ink);
+  background: var(--mint);
+  border: none;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------------ the flow */
+
+.cockpitFlowNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line-soft);
+}
+
+.cockpitPhase {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  /* --muted-2, not --rail-dim. The browser audit measured --rail-dim here at 4.35:1 and
+     failed it: that token was derived to clear 4.5:1 on #07111d and #091522, and this sits
+     on --panel, which is lighter than both. The token's own comment says which surfaces it
+     was solved for; using it elsewhere is using a measurement outside its range. */
+  color: var(--muted-2);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .cockpit {
+    padding: var(--s-4);
+  }
+
+  .cockpitFlowNav {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cockpitPhase {
+    order: -1;
   }
 }

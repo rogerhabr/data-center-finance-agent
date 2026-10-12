@@ -28,13 +28,32 @@ const css = readFileSync(CSS, 'utf8');
  * the wrong number — a ceiling chosen for being tidy is a target, and this is a
  * measurement. Lower it whenever the count falls. It must never be raised: a new literal
  * is always either a token that exists or a token that should.
+ *
+ * 191 to 188 when comments stopped being counted. Nothing on screen changed; three of the
+ * figures this gate was holding the line on were prose explaining a colour, not a colour.
  */
-const CEILING = 191;
+const CEILING = 188;
 
 const rootStart = css.indexOf(':root {');
 const rootEnd = css.indexOf('\n}', rootStart);
 const root = css.slice(rootStart, rootEnd);
-const body = css.slice(rootEnd);
+
+/**
+ * Comments are stripped before anything is counted.
+ *
+ * They were not, and the count was wrong because of it. A hex written in a comment — "this
+ * was #445d73 at 2.76:1", "measured against #07111d and #091522" — is not a colour on
+ * screen, it is the record of why the colour next to it is what it is. Counting them meant
+ * the gate punished exactly the thing it is supposed to encourage: explaining a colour
+ * choice by naming the surface it was measured against made the number go up.
+ *
+ * It was found by hitting it. Three comments recording the contrast measurements behind a
+ * token swap took the count from 191 to 193 while removing colour from the stylesheet.
+ *
+ * The token block is read before this, from `root` above, because the values there are
+ * real declarations; only `body` is stripped.
+ */
+const body = css.slice(rootEnd).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Every token and its value, so a literal can be matched against them. */
 const tokens = new Map();

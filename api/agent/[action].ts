@@ -10,6 +10,10 @@ import {
   readEntries,
   type RunMode,
 } from '../_lib/agent/runStore.js';
+import { anthropicCall } from '../_lib/agent/anthropic.js';
+import { loadSession, saveMessages, saveScenario } from '../_lib/agent/session.js';
+import { makeStepper } from '../_lib/agent/stepper.js';
+import { step } from '../_lib/agent/runStore.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 
@@ -26,11 +30,14 @@ import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
  * checked afterwards, so there is no path that reads another person's run and
  * then decides not to return it.
  *
- * `step` is deliberately absent. The store can advance a run given a `Stepper`,
- * and that half is tested, but no stepper is deployed yet: the reasoning layer
- * and the `value_ref` rule that stops it emitting a numeral are the next two
- * pieces of work. An endpoint that advanced a run with no stepper would be a
- * button that looks like an agent and is not one.
+ * `step` advances a run by exactly one turn and returns. It is called again and
+ * again — by the browser while someone watches, by a tick when nobody does —
+ * because the function ceiling is sixty seconds and a whole run is not. Each
+ * call reloads the session from the database, because the next one will usually
+ * run in a different container and nothing in memory survives.
+ *
+ * Absent an API key it is a 501 and says so. A finance tool that silently
+ * degrades is worse than one that admits a missing dependency.
  */
 const MAX_GOAL = 2_000;
 const MAX_STEER = 2_000;
@@ -90,6 +97,52 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     const after = Number(req.query.after ?? 0);
     const entries = await readEntries(pool, runId, Number.isFinite(after) ? after : 0);
     json(res, 200, { run, entries });
+    return;
+  }
+
+  if (action === 'step' && req.method === 'POST') {
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+
+    const before = await getRun(pool, runId, principal.oid);
+    if (!before) throw new AuthError(404, 'Run not found.');
+
+    // Loading settles an approved gate: it applies the parked change and closes the
+    // tool call the model is still holding open. Doing that here rather than in
+    // `decide` is what makes the change land against the scenario as it stands now.
+    const session = await loadSession(pool, before);
+    const messagesBefore = session.messages.length;
+
+    const result = await step(
+      pool,
+      runId,
+      principal.oid,
+      makeStepper({
+        call: anthropicCall(key),
+        scenario: session.scenario,
+        recorded: session.recorded,
+        messages: session.messages,
+      }),
+    );
+
+    // Only persist the working material when the step actually committed. A step that
+    // lost its lease produced work for a run somebody else is now advancing, and
+    // writing its scenario would overwrite theirs.
+    if (result.ok) {
+      await saveScenario(pool, runId, session.scenario);
+      await saveMessages(pool, runId, session.messages, messagesBefore);
+    }
+
+    const entries = await readEntries(pool, runId, Number(req.query.after ?? 0) || 0);
+    json(res, result.ok ? 200 : 409, {
+      ok: result.ok,
+      reason: result.ok ? undefined : result.reason,
+      run: result.run,
+      entries,
+    });
     return;
   }
 

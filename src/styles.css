@@ -5784,3 +5784,385 @@ textarea::placeholder {
     flex-direction: column;
   }
 }
+
+/* ------------------------------------------------------------ Rodge panel */
+/*
+ * Two regions, which is the shape every surveyed agent product converged on: an
+ * append-only stream of what happened, and a mutable panel of where things
+ * stand. Both modes sit above them, before a goal is typed, because the choice
+ * is about what the agent may do without asking.
+ *
+ * Every state carries a word. A tone colour alone cannot tell a reader whether
+ * a figure moved the right way, and this panel is going in a demo video that
+ * somebody will watch with the colour wrong.
+ */
+.rodgeOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 3vh 3vw;
+  background: rgba(4, 10, 17, 0.95);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: auto;
+}
+
+.rodgeHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rodgeHead h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  color: var(--cyan);
+  letter-spacing: 0.02em;
+}
+
+.rodgeLede {
+  margin: 0;
+  max-width: 76ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rodgeModes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.rodgeMode {
+  display: block;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rodgeMode b {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.rodgeMode span {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rodgeMode.is-on {
+  border-color: var(--cyan);
+  background: rgba(98, 201, 255, 0.07);
+}
+
+.rodgeMode.is-on b {
+  color: var(--cyan);
+}
+
+.rodgeMode:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.rodgeStart {
+  display: grid;
+  gap: 8px;
+  max-width: 780px;
+}
+
+.rodgeStart label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rodgeStart textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.rodgeStart .actionPrimary {
+  justify-self: start;
+}
+
+.rodgeProblem {
+  display: grid;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1px solid var(--fail-text);
+  border-radius: 8px;
+  background: var(--fail-fill);
+  font-size: 13px;
+}
+
+.rodgeProblem.is-unconfigured {
+  border-color: var(--amber);
+  background: rgba(216, 160, 74, 0.08);
+}
+
+.rodgeProblem b {
+  color: var(--text);
+}
+
+.rodgeProblem span {
+  color: var(--muted);
+}
+
+.rodgeStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.rodgeTone {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.rodgeTone.is-working { color: var(--cyan); }
+.rodgeTone.is-waiting-on-you { color: var(--amber); }
+.rodgeTone.is-done { color: var(--mint); }
+.rodgeTone.is-failed { color: var(--fail-text); }
+
+.rodgeDetail {
+  flex: 1;
+  min-width: 240px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rodgeSpend {
+  color: var(--muted-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rodgeSpend.is-pressing {
+  color: var(--amber);
+}
+
+.rodgeControls {
+  display: flex;
+  gap: 8px;
+}
+
+.rodgeControls button {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rodgeControls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rodgeGate {
+  padding: 12px 16px;
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+  background: rgba(216, 160, 74, 0.07);
+}
+
+.rodgeGate > b {
+  color: var(--amber);
+}
+
+.rodgeGate p {
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rodgeChanges {
+  margin: 8px 0;
+  padding-left: 18px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.rodgeDiff {
+  width: 100%;
+  max-width: 720px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.rodgeDiff th,
+.rodgeDiff td {
+  padding: 4px 10px 4px 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.rodgeDiff th {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.rodgeDiff tr.is-good .rodgeVerdict { color: var(--mint); }
+.rodgeDiff tr.is-bad .rodgeVerdict { color: var(--coral); }
+.rodgeDiff tr.is-unknown .rodgeVerdict { color: var(--muted-2); }
+
+.rodgeVerdict {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rodgeBroken {
+  color: var(--fail-text);
+}
+
+.rodgeGateActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.rodgeBody {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.rodgeStream,
+.rodgePlan {
+  overflow: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.rodgeStream h3,
+.rodgePlan h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.rodgeStream ol,
+.rodgePlan ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.rodgeItem {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+  font-size: 13px;
+}
+
+.rodgeItem b { color: var(--text); font-weight: 600; }
+.rodgeItem.is-engine { border-left-color: var(--cyan); }
+.rodgeItem.is-refused { border-left-color: var(--amber); }
+.rodgeItem.is-gate { border-left-color: var(--amber); }
+.rodgeItem.is-good { border-left-color: var(--mint); }
+.rodgeItem.is-bad { border-left-color: var(--fail-text); }
+
+.rodgeStep {
+  color: var(--muted-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rodgeItemDetail {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.rodgePlanStep {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.rodgePlanStep b { color: var(--text); font-weight: 500; }
+.rodgePlanStep span { color: var(--muted-2); text-transform: uppercase; font-size: 10px; }
+.rodgePlanStep.is-refused span { color: var(--amber); }
+.rodgePlanStep.is-waiting span { color: var(--amber); }
+
+.rodgeEmpty {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.rodgeSteer {
+  display: flex;
+  gap: 8px;
+}
+
+.rodgeSteer input {
+  flex: 1;
+  padding: 7px 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.rodgeSteer button {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .rodgeBody {
+    grid-template-columns: 1fr;
+  }
+}

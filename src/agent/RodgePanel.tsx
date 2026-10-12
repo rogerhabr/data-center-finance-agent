@@ -1,0 +1,351 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { httpClient, RodgeUnavailable, type RodgeClient } from './client';
+import {
+  derivedPlan,
+  openGate,
+  spendOf,
+  statusOf,
+  timelineOf,
+  type RunEntryView,
+  type RunView,
+  type TimelineItem,
+} from './runView';
+import type { MetricDelta, ScenarioDiff } from './scenarioDiff';
+
+interface Props {
+  onClose: () => void;
+  /** Injectable so the panel can be driven without a server. */
+  client?: RodgeClient;
+}
+
+type Mode = RunView['mode'];
+
+/**
+ * Rodge.
+ *
+ * Both modes are on the first screen, before a goal is typed, because the choice is about
+ * what the agent may do without asking and a reader should make it knowingly rather than
+ * discover it in a setting. The one product in the research that shipped high autonomy
+ * with no selector had to retrofit one after complaints.
+ *
+ * Two regions, which is the shape every surveyed product converged on: an append-only
+ * stream of what happened, and a mutable panel of where things stand. The plan panel is
+ * honest about being derived rather than stated — Rodge does not yet declare intent before
+ * acting, so this shows what it did and says so.
+ */
+export function RodgePanel({ onClose, client = httpClient }: Props) {
+  const [mode, setMode] = useState<Mode>('supervised');
+  const [goal, setGoal] = useState('');
+  const [run, setRun] = useState<RunView | null>(null);
+  const [entries, setEntries] = useState<RunEntryView[]>([]);
+  const [problem, setProblem] = useState<{ message: string; unconfigured: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [steer, setSteer] = useState('');
+  const streamEnd = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    streamEnd.current?.scrollIntoView({ block: 'end' });
+  }, [entries.length]);
+
+  const guard = useCallback(async (work: () => Promise<void>) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await work();
+    } catch (error) {
+      // Never swallowed. A panel that quietly does nothing is indistinguishable from an
+      // agent with nothing to say, and this product cannot afford that confusion.
+      setProblem(
+        error instanceof RodgeUnavailable
+          ? { message: error.message, unconfigured: error.unconfigured }
+          : { message: error instanceof Error ? error.message : 'Something failed.', unconfigured: false },
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const start = () =>
+    guard(async () => {
+      const created = await client.create(goal.trim(), mode);
+      setRun(created);
+      setEntries([]);
+    });
+
+  const advance = () =>
+    guard(async () => {
+      if (!run) return;
+      const next = await client.step(run.runId);
+      setRun(next.run);
+      setEntries(next.entries);
+    });
+
+  const decide = (approved: boolean) =>
+    guard(async () => {
+      if (!run) return;
+      setRun(await client.decide(run.runId, approved, null));
+      const refreshed = await client.read(run.runId);
+      setEntries(refreshed.entries);
+    });
+
+  const send = () =>
+    guard(async () => {
+      if (!run || !steer.trim()) return;
+      await client.steer(run.runId, steer.trim());
+      setSteer('');
+      const refreshed = await client.read(run.runId);
+      setEntries(refreshed.entries);
+    });
+
+  const stop = () =>
+    guard(async () => {
+      if (!run) return;
+      setRun(await client.cancel(run.runId));
+    });
+
+  const status = run ? statusOf(run) : null;
+  const spend = run ? spendOf(run) : null;
+  const gate = run ? openGate(run, entries) : null;
+  const plan = derivedPlan(entries);
+  const items = timelineOf(entries);
+
+  return (
+    <div className="rodgeOverlay" role="dialog" aria-modal="true" aria-label="Rodge">
+      <div className="rodgeHead">
+        <div>
+          <h2>Rodge</h2>
+          <p className="rodgeLede">
+            Rodge sizes and defends a case. Every figure it states comes from the engine —
+            it cannot write a number of its own, and a conclusion citing one it did not
+            compute is refused rather than shown.
+          </p>
+        </div>
+        <button type="button" className="outlineButton" onClick={onClose}>
+          Close
+        </button>
+      </div>
+
+      {/* The mode choice is first and is never hidden behind a setting. */}
+      <div className="rodgeModes" role="radiogroup" aria-label="How much Rodge may do without asking">
+        {(['supervised', 'autonomous'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={mode === m}
+            disabled={Boolean(run)}
+            className={mode === m ? 'rodgeMode is-on' : 'rodgeMode'}
+            onClick={() => setMode(m)}
+          >
+            <b>{m === 'supervised' ? 'Supervised' : 'Autonomous'}</b>
+            <span>
+              {m === 'supervised'
+                ? 'Rodge proposes a change and waits. You see what it would do before it does it.'
+                : 'Rodge changes the scratch scenario and reports. It still cannot touch a saved model or claim a source.'}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {!run ? (
+        <div className="rodgeStart">
+          <label htmlFor="rodge-goal">What should Rodge work out?</label>
+          <textarea
+            id="rodge-goal"
+            value={goal}
+            rows={3}
+            placeholder="Size the Dubai case at 120 kW racks and tell me whether it clears a 1.3 minimum DSCR"
+            onChange={(e) => setGoal(e.target.value)}
+          />
+          <button
+            type="button"
+            className="actionPrimary"
+            disabled={!goal.trim() || busy}
+            onClick={start}
+          >
+            Start
+          </button>
+        </div>
+      ) : null}
+
+      {problem ? (
+        <div className={problem.unconfigured ? 'rodgeProblem is-unconfigured' : 'rodgeProblem'}>
+          <b>{problem.unconfigured ? 'Rodge is not available here' : 'That did not work'}</b>
+          <span>{problem.message}</span>
+        </div>
+      ) : null}
+
+      {run && status && spend ? (
+        <>
+          <div className="rodgeStatus">
+            <span className={`rodgeTone is-${status.tone}`}>{status.label}</span>
+            <span className="rodgeDetail">{status.detail}</span>
+            <span className={spend.pressing ? 'rodgeSpend is-pressing' : 'rodgeSpend'}>
+              {spend.text}
+            </span>
+          </div>
+
+          <div className="rodgeControls">
+            <button type="button" disabled={!status.canStep || busy} onClick={advance}>
+              {busy ? 'Working…' : 'Take the next step'}
+            </button>
+            <button type="button" disabled={!status.canStop || busy} onClick={stop}>
+              Stop
+            </button>
+          </div>
+
+          {gate ? <Gate item={gate} busy={busy} onDecide={decide} /> : null}
+
+          <div className="rodgeBody">
+            <section className="rodgeStream" aria-label="What Rodge has done">
+              <h3>What happened</h3>
+              {items.length === 0 ? (
+                <p className="rodgeEmpty">Nothing yet. Take the first step.</p>
+              ) : (
+                <ol>
+                  {items.map((item) => (
+                    <li key={item.seq} className={`rodgeItem is-${item.tone}`}>
+                      <span className="rodgeStep">{item.step}</span>
+                      <div>
+                        <b>{item.title}</b>
+                        {item.detail ? <div className="rodgeItemDetail">{item.detail}</div> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <div ref={streamEnd} />
+            </section>
+
+            <aside className="rodgePlan" aria-label="Where things stand">
+              <h3>Plan</h3>
+              {/* Said out loud, because a derived plan cannot show a deviation from an
+                  intention nobody recorded, and implying otherwise would be a lie about
+                  what the panel knows. */}
+              <p className="rodgeEmpty">
+                Derived from what Rodge did, not stated before it acted — so it shows the
+                route taken and cannot show a departure from a plan.
+              </p>
+              {plan.length === 0 ? null : (
+                <ol>
+                  {plan.map((p) => (
+                    <li key={p.step} className={`rodgePlanStep is-${p.outcome}`}>
+                      <b>{p.what}</b>
+                      <span>{p.outcome}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </aside>
+          </div>
+
+          {status.canSteer ? (
+            <div className="rodgeSteer">
+              <input
+                type="text"
+                value={steer}
+                placeholder="Tell Rodge something — it arrives at the next step, not mid-thought"
+                onChange={(e) => setSteer(e.target.value)}
+              />
+              <button type="button" disabled={!steer.trim() || busy} onClick={send}>
+                Queue it
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The approval gate: what it wants, and what that would do. */
+function Gate({
+  item,
+  busy,
+  onDecide,
+}: {
+  item: TimelineItem;
+  busy: boolean;
+  onDecide: (approved: boolean) => void;
+}) {
+  const diff = item.diff ?? null;
+  return (
+    <div className="rodgeGate">
+      <b>Rodge proposed a change and stopped</b>
+      {item.detail ? <p>{item.detail}</p> : null}
+      {diff ? <DiffTable diff={diff} /> : <p className="rodgeEmpty">No preview was computed.</p>}
+      <div className="rodgeGateActions">
+        <button type="button" className="actionPrimary" disabled={busy} onClick={() => onDecide(true)}>
+          Apply it
+        </button>
+        <button type="button" className="outlineButton" disabled={busy} onClick={() => onDecide(false)}>
+          Reject
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Before and after, on the headlines a lender argues about. */
+function DiffTable({ diff }: { diff: ScenarioDiff }) {
+  if (diff.error) {
+    return (
+      <p className="rodgeBroken">
+        This change cannot be computed, so there is nothing to approve: {diff.error}
+      </p>
+    );
+  }
+  const moved = diff.metrics.filter((m) => m.direction !== 'flat');
+  return (
+    <>
+      <ul className="rodgeChanges">
+        {diff.changes.map((c) => (
+          <li key={`${c.section}.${c.field}`}>
+            <code>
+              {c.section}.{c.field}
+            </code>{' '}
+            {String(c.before)} → <b>{String(c.after)}</b>
+          </li>
+        ))}
+      </ul>
+      {moved.length === 0 ? (
+        <p className="rodgeEmpty">Nothing on the headlines moves.</p>
+      ) : (
+        <table className="rodgeDiff">
+          <tbody>
+            {moved.map((m) => (
+              <MetricRow key={m.key} metric={m} />
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function MetricRow({ metric }: { metric: MetricDelta }) {
+  const unknown = metric.direction === 'unknown';
+  // Direction is not good news: a rising cost and a rising return are both "up".
+  const good = !unknown && (metric.direction === 'up') !== metric.lowerIsBetter;
+  const fmt = (v: number | null) => (v === null ? 'unknown' : v.toLocaleString('en-US', { maximumFractionDigits: 2 }));
+  return (
+    <tr className={unknown ? 'is-unknown' : good ? 'is-good' : 'is-bad'}>
+      <th scope="row">{metric.label}</th>
+      <td>{fmt(metric.before)}</td>
+      <td aria-hidden="true">→</td>
+      <td>
+        <b>{fmt(metric.after)}</b>
+      </td>
+      {/* The word, not only the colour. */}
+      <td className="rodgeVerdict">{unknown ? 'unknown' : good ? 'better' : 'worse'}</td>
+    </tr>
+  );
+}

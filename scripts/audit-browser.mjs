@@ -141,6 +141,7 @@ const audits = [
   ['sensitivity grid', 'scripts/verify-sensitivity.mjs'],
   ['cooling capacity', 'scripts/verify-cooling-capacity.mjs'],
   ['provenance grid', 'scripts/verify-provenance-grid.mjs'],
+  ['rodge panel', 'scripts/verify-rodge-panel.mjs'],
 ];
 
 const results = [];

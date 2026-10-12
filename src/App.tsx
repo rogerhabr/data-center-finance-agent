@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { Landing } from './components/Landing';
 import { HelpPanel } from './help/HelpPanel';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid';
+import { RodgePanel } from './agent/RodgePanel';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
@@ -116,6 +117,7 @@ export default function App() {
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
+  const [rodgeOpen, setRodgeOpen] = useState(false);
   // Who last changed each input, derived on the server from the version history.
   // Loaded per model, refreshed after every save so a collaborator's edit shows
   // up on the field the moment it lands.
@@ -561,6 +563,12 @@ export default function App() {
             <b>§</b>
             Sources
           </button>
+          {/* Rodge is first among the three, because it is the one that does
+              something rather than explains something. */}
+          <button type="button" className="helpButton" onClick={() => setRodgeOpen(true)}>
+            <b>◆</b>
+            Rodge
+          </button>
         </nav>
       </header>
 
@@ -786,6 +794,7 @@ export default function App() {
       {provenanceOpen ? (
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
       ) : null}
+      {rodgeOpen ? <RodgePanel onClose={() => setRodgeOpen(false)} /> : null}
     </main>
   );
 }

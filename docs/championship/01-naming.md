@@ -20,7 +20,14 @@ So, in the interface:
 
 ## Why not Max
 
-Max was considered and is taken, in this exact neighbourhood:
+Max was considered and is taken, in this exact neighbourhood — and the most relevant
+holder was missed on the first pass. **Hebbia launched Max in mid-2026**, a dealmaking
+agent that rides over Matrix, which is the architecture this project is copying. That was
+a research failure: the search was for "AI agent named Max" and never for "Hebbia Max",
+having already settled that Matrix was Hebbia's product. The conclusion is unchanged and
+the reason is stronger. See `02-autonomy-gap.md` §0.
+
+The other holders:
 
 - **Maxima's "Max"**, launched June 2026, is an AI agent for enterprise accounting teams.
   It also uses the prepare-then-human-approves pattern this project uses, so the collision

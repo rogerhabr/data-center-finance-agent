@@ -170,21 +170,47 @@ describe('what the model is standing on', () => {
     // this is `published` and `verified` in the narrow sense the registry means: somebody
     // here opened the file and saw these rows.
     //
-    // It settles the station IDENTITY and nothing else. The six design temperatures in
-    // every climate block are still estimates, because ASHRAE's design values are licensed
-    // and a public mirror does not carry them. `audit:climate` check 3 now refuses a
-    // `published` claim on a `.climate` entry outright, rather than only while a station
-    // was missing — the old wording stopped being able to fire the moment the stations
-    // were filled in, and its own selftest break went unnoticed, which is what a selftest
-    // is for.
+    // It settles the station IDENTITY and nothing else.
+    //
+    // Then 199 estimates to 178, again without the total moving: the 21 `.climate` entries
+    // went from estimated to DERIVED, which is where derived 4 to 25 comes from. The six
+    // design temperatures per region are now computed here from NOAA Integrated Surface
+    // Database (ISD-Lite) hourly observations at the station each region already named —
+    // pooled 1995-2024 where the record allows, an 80% per-year completeness floor,
+    // nearest-rank percentiles on ASHRAE's definitions. NOAA's archive is US Government
+    // work in the public domain and, unlike ashrae-meteo.info and climate.onebuilding.org,
+    // its AWS Open Data mirror is actually reachable from this sandbox.
+    //
+    // This is the first time this column has moved in the honest direction. The 21 station
+    // entries above recorded a gap; these 21 close one. They are NOT ASHRAE's published
+    // figures and must never be relabelled as such — ASHRAE's design values are licensed
+    // and no licensed copy was available — so `audit:climate` check 3 still refuses a
+    // `published` claim on a `.climate` entry outright. What check 3 now also does is let
+    // `derived` through on conditions, and require the derivation be recorded well enough
+    // to re-run: a reachable dataset url, a method that states period, QC rule and
+    // percentile convention, and a source that does not pin the values on ASHRAE. Three new
+    // selftest breaks cover those three conditions, because allowing `derived` without them
+    // would have widened the gate by three and called it progress.
+    //
+    // The correction was real where it mattered: Rabat's 0.4% cooling design day falls 3.5°C
+    // (36.5 to 33.0) and its 2% figure 4.0°C, which is the overstatement of free cooling
+    // the repository already suspected at that station. Casablanca moves the other way,
+    // +2.5°C. Kuwait moves 0.8°C at most — its estimates were good, and saying so is part of
+    // the measurement.
     expect(t.total).toBe(245);
     expect(t.published).toBe(42);
-    expect(t.derived).toBe(4);
-    expect(t.estimated).toBe(199);
+    expect(t.derived).toBe(25);
+    expect(t.estimated).toBe(178);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.
-    expect(t.verified).toBe(44);
+    //
+    // 44 to 64: the 21 climate derivations were run against data read here, so 20 of them
+    // are verified. Abuja is the exception and stays unverified by its own override — only
+    // 2023 and 2024 clear the QC floor at Nnamdi Azikiwe, and a two-year period of record
+    // is not something this repository should let itself call settled, even though the
+    // figures hold at every floor down to zero across 20 years.
+    expect(t.verified).toBe(64);
   });
 
   it('has grid intensity verified for every region, since that source is reachable', () => {

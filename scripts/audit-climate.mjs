@@ -15,11 +15,14 @@
  *   2. Refuses an incomplete station. A name with no WMO, or a WMO with no edition, is
  *      the appearance of provenance without the substance — worse than null, because null
  *      is visibly empty.
- *   3. Cross-checks the data against what the provenance registry CLAIMS about it. The
- *      climate entry must stay `estimated` and unverified while any region is stationless.
- *      This is the check that stops the two drifting: the registry asserting published
- *      figures while the table underneath cannot say which station they came from is
- *      exactly the unfalsifiable-looking citation the rules forbid.
+ *   3. Cross-checks the data against what the provenance registry CLAIMS about it. A
+ *      `.climate` entry may never claim `published` — ASHRAE's design values are licensed,
+ *      no licensed copy was available, and the figures here are computed from NOAA instead.
+ *      It MAY claim `derived`, and then has to carry the derivation: a reachable dataset
+ *      url, a method substantial enough to re-run, and a source that does not pin the
+ *      values on a publication nobody opened. This is the check that stops the registry and
+ *      the table drifting apart in either direction — overclaiming a citation, or
+ *      understating work that was actually done.
  *
  * And it checks the figures are ordered. Six percentiles of one distribution have to run
  * cold to hot; a block that does not is mis-transcribed, and that is the single most
@@ -45,9 +48,11 @@ import { join } from 'node:path';
  * mirror of the ASHRAE station list. At zero the ceiling stops being a countdown and starts
  * being an invariant: a region added without a station fails this immediately.
  *
- * It settles the station IDENTITY only. The design temperatures in each climate block are
- * still estimates — ASHRAE's design values are licensed and a public mirror does not carry
- * them — which is why check 4 below still refuses to let the climate entry claim 'published'.
+ * The design temperatures in each climate block are no longer estimates: they are derived
+ * from NOAA ISD-Lite hourly observations at these same stations, which are public domain
+ * and reachable from here, unlike ASHRAE's licensed design values. Check 3 below still
+ * refuses to let a climate entry claim 'published' — that part has not changed and is now
+ * an invariant rather than a countdown — but it allows 'derived' on conditions.
  */
 const STATIONLESS_CEILING = 0;
 
@@ -67,7 +72,10 @@ function load(mutate = '') {
      }));
      const climateEntries = allProvenance(Object.keys(REGIONS))
        .filter((e) => e.id.endsWith('.climate') || e.id === 'climate')
-       .map((e) => ({ id: e.id, basis: e.basis, verified: e.verified === true }));
+       .map((e) => ({
+         id: e.id, basis: e.basis, verified: e.verified === true,
+         source: e.source ?? '', url: e.url ?? '', method: e.method ?? '',
+       }));
      const stationEntries = allProvenance(Object.keys(REGIONS))
        .filter((e) => e.id.endsWith('.station'))
        .map((e) => ({ id: e.id, basis: e.basis, verified: e.verified === true }));
@@ -161,18 +169,66 @@ function inspect({ regions, climateEntries, stationEntries = [] }) {
    */
   checks.push('the provenance claim matches what the table can support');
 
-  // 3a. Design values. Nothing in this repository has read one. The station list came from
-  // an MIT-licensed mirror, and a mirror of the station list does not carry ASHRAE's design
-  // values — those are licensed. So a `.climate` entry cannot claim published at all, and
-  // the day somebody reads them this line has to be edited deliberately.
+  /*
+   * 3a. Design values may now be `derived`. They still may never be `published`.
+   *
+   * This check used to refuse `published` OR `verified`, on the ground that nothing here
+   * had read a design temperature from anything. Half of that is now false and half is
+   * permanent, and collapsing the two is what the restatement separates.
+   *
+   * The permanent half: ASHRAE's design values are licensed, no licensed copy was
+   * available, and nothing in this repository has read one. So `published` stays refused
+   * outright — not as a countdown with a premise that can quietly be satisfied, but as an
+   * invariant. Buying a Handbook licence and reading the tables is what lifts it, and that
+   * is a deliberate edit to this block, which should also replace the source, url and
+   * method that the second half below insists on.
+   *
+   * The half that changed: the figures ARE now computed, from NOAA ISD-Lite hourly
+   * observations that are public domain and that this sandbox can actually reach. Refusing
+   * `verified` on them would be the mirror image of the original defect — understating what
+   * was done is as misleading as overstating it. So `derived` and `verified` are allowed,
+   * and what is checked instead is that the derivation is recorded well enough for somebody
+   * to re-run it: a reachable dataset url, a method of real substance, and a source that
+   * does not pin the VALUES on a publication nobody opened.
+   */
   for (const entry of climateEntries) {
-    if (entry.basis === 'published' || entry.verified) {
+    if (entry.basis === 'published') {
+      findings.push(
+        `provenance entry ${entry.id} claims basis 'published', but no design temperature ` +
+          'in this repository has been read from a published source. ASHRAE design values ' +
+          'are licensed data and no licensed copy was available; the figures carried here ' +
+          'are derived from NOAA observations. A published claim here is the ' +
+          'unfalsifiable-looking citation the rules forbid.',
+      );
+      continue;
+    }
+
+    if (entry.basis !== 'derived' && !entry.verified) continue;
+
+    // Claiming the figures were computed means the computation has to be on the record.
+    if (!/^https?:\/\//.test(entry.url)) {
       findings.push(
         `provenance entry ${entry.id} claims basis '${entry.basis}'` +
-          `${entry.verified ? ' and verified' : ''}, but no design temperature in this ` +
-          'repository has been read from a source that carries one. Identifying the station ' +
-          'does not source the condition: the station list is a public mirror, and ASHRAE ' +
-          'design values are licensed data a mirror does not carry.',
+          `${entry.verified ? ' and verified' : ''}, but carries no dataset url. A derived ` +
+          'design condition nobody can re-derive is an assertion, not a derivation.',
+      );
+    }
+    if (entry.method.length < 400) {
+      findings.push(
+        `provenance entry ${entry.id} claims basis '${entry.basis}' but its method is ` +
+          `${entry.method.length} characters. A derivation has to state the period of ` +
+          'record, the QC rule and the percentile convention, or the figure cannot be ' +
+          'checked by hand.',
+      );
+    }
+    // Attributing a computed figure to the body whose figures are licensed and unread is
+    // exactly the citation this file exists to stop, whatever the basis field says.
+    if (/\bASHRAE\b/.test(entry.source)) {
+      findings.push(
+        `provenance entry ${entry.id} is '${entry.basis}' but names ASHRAE in its source. ` +
+          'The percentile DEFINITIONS are ASHRAE’s and belong in the method; the values ' +
+          'came from somewhere else and the source field has to say where, or the entry ' +
+          'reads as an ASHRAE citation nobody can check.',
       );
     }
   }
@@ -226,9 +282,12 @@ function report() {
     process.exit(1);
   }
   console.log(
-    `audit:climate passed — ${checks.length} checks, ${stationless.length} region(s) still ` +
-      'awaiting a station. That count is the number to drive down; nothing here claims to be ' +
-      'published while it is above zero.',
+    `audit:climate passed — ${checks.length} checks, ${stationless.length} region(s) ` +
+      'awaiting a station. Every region names the station its design conditions were ' +
+      'computed from, and nothing here claims ASHRAE published them: the figures are ' +
+      'derived from NOAA ISD-Lite hourly observations at those stations, each over the ' +
+      'period of record in its station.edition. Run SELFTEST=1 to prove these checks ' +
+      'can still fail.',
   );
 }
 
@@ -310,6 +369,32 @@ function selftest() {
         }
       },
     ],
+    // The three below cover the half of check 3a that is new. `derived` is now a legal
+    // claim, so each thing that makes it defensible needs its own break — otherwise
+    // allowing `derived` would have quietly widened the gate by three.
+    [
+      'a derived climate entry with no dataset url',
+      'the provenance claim matches what the table can support',
+      (d) => {
+        for (const e of d.climateEntries) e.url = '';
+      },
+    ],
+    [
+      'a derived climate entry whose method is too thin to re-derive',
+      'the provenance claim matches what the table can support',
+      (d) => {
+        for (const e of d.climateEntries) e.method = 'Computed from hourly data.';
+      },
+    ],
+    [
+      'a derived climate entry citing ASHRAE for its values',
+      'the provenance claim matches what the table can support',
+      (d) => {
+        for (const e of d.climateEntries) {
+          e.source = 'ASHRAE Handbook of Fundamentals Ch. 14 station tables';
+        }
+      },
+    ],
     [
       'a station removed while the registry calls the station list published',
       'the provenance claim matches what the table can support',
@@ -360,11 +445,16 @@ function firedChecks(data) {
     ['both claim WMO', 'no two regions share one station'],
     ['mis-transcribed', 'every climate block runs cold to hot'],
     ['citation nobody can check', 'the provenance claim matches what the table can support'],
-    // Check 3 fires two different messages now that the station claim and the design-value
-    // claim are separate, and this map keys on the message. Splitting the check without
-    // adding its second phrase here is what made the selftest report MISSED against 21
-    // findings — the detector fired and the attribution did not know its name.
-    ['does not source the condition', 'the provenance claim matches what the table can support'],
+    // Check 3 fires several different messages now that the station claim and the
+    // design-value claim are separate and `derived` is a legal basis with conditions
+    // attached, and this map keys on the message. Splitting the check without adding its
+    // phrases here is what made the selftest report MISSED against 21 findings once
+    // before — the detector fired and the attribution did not know its name. The
+    // 'does not source the condition' needle was retired with the message it matched;
+    // a needle for a message nothing emits is a detector that cannot fail.
+    ['unfalsifiable-looking citation', 'the provenance claim matches what the table can support'],
+    ['not a derivation', 'the provenance claim matches what the table can support'],
+    ['cannot be checked by hand', 'the provenance claim matches what the table can support'],
   ];
   const fired = new Set();
   for (const f of findings) {

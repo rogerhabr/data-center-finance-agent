@@ -1,0 +1,199 @@
+# SESSION_STATE.md
+*Last updated: 2026-10-13 by Claude*
+
+Branch `claude/project-data-center-finance-hav8la` · commit `b153173` · no PR opened.
+
+Scope of this session: source the ASHRAE climatic design conditions for all 21 regions in
+`src/engine/reference.ts`, replacing estimated values with published ones.
+
+Outcome: the stated task was **not possible as specified** — on two independent grounds, one
+of which no amount of network access would have fixed. The work was redirected, with
+sign-off, to a route that is defensible and reproducible. Details below, because the reason
+matters more than the result.
+
+---
+
+## Milestones
+
+### Completed this session
+
+- **Proved the network is still closed, with a control.** `ashrae-meteo.info`,
+  `climate.onebuilding.org` *and* `example.com` all return `curl: (56) CONNECT tunnel
+  failed, response 403`. The control failing identically is what establishes it is the
+  allowlist, not those two hosts. The proxy's own log names it:
+  `gateway answered 403 to CONNECT (policy denial)`. GitHub and the package registries in
+  `no_proxy` are the only things reachable.
+- **Established the licensing blocker, which is independent of the network.** ASHRAE's
+  climatic design *values* are licensed commercial data. `ashrae-meteo.info` is a free query
+  interface to them, not a licence to redistribute them — reading a figure on screen and
+  committing 126 of them into a repository are different acts. Opening the allowlist would
+  have produced the numbers on screen and left this unresolved. Roger confirmed no Handbook
+  licence is held.
+- **Found a route that is both reachable and redistributable.** NOAA's own domains are
+  blocked (`ncei.noaa.gov` → 403) but the **AWS Open Data mirror of the Integrated Surface
+  Database is open** (`noaa-isd-pds.s3.amazonaws.com` → 200). US Government work, public
+  domain. It carries **hourly** dry-bulb — the resolution the percentiles actually require —
+  not daily summaries. Also reachable and worth remembering: `pypi.org`,
+  `files.pythonhosted.org`, `raw.githubusercontent.com`.
+- **The 21 WMO numbers already in the repo are ISD USAF station ids.** 20 of 21 resolved
+  directly against `isd-history.csv`, which turned the job into a lookup.
+- **Derived all 21 climate blocks.** Every ISD-Lite station-year 1995–2024, hourly dry-bulb
+  pooled across years, a station-year admitted only at ≥80% valid-hour completeness,
+  observations deduplicated on `(year, month, day, hour)` because the archive's own
+  `NOTICE-ISD-MERGE-ISSUE.TXT` admits repeated and unsorted hours from 2005 on.
+  ASHRAE's percentile *definitions*, nearest-rank, no interpolation — so every figure is an
+  observed hourly temperature, not an interpolated one.
+- **Proved the percentile functions before trusting them.** Hand-checked against a synthetic
+  1,000-hour ramp where the answer is countable; an off-by-one in the warm-tail index was
+  confirmed to change the result. A percentile function that cannot fail its own test is not
+  evidence.
+- **Cross-checked all 21 stations against a second independent source** (NOAA
+  `isd-history.csv` vs the klimaat/StationFinder ASHRAE 2025 mirror). 18 elevations agreed
+  within 0.5 m — the strongest available evidence the mirror copied faithfully. Three
+  disagreed and now carry NOAA's figure, since the conditions are computed at NOAA's
+  station: **Muscat 8 → 14.6 m, Frankfurt 100 → 110.9 m, Abuja 332 → 342.3 m.** Elevations
+  are no longer round, which is the point.
+- **Restated `audit:climate` check 3 honestly rather than deleting it.** It still refuses a
+  `published` claim on a `.climate` entry outright — now as an invariant rather than a
+  countdown whose premise could be quietly satisfied — and newly *allows* `derived`, but
+  only against a reachable dataset url, a method stating period / QC rule / percentile
+  convention, and a source that does not pin the values on ASHRAE. Three new selftest
+  breaks cover those three conditions. **10 of 10 breaks caught.**
+- **Mutation-tested the change itself.** A deliberate 19 °C corruption of Rabat's cooling
+  block (kept internally ordered, so the audit's cold-to-hot check cannot see it) fails
+  **4 test files**. So this data *is* guarded — by the test suite, not by `audit:climate`.
+- **Caught `docs/sdlc/fuzz-latest.json` holding the `--mutate` run's 94 deliberate
+  failures** and re-ran clean rather than commit a knowingly false record.
+
+### What moved, numerically
+
+| Region | `cooling04C` was → now | Δ |
+|---|---|---|
+| **Rabat** | 36.5 → **33.0** | **−3.5** (`cooling2C` −4.0) |
+| **Casablanca** | 34.5 → **37.0** | **+2.5** |
+| Muscat | 44.5 → 42.5 | −2.0 |
+| Salalah | 35.8 → 34.0 | −1.8 |
+| Lagos | 34.0 → 35.0 | +1.0 |
+| Kuwait | 48.0 → 48.0 | 0.0 |
+
+Rabat is the headline: the repository already suspected that station of overstating free
+cooling, and it was right by 3.5 °C. Casablanca moves the other way, and the pair now sits
+the correct way round — inland Mohammed V hotter than coastal Salé, where previously Rabat
+was implausibly the hotter of the two.
+
+**Kuwait moved 0.8 °C at most. Its estimates were good, and that is also a measurement** —
+not every exercise produces a correction, and claiming one here would have been dishonest.
+
+### Provenance movement
+
+| | Before | After |
+|---|---|---|
+| total | 245 | **245** |
+| published | 42 | **42** |
+| derived | 4 | **25** |
+| estimated | 199 | **178** |
+| verified | 44 | **64** |
+
+First time this column has moved in the honest direction by *closing* a gap rather than
+recording one. The 21 station entries added earlier recorded a gap; these 21 close it.
+
+### Verification run (all green)
+
+```
+npm run typecheck            clean
+npx vitest run               2101 tests / 100 files passed
+npm run audit:climate        5 checks passed
+SELFTEST=1 audit:climate     10 / 10 breaks caught
+npm run audit:provenance     passed, 178 labelled estimates
+npm run audit:palette        passed, 124 literals against ceiling 124
+npm run audit:layout         passed, 0 findings, 0 app errors
+SELFTEST=1 audit:layout      fired: clipped-x, clipped-y, truncated, escapes-parent, invisible-text
+npm run audit:landing        passed, 0 findings
+SELFTEST=1 audit:landing     fired: escapes-parent, clipped-x
+npm run build                clean
+npm run fuzz                 0 failing / 91,481 scored
+npm run fuzz -- --mutate     94 cases caught — harness can still fail
+```
+
+`audit:layout` and `audit:landing` need a server on `:4202`; they do **not** start one.
+`npm run build && npx vite preview --port 4202 --strictPort` first, or they fail with a
+navigation timeout that looks like a code fault and is not.
+
+### Pending / in progress
+
+- Nothing from this session is half-finished. The work below is new debt, not unfinished
+  work.
+
+---
+
+## Technical Debt
+
+| Item | Detail | Remedy |
+|---|---|---|
+| **Abuja rests on 2 years** | Only 2023–2024 clear the 80% floor at 651125 Nnamdi Azikiwe (14,555 h; the 0.4% tail on ~58 h). Carries its own `REGION_OVERRIDES['regions.abuja.climate']` entry saying so, `verified: false`. Used rather than withheld **only because stress-tested**: at floors 0.60 / 0.40 / 0.20 / 0 — up to 20 years, 72,313 h, all 24 hours of day represented — `heating996C`, `heating99C` and `cooling04C` do not move at all. | A licensed Handbook 2025 entry, or re-run once the station accumulates complete years. |
+| **Short records at two more stations** | Mumbai 9 years (2016–2024), Lagos 13 (2009–2024, mean completeness 0.878). Floor is not load-bearing for cooling at either, but it moves **Mumbai's heating tail by 1.6 °C** — the one place the QC choice shows. | More years, or accept and state the period. Each station's period is in its `station.edition`. |
+| **ASHRAE's city→station keying unverified** | Whether ASHRAE keys each city to the station assumed here is still unchecked. This is the one claim in the change resting on the StationFinder mirror alone. | `ashrae-meteo.info` (blocked) or a Handbook licence. |
+| **`meanC` carries a small sampling bias** | ISD-Lite takes one observation near each hour mark, not an average over the hour. Stated in the provenance entry and the `ClimateProfile` docstring rather than hidden. | Full ISD (not Lite) hourly averaging, if it ever matters enough. |
+| **ISD merge defect not fully characterised** | The archive admits unsorted / non-merged output 2005–present. Mitigated by deduplicating on `(y,m,d,h)`; the *unsorted* aspect is not separately verified as harmless, though pooling-then-sorting should make ordering irrelevant. | Reason it through or test explicitly if a figure is ever challenged. |
+| **`audit:climate` cannot detect a plausible-but-wrong value** | Demonstrated: a 19 °C Rabat corruption that preserves cold-to-hot ordering passes the audit. Only the test suite caught it. The audit checks *shape*, not *magnitude*. | Known and arguably correct division of labour — but do not mistake a green `audit:climate` for validated data. |
+| **Fuzz bound is 1 in 30,493, not 1 in 1,000,000** | 0 failing in 91,481 scored bounds the rate at 3.28e-5 at 95% (rule of three). The target is 1e-6. Demonstrating it needs ~3,279,370 scored cases, ~25 min per 1M on 4 cores. | `npm run fuzz -- --n 3279370` on a **frozen** engine. Note the known blocker: the container is reclaimed every 20–40 min and a self-bound trigger queues a notification without waking an idle session, so it cannot run unattended here. Checkpointing is sound and resumes; what is missing is something to restart it. |
+| **178 labelled estimates remain** | Down from 199. The count is the thing to watch. | `npm run audit:provenance` lists all 39 sources still to settle. |
+| **`SESSION_STATE.md` lives in the repo, not OneDrive** | The documented path `mnt/OneDrive - Gulfdatahubfzco/session_memory/` does not exist in this cloud container. | Copy to OneDrive from a Cowork session, or `git rm SESSION_STATE.md` if it should not be tracked here. |
+
+---
+
+## Decision Log
+
+| Decision | Rationale | Date |
+|---|---|---|
+| Stop and report rather than work around the 403 | The task specified it, and `example.com` failing as control proved the allowlist, not the hosts. Search-result summaries were explicitly ruled out and are not figures. | 2026-10-13 |
+| Raise the licensing blocker **before** proposing a workaround | Opening the allowlist would not have resolved it. Finding out after the setting change would have wasted Roger's action and produced an unusable commit. | 2026-10-13 |
+| NOAA ISD-Lite via AWS Open Data as the source | Public domain so redistributable; hourly so the percentiles are definable; reachable where NOAA's own domains are not. | 2026-10-13 |
+| `basis: 'derived'`, never `'published'` | ASHRAE's values remain unread and licensed. Calling a computed figure `published` is the unfalsifiable citation the rules forbid; calling it `estimated` would understate real work. Both errors are misleading. | 2026-10-13 |
+| Period of record 1995–2024, **per-station actual** | Longest sample and best tail resolution; shorter automatically where the record is. Non-uniform windows are recorded per station in `station.edition` rather than papered over. | 2026-10-13 |
+| QC floor 80% of valid hours | Correctly rejects genuinely sparse data (Lagos 1995–98 is 0.2–4.5% complete with only 4–9 distinct hours of day) rather than coarse sampling. Measured as **not load-bearing** for cooling at any station. | 2026-10-13 |
+| Abuja → station **651125** Nnamdi Azikiwe Intl | ASHRAE's `651251` resolves to nothing in ISD. The alternative `651250` ABUJA clears the floor in **no** year of 24 (30,268 obs total, best year 3,300). 651125 is the airport actually serving the city and the correct site for a data centre load. Deliberate, documented departure from the ASHRAE list. | 2026-10-13 |
+| Elevations taken from NOAA, not the ASHRAE mirror | The design conditions are computed from NOAA's observations at NOAA's station, so the elevation must be that station's. Resolves the 3 disagreements in the direction of the source the numbers come from. | 2026-10-13 |
+| Station `name` kept verbatim and upper-case | It is the string a reviewer searches `isd-history.csv` for. Title-casing would make it prettier and no longer findable. | 2026-10-13 |
+| Repurpose `station.edition` to the period of record | Its docstring always said "which edition of the design conditions these came from" — i.e. the body of observations. The period of record is exactly that, and differs per station. | 2026-10-13 |
+| Restate `audit:climate` check 3, don't delete it | Half its premise became false (figures *are* now computed) and half is permanent (ASHRAE still unread). Collapsing the two caused the original defect; separating them is the fix. | 2026-10-13 |
+| Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
+
+---
+
+## Open Questions
+
+1. **Is a 2-year period of record acceptable for Abuja in a lender-facing case?** The figures
+   are stable across every QC floor, but "design day from two years" invites a challenge in
+   the room. The counter is the sensitivity table in the override entry. Roger's call.
+2. **Worth pursuing a Handbook licence or vendor selection data** (Trane TOPSS, Daikin,
+   Carrier) to reconcile against ASHRAE? That is the only route to figures a reviewer can
+   look up in the handbook. Everything here is defensible but it is *ours*, not ASHRAE's.
+3. **Widen the network allowlist anyway?** It would settle the city→station keying question
+   even though it cannot settle the licensing one. Hosts: `ashrae-meteo.info`,
+   `climate.onebuilding.org`.
+4. **Should the multi-million-case fuzz campaign get a restart mechanism?** It is a release
+   gate that currently cannot complete in this environment. That is a tooling gap, not a
+   model gap.
+
+---
+
+## Next Session Primer
+
+The 21 climate blocks are now `derived` from NOAA ISD-Lite hourly observations, not
+estimated and not ASHRAE's — load `src/engine/provenance.ts` (the `climate` field entry in
+`REGION_FIELDS`, plus `REGION_OVERRIDES['regions.abuja.climate']`) to get the full
+derivation in one read. **Do not relabel any of them `published`**; `audit:climate` check 3
+refuses it as an invariant and three selftest breaks guard the conditions on `derived`.
+
+The reproducible pipeline is three scripts, written to this session's scratchpad and
+therefore **gone with the container** — if this needs re-running, rebuild from the method
+text in the provenance entry, which states the period, QC rule, dedupe key and percentile
+convention precisely enough to reconstruct: download
+`noaa-isd-pds.s3.amazonaws.com/isd-lite/data/<year>/<USAF>-<WBAN>-<year>.gz`, pool, floor at
+80%, nearest-rank. Consider committing the scripts next time.
+
+Watch out for: `audit:layout` / `audit:landing` need a `:4202` server started by hand;
+`--mutate` overwrites `fuzz-latest.json` so always re-run clean before committing; and a
+green `audit:climate` does **not** mean the climate data is right — only the test suite
+catches a plausible-but-wrong value.

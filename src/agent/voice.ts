@@ -13,6 +13,7 @@ import {
   recordAnswer,
   type InterviewState,
 } from './interview';
+import { captureRateFor } from '../engine/deployment';
 import { REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
@@ -264,6 +265,16 @@ export interface Change {
   value: number | string;
   /** How to read it back, e.g. "the liquid cooled load to 40,000 kW". */
   spoken: string;
+  /**
+   * Applied, but not read back as a figure the person gave.
+   *
+   * The read-back exists so a misheard number is audible before it is believed, and that
+   * argument only applies to numbers somebody actually said. The cooling capacities Rodge
+   * writes alongside a load split are DERIVED from that split, and reciting them as though
+   * they had been dictated both misattributes them and buries the two figures that matter
+   * under four clauses joined by "and". They are stated once, in prose, instead.
+   */
+  quiet?: true;
 }
 
 interface Settable {
@@ -307,11 +318,35 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     name: 'the model horizon',
   },
   {
-    phrases: ['gearing', 'leverage'],
+    /*
+     * "Gearing" stays as a phrase because it is what a lender says, and it was the only
+     * phrase — so somebody who does not use the word had no way to set the field by
+     * voice at all. The plain alternatives are listed first because longest-match wins
+     * and "debt share" should not be read as "debt" plus noise.
+     */
+    phrases: [
+      'share funded by debt',
+      'debt percentage',
+      'debt share',
+      'how much debt',
+      'loan to cost',
+      'gearing',
+      'leverage',
+    ],
     section: 'finance',
     key: 'gearingPct',
+    /*
+     * Read back in words rather than as the term.
+     *
+     * The read-back is the only thing standing between a misheard number and a repriced
+     * case, so it has to be understood by whoever is listening. "The gearing to 65
+     * percent" is precise and tells somebody who does not know the word nothing at all;
+     * "the share funded by debt to 65 percent" tells them what they just agreed to. The
+     * stage labels, the workbook and the checks all still say Gearing, which is the term
+     * a lender expects to read.
+     */
     unit: 'percent',
-    name: 'the gearing',
+    name: 'the share of the cost funded by debt',
   },
   {
     phrases: ['interest rate', 'coupon', 'cost of debt'],
@@ -936,7 +971,12 @@ export function respond(
         return { ...out, session: { ...out.session, interview: abandonInterview(session.interview) } };
       }
 
-      const ctx = { inputs: inputs ?? null, state: session.interview };
+      const ctx = {
+        inputs: inputs ?? null,
+        state: session.interview,
+        // The rate the deployment will use, so a split Rodge writes covers its own heats.
+        capturePct: inputs ? captureRateFor(inputs.technical) : undefined,
+      };
       const outcome = interviewAnswerFor(
         step,
         heard.said,
@@ -1006,7 +1046,12 @@ export function respond(
           ? 'Leaving that one unset.'
           : outcome.kind === 'accept'
             ? `Keeping ${outcome.spoken}.`
-            : `${capitalise(outcome.changes.map((c) => c.spoken).join(' and '))}.`;
+            : `${capitalise(
+                outcome.changes
+                  .filter((c) => !c.quiet)
+                  .map((c) => c.spoken)
+                  .join(' and '),
+              )}.`;
       const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
       const tail = next ? askFor(next, { ...ctx, state: moved }) : closingLine(inputs ?? null);
       const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);

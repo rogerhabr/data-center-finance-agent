@@ -34,6 +34,14 @@ import type { Change } from './voice';
 export interface AskContext {
   inputs: ModelInputs | null;
   state: InterviewState;
+  /**
+   * The capture rate the case will be struck at, %.
+   *
+   * Injected like everything else here, so this module still does not import the engine's
+   * cooling tables. The split step needs it to set capacities that cover the heats rather
+   * than the rack draws — the two differ by the liquid racks' air residual.
+   */
+  capturePct?: number;
 }
 
 export interface InterviewStep {
@@ -154,8 +162,18 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'gearingPct',
-    ask: 'How much debt, as a percentage of funded cost?',
-    retry: 'Gearing, as a percentage — sixty, seventy.',
+    /*
+     * The word "gearing" is gone from the question and kept in the reword.
+     *
+     * It is the right term and the wrong opening: somebody who knows it loses nothing by
+     * being asked plainly, and somebody who does not was being asked to supply a number
+     * for a word they would have to look up. The reword names it, so a person who DOES
+     * think in the term still meets it on the second pass.
+     */
+    ask: 'How much of the build will you fund with debt rather than your own cash? A percentage.',
+    retry:
+      'The share of the total cost coming from the loan — sixty, seventy. Lenders call it ' +
+      'gearing, or loan to cost.',
   },
   { id: 'interestRatePct', ask: 'At what rate?', retry: 'The interest rate, as a percentage.' },
   { id: 'debtTenorYears', ask: 'Over how many years?', retry: 'The debt tenor, in years.' },
@@ -386,9 +404,51 @@ export function answerFor(
     const dlc = convert('dlcLoadKw', `${liquid} kilowatts`);
     const airChange = convert('airLoadKw', `${air} kilowatts`);
     if (!dlc || !airChange) return { kind: 'unclear' };
+
+    /*
+     * The cooling capacities move with the split, because they are a share of it.
+     *
+     * Found by driving this interview end to end: a 10 MW hall at 70% liquid inherited the
+     * reference case's 64/36 capacities, which are exact coverage for the REFERENCE case's
+     * load split and not for this one. The hall came out 800 kW short on its air path and
+     * failed `cooling-capacity-vs-deployed` — a case Rodge had just built, failing Rodge's
+     * own engine, which is the worst possible first impression.
+     *
+     * Exact coverage of the heats, no overlap, which is the configuration with no
+     * assumption in it and the same one `withDerivedInputs` reconstructs and the agent
+     * populator writes. An overlap is a real choice about a deployment ramp and is not
+     * Rodge's to invent; the architecture stage is where it gets raised.
+     *
+     * These two are built directly rather than through `convert`, because the capacity
+     * fields are not in the dictation registry — there is nothing to look up.
+     */
+    const capture = ctx.capturePct ?? 0;
+    const liquidHeat = liquid * (capture / 100);
+    const airHeat = liquid - liquidHeat + air;
+    const totalHeat = liquidHeat + airHeat;
+    const capacity: Change[] =
+      totalHeat > 0
+        ? [
+            {
+              section: 'technical',
+              key: 'liquidCapacityPct',
+              value: Number(((liquidHeat / totalHeat) * 100).toFixed(1)),
+              spoken: 'the liquid cooling capacity',
+              quiet: true,
+            },
+            {
+              section: 'technical',
+              key: 'airCapacityPct',
+              value: Number(((airHeat / totalHeat) * 100).toFixed(1)),
+              spoken: 'the air cooling capacity',
+              quiet: true,
+            },
+          ]
+        : [];
+
     return {
       kind: 'change',
-      changes: [dlc, airChange],
+      changes: [dlc, airChange, ...capacity],
       note: splitNote(share),
     };
   }
@@ -411,11 +471,13 @@ export function answerFor(
  * Said once, after the figures, and only when there is a liquid side for it to apply to.
  */
 function splitNote(share: number): string | undefined {
-  if (share <= 0) return undefined;
+  if (share <= 0) return 'I have sized the cooling plant to cover that exactly.';
   return (
-    'One thing to be clear about: I am treating those as separate racks. Direct-to-chip ' +
-    'usually leaves ten to fifteen percent of its heat on air, and if that residual should ' +
-    'sit in the air figure rather than beside it, tell me and I will move it.'
+    'I have sized the cooling plant to cover that exactly — no ramp headroom, which the ' +
+    'Architecture stage is the place to add. And one thing worth being clear about: I am ' +
+    'treating those as separate racks. Direct-to-chip usually leaves ten to fifteen ' +
+    'percent of its heat on air, so if that residual belongs in the air figure rather ' +
+    'than beside it, say so and I will move it.'
   );
 }
 

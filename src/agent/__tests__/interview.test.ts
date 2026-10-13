@@ -283,7 +283,12 @@ describe('the total and the split', () => {
   it('writes both halves in one answer, in a stable order', () => {
     const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
     if (out.kind !== 'change') throw new Error('expected a change');
-    expect(out.changes.map((c) => c.key)).toEqual(['dlcLoadKw', 'airLoadKw']);
+    // The two loads are read back; the cooling capacities ride along quietly, covered by
+    // their own tests below.
+    expect(out.changes.filter((c) => !c.quiet).map((c) => c.key)).toEqual([
+      'dlcLoadKw',
+      'airLoadKw',
+    ]);
   });
 
   /*
@@ -302,10 +307,13 @@ describe('the total and the split', () => {
     expect(out.note).toMatch(/air/i);
   });
 
-  it('says nothing about the overlap when there is no liquid side', () => {
+  it('says nothing about a residual when there is no liquid side', () => {
+    // An all-air hall has no cold plates and no residual, so the overlap caveat would be
+    // noise. It still confirms the plant was sized, because it was.
     const out = answer('liquidSharePct', 'all air', withTotal(30_000));
     if (out.kind !== 'change') throw new Error('expected a change');
-    expect(out.note).toBeUndefined();
+    expect(out.note).toMatch(/sized the cooling plant/i);
+    expect(out.note).not.toMatch(/separate racks|residual/i);
   });
 
   it('quotes the total back in the split question, so it need not be repeated', () => {
@@ -551,7 +559,8 @@ describe('understanding an answer', () => {
 
   it('reads the answer back with its units, so a mishearing is audible', () => {
     const change = changed('gearingPct', '60 percent');
-    expect(change.spoken).toContain('gearing');
+    // In words rather than in the term — see 'the debt share, asked in plain words'.
+    expect(change.spoken).toContain('funded by debt');
     expect(change.spoken).toContain('60');
   });
 });
@@ -716,5 +725,134 @@ describe('FIELD_STEPS', () => {
     }
     expect(FIELD_STEPS.map((s) => s.id)).not.toContain('totalItLoadKw');
     expect(FIELD_STEPS.map((s) => s.id)).not.toContain('liquidSharePct');
+  });
+});
+
+/*
+ * The split sets cooling capacities that cover the heats it just created.
+ *
+ * Found by driving the whole interview end to end for a 10 MW Abu Dhabi hall at 70%
+ * liquid: it inherited the reference case's 64/36 capacities, which are exact coverage for
+ * the REFERENCE case's load split and not for that one, and the result failed
+ * `cooling-capacity-vs-deployed` by 800 kW on the air path. A case Rodge had just built,
+ * failing Rodge's own engine.
+ */
+describe('the split covers its own cooling duty', () => {
+  const withTotalAndCapture = (kw: number, capturePct: number): AskContext => ({
+    inputs: INPUTS,
+    state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw),
+    capturePct,
+  });
+
+  it('writes capacities that exactly cover the heats, and no overlap', () => {
+    const out = answerFor(
+      step('liquidSharePct'),
+      '70 percent',
+      convert,
+      parseSpokenNumber,
+      withTotalAndCapture(10_000, 80),
+    );
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
+    // 7,000 kW of liquid racks at 80% capture: 5,600 to the loop, 1,400 residual + 3,000
+    // air racks = 4,400 to air. 56/44 of the 10,000 drawn.
+    expect(by.dlcLoadKw).toBe(7_000);
+    expect(by.airLoadKw).toBe(3_000);
+    expect(by.liquidCapacityPct).toBeCloseTo(56, 1);
+    expect(by.airCapacityPct).toBeCloseTo(44, 1);
+    // Exact coverage: the two sum to the hall and buy no ramp headroom, which is a real
+    // choice about a deployment and not Rodge's to invent.
+    expect(by.liquidCapacityPct + by.airCapacityPct).toBeCloseTo(100, 1);
+  });
+
+  it('covers the duty at a different capture rate without being told twice', () => {
+    const out = answerFor(
+      step('liquidSharePct'),
+      '70 percent',
+      convert,
+      parseSpokenNumber,
+      withTotalAndCapture(10_000, 95),
+    );
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
+    // Immersion captures more, so less is left on air: 6,650 / 3,350.
+    expect(by.liquidCapacityPct).toBeCloseTo(66.5, 1);
+    expect(by.airCapacityPct).toBeCloseTo(33.5, 1);
+  });
+
+  /*
+   * The capacities are DERIVED from the split, not heard, so reciting them as the person's
+   * own figures both misattributes them and buries the two that matter under four clauses.
+   * The read-back exists to make a misheard number audible, and that argument only applies
+   * to numbers somebody actually said.
+   */
+  it('does not recite the derived capacities as figures the person gave', () => {
+    const out = answerFor(
+      step('liquidSharePct'),
+      '70 percent',
+      convert,
+      parseSpokenNumber,
+      withTotalAndCapture(10_000, 80),
+    );
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const quiet = out.changes.filter((c) => c.quiet).map((c) => c.key);
+    expect(quiet).toEqual(['liquidCapacityPct', 'airCapacityPct']);
+    const spokenAloud = out.changes.filter((c) => !c.quiet).map((c) => c.key);
+    expect(spokenAloud).toEqual(['dlcLoadKw', 'airLoadKw']);
+    // And the plant is still mentioned, once, in prose.
+    expect(out.note).toMatch(/sized the cooling plant to cover that/i);
+  });
+
+  it('writes no capacity when there is no total to take a share of', () => {
+    const noTotal: AskContext = {
+      inputs: INPUTS,
+      state: recordAnswer(beginInterview(), 'region'),
+      capturePct: 80,
+    };
+    const out = answerFor(step('liquidSharePct'), '21 megawatts', convert, parseSpokenNumber, noTotal);
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes.map((c) => c.key)).toEqual(['dlcLoadKw']);
+  });
+});
+
+/*
+ * Rodge asks for the debt share in words, not in the term.
+ *
+ * "Gearing" is the right word and the wrong opening: somebody who knows it loses nothing
+ * by being asked plainly, and somebody who does not was being asked for a number against
+ * a word they would have to look up. It survives in the reword and in the phrase list, so
+ * a person who thinks in the term still meets it and can still dictate with it.
+ */
+describe('the debt share, asked in plain words', () => {
+  it('asks without using the term', () => {
+    const asked = askFor(step('gearingPct'), freshCtx());
+    expect(asked).toMatch(/fund with debt/i);
+    expect(asked).not.toMatch(/gearing/i);
+  });
+
+  it('names the term on the second pass, for whoever thinks in it', () => {
+    const reworded = askFor(step('gearingPct'), freshCtx(noteAttempt(beginInterview())));
+    expect(reworded).toMatch(/gearing|loan to cost/i);
+  });
+
+  it('reads the answer back in words rather than as the term', () => {
+    const out = answerFor(step('gearingPct'), '65 percent', convert, parseSpokenNumber, freshCtx());
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes[0].spoken).toMatch(/share of the cost funded by debt/i);
+    expect(out.changes[0].spoken).toContain('65');
+    expect(out.changes[0].spoken).not.toMatch(/gearing/i);
+  });
+
+  it('still takes the term, and the plain phrasings, when dictated', () => {
+    for (const phrase of [
+      'set the gearing to 60 percent',
+      'set the debt share to 60 percent',
+      'set the share funded by debt to 60 percent',
+      'set the loan to cost to 60 percent',
+    ]) {
+      const heard = interpret(phrase);
+      expect(heard.kind, phrase).toBe('instruction');
+      if (heard.kind === 'instruction') expect(heard.change.key, phrase).toBe('gearingPct');
+    }
   });
 });

@@ -29,7 +29,8 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
   const [typed, setTyped] = useState('');
   const [showGrammar, setShowGrammar] = useState(false);
 
-  const listening = voice.state === 'listening';
+  const open = voice.phase !== 'off';
+
 
   return (
     <section className="voiceConsole" aria-label="Talk to Rodge">
@@ -39,14 +40,19 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
       </div>
 
       <div className="voiceControls">
+        {/*
+          One button for the session, not for a single sentence.
+          Pressing it opens the microphone and engages immediately, because somebody who
+          pressed it is plainly addressing him. Pressing it again closes the microphone.
+        */}
         <button
           type="button"
-          className={listening ? 'voiceTalk is-live' : 'voiceTalk'}
-          onClick={() => (listening ? voice.stopListening() : voice.listen())}
+          className={open ? 'voiceTalk is-live' : 'voiceTalk'}
+          onClick={() => (open ? voice.stopListening() : voice.listen())}
           disabled={!voice.support.canListen}
-          aria-pressed={listening}
+          aria-pressed={open}
         >
-          {listening ? 'Listening — press to stop' : 'Talk to Rodge'}
+          {open ? 'Microphone open — press to close' : 'Talk to Rodge'}
         </button>
         {voice.state === 'speaking' ? (
           <button type="button" className="outlineButton" onClick={voice.hush}>
@@ -69,12 +75,41 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
         gets discovered at the wrong moment if it is not stated plainly.
       */}
       <p className="voicePrivacy">
-        <b>Where your voice goes.</b> Speech recognition is the browser&rsquo;s, not
-        ours, and it is not local — Chrome sends the audio to Google&rsquo;s servers to
-        transcribe it. Nothing is sent by us and nothing is stored. Rodge speaking back is
-        local and sends nothing. If that is not acceptable for the case you are working on,
-        type instead; the conversation is identical.
+        <b>Where your voice goes.</b> Speech recognition is the browser&rsquo;s, not ours,
+        and it is not local — Chrome sends the audio to Google&rsquo;s servers to
+        transcribe it. <b>While the microphone is open it does that continuously</b>, not
+        only while you are addressing Rodge, because hearing his name requires hearing
+        everything. What this product does with the result is the part we control: unless
+        you addressed him, it is discarded the instant it arrives and never shown, stored
+        or sent on. Rodge speaking back is local and sends nothing. The microphone closes
+        on &ldquo;stop listening&rdquo;, on the button, and by itself after 30 seconds. If
+        that is not acceptable for the case you are working on, type instead; the
+        conversation is identical.
       </p>
+
+      {/*
+        What the session is doing, in words, beside the mark that shows it in colour.
+        The armed line is the one that matters: it is the only moment in this product
+        where a microphone is open and the user is not actively being transcribed into
+        the transcript, and saying so is the whole bargain of holding it open.
+      */}
+      {open ? (
+        <p className={voice.phase === 'armed' ? 'voiceSession is-armed' : 'voiceSession'}>
+          {voice.phase === 'armed' ? (
+            <>
+              <b>Open, waiting for your call.</b> Say <b>&ldquo;Rodge&rdquo;</b> and then
+              your question. Anything not addressed to him is discarded as it is heard —
+              not shown, not stored, not sent on. Say <b>&ldquo;stop listening&rdquo;</b>{' '}
+              to close the microphone; it also closes itself after 30 seconds.
+            </>
+          ) : (
+            <>
+              <b>In conversation.</b> Speak normally — you do not need his name again until
+              he has answered.
+            </>
+          )}
+        </p>
+      ) : null}
 
       {voice.support.note ? <p className="voiceNote">{voice.support.note}</p> : null}
       {voice.problem ? <p className="voiceProblem">{voice.problem}</p> : null}

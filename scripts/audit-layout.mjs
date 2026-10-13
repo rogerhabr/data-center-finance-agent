@@ -239,7 +239,16 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => appErrors.push('pageerror: ' + e.message));
 
 await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
-await page.locator('.loginChoice').first().click();
+/*
+ * Named, not positional.
+ *
+ * This read `.loginChoice` `.first()`, which meant the audit's entry into the app depended
+ * on the ORDER of the landing choices. Adding a choice above it silently sent the whole
+ * run somewhere else — in this case into the Rodge panel, where every subsequent click hit
+ * a modal overlay and the audit died on a timeout rather than reporting anything. A
+ * fixture that selects by position is a fixture that breaks on an unrelated change.
+ */
+await page.locator('.loginChoice.primaryChoice').first().click();
 await page.waitForTimeout(500);
 
 const set = async (re, v) => {

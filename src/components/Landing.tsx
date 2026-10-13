@@ -8,6 +8,14 @@ interface LandingProps {
   /** Why the list may be incomplete, when the account could not be reached. */
   listNote?: string | null;
   onStartNew: () => void;
+  /**
+   * Start an empty case and hand it straight to Rodge to fill in.
+   *
+   * Separate from `onStartNew` because it is a different intention, not a different
+   * screen: somebody who picks this does not want to look at eighty empty fields and work
+   * out which four matter, they want to be asked.
+   */
+  onBuildWithRodge: () => void;
   /** Opens a case that ships with the model, as an unsaved working copy. */
   onStartCase: (starter: StarterCase) => void;
   onOpen: (model: MergedModel) => void;
@@ -65,6 +73,7 @@ export function Landing({
   savedModels,
   listNote,
   onStartNew,
+  onBuildWithRodge,
   onStartCase,
   onOpen,
   onDelete,
@@ -119,6 +128,26 @@ export function Landing({
             <span>
               <b>New model</b>
               <small>Empty case</small>
+            </span>
+            <em>→</em>
+          </button>
+
+          {/*
+            Second, not first, and that is a decision rather than an accident.
+
+            Leading with it would have been the better advert and the worse change: a team
+            already using this opens the landing page and reaches for the first choice
+            without reading it, and moving what sits there moves their hands. So the
+            established path keeps its place and the offer to be interviewed sits directly
+            beneath it, where it is impossible to miss and costs nobody a misclick.
+          */}
+          <button type="button" className="loginChoice rodgeChoice" onClick={onBuildWithRodge}>
+            <span className="providerIcon rodgeChoiceIcon">
+              <RodgeMark size="inline" />
+            </span>
+            <span>
+              <b>Build it with Rodge</b>
+              <small>Ten questions, out loud or typed — he fills the model as you answer</small>
             </span>
             <em>→</em>
           </button>

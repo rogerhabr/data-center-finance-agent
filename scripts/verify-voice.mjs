@@ -70,6 +70,15 @@ function stubSpeech() {
     }
     abort() {
       window.__micOpen = false;
+      /*
+       * Real Chrome fires `onend` on abort, and the stub did not.
+       *
+       * That difference is exactly where a restart loop would hide: the session machine
+       * restarts the recogniser from `onend` whenever the session is still open, so a
+       * faithful abort is what proves the ordering is right — the phase must already be
+       * closed, or the suspend flag already set, before anything aborts.
+       */
+      this.onend?.();
     }
   }
   window.SpeechRecognition = FakeRecognition;
@@ -214,9 +223,9 @@ async function drive(page) {
     'no .is-listening class',
   );
   check(
-    'the talk button says it is live',
-    /listening/i.test(await page.locator('.voiceTalk').innerText()),
-    'the button did not change',
+    'the talk button says the microphone is open',
+    /microphone open/i.test(await page.locator('.voiceTalk').innerText()),
+    `the button reads: ${await page.locator('.voiceTalk').innerText()}`,
   );
   /*
    * The corner mark follows the same state, which is what the brief asked for: morphing
@@ -482,8 +491,138 @@ async function drive(page) {
     `spoken: ${capex}`,
   );
 
+  /* --------------------------------------------------------------------------------
+   * 9. The session: the microphone is held open between questions.
+   *
+   * This is the half of the feature that carries a privacy cost, so it is the half with
+   * the most checks on it. What has to be true: the microphone reopens after Rodge has
+   * answered; while it is open and he has not been addressed, what it hears is discarded
+   * without reaching the transcript or the screen; addressing him by name works; and a
+   * spoken phrase closes it.
+   * ------------------------------------------------------------------------------ */
+
+  /*
+   * This block opens its own session rather than inheriting one.
+   *
+   * It did inherit, and three checks failed for it: by the time the block ran, the 30
+   * second idle timer had legitimately closed the microphone that an earlier check had
+   * opened, so there was no session left to observe. The product was right and the test
+   * was asserting against a state it had not created. A test has to create the state it
+   * asserts, especially when the thing under test is a timeout.
+   *
+   * The clock is installed BEFORE the session is opened so that the hold timer created
+   * inside it is the mocked one, and can be advanced rather than waited out.
+   */
+  await page.clock.install();
+  await page.getByRole('button', { name: /talk to rodge/i }).click();
+  await page.waitForTimeout(300);
+  check(
+    'pressing Talk opens the microphone and engages without needing his name',
+    (await page.evaluate(() => window.__micOpen === true)) &&
+      (await page.locator('.voiceConsole .rodgeMark.is-listening').count()) > 0,
+    'the session did not open engaged',
+  );
+
+  await page.evaluate(() => window.__say('what is the model horizon'));
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.__finishSpeaking());
+  await page.waitForTimeout(400);
+  check(
+    'the microphone stays open after Rodge has answered, instead of closing',
+    await page.evaluate(() => window.__micOpen === true),
+    'the microphone did not reopen after the reply; the session closed',
+  );
+  check(
+    'and the conversation is still engaged, so a follow-up needs no name',
+    (await page.locator('.voiceConsole .rodgeMark.is-listening').count()) > 0,
+    'it fell straight back to armed, which would make a guided interview impossible',
+  );
+
+  /*
+   * Engagement decays on a pause, not on a reply, so `armed` is only reachable by
+   * letting time pass. Advanced rather than waited out.
+   */
+  await page.clock.fastForward(13_000);
+  await page.waitForTimeout(400);
+
+  const armedColour = await markColour(page);
+  check(
+    'armed is a different colour from listening, so an open mic is not mistaken for a live one',
+    armedColour !== listening,
+    `armed ${armedColour} against listening ${listening} — if these match, the quieter state is invisible`,
+  );
+
+  check(
+    'the console says the microphone is open and waiting to be called',
+    /waiting for your call/i.test(await page.locator('.voiceSession').innerText().catch(() => '')),
+    'no armed session line on screen while armed',
+  );
+
+  // --- what it hears while armed and not addressed
+  const beforeStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
+  await page.evaluate(() => window.__say('the chiller plant is on the roof'));
+  await page.waitForTimeout(400);
+  const afterStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
+  check(
+    'speech not addressed to Rodge is discarded and never reaches the transcript',
+    afterStray === beforeStray,
+    `the transcript grew from ${beforeStray} to ${afterStray} on an utterance that never named him`,
+  );
+  check(
+    'and it is not shown on screen either',
+    !(await page.locator('.voiceConsole').innerText()).includes('chiller plant'),
+    'an utterance that was not addressed to Rodge was displayed',
+  );
+
+  /*
+   * --- addressing him by name.
+   *
+   * Measured as a DELTA on the transcript, against a phrase that appears nowhere else in
+   * this run. The first version asserted that the console contained "capex" after the
+   * wake — and an earlier check had already typed "what is the total capex" into the
+   * transcript, so it passed whether or not the wake word worked at all. The selftest
+   * caught it: breaking the wake phrase outright fired nothing. A check that cannot fail
+   * is not a check, and a substring of a growing transcript is the easiest way to write
+   * one by accident.
+   */
+  const beforeWake = await page.locator('.voiceTurn, .voiceTranscript li').count();
+  await page.evaluate(() => window.__say('Rodge, what is the model horizon?'));
+  await page.waitForTimeout(600);
+  const afterWake = await page.locator('.voiceTurn, .voiceTranscript li').count();
+  check(
+    'addressing him by name wakes him and the question is taken',
+    afterWake > beforeWake,
+    `the transcript did not grow on a wake phrase: ${beforeWake} then ${afterWake}`,
+  );
+
+  // --- closing by voice
+  await page.evaluate(() => window.__finishSpeaking?.());
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__say('stop listening'));
+  await page.waitForTimeout(400);
+  check(
+    'saying "stop listening" closes the microphone',
+    await page.evaluate(() => window.__micOpen === false),
+    'the microphone was still open after a spoken close',
+  );
+  check(
+    'and the session line goes away with it',
+    (await page.locator('.voiceSession').count()) === 0,
+    'the session line survived the microphone closing',
+  );
+
   // ------------------------------- 8b. the modulation belongs to the voice states only
   await page.evaluate(() => window.__finishSpeaking());
+  await page.waitForTimeout(400);
+  /*
+   * Close the session before measuring. The microphone now stays open between questions,
+   * so "no voice session" is a state this test has to create rather than one it falls
+   * into — it passed before only because the old one-shot recogniser closed itself.
+   */
+  await page
+    .getByRole('button', { name: /microphone open — press to close/i })
+    .click()
+    .catch(() => {});
   await page.waitForTimeout(400);
   const idleAnimated = await page.evaluate(
     () =>
@@ -497,7 +636,7 @@ async function drive(page) {
     `${idleAnimated} petal groups still modulating with no voice session; a mark that always breathes at a fifth says nothing`,
   );
 
-  // --------------------------------------- 9. the corner mark follows the same state
+  // --------------------------------------- 10. the corner mark follows the same state
   await page.getByRole('button', { name: /^Close$/ }).first().click();
   await page.waitForTimeout(300);
   await page.evaluate(() => {
@@ -688,6 +827,77 @@ async function selftest() {
         setInterval(() => {
           document.querySelector('.voicePending')?.remove();
         }, 100);
+      },
+    ],
+
+    /* ---------------------------------------------------------------- the session.
+     * These four break the half of the feature that carries the privacy cost. A check
+     * on an open microphone that has never been shown to fail is not a safeguard, it is
+     * a sentence in a report.
+     */
+    [
+      'armed is painted the same colour as listening, so an open mic looks live',
+      'armed is a different colour from listening, so an open mic is not mistaken for a live one',
+      () => {
+        const css = '.rodgeMark.is-armed { color: rgb(255,59,48) !important; }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-armed')) return;
+          const style = document.createElement('style');
+          style.id = 'break-armed';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
+      },
+    ],
+    [
+      'the armed filter is removed, so the room is transcribed into the conversation',
+      'speech not addressed to Rodge is discarded and never reaches the transcript',
+      () => {
+        /*
+         * Broken at the microphone, not with a flag in the product.
+         *
+         * A seam in `wake.ts` that only a test sets would be a second code path shipping
+         * to users, and this repository does not carry those. Corrupting what the
+         * recogniser delivers is both honest and a closer simulation of the real defect:
+         * every utterance arrives looking as though it addressed him, which is exactly
+         * what a wake test that had stopped discriminating would produce.
+         */
+        const install = setInterval(() => {
+          if (!window.__say || window.__sayWrapped) return;
+          const real = window.__say;
+          window.__say = (text) => real(/rodge/i.test(text) ? text : `Rodge, ${text}`);
+          window.__sayWrapped = true;
+          clearInterval(install);
+        }, 40);
+      },
+    ],
+    [
+      'the wake phrase stops being recognised, so he can never be called',
+      'addressing him by name wakes him and the question is taken',
+      () => {
+        // The name never survives to the grammar, so he can never be called.
+        const install = setInterval(() => {
+          if (!window.__say || window.__sayWrapped) return;
+          const real = window.__say;
+          window.__say = (text) => real(text.replace(/\brodge\b[\s,]*/gi, ''));
+          window.__sayWrapped = true;
+          clearInterval(install);
+        }, 40);
+      },
+    ],
+    [
+      'the spoken close is ignored, so the microphone cannot be shut by voice',
+      'saying "stop listening" closes the microphone',
+      () => {
+        // The close phrase is swallowed before it reaches the grammar.
+        const install = setInterval(() => {
+          if (!window.__say || window.__sayWrapped) return;
+          const real = window.__say;
+          window.__say = (text) =>
+            real(/stop listening|stand down|that'?s all/i.test(text) ? 'the plant is on the roof' : text);
+          window.__sayWrapped = true;
+          clearInterval(install);
+        }, 40);
       },
     ],
   ];

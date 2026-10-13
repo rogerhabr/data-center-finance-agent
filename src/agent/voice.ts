@@ -1,4 +1,15 @@
 import { isBlank } from '../engine/defaults';
+import {
+  INTERVIEW,
+  abandonInterview,
+  answerFor as interviewAnswerFor,
+  beginInterview,
+  closingLine,
+  currentStep,
+  idleInterview,
+  recordAnswer,
+  type InterviewState,
+} from './interview';
 import { REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
@@ -35,7 +46,15 @@ import {
  * applied only on a confirmation. That is one extra second and it is not negotiable.
  */
 
-export type VoiceState = 'off' | 'listening' | 'thinking' | 'speaking' | 'blocked';
+/**
+ * What the mark is doing.
+ *
+ * `armed` is the state the session machine added: the microphone is open but Rodge is
+ * waiting to be addressed by name, and nothing he hears is acted on or shown. It is a
+ * separate state from `listening` precisely because a user is entitled to see the
+ * difference between a microphone that is open and one that is taking down what they say.
+ */
+export type VoiceState = 'off' | 'armed' | 'listening' | 'thinking' | 'speaking' | 'blocked';
 
 /* ------------------------------------------------------------------ what was heard */
 
@@ -330,6 +349,8 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
 
 export type Heard =
   | { kind: 'question'; metric: MetricQuery; said: string }
+  /** "Build me a model" — start the guided interview. */
+  | { kind: 'build'; said: string }
   | { kind: 'instruction'; change: Change; said: string }
   | { kind: 'confirm'; said: string }
   | { kind: 'cancel'; said: string }
@@ -439,6 +460,15 @@ const CONFIRM = /^(yes|yeah|yep|confirm|confirmed|do it|go ahead|apply|correct|t
 const CANCEL = /^(no|nope|cancel|stop|forget it|never mind|nevermind|discard)\b/;
 const ASKS_UNKNOWN = /(what|which).*(unknown|missing|not known)|what('s| is) unknown/;
 const SETS = /\b(set|make|change|use|populate|put|let'?s? (?:use|make)|update)\b/;
+/*
+ * Asking to be taken through it.
+ *
+ * Matched before SETS, because "build me a model" contains "make"-adjacent language and
+ * "start a new case" would otherwise be read as an instruction with no number in it and
+ * handed off to an agent that cannot be reached without a key.
+ */
+const BUILDS =
+  /\b(build (?:me )?(?:a |the )?(?:new )?(?:model|case|project)|start (?:a |the )?new (?:model|case|project)|build (?:it |one )?from scratch|walk me through|take me through|help me build|set (?:it |this )?up from scratch|new project from scratch)\b/;
 
 /**
  * What did that sentence mean?
@@ -456,6 +486,7 @@ export function interpret(said: string): Heard {
   const text = said.toLowerCase().trim();
   if (!text) return { kind: 'nothing', said };
 
+  if (BUILDS.test(text)) return { kind: 'build', said };
   if (CONFIRM.test(text)) return { kind: 'confirm', said };
   if (CANCEL.test(text)) return { kind: 'cancel', said };
   if (ASKS_UNKNOWN.test(text)) return { kind: 'unknowns', said };
@@ -476,23 +507,13 @@ export function interpret(said: string): Heard {
     }
     const field = longest(SETTABLE, (s) => s.phrases, text);
     if (field) {
-      const value = parseSpokenNumber(text);
-      if (value === null) {
+      const change = changeFor(field, text);
+      if (!change) {
         // An instruction with no number is not an instruction. Handing it off rather than
         // guessing is the only honest option: a zero here would wipe a field.
         return { kind: 'handoff', said };
       }
-      const stored = storedValue(field, value, text);
-      return {
-        kind: 'instruction',
-        said,
-        change: {
-          section: field.section,
-          key: field.key,
-          value: stored,
-          spoken: `${field.name} to ${describe(field, stored)}`,
-        },
-      };
+      return { kind: 'instruction', said, change };
     }
   }
 
@@ -533,6 +554,32 @@ function matchRegion(text: string): RegionKey | null {
   }
   return best;
 }
+
+/**
+ * A spoken answer turned into a change to one field, or null when no number was heard.
+ *
+ * Exported because the interview needs exactly this and must not grow a second copy of
+ * it. The read-back string is built here too, so a number dictated in an interview is
+ * confirmed in the same words as one dictated at a form.
+ */
+export function changeFor(field: Settable, said: string): Change | null {
+  const value = parseSpokenNumber(said);
+  if (value === null) return null;
+  const stored = storedValue(field, value, said);
+  return {
+    section: field.section,
+    key: field.key,
+    value: stored,
+    spoken: `${field.name} to ${describe(field, stored)}`,
+  };
+}
+
+/** The settable fields, by their stored key, so the interview can name one exactly. */
+export function settableByKey(key: string): Settable | undefined {
+  return SETTABLE.find((f) => f.key === key);
+}
+
+export type { Settable };
 
 function storedValue(field: Settable, value: number, said: string): number {
   return field.unit === 'mw-or-kw' ? Math.round(scaleForLoad(said, value)) : value;
@@ -696,9 +743,15 @@ export interface Session {
   /** A change heard but not yet applied. Nothing is written while this is set. */
   pending: Change | null;
   turns: Turn[];
+  /** The guided build, when one is running. */
+  interview: InterviewState;
 }
 
-export const emptySession = (): Session => ({ pending: null, turns: [] });
+export const emptySession = (): Session => ({
+  pending: null,
+  turns: [],
+  interview: idleInterview(),
+});
 
 export interface Reply {
   session: Session;
@@ -728,16 +781,99 @@ export function respond(
   const withYou = (text: string): Turn[] => [...session.turns, { who: 'you', text, at }];
 
   const reply = (turns: Turn[], say: string, over: Partial<Reply> = {}): Reply => ({
-    session: { pending: null, turns: [...turns, { who: 'rodge', text: say, at }] },
+    session: {
+      pending: null,
+      turns: [...turns, { who: 'rodge', text: say, at }],
+      interview: session.interview,
+    },
     say,
     apply: null,
     handoff: null,
     ...over,
   });
 
+  /*
+   * The interview takes precedence over the ordinary grammar while it is running.
+   *
+   * Rodge asked a question; the next thing said is the answer to it. Routing that through
+   * `interpret` first would read "forty-eight megawatts" as nothing at all, and "Frankfurt"
+   * as nothing at all, because neither is a question or an instruction — they are answers,
+   * and only the step that is waiting knows what they mean.
+   *
+   * Two exceptions, both deliberate: a build request restarts the interview, and anything
+   * matching the stop words abandons it. Without the second, a user who changed their mind
+   * would be asked the same ten questions until they closed the microphone.
+   */
+  if (session.interview.active && heard.kind !== 'build') {
+    const step = currentStep(session.interview);
+    if (step) {
+      if (heard.kind === 'cancel') {
+        const out = reply(
+          withYou(heard.said),
+          'Stopped. I have kept what you already gave me, and you can set the rest yourself or ask me to carry on.',
+        );
+        return { ...out, session: { ...out.session, interview: abandonInterview(session.interview) } };
+      }
+
+      const outcome = interviewAnswerFor(step, heard.said, (key, said) => {
+        const field = settableByKey(key);
+        return field ? changeFor(field, said) : null;
+      });
+
+      if (outcome.kind === 'unclear') {
+        /*
+         * Asked again, not stored. The step is NOT recorded, so nothing moves on and
+         * nothing is written — a zero here is a number nobody chose, which is the defect
+         * this repository has paid for more than once.
+         */
+        const out = reply(
+          withYou(heard.said),
+          `I did not catch a figure in that. ${step.ask}`,
+        );
+        return { ...out, session: { ...out.session, interview: session.interview } };
+      }
+
+      const moved = recordAnswer(session.interview, step.id);
+      const next = currentStep(moved);
+      const lead =
+        outcome.kind === 'skip'
+          ? 'Leaving that one unset.'
+          : `${outcome.change.spoken.replace(/^the /, 'The ')}.`;
+      const say = next ? `${lead} ${next.ask}` : `${lead} ${closingLine(inputs ?? ({} as ModelInputs))}`;
+      const out = reply(withYou(heard.said), say);
+      return {
+        ...out,
+        session: { ...out.session, interview: moved },
+        /*
+         * Applied now rather than held pending, and this is a deliberate departure from
+         * the rule everywhere else in this file.
+         *
+         * A dictated change to a live case is read back and held, because a misheard
+         * number would overwrite something somebody meant. In an interview there is
+         * nothing yet to overwrite, and confirming all ten answers would double a ten
+         * question interview into twenty turns of "yes". What replaces the confirmation
+         * is that every answer is read back in the same breath as the next question — the
+         * `lead` above — and lands in a visible field. A wrong figure is heard
+         * immediately and corrected by saying so.
+         */
+        apply: outcome.kind === 'change' ? outcome.change : null,
+      };
+    }
+  }
+
   switch (heard.kind) {
     case 'nothing':
       return { session, say: null, apply: null, handoff: null };
+
+    case 'build': {
+      const started = beginInterview();
+      const first = currentStep(started);
+      const say =
+        `Right — I will take you through it. ${INTERVIEW.length} questions, and you can say ` +
+        `"skip" to any of them or "stop" to take over yourself. ${first?.ask ?? ''}`.trim();
+      const out = reply(withYou(heard.said), say);
+      return { ...out, session: { ...out.session, interview: started } };
+    }
 
     case 'confirm': {
       if (!session.pending) {
@@ -769,6 +905,7 @@ export function respond(
         session: {
           pending: heard.change,
           turns: [...withYou(heard.said), { who: 'rodge', text: say, at }],
+          interview: session.interview,
         },
         say,
         apply: null,
@@ -783,7 +920,7 @@ export function respond(
       // for it would be a rude surprise.
       const turns = [...withYou(heard.said), { who: 'rodge' as const, text: spoken.text, at }];
       return {
-        session: { pending: session.pending, turns },
+        session: { pending: session.pending, turns, interview: session.interview },
         say: spoken.text,
         apply: null,
         handoff: null,
@@ -796,13 +933,13 @@ export function respond(
         ? `These are unknown on this case: ${names.map(readable).join(', ')}. Each is unknown because something it depends on has not been entered.`
         : 'Every headline figure on this case is known.';
       const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
-      return { session: { pending: session.pending, turns }, say, apply: null, handoff: null };
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
     }
 
     case 'handoff': {
       const turns = withYou(heard.said);
       return {
-        session: { pending: session.pending, turns },
+        session: { pending: session.pending, turns, interview: session.interview },
         say: null,
         apply: null,
         handoff: heard.said,
@@ -831,8 +968,24 @@ function readable(key: string): string {
  */
 export function voiceMarkView(
   state: VoiceState,
-): { state: 'listening' | 'speaking' | 'thinking'; label: string; period: number } | null {
+): { state: 'armed' | 'listening' | 'speaking' | 'thinking'; label: string; period: number } | null {
   switch (state) {
+    case 'armed':
+      /*
+       * The microphone is open and Rodge is not taking anything down.
+       *
+       * A separate state from `listening`, and separately coloured, because the
+       * difference between "this microphone is on" and "this microphone is recording what
+       * you say" is the whole privacy position of the session. Showing them alike would
+       * make the quieter one look like the louder one and the louder one unremarkable.
+       *
+       * The slowest rhythm of any voice state: it is a standby, not an event.
+       */
+      return {
+        state: 'armed',
+        label: 'Your microphone is open. Rodge is waiting to be called by name — say "Rodge" and ask. Nothing else is heard.',
+        period: 4.2,
+      };
     case 'listening':
       /*
        * Fastest of any state in the product, and red.

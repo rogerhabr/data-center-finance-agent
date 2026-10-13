@@ -4,7 +4,12 @@ import type { VoiceState } from './voice';
 
 interface Props {
   /** Large and centred on the landing page; small and fixed in the corner elsewhere. */
-  size: 'hero' | 'corner';
+  /**
+   * `inline` is the mark sitting inside a control rather than owning a region: no caption,
+   * and sized by the button around it. Added for the landing page's offer to be
+   * interviewed, which needs his face on the button without it becoming the button.
+   */
+  size: 'hero' | 'corner' | 'inline';
   run?: RunView | null;
   /**
    * The voice session's state, when there is one.

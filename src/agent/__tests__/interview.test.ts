@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
+import { blankInputs, defaultInputs } from '../../engine/defaults';
+import { captureRateFor } from '../../engine/deployment';
 import {
   FIELD_STEPS,
   INTERVIEW,
@@ -32,6 +33,8 @@ import {
   type Session,
 } from '../voice';
 import { runModel } from '../../engine/model';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../../engine/reference';
+import type { RegionKey } from '../../engine/types';
 
 /*
  * The converter and the number parser the product injects, wired up here exactly as
@@ -71,15 +74,116 @@ describe('the interview script', () => {
    * is that no dictatable field is unreachable through the interview, and that is what it
    * asserts now: a field is either asked for by name or filled by the split.
    */
-  const FILLED_BY_SPLIT = ['dlcLoadKw', 'airLoadKw'];
+  /*
+   * Fields nobody is asked for and the split does not write.
+   *
+   * The two redundancy arrangements are dictatable and form-editable but deliberately not
+   * interview questions: a ten-question intake that asks a newcomer to choose between
+   * 4N/3 and 2(N+1) before it has asked what the building is for will lose them, and the
+   * regional default is a defensible starting point in a way an invented load never is.
+   * They are declared here so that adding one to the script, or removing its default,
+   * fails this test rather than passing quietly.
+   */
+  const LEFT_AT_REGIONAL_DEFAULT = ['electricalRedundancy', 'mechanicalRedundancy'];
 
   it('reaches every field the voice grammar can set', () => {
     const asked = new Set(INTERVIEW.map((s) => s.id));
+
+    /*
+     * Which fields the split writes is MEASURED, not listed. The previous form of this
+     * test carried `FILLED_BY_SPLIT = ['dlcLoadKw', 'airLoadKw']` as a literal, so it
+     * went on passing when the split started writing the two capacities as well — and it
+     * would have gone on passing if the split had stopped writing the loads. Driving the
+     * step is the only version of this assertion that tracks the code.
+     */
+    const split = INTERVIEW.find((s) => s.kind === 'split')!;
+    let state = beginInterview();
+    state = captureValue(state, 'totalItLoadKw', 10_000);
+    const out = answerFor(split, '70 percent', convert, parseSpokenNumber, {
+      inputs: INPUTS,
+      state,
+      capturePct: 80,
+    });
+    expect(out.kind).toBe('change');
+    const filledBySplit = out.kind === 'change' ? out.changes.map((c) => c.key) : [];
+    expect(filledBySplit).toContain('dlcLoadKw');
+    expect(filledBySplit).toContain('airLoadKw');
+
     for (const field of SETTABLE) {
-      const reachable = asked.has(field.key) || FILLED_BY_SPLIT.includes(field.key);
+      const reachable =
+        asked.has(field.key) ||
+        filledBySplit.includes(field.key) ||
+        LEFT_AT_REGIONAL_DEFAULT.includes(field.key);
       expect(reachable, field.key).toBe(true);
     }
     expect(asked.has('region')).toBe(true);
+
+    // The three routes are disjoint, so a field moving between them has to move its
+    // declaration too rather than quietly satisfying the test twice over.
+    for (const key of LEFT_AT_REGIONAL_DEFAULT) {
+      expect(asked.has(key), `${key} is asked for after all`).toBe(false);
+      expect(filledBySplit, `${key} is written by the split after all`).not.toContain(key);
+    }
+  });
+
+  /*
+   * A field nobody is asked for must already hold a value the engine can use. That is the
+   * other half of the declaration above — "not asked" is only defensible while the default
+   * is there and valid.
+   *
+   * Truthiness is not enough: a mistyped arrangement is a non-empty string that indexes to
+   * `undefined` in the redundancy table, which is how an unasked field would reach the
+   * engine looking populated. So the assertion is membership in the table.
+   *
+   * The loop covers every region although the seeded value is currently one literal for
+   * all of them, and it covers `blankInputs` too, which is the case an empty session
+   * starts from and a separate literal. Both routes, because a default that exists in one
+   * and not the other is the shape this would fail as.
+   */
+  it('every field nobody is asked for holds a valid arrangement, by both routes', () => {
+    const TABLES: Record<string, Record<string, unknown>> = {
+      electricalRedundancy: ELECTRICAL_REDUNDANCY,
+      mechanicalRedundancy: MECHANICAL_REDUNDANCY,
+    };
+
+    /*
+     * The detector, self-tested.
+     *
+     * Breaking the seeded default to prove this test fires does not work: the arrangement
+     * is read at module load by a `runModel` call in this very file, so a bad one crashes
+     * collection and no test reports at all — caught, but by the engine rather than here.
+     * These two lines are what prove the membership check has teeth, by naming an
+     * arrangement that looks like the real ones and is not one.
+     */
+    expect(Object.keys(ELECTRICAL_REDUNDANCY)).not.toContain('N+3');
+    expect(Object.keys(MECHANICAL_REDUNDANCY)).not.toContain('N+3');
+
+    /*
+     * The detector, self-tested.
+     *
+     * Breaking the seeded default to prove this test fires does not work: the arrangement
+     * is read at module load by a `runModel` call in this very file, so a bad one crashes
+     * collection and no test reports at all — caught, but by the engine rather than here.
+     * These two lines are what prove the membership check has teeth, by naming an
+     * arrangement that looks like the real ones and is not one.
+     */
+    expect(Object.keys(ELECTRICAL_REDUNDANCY)).not.toContain('N+3');
+    expect(Object.keys(MECHANICAL_REDUNDANCY)).not.toContain('N+3');
+    const cases: [string, Record<string, unknown>][] = [
+      ...(Object.keys(REGIONS) as RegionKey[]).map(
+        (r) =>
+          [`defaultInputs(${r})`, defaultInputs(r).technical as unknown as Record<string, unknown>] as [
+            string,
+            Record<string, unknown>,
+          ],
+      ),
+      ['blankInputs(dubai)', blankInputs('dubai').technical as unknown as Record<string, unknown>],
+    ];
+    for (const [label, t] of cases) {
+      for (const key of LEFT_AT_REGIONAL_DEFAULT) {
+        expect(Object.keys(TABLES[key]), `${label}.${key}`).toContain(t[key]);
+      }
+    }
   });
 
   /*
@@ -267,8 +371,18 @@ describe('the total and the split', () => {
     expect(answer('totalItLoadKw', 'nothing much').kind).toBe('unclear');
   });
 
-  const withTotal = (kw: number) =>
-    freshCtx(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw));
+  /*
+   * A held total, with the capture rate wired the way `respond` wires it.
+   *
+   * This context used to omit `capturePct`, and the split step read it as `?? 0` — so
+   * every test in this section was exercising a hall with no liquid heat whatever share
+   * it asked for, and one of them asserted the resulting note as correct behaviour. The
+   * context now carries what the product carries.
+   */
+  const withTotal = (kw: number): AskContext => ({
+    ...freshCtx(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw)),
+    capturePct: captureRateFor(INPUTS.technical),
+  });
 
   it('splits the held total into both halves, which sum back to it', () => {
     const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
@@ -314,6 +428,35 @@ describe('the total and the split', () => {
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.note).toMatch(/sized the cooling plant/i);
     expect(out.note).not.toMatch(/separate racks|residual/i);
+  });
+
+  /*
+   * An unknown capture rate is not a capture rate of zero.
+   *
+   * `respond` passes `capturePct: undefined` whenever it has no inputs, and the split read
+   * that as "none of the liquid heat lands on liquid" — writing 0% liquid capacity and
+   * 100% air for a hall the user had just put 70% of on liquid, while the note said the
+   * plant had been sized to cover it exactly. The loads still have to land; the capacities
+   * must not be invented, and the note must not claim they were.
+   */
+  it('writes no capacity, and claims none, when the capture rate is unknown', () => {
+    const ctx: AskContext = {
+      inputs: INPUTS,
+      state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000),
+      capturePct: undefined,
+    };
+    const out = answer('liquidSharePct', '70 percent', ctx);
+    if (out.kind !== 'change') throw new Error('expected a change');
+
+    // The loads are known from the split alone, so they still land.
+    const keys = out.changes.map((c) => c.key);
+    expect(keys).toContain('dlcLoadKw');
+    expect(keys).toContain('airLoadKw');
+    // The capacities are not.
+    expect(keys).not.toContain('liquidCapacityPct');
+    expect(keys).not.toContain('airCapacityPct');
+    expect(out.note).not.toMatch(/sized the cooling plant/i);
+    expect(out.note).toMatch(/left the cooling plant capacities/i);
   });
 
   it('quotes the total back in the split question, so it need not be repeated', () => {

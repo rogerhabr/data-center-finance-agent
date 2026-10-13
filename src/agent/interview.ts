@@ -419,15 +419,23 @@ export function answerFor(
      * populator writes. An overlap is a real choice about a deployment ramp and is not
      * Rodge's to invent; the architecture stage is where it gets raised.
      *
-     * These two are built directly rather than through `convert`, because the capacity
-     * fields are not in the dictation registry — there is nothing to look up.
+     * These two are built directly rather than through `convert` even though the capacity
+     * fields are now in the dictation registry, because `convert` parses a spoken phrase
+     * and these are already numbers — routing them through it would mean formatting a
+     * figure into words only to read it back out again.
+     *
+     * No capture rate means the heat split is UNKNOWN, not zero. This read `?? 0`, which
+     * put the whole load on air and wrote 0/100 — a confident wrong answer, reachable
+     * whenever `respond` has no inputs yet. Unknown now writes no capacity at all and the
+     * note stops claiming a sizing it did not do; the loads still land, and the capacities
+     * stay at whatever the case already holds for the Architecture stage to settle.
      */
-    const capture = ctx.capturePct ?? 0;
-    const liquidHeat = liquid * (capture / 100);
+    const capture = ctx.capturePct;
+    const liquidHeat = capture === undefined ? 0 : liquid * (capture / 100);
     const airHeat = liquid - liquidHeat + air;
     const totalHeat = liquidHeat + airHeat;
     const capacity: Change[] =
-      totalHeat > 0
+      capture !== undefined && totalHeat > 0
         ? [
             {
               section: 'technical',
@@ -449,7 +457,7 @@ export function answerFor(
     return {
       kind: 'change',
       changes: [dlc, airChange, ...capacity],
-      note: splitNote(share),
+      note: splitNote(share, capacity.length > 0),
     };
   }
 
@@ -470,10 +478,18 @@ export function answerFor(
  *
  * Said once, after the figures, and only when there is a liquid side for it to apply to.
  */
-function splitNote(share: number): string | undefined {
-  if (share <= 0) return 'I have sized the cooling plant to cover that exactly.';
+function splitNote(share: number, sized: boolean): string | undefined {
+  /*
+   * Only claim the sizing when it happened. The capacities are skipped when the capture
+   * rate is not yet known, and a note saying they were set would be the model telling the
+   * user something it had not done.
+   */
+  const head = sized
+    ? 'I have sized the cooling plant to cover that exactly'
+    : 'I have left the cooling plant capacities where they are for now';
+  if (share <= 0) return `${head}.`;
   return (
-    'I have sized the cooling plant to cover that exactly — no ramp headroom, which the ' +
+    `${head} — no ramp headroom, which the ` +
     'Architecture stage is the place to add. And one thing worth being clear about: I am ' +
     'treating those as separate racks. Direct-to-chip usually leaves ten to fifteen ' +
     'percent of its heat on air, so if that residual belongs in the air figure rather ' +

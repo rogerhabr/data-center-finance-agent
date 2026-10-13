@@ -223,7 +223,14 @@ describe('understanding what was said', () => {
 
   it('can reach every settable field by its own first phrase', () => {
     for (const field of SETTABLE) {
-      const heard = interpret(`set the ${field.phrases[0]} to twelve`);
+      /*
+       * A value this field could actually take. Every field held a number until the two
+       * redundancies arrived, and "twelve" is not an arrangement — so a field whose value
+       * is an option has to be offered one of its own, or this test would be asserting
+       * that the grammar accepts a nonsense value rather than that the phrase is reachable.
+       */
+      const sample = field.options ? Object.values(field.options)[0][0] : 'twelve';
+      const heard = interpret(`set the ${field.phrases[0]} to ${sample}`);
       expect(heard.kind, field.key).toBe('instruction');
       if (heard.kind === 'instruction') expect(heard.change.key, field.phrases[0]).toBe(field.key);
     }
@@ -741,5 +748,139 @@ describe('acting on what the language layer said', () => {
       FALLBACK,
     );
     expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+});
+
+/*
+ * The four fields an evaluation run could not set by voice.
+ *
+ * The capacities are percentages like any other field, so the interesting ones are the two
+ * redundancies: the first settable fields whose value is not a number. Their spoken forms
+ * are generated from the arrangement keys, and a generator is exactly the kind of thing
+ * that looks right on the two cases you check by hand and is wrong on the rest — the first
+ * cut dropped "plus one" from every arrangement in both tables, so saying "two n plus one"
+ * stored 2N. These tests enumerate the tables rather than sampling them.
+ */
+describe('redundancy and cooling capacity by voice', () => {
+  const REDUNDANCY_FIELDS = ['electricalRedundancy', 'mechanicalRedundancy'] as const;
+
+  for (const key of REDUNDANCY_FIELDS) {
+    const field = settableByKey(key)!;
+
+    it(`${key}: every generated form round-trips to its own arrangement`, () => {
+      const forms = field.options!;
+      expect(Object.keys(forms).length).toBeGreaterThan(3);
+      for (const [arrangement, spoken] of Object.entries(forms)) {
+        expect(spoken.length).toBeGreaterThan(0);
+        for (const form of spoken) {
+          const change = changeFor(field, `set the ${field.phrases[0]} to ${form}`);
+          expect(change, `"${form}" was heard as nothing`).not.toBeNull();
+          expect(change!.value, `"${form}" should mean ${arrangement}`).toBe(arrangement);
+        }
+      }
+    });
+
+    it(`${key}: no spoken form is claimed by two arrangements`, () => {
+      const seen = new Map<string, string>();
+      for (const [arrangement, spoken] of Object.entries(field.options!)) {
+        for (const form of spoken) {
+          const prior = seen.get(form);
+          expect(prior, `"${form}" means both ${prior} and ${arrangement}`).toBeUndefined();
+          seen.set(form, arrangement);
+        }
+      }
+    });
+
+    /*
+     * The actual defect, stated as a property: a digit in an arrangement must be sayable as
+     * a word. Without it "2N+1" generated "two n plus 1" but never "two n plus one", and
+     * nobody says "plus 1" out loud. Reverting WORD_FOR_DIGIT to the three multipliers it
+     * held fails this on N+1, N+2, 2N+1 and 2(N+1).
+     */
+    it(`${key}: every digit in an arrangement has a spoken-word form`, () => {
+      const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+      for (const [arrangement, spoken] of Object.entries(field.options!)) {
+        for (const digit of new Set(arrangement.match(/\d/g) ?? [])) {
+          const word = WORDS[Number(digit)];
+          expect(
+            spoken.some((f) => f.includes(word)),
+            `${arrangement} has no form saying "${digit}" as "${word}"`,
+          ).toBe(true);
+        }
+      }
+    });
+
+    it(`${key}: generates no form with a number-word running into a letter`, () => {
+      for (const spoken of Object.values(field.options!)) {
+        for (const form of spoken) {
+          expect(form, 'nobody says this').not.toMatch(
+            /(zero|one|two|three|four|five|six|seven|eight|nine)[a-z]/,
+          );
+        }
+      }
+    });
+  }
+
+  it('hears the arrangements the way they are actually said out loud', () => {
+    const el = settableByKey('electricalRedundancy')!;
+    const spoken: Record<string, string> = {
+      'use 4N/3 electrical redundancy': '4N/3',
+      'set the electrical redundancy to four n over three': '4N/3',
+      'make the electrical redundancy two n plus one': '2N+1',
+      'electrical redundancy twice n plus one': '2(N+1)',
+      'electrical redundancy of n plus one': 'N+1',
+      'set the power redundancy to two n': '2N',
+    };
+    for (const [said, want] of Object.entries(spoken)) {
+      expect(changeFor(el, said)?.value, said).toBe(want);
+    }
+  });
+
+  /*
+   * An arrangement is not a number. "2N+1" read as a number stores 21, which is in range
+   * for nothing and would be accepted by a field expecting a string.
+   */
+  it('never reads an arrangement as a number', () => {
+    const el = settableByKey('electricalRedundancy')!;
+    for (const said of ['2N+1', '4N/3', '3N/2', '2(N+1)']) {
+      const change = changeFor(el, `set the electrical redundancy to ${said}`);
+      expect(typeof change?.value).toBe('string');
+    }
+  });
+
+  it('says nothing rather than guessing when no arrangement was named', () => {
+    const el = settableByKey('electricalRedundancy')!;
+    expect(changeFor(el, 'set the electrical redundancy to whatever you think')).toBeNull();
+    // A bare number is not an arrangement either.
+    expect(changeFor(el, 'set the electrical redundancy to 70 percent')).toBeNull();
+  });
+
+  it('sets each cooling path capacity, and keeps capacity apart from load', () => {
+    const air = settableByKey('airCapacityPct')!;
+    const liquid = settableByKey('liquidCapacityPct')!;
+    expect(changeFor(air, 'set the air cooled capacity to 70 percent')?.value).toBe(70);
+    expect(changeFor(liquid, 'set the liquid cooling capacity to 80 percent')?.value).toBe(80);
+
+    // The utterance picks the capacity field, not the load field whose phrase it contains.
+    const heardCapacity = interpret('set the air cooled capacity to 70 percent');
+    expect(heardCapacity.kind).toBe('instruction');
+    if (heardCapacity.kind === 'instruction') {
+      expect(heardCapacity.change.key).toBe('airCapacityPct');
+      expect(heardCapacity.change.value).toBe(70);
+    }
+    const heardLoad = interpret('set the air cooled load to 4 megawatts');
+    expect(heardLoad.kind).toBe('instruction');
+    if (heardLoad.kind === 'instruction') expect(heardLoad.change.key).toBe('airLoadKw');
+  });
+
+  it('reads a capacity back as a percentage so a mishearing is audible', () => {
+    const change = changeFor(settableByKey('airCapacityPct')!, 'air capacity 70 percent');
+    expect(change!.spoken).toContain('70');
+    expect(change!.spoken).toMatch(/percent/);
+  });
+
+  it('reads an arrangement back as the arrangement, not as a number', () => {
+    const change = changeFor(settableByKey('mechanicalRedundancy')!, 'cooling redundancy three n over two');
+    expect(change!.spoken).toContain('3N/2');
   });
 });

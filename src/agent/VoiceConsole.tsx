@@ -230,7 +230,15 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
           </p>
           <ul>
             {SETTABLE.map((field) => (
-              <li key={`${field.section}.${field.key}`}>set {field.phrases[0]} to …</li>
+              <li key={`${field.section}.${field.key}`}>
+                {/*
+                 * A field whose value is one of a fixed set names them, because "…" is
+                 * no help at all when the answer has to be "2N+1" rather than a number
+                 * you can guess the units of.
+                 */}
+                set {field.phrases[0]} to{' '}
+                {field.options ? Object.keys(field.options).join(', ') : '…'}
+              </li>
             ))}
             <li>set the region to …</li>
           </ul>

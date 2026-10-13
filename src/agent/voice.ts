@@ -14,7 +14,7 @@ import {
   type InterviewState,
 } from './interview';
 import { captureRateFor } from '../engine/deployment';
-import { REGIONS } from '../engine/reference';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
   renderStatement,
@@ -282,9 +282,21 @@ interface Settable {
   section: Change['section'];
   key: string;
   /** What the spoken number means, and how to turn it into the stored unit. */
-  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'plain';
+  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'plain' | 'option';
   /** How the field is named when read back. */
   name: string;
+  /**
+   * For a field whose value is one of a fixed set rather than a number.
+   *
+   * Maps each stored value to the ways somebody might say it. The electrical and
+   * mechanical redundancy fields are the only ones today, and they were the reason an
+   * evaluation run could not set 4N/3 by voice at all: the grammar could only ever read a
+   * number, so a field whose value is an arrangement was unreachable.
+   *
+   * Generated from the redundancy tables rather than written out, so adding a topology
+   * cannot leave it unsayable.
+   */
+  options?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -295,7 +307,148 @@ interface Settable {
  * bill of quantities is not a thing anybody wants to do, and offering it would make the
  * grammar worse for the cases that matter.
  */
+/**
+ * The ways somebody might say a redundancy arrangement out loud.
+ *
+ * Derived from the key rather than listed, so adding a topology to the redundancy tables
+ * makes it sayable in the same change. "2N+1" becomes "2n+1", "two n plus one", "2 n plus
+ * 1" and so on; the written form is kept because the typed box takes the same grammar and
+ * somebody typing will write "4N/3".
+ *
+ * Speech recognition is the reason the list is this long. It transcribes a spoken "two N
+ * plus one" as digits, words, or a mixture, and none of those is wrong.
+ */
+/*
+ * Every digit, not just the multipliers.
+ *
+ * This held 2, 3 and 4 only, so "N+1" never generated "n plus one" and "2N+1" never
+ * generated "two n plus one" — the spoken forms of the two commonest arrangements in the
+ * table. Saying either out loud set the wrong topology: "two n plus one" matched 2N's own
+ * "two n" and stored 2N, silently, which is a redundancy downgrade nobody asked for.
+ */
+const WORD_FOR_DIGIT: Record<string, string> = {
+  '0': 'zero',
+  '1': 'one',
+  '2': 'two',
+  '3': 'three',
+  '4': 'four',
+  '5': 'five',
+  '6': 'six',
+  '7': 'seven',
+  '8': 'eight',
+  '9': 'nine',
+};
+
+/** A number-word running into a letter, e.g. "twon" — a form nobody says. */
+const RUN_ON = /(zero|one|two|three|four|five|six|seven|eight|nine)[a-z]/;
+
+function spokenFormsFor(key: string): readonly string[] {
+  const lower = key.toLowerCase();
+  const tidy = (t: string) => t.replace(/\s+/g, ' ').trim();
+  const forms = new Set<string>([lower]);
+
+  /*
+   * A bracketed arrangement gets distinctive wording, not the generated kind.
+   *
+   * "2(N+1)" and "2N+1" both reduce to "two n plus one" if the brackets are simply
+   * dropped, and they are different arrangements: two independent N+1 systems against
+   * one 2N system with a spare. A form that could mean either must belong to neither, so
+   * the brackets keep "two times" and "twice", and the bare "two n plus one" is left to
+   * 2N+1 alone. The written "2(n+1)" is unambiguous and stays.
+   */
+  if (/[()]/.test(lower)) {
+    const inner = tidy(lower.replace(/^(\d)\(/, '').replace(/\)$/, '').replace(/\+/g, ' plus '));
+    const multiplier = lower.match(/^(\d)/)?.[1] ?? '';
+    const word = WORD_FOR_DIGIT[multiplier] ?? multiplier;
+    // "twice" is a multiplier of two and nothing else; a 3(N+1) must not inherit it.
+    const leads = [`${multiplier} times`, `${word} times`, ...(multiplier === '2' ? ['twice'] : [])];
+    for (const lead of leads) {
+      forms.add(tidy(`${lead} ${inner}`));
+      forms.add(tidy(`${lead} ${inner.replace(/\d/g, (d) => WORD_FOR_DIGIT[d] ?? d)}`));
+    }
+    return [...forms].filter((f) => f && !RUN_ON.test(f));
+  }
+
+  // "n+1" -> "n plus 1"; "4n/3" -> "4n over 3".
+  const spelled = tidy(lower.replace(/\+/g, ' plus ').replace(/\//g, ' over '));
+  // A leading multiplier is often said as its own word: "2 n" as well as "2n". The space
+  // has to go in BEFORE the digits become words, or "4n over 3" becomes "fourn over three".
+  const spaced = tidy(spelled.replace(/^(\d)n/, '$1 n'));
+
+  for (const base of [spelled, spaced]) {
+    forms.add(base);
+    // Each distinct digit may arrive as a digit or as a word, in any combination, because
+    // speech recognition picks either and neither is wrong.
+    const digits = [...new Set(base.match(/\d/g) ?? [])];
+    for (let mask = 0; mask < 1 << digits.length; mask += 1) {
+      let variant = base;
+      digits.forEach((d, i) => {
+        if (mask & (1 << i)) variant = variant.split(d).join(WORD_FOR_DIGIT[d] ?? d);
+      });
+      forms.add(tidy(variant));
+    }
+  }
+  return [...forms].filter((f) => f && !RUN_ON.test(f));
+}
+
+/** Every arrangement in a redundancy table, with the ways it can be said. */
+function optionsFrom(table: Record<string, unknown>): Record<string, readonly string[]> {
+  const out: Record<string, readonly string[]> = {};
+  for (const key of Object.keys(table)) out[key] = spokenFormsFor(key);
+  return out;
+}
+
 export const SETTABLE: readonly Settable[] = Object.freeze([
+  /*
+   * Cooling delivery capacity and the two redundancy arrangements.
+   *
+   * Added because an evaluation run could not set any of them: a brief asking for 4N/3 and
+   * a 70% air path produced a case with neither, silently, because the grammar had nine
+   * fields and none of these were among them. The capacities are percentages like any
+   * other; the redundancies are the first fields whose value is not a number.
+   */
+  {
+    // "liquid cooled capacity" is longer than the existing "liquid cooled load", so
+    // longest-match keeps the two apart.
+    phrases: [
+      'liquid cooling capacity',
+      'liquid cooled capacity',
+      'liquid capacity',
+      'liquid path capacity',
+    ],
+    section: 'technical',
+    key: 'liquidCapacityPct',
+    unit: 'percent',
+    name: 'the liquid cooling capacity',
+  },
+  {
+    phrases: [
+      'air cooling capacity',
+      'air cooled capacity',
+      'air capacity',
+      'air path capacity',
+    ],
+    section: 'technical',
+    key: 'airCapacityPct',
+    unit: 'percent',
+    name: 'the air cooling capacity',
+  },
+  {
+    phrases: ['electrical redundancy', 'electrical topology', 'power redundancy'],
+    section: 'technical',
+    key: 'electricalRedundancy',
+    unit: 'option',
+    name: 'the electrical redundancy',
+    options: optionsFrom(ELECTRICAL_REDUNDANCY),
+  },
+  {
+    phrases: ['mechanical redundancy', 'cooling redundancy', 'mechanical topology'],
+    section: 'technical',
+    key: 'mechanicalRedundancy',
+    unit: 'option',
+    name: 'the mechanical redundancy',
+    options: optionsFrom(MECHANICAL_REDUNDANCY),
+  },
   {
     phrases: ['liquid cooled load', 'liquid load', 'dlc load', 'direct liquid load'],
     section: 'technical',
@@ -601,6 +754,36 @@ function matchRegion(text: string): RegionKey | null {
  * confirmed in the same words as one dictated at a form.
  */
 export function changeFor(field: Settable, said: string): Change | null {
+  /*
+   * An arrangement, matched before any attempt to read a number.
+   *
+   * Order matters for the same reason the interview's decline guard comes first: "2N+1"
+   * contains digits, and reading it as a number would store 21 in a field whose values are
+   * "N", "2N" and "2(N+1)". Longest form first, so "2n+1" is never read as "2n".
+   */
+  if (field.options) {
+    const text = said.toLowerCase();
+    let best: string | null = null;
+    let bestLength = 0;
+    for (const [stored, forms] of Object.entries(field.options)) {
+      for (const form of forms) {
+        // Bounded, so the bare "n" arrangement does not match the n in "and" or "min".
+        const bounded = new RegExp(`(^|[^a-z0-9])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`);
+        if (bounded.test(text) && form.length > bestLength) {
+          best = stored;
+          bestLength = form.length;
+        }
+      }
+    }
+    if (!best) return null;
+    return {
+      section: field.section,
+      key: field.key,
+      value: best,
+      spoken: `${field.name} to ${best}`,
+    };
+  }
+
   const value = parseSpokenNumber(said);
   if (value === null) return null;
   const stored = storedValue(field, value, said);

@@ -1,5 +1,5 @@
 # SESSION_STATE.md
-*Last updated: 2026-10-13 by Claude*
+*Last updated: 2026-10-13 (fourth pass) by Claude*
 
 Branch `claude/project-data-center-finance-hav8la` · commit `b153173` · no PR opened.
 
@@ -138,8 +138,15 @@ navigation timeout that looks like a code fault and is not.
 
 ### Pending / in progress
 
-- Nothing from this session is half-finished. The work below is new debt, not unfinished
-  work.
+- **Rodge sets hybrid but the mechanical rate stays DLC's seed.** The interview builds the
+  case from `defaultInputs(region)` (seeded at DLC 1.35) and nothing reseeds after the split
+  writes `hybrid`, by the repo rule that a technology change never rewrites a cost line
+  unseen. On the 10 MW brief `capex.mechanical` is 32.60 MUSD either way, so the hybrid
+  pricing reaches capex only through an explicit reseed. For a Rodge-built case nothing was
+  *entered*, so a quiet reseed would override no one — but it is a rule change and is
+  Roger's call. See Open Questions 5.
+- **The reference case now carries one `check`** (DLC with 10 MW of air racks). Whether
+  the default technology moves to hybrid is a decision about the default, left open (OQ 6).
 
 ---
 
@@ -153,8 +160,13 @@ navigation timeout that looks like a code fault and is not.
 | **`meanC` carries a small sampling bias** | ISD-Lite takes one observation near each hour mark, not an average over the hour. Stated in the provenance entry and the `ClimateProfile` docstring rather than hidden. | Full ISD (not Lite) hourly averaging, if it ever matters enough. |
 | **ISD merge defect not fully characterised** | The archive admits unsorted / non-merged output 2005–present. Mitigated by deduplicating on `(y,m,d,h)`; the *unsorted* aspect is not separately verified as harmless, though pooling-then-sorting should make ordering irrelevant. | Reason it through or test explicitly if a figure is ever challenged. |
 | **`audit:climate` cannot detect a plausible-but-wrong value** | Demonstrated: a 19 °C Rabat corruption that preserves cold-to-hot ordering passes the audit. Only the test suite caught it. The audit checks *shape*, not *magnitude*. | Known and arguably correct division of labour — but do not mistake a green `audit:climate` for validated data. |
-| **Fuzz bound is 1 in 30,493, not 1 in 1,000,000** | 0 failing in 91,481 scored bounds the rate at 3.28e-5 at 95% (rule of three). The target is 1e-6. Demonstrating it needs ~3,279,370 scored cases, ~25 min per 1M on 4 cores. | `npm run fuzz -- --n 3279370` on a **frozen** engine. Note the known blocker: the container is reclaimed every 20–40 min and a self-bound trigger queues a notification without waking an idle session, so it cannot run unattended here. Checkpointing is sound and resumes; what is missing is something to restart it. |
-| **178 labelled estimates remain** | Down from 199. The count is the thing to watch. | `npm run audit:provenance` lists all 39 sources still to settle. |
+| **Fuzz bound is 1 in 30,561, not 1 in 1,000,000** | 0 failing in 91,685 scored bounds the rate at 3.27e-5 at 95% (rule of three). The target is 1e-6. Demonstrating it needs ~3,272,073 scored cases, ~25 min per 1M on 4 cores. The engine hash moved **four times** this pass (each `src/engine` edit, including a label string), resetting the campaign each time. | `npm run fuzz -- --n 3279370` on a **frozen** engine. Note the known blocker: the container is reclaimed every 20–40 min and a self-bound trigger queues a notification without waking an idle session, so it cannot run unattended here. Checkpointing is sound and resumes; what is missing is something to restart it. |
+| **205 labelled estimates remain** | Up from 178 by the 27 `COOLING` scalars that had no entry at all — a gap written down, not new uncertainty. | `npm run audit:provenance` lists the sources; the nine cooling fields each name a vendor or survey route. |
+| **`mechanicalCostFactor` is one number for rejection + delivery** | The liquid premium sits mostly in delivery (CDUs, manifolds), so weighting the whole factor by heat share treats rejection the same way. No published package split exists. | A mechanical BOQ with delivery and rejection priced separately, per technology; then a per-package factor. |
+| **The hybrid premise is itself an estimate** | That a profile's scalars are stated at its own default capture (DLC's 1.35 at 80 %) is recorded on the provenance entries, not sourced. The deconvolution is exact *given* it. | Same BOQ. |
+| **Workbook: editing rack loads does nothing** | `Inputs!B6` (IT load) is a typed value though the engine derives it from the loads, so flexing B10/B74 in Excel moves neither WUE nor capex. Predates hybrid; hybrid's WUE now also depends on the loads. | Make B6 a formula — a layout decision not taken. |
+| **Workbook recalculation is LibreOffice, not Excel** | Parity was proven by LibreOffice 24.2.7 recalculation. Excel's own engine was not run. | Open the generated file in Excel once before it leaves the room. |
+| **Seed 23 levered XIRR** | Equity recovers 0.6 M of 110.8 M; the engine reports −99.87 % while its annual IRR is null, and XIRR does not converge, so the sheet shows n/a. Formula left alone. | `model-auditor`: should the engine report a rate on such a series at all? |
 | **`SESSION_STATE.md` lives in the repo, not OneDrive** | The documented path `mnt/OneDrive - Gulfdatahubfzco/session_memory/` does not exist in this cloud container. | Copy to OneDrive from a Cowork session, or `git rm SESSION_STATE.md` if it should not be tracked here. |
 | **`climate:rederive` is not in CI** | The end-to-end check needs ~48 MB from S3 and several minutes, so CI runs only the offline `climate:verify` drift guard. A change in the upstream dataset would therefore not be noticed automatically. | Run `--fetch && --rederive` by hand before any case that leaves the room, or add a weekly unconditional job on the pattern the flex-parity gate already uses. |
 | **One fixture, one station-year** | The parser is proved against real NOAA bytes for Kuwait 2024 only. Other stations' quirks — the 3-hourly synoptic era, the merge defect's unsorted rows — are covered by synthetic cases, not real ones. | Add a second fixture from a sparse early year (Lagos 1997 is 0.2% complete) if the parser is ever changed. |
@@ -270,6 +282,60 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## Hybrid cooling and voice-settable redundancy — 2026-10-13, fourth pass
+
+Commits `1e837d7` → `651a47c` → `5172ddc` → `54c790a` → `7e040ae`, all on
+`claude/project-data-center-finance-hav8la`, pushed.
+
+### What was asked, and the decisions Roger made
+
+- Make redundancy and the cooling capacities settable by voice.
+- Add a hybrid (DLC + air) cooling technology that "reads from the entered percentage for each".
+- Roger's calls when the two readings were put to him: **deconvolved** weighting (not naive);
+  a **`hybrid` option key** (overruling my "derived state" proposal); **no** air→DLC
+  migration modelling; delivery capacities **70/70**; the delivery share stays the 45%
+  estimate.
+
+### What landed
+
+| Commit | Change | Proof |
+|---|---|---|
+| `1e837d7` | Four fields join the dictation registry: liquid/air capacity (%), electrical/mechanical redundancy (option). Spoken forms are generated from the arrangement keys. | 12 mutations caught; the interview coverage invariant restated as a **measurement** (which fields the split writes is observed by driving the step, not listed). |
+| `651a47c` | 27 `COOLING` scalars registered in provenance (they had none; the audit tallied what it was handed). `audit:provenance` now enumerates tables; `SELFTEST=1` removes an entry and expects failure. Estimates 178 → **205**, honest direction. | 3 mutations caught. |
+| `5172ddc` | `hybrid` technology. `COOLING` typed on the static keys so the compiler found all 14 consumers; everything resolves through `coolingProfileFor(t, deployment)`. Scalars deconvolved from DLC's 80%-capture statement then mixed at the deployed heat share; collapses to DLC exactly at h = 0.8. Fuzz gen v10, invariant A9. | 7 mutations caught; fuzz 91,685 scored, 0 failing, bound 1 in 30,561; `--mutate` fires. |
+| `54c790a` | Stage note, advice (a `check` when air racks sit under a fixed liquid technology, quoting both figures), Rodge's split writes `hybrid` quietly and says so once, `coolingType` by voice ("dlc and air" → hybrid), brief populator selects hybrid for a mixed share. | 7 mutations caught; layout audit found and I fixed a 140 px overflow from the long label. |
+| `7e040ae` | Workbook parity for hybrid holds (LibreOffice recalculation, 2,725 cells, 0 mismatches). Two **pre-existing** breaks fixed: commitment fee on drawn debt not the committed facility; "excluding exit" rows blank at exit year 0. | 3 mutations caught; parity sweep seeds 1–60: 156,094 cells, 0 mismatches (was 915). |
+
+### The numbers, 10 MW Abu Dhabi, 70/30 racks, 80% capture → 56% heat on liquid
+
+| Scalar | Whole-hall DLC (before) | Naive 56/44 | **Deconvolved (shipped)** |
+|---|---|---|---|
+| mechanical cost factor | 1.350 | 1.174 | **1.230** |
+| PUE floor | 1.100 | 1.166 | **1.145** |
+| WUE L/kWh | 0.300 | 0.234 | **0.255** |
+
+Naive overstated the capex saving two to one. Formula: `s_L = (s_hall − (1−c)·s_A)/c`,
+`s = h·s_L + (1−h)·s_A`, in `src/engine/coolingProfile.ts`.
+
+### Found on the way, fixed
+
+- `interview.ts` read a missing capture rate as `?? 0`: wrote 0 % liquid / 100 % air
+  capacity for a hall just put 70 % on liquid, and *said it had sized the plant*. Unknown
+  now writes nothing and the note says so. The test harness had never supplied the rate.
+- `WORD_FOR_DIGIT` lacked `'1'`, so "two n plus one" stored **2N** — a silent downgrade.
+- My own hybrid advice was first placed in the density `else-if` chain, and a hall with
+  both conditions lost its density warning. Found by mutation, moved to its own block.
+- `fuzz-latest.json` was holding the `--mutate` run's failures **twice** this pass; both
+  caught before commit by a conditional in the commit command. Run mutate first, clean last.
+
+### Verification run (all green at `7e040ae`)
+
+typecheck · vitest 2,253 (serial) · audit:provenance (205 est.) · audit:palette (124) ·
+audit:layout 0 + SELFTEST 169 · audit:landing 0 + SELFTEST 12 · verify-rodge-mark ·
+build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sweep 0/156,094.
+
+---
+
 ## Decision Log
 
 | Decision | Rationale | Date |
@@ -292,6 +358,14 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 | Interview-only for the DLC/air overlap | Roger's call. Rodge states the convention rather than the engine deriving the residual, which would be an engine change and move existing cases' numbers. | 2026-10-13 |
 | Orange retired only on Rodge's waiting states | Roger's call. `--amber` carries "warning, look at this" in ~20 places; retiring it app-wide would take the warning semantics with it. | 2026-10-13 |
 | `--voice-waiting` #ff9ec4 despite 78 from `--voice-armed` | Measured: 9.88:1 and 9.24:1 contrast, 123 from the retired amber, 103 from body text. 78 is the weakest number and is written into the token rather than buried — clear of the 35 and 55 rejected before, short of the 126 and 131 accepted. Every yellow sat 54–67 from amber, i.e. the same complaint again. | 2026-10-13 |
+| Deconvolve before weighting the hybrid scalars | Roger's call, with the proof: DLC's 1.35 is a hall at 80 % capture with a fifth of an air hall inside it; naive weighting dilutes that twice and overstated the capex saving 2:1 (1.174 vs 1.230). Collapse at h = c is the test. | 2026-10-13 |
+| `hybrid` is an option key, not a derived state | Roger's call, overruling my proposal. Made safe by the advice: a fixed liquid technology with air racks gets a `check` quoting both figures, so the toggle is visible rather than a trap. | 2026-10-13 |
+| `COOLING` typed on the static keys | "Delete the duplicate and let the compiler find the call sites" — the type refuses a hybrid index, so all 14 consumers were found by `tsc`, not by grep. | 2026-10-13 |
+| The mechanical rate stays a seeded input | Existing rule: a technology change never rewrites a cost line unseen; the factor reaches capex through the reseed, and a test pins both halves. The Rodge consequence is OQ 5. | 2026-10-13 |
+| Rodge's split writes `hybrid` at every share | Hybrid is the only technology priced at the split just written; at 0 % it is the air profile, at 100 % it is DLC's figures exactly, so there is no share at which it is wrong. Quiet, said once. | 2026-10-13 |
+| No air→DLC migration modelling | Roger's call. The model prices every year at the maturity split; delivery overlap (70/70) is carried as stranded-by-design capacity, which `coolingDelivery.ts` already states. | 2026-10-13 |
+| Unknown capture rate writes no capacity | `?? 0` was a measurement of zero standing in for a missing one, and the note claimed a sizing that had not happened. | 2026-10-13 |
+| Verbless utterances stay handoffs | "cooling technology dlc" without set/make/use is a handoff by the grammar's standing rule for every field; the test cases were corrected, not the gate. | 2026-10-13 |
 | Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
 
 ---
@@ -310,12 +384,29 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 4. **Should the multi-million-case fuzz campaign get a restart mechanism?** It is a release
    gate that currently cannot complete in this environment. That is a tooling gap, not a
    model gap.
+5. **Should Rodge reseed the mechanical rate when its split sets hybrid?** Nothing was
+   entered by a person in that path, so a quiet reseed overrides no one — but it is an
+   exception to "never rewrite a cost line unseen". On the 10 MW brief: 32.60 MUSD now;
+   reseeded hybrid gives 2,829,000 USD/MW × 10 × 0.94 × overlap uplift.
+6. **Should the reference case's default technology become hybrid?** It is 40 MW liquid /
+   10 MW air racks priced at DLC's whole-hall figures and now carries the hybrid `check`.
+   Moving it changes every default case's seed (factor 1.270 at its 64 % heat share).
+7. **Does Roger have the Abu Dhabi mechanical BOQ** with delivery and rejection priced
+   separately? It settles the 45 % delivery share *and* the per-package cost factor, which
+   is the weakest point of the hybrid weighting.
 
 ---
 
 ## Next Session Primer
 
-The 21 climate blocks are now `derived` from NOAA ISD-Lite hourly observations, not
+**Latest pass (hybrid cooling):** load `src/engine/coolingProfile.ts` first — its header
+is the whole derivation. `COOLING` is static-keyed; never index it with `t.coolingType`,
+resolve through `coolingProfileFor(t, deployment)`. Rodge now writes `hybrid` with every
+split, and the four voice fields (capacities, redundancies) plus `coolingType` are option
+or percent fields in `SETTABLE`. Open: OQ 5–7 above. The parity agent's LibreOffice
+recalculation is the proof the workbook agrees; Excel itself has not been opened.
+
+**Earlier in the day:** The 21 climate blocks are now `derived` from NOAA ISD-Lite hourly observations, not
 estimated and not ASHRAE's — load `src/engine/provenance.ts` (the `climate` field entry in
 `REGION_FIELDS`, plus `REGION_OVERRIDES['regions.abuja.climate']`) to get the full
 derivation in one read. **Do not relabel any of them `published`**; `audit:climate` check 3

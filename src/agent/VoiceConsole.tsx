@@ -36,7 +36,14 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
     <section className="voiceConsole" aria-label="Talk to Rodge">
       <div className="voiceStage">
         {/* Large, and driven by the voice state rather than by any run. */}
-        <RodgeMark size="hero" voice={voice.state} />
+        <RodgeMark
+          size="hero"
+          voice={voice.state}
+          conversation={{
+            pending: session.pending !== null,
+            interviewing: session.interview.active,
+          }}
+        />
       </div>
 
       <div className="voiceControls">

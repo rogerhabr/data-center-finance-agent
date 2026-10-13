@@ -78,19 +78,58 @@ const VIEWS: Record<MarkState, Omit<MarkView, 'state'>> = {
 };
 
 /**
- * Which shape to draw for a run, or for no run at all.
+ * What a conversation is waiting on, when it is waiting on the person.
+ *
+ * The mark knew about the agent's runs and the microphone, and nothing else — so a typed
+ * conversation left it reading "Rodge is idle. Nothing is running." while Rodge had just
+ * asked a question and was waiting for the answer.
+ *
+ * The worse of the two cases was not the interview. It was `pending`: a dictated change is
+ * read back and held until it is confirmed, and that safeguard only works if somebody
+ * notices it is there. The mark said idle through all of it.
+ */
+export interface ConversationMark {
+  /** A change has been read back and is waiting to be confirmed. */
+  pending: boolean;
+  /** An interview is running, so a question is on the table. */
+  interviewing: boolean;
+}
+
+/**
+ * Which shape to draw, given a run, a microphone and a conversation.
  *
  * Takes the run rather than a status string so there is one mapping from the engine's
- * states to the visible ones, and no screen can invent a ninth.
+ * states to the visible ones, and no screen can invent its own.
  *
- * Voice wins when it is happening. A live microphone and a speaking agent are the two
- * things a person has to be able to see without going looking for them, and a run that is
- * grinding away underneath is the less urgent fact. When there is no voice session this
- * falls through to the run exactly as before.
+ * **Order is urgency, and it is deliberate.** Voice first: a live microphone and a
+ * speaking agent are the two things a person has to see without going looking. Then the
+ * conversation, because both of its states are ones only a person can clear. The run last,
+ * because something grinding away underneath is the least urgent of the three.
+ *
+ * Both conversation states reuse `waiting` rather than introducing a shape of their own.
+ * That is not economy — `waiting` already means "this needs a person to notice it", which
+ * is exactly what a held change and an unanswered question both are. Only the sentence
+ * differs, because what the person has to do differs.
  */
-export function markStateOf(run: RunView | null, voice: VoiceState = 'off'): MarkView {
+export function markStateOf(
+  run: RunView | null,
+  voice: VoiceState = 'off',
+  conversation?: ConversationMark,
+): MarkView {
   const spoken = voiceMarkView(voice);
   if (spoken) return spoken;
+
+  if (conversation?.pending) {
+    return { state: 'waiting', ...VIEWS.waiting };
+  }
+  if (conversation?.interviewing) {
+    return {
+      state: 'waiting',
+      label: 'Rodge has asked you a question and is waiting for the answer.',
+      period: VIEWS.waiting.period,
+    };
+  }
+
   const state = stateFor(run);
   return { state, ...VIEWS[state] };
 }

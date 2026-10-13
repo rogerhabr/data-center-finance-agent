@@ -27,8 +27,20 @@ export interface AiPlatform {
   rackKw: number;
   /** Accelerators per rack, counted as the vendor counts them. */
   acceleratorsPerRack: number;
-  /** Share of rack heat a direct-to-chip loop captures, %. */
-  liquidFractionPct: number;
+  /**
+   * Share of ONE RACK's heat a direct-to-chip loop captures, %.
+   *
+   * A thermal property of the hardware, not a choice about the hall: the cold plates sit
+   * on the accelerators and the CPUs, and the power supplies, DIMMs and NICs in the same
+   * chassis still reject their heat to air. Never 100 for that reason.
+   *
+   * NOT the same quantity as `DeploymentResult.liquidHeatSharePct`, which is the share of
+   * the whole facility's heat going to liquid and is diluted by the air-cooled support
+   * racks beside the compute. For GB200 at 20 MW this is 85 and that is 77.3. Both were
+   * called `liquidFractionPct` until they were told apart, which is the condition
+   * CLAUDE.md section 1 describes: two numbers for one name, and they diverge.
+   */
+  heatToLiquidPct: number;
   /** True when the platform cannot be air cooled at all. */
   liquidRequired: boolean;
   /** Air-cooled support load per compute rack: leaf switching, management, storage. */
@@ -50,7 +62,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'shipping',
     rackKw: 120,
     acceleratorsPerRack: 72,
-    liquidFractionPct: 85,
+    heatToLiquidPct: 85,
     liquidRequired: true,
     supportKwPerRack: 12,
     source: 'NVIDIA GB200 NVL72 product material',
@@ -62,7 +74,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'shipping',
     rackKw: 140,
     acceleratorsPerRack: 72,
-    liquidFractionPct: 87,
+    heatToLiquidPct: 87,
     liquidRequired: true,
     supportKwPerRack: 12,
     source: 'Ming-Chi Kuo supply chain note, CES 2026 keynote coverage',
@@ -74,7 +86,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'announced',
     rackKw: 190,
     acceleratorsPerRack: 72,
-    liquidFractionPct: 90,
+    heatToLiquidPct: 90,
     liquidRequired: true,
     supportKwPerRack: 15,
     source: 'CES 2026 keynote; Kuo supply-chain checks',
@@ -87,7 +99,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'announced',
     rackKw: 230,
     acceleratorsPerRack: 72,
-    liquidFractionPct: 92,
+    heatToLiquidPct: 92,
     liquidRequired: true,
     supportKwPerRack: 15,
     source: 'CES 2026 keynote; Kuo supply-chain checks',
@@ -100,7 +112,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'roadmap',
     rackKw: 600,
     acceleratorsPerRack: 144,
-    liquidFractionPct: 95,
+    heatToLiquidPct: 95,
     liquidRequired: true,
     supportKwPerRack: 20,
     source: 'NVIDIA roadmap, GTC 2025',
@@ -113,7 +125,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'announced',
     rackKw: 140,
     acceleratorsPerRack: 72,
-    liquidFractionPct: 88,
+    heatToLiquidPct: 88,
     liquidRequired: true,
     supportKwPerRack: 12,
     source: 'AMD Helios launch material; The Register, July 2026',
@@ -126,7 +138,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'shipping',
     rackKw: 60,
     acceleratorsPerRack: 32,
-    liquidFractionPct: 80,
+    heatToLiquidPct: 80,
     liquidRequired: false,
     supportKwPerRack: 8,
     source: 'AMD MI350 series launch, 1.4 kW TBP per accelerator',
@@ -139,7 +151,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'announced',
     rackKw: 130,
     acceleratorsPerRack: 64,
-    liquidFractionPct: 90,
+    heatToLiquidPct: 90,
     liquidRequired: true,
     supportKwPerRack: 12,
     source: 'Google Cloud TPU material',
@@ -152,7 +164,7 @@ export const AI_PLATFORMS: AiPlatform[] = [
     status: 'shipping',
     rackKw: 12,
     acceleratorsPerRack: 0,
-    liquidFractionPct: 0,
+    heatToLiquidPct: 0,
     liquidRequired: false,
     supportKwPerRack: 0,
     source: 'Planning allowance',
@@ -183,9 +195,9 @@ export function sizeFromPlatform(
   return {
     computeRacks,
     // The air share inside a compute rack plus the support racks beside it.
-    dlcLoadKw: rackLoadKw * (platform.liquidFractionPct / 100),
+    dlcLoadKw: rackLoadKw * (platform.heatToLiquidPct / 100),
     airLoadKw:
-      rackLoadKw * (1 - platform.liquidFractionPct / 100) +
+      rackLoadKw * (1 - platform.heatToLiquidPct / 100) +
       computeRacks * platform.supportKwPerRack,
     dlcRackKw: platform.rackKw,
   };

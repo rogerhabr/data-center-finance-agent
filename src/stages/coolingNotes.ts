@@ -42,12 +42,12 @@ export function coolingTechnologyNote(
   deployment: DeploymentResult,
 ): string {
   const envelope =
-    cooling.defaultLiquidFractionPct > 0
+    cooling.defaultHeatToLiquidPct > 0
       ? `Max ${cooling.maxRackDensityKw} kW/rack`
       : 'No liquid loop';
   const head = `${envelope} · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`;
 
-  if (cooling.defaultLiquidFractionPct <= 0) {
+  if (cooling.defaultHeatToLiquidPct <= 0) {
     return `${head} · all heat to air. For a hybrid hall, choose a liquid technology and put load on the DLC racks above.`;
   }
 
@@ -55,6 +55,6 @@ export function coolingTechnologyNote(
     return `${head} · hybrid by construction — the split comes from ${SPLIT_SOURCE}, not from this field. Enter them to see it.`;
   }
 
-  const liquid = Math.round(deployment.liquidFractionPct);
+  const liquid = Math.round(deployment.liquidHeatSharePct);
   return `${head} · ${liquid}% of heat on liquid, ${100 - liquid}% on air — set by ${SPLIT_SOURCE}, not by this field.`;
 }

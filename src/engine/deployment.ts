@@ -66,8 +66,23 @@ export interface DeploymentResult {
   peakRackKw: number;
   /** Load-weighted average across every rack. */
   averageRackKw: number;
-  /** Liquid share of total IT heat, %. Derived, never typed. */
-  liquidFractionPct: number;
+  /**
+   * Liquid share of the WHOLE FACILITY's IT heat, %. Derived, never typed.
+   *
+   * `dlcLoadKw / totalItKw`. This is an outcome of what was deployed, not a property of
+   * the kit: it is lower than any platform's own `heatToLiquidPct` because the air-cooled
+   * support racks — leaf switching, management, storage — are in the denominator. For
+   * GB200 at 20 MW the platform captures 85% and this reads 77.3%.
+   *
+   * It is what `thermal.ts` wants: `CoolingSplitInput.liquidHeatShare` splits the total
+   * heat between the two plants, and the figure that split needs is the facility-wide one.
+   * Feeding a per-platform capture rate there would build the air plant short by the
+   * support load.
+   *
+   * This and the two capture rates were all called `liquidFractionPct` until they were
+   * told apart.
+   */
+  liquidHeatSharePct: number;
   /** White space from the rack count and each type's footprint. */
   whiteSpaceSqm: number;
 }
@@ -94,7 +109,7 @@ export function resolveDeployment(t: TechnicalInputs): DeploymentResult {
     totalRacks,
     peakRackKw: Math.max(dlcLoadKw > 0 ? dlcRackKw : 0, airLoadKw > 0 ? airRackKw : 0),
     averageRackKw: totalRacks > 0 ? totalItKw / totalRacks : 0,
-    liquidFractionPct: totalItKw > 0 ? (dlcLoadKw / totalItKw) * 100 : 0,
+    liquidHeatSharePct: totalItKw > 0 ? (dlcLoadKw / totalItKw) * 100 : 0,
     whiteSpaceSqm:
       dlcRacks * sqmPerRack('liquid', dlcRackKw) + airRacks * sqmPerRack('air', airRackKw),
   };

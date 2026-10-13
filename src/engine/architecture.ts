@@ -55,7 +55,7 @@ export function deriveArchitecture(
       : (t.itLoadMw * 1000) / cooling.kwPerSqm;
   const thermal = solveThermal({
     itLoadKw: deployment.totalItKw,
-    liquidFraction: deployment.liquidFractionPct / 100,
+    liquidHeatShare: deployment.liquidHeatSharePct / 100,
     tcsSupplyTempC: t.tcsSupplyTempC,
     tcsReturnTempC: t.tcsReturnTempC,
     fwsLiquidSupplyTempC: t.fwsLiquidSupplyTempC,

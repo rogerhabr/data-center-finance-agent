@@ -17,7 +17,7 @@ function deployment(dlcKw: number, airKw: number): DeploymentResult {
 describe('the cooling technology note', () => {
   it('names where the split is set, on every liquid technology', () => {
     for (const cooling of Object.values(COOLING)) {
-      if (cooling.defaultLiquidFractionPct <= 0) continue;
+      if (cooling.defaultHeatToLiquidPct <= 0) continue;
       const note = coolingTechnologyNote(cooling, deployment(6000, 4000));
       expect(note, cooling.key).toContain('DLC and air load totals above');
       expect(note, cooling.key).toContain('not by this field');
@@ -87,7 +87,7 @@ describe('the cooling technology note', () => {
   // Every option leaves a real air load behind, so none of them may claim otherwise.
   it('never offers a topology that captures all heat to water', () => {
     for (const c of Object.values(COOLING)) {
-      expect(c.defaultLiquidFractionPct, c.key).toBeLessThan(100);
+      expect(c.defaultHeatToLiquidPct, c.key).toBeLessThan(100);
     }
   });
 });

@@ -77,14 +77,14 @@ describe('hybrid split', () => {
   };
 
   it('splits IT heat between the two loops and conserves it', () => {
-    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    const r = solveThermal({ ...base, liquidHeatShare: 0.7 });
     expect(r.liquidHeatKw).toBeCloseTo(7000, 6);
     expect(r.airHeatKw).toBeCloseTo(3000, 6);
     expect(r.liquidHeatKw + r.airHeatKw).toBeCloseTo(base.itLoadKw, 6);
   });
 
   it('carries the split through to loop flows', () => {
-    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    const r = solveThermal({ ...base, liquidHeatShare: 0.7 });
     expect(r.tcs.heatKw).toBeCloseTo(7000, 6);
     expect(r.fwsLiquid.heatKw).toBeCloseTo(7000, 6);
     expect(r.fwsAir.heatKw).toBeCloseTo(3000, 6);
@@ -93,43 +93,43 @@ describe('hybrid split', () => {
   });
 
   it('leaves no liquid flow at all on a pure air hall', () => {
-    const r = solveThermal({ ...base, liquidFraction: 0 });
+    const r = solveThermal({ ...base, liquidHeatShare: 0 });
     expect(r.liquidHeatKw).toBe(0);
     expect(r.tcs.flowLitresPerSecond).toBe(0);
     expect(r.airHeatKw).toBeCloseTo(base.itLoadKw, 6);
   });
 
   it('clamps a nonsense split rather than inventing heat', () => {
-    const over = solveThermal({ ...base, liquidFraction: 1.8 });
+    const over = solveThermal({ ...base, liquidHeatShare: 1.8 });
     expect(over.liquidHeatKw).toBeCloseTo(base.itLoadKw, 6);
     expect(over.airHeatKw).toBeCloseTo(0, 6);
-    const under = solveThermal({ ...base, liquidFraction: -3 });
+    const under = solveThermal({ ...base, liquidHeatShare: -3 });
     expect(under.airHeatKw).toBeCloseTo(base.itLoadKw, 6);
   });
 
   it('reports the CDU approach between the two liquid loops', () => {
-    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    const r = solveThermal({ ...base, liquidHeatShare: 0.7 });
     expect(r.cduApproachC).toBeCloseTo(base.tcsSupplyTempC - base.fwsLiquidSupplyTempC, 9);
     expect(r.cduApproachC).toBeGreaterThanOrEqual(CDU_APPROACH_C);
   });
 
   it('improves implied PUE as more heat moves to a warm liquid loop', () => {
-    const air = solveThermal({ ...base, liquidFraction: 0 });
-    const hybrid = solveThermal({ ...base, liquidFraction: 0.7 });
-    const mostlyLiquid = solveThermal({ ...base, liquidFraction: 0.95 });
+    const air = solveThermal({ ...base, liquidHeatShare: 0 });
+    const hybrid = solveThermal({ ...base, liquidHeatShare: 0.7 });
+    const mostlyLiquid = solveThermal({ ...base, liquidHeatShare: 0.95 });
     expect(hybrid.indicativePue).toBeLessThan(air.indicativePue);
     expect(mostlyLiquid.indicativePue).toBeLessThan(hybrid.indicativePue);
   });
 
   it('improves implied PUE as the facility loop is allowed to run warmer', () => {
-    const cold = solveThermal({ ...base, liquidFraction: 0.7, fwsLiquidSupplyTempC: 12 });
-    const warm = solveThermal({ ...base, liquidFraction: 0.7, fwsLiquidSupplyTempC: 32 });
+    const cold = solveThermal({ ...base, liquidHeatShare: 0.7, fwsLiquidSupplyTempC: 12 });
+    const warm = solveThermal({ ...base, liquidHeatShare: 0.7, fwsLiquidSupplyTempC: 32 });
     expect(warm.indicativePue).toBeLessThan(cold.indicativePue);
     expect(warm.liquidFreeCoolingFraction).toBeGreaterThan(cold.liquidFreeCoolingFraction);
   });
 
   it('lands in a believable PUE band for a real hybrid hall', () => {
-    const r = solveThermal({ ...base, liquidFraction: 0.7 });
+    const r = solveThermal({ ...base, liquidHeatShare: 0.7 });
     expect(r.indicativePue).toBeGreaterThan(1.05);
     expect(r.indicativePue).toBeLessThan(1.45);
   });
@@ -140,14 +140,14 @@ describe('topology loop defaults', () => {
 
   it('offers liquid technologies without asking for an air method', () => {
     expect(Object.keys(COOLING).sort()).toEqual(['immersion', 'liquid-dlc', 'none']);
-    expect(COOLING['liquid-dlc'].defaultLiquidFractionPct).toBeGreaterThan(0);
-    expect(COOLING['liquid-dlc'].defaultLiquidFractionPct).toBeLessThan(100);
+    expect(COOLING['liquid-dlc'].defaultHeatToLiquidPct).toBeGreaterThan(0);
+    expect(COOLING['liquid-dlc'].defaultHeatToLiquidPct).toBeLessThan(100);
   });
 
   it('gives air topologies no liquid loop and liquid topologies a real one', () => {
     for (const key of keys) {
       const c = COOLING[key];
-      if (c.defaultLiquidFractionPct === 0) {
+      if (c.defaultHeatToLiquidPct === 0) {
         expect(c.typicalTcs, key).toEqual([0, 0]);
       } else {
         expect(c.typicalTcs[1], key).toBeGreaterThan(c.typicalTcs[0]);
@@ -159,7 +159,7 @@ describe('topology loop defaults', () => {
       }
       expect(c.typicalFwsAir[1], key).toBeGreaterThan(c.typicalFwsAir[0]);
       // Nothing captures the whole load to liquid.
-      expect(c.defaultLiquidFractionPct, key).toBeLessThan(100);
+      expect(c.defaultHeatToLiquidPct, key).toBeLessThan(100);
     }
   });
 
@@ -168,7 +168,7 @@ describe('topology loop defaults', () => {
       const inputs = defaultInputs('dubai');
       // The load split has to match the topology: a hall with no liquid
       // technology cannot have load on liquid racks.
-      const liquid = COOLING[key].defaultLiquidFractionPct > 0;
+      const liquid = COOLING[key].defaultHeatToLiquidPct > 0;
       inputs.technical = {
         ...inputs.technical,
         coolingType: key,
@@ -466,7 +466,7 @@ describe('what free cooling actually saves', () => {
   // loop, 89% of the heat to liquid.
   const abuDhabi = {
     itLoadKw: 10_000,
-    liquidFraction: 0.89,
+    liquidHeatShare: 0.89,
     tcsSupplyTempC: 42,
     tcsReturnTempC: 52,
     fwsLiquidSupplyTempC: 40,

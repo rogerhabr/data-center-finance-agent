@@ -115,11 +115,44 @@ export interface TechnicalInputs {
    * below rather than entered: you specify the kit, the load follows.
    */
   itLoadMw: number;
-  /** IT load on direct-to-chip liquid racks, kW. */
+  /**
+   * Heat rejected to the liquid loop, kW.
+   *
+   * This doc used to read "IT load on direct-to-chip liquid racks", which is a different
+   * quantity, and the difference is a live defect rather than a wording problem. What the
+   * field actually holds depends on how it was filled:
+   *
+   *   - `sizeFromPlatform` writes `rackLoadKw * heatToLiquidPct / 100` — the liquid HEAT,
+   *     with the rack's air residual moved into `airLoadKw` beside the support racks.
+   *   - A figure entered by hand, or by Rodge's interview, is whatever the person meant,
+   *     and most people mean the load ON those racks.
+   *
+   * KNOWN DISCREPANCY, measured, not yet resolved. `resolveDeployment` counts racks as
+   * `ceil(dlcLoadKw / dlcRackKw)`, and `dlcRackKw` is the rack's FULL power. Divide a
+   * liquid heat by a full rack power and the rack count comes out short by exactly the
+   * capture rate: a GB200 hall sized to 20 MW has 167 compute racks and the deployment
+   * counts 142, a 15% shortfall that carries into `whiteSpaceSqm` and therefore into
+   * floor area and cost. `averageRackKw` is overstated by the same error.
+   *
+   * The thermal path is NOT affected: `liquidHeatSharePct` wants a heat share and gets
+   * one, so the PUE split is right. It is the rack count and the white space that are
+   * wrong, and only on cases sized from a platform.
+   *
+   * Fixing it means choosing which quantity this field holds and deriving the other,
+   * which moves the rack count, the white space and the capex of every platform-sized
+   * case — so it is a decision for whoever owns the numbers, not a tidy-up.
+   */
   dlcLoadKw: number;
-  /** Density of those liquid racks, kW per rack. */
+  /** Density of those liquid racks, kW per rack — the rack's FULL power, not its liquid share. */
   dlcRackKw: number;
-  /** IT load on air-cooled racks: network, storage, management, kW. */
+  /**
+   * Heat rejected to air, kW.
+   *
+   * Network, storage and management racks, plus — when `sizeFromPlatform` filled it — the
+   * air residual of the liquid racks themselves. The two are summed here and cannot be
+   * told apart afterwards, which is why Rodge now says out loud which convention a split
+   * he wrote was using.
+   */
   airLoadKw: number;
   /** Density of those air racks, kW per rack. */
   airRackKw: number;

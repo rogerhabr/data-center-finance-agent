@@ -723,8 +723,13 @@ export interface CoolingProfile {
   /**
    * Share of IT heat this topology captures in liquid, %. Zero for air. Never
    * 100 even for immersion, because switch gear and some ancillaries stay on air.
+   *
+   * The same KIND of quantity as `AiPlatform.heatToLiquidPct` — a capture rate — at the
+   * coarser grain of a cooling topology rather than a named platform. Distinct from
+   * `DeploymentResult.liquidHeatSharePct`, which is an outcome of what was deployed
+   * rather than a property of the kit.
    */
-  defaultLiquidFractionPct: number;
+  defaultHeatToLiquidPct: number;
   /** Typical TCS supply/return to the cold plates, degC. Zero when there is no liquid loop. */
   typicalTcs: [number, number];
   /** Typical FWS supply/return on the liquid side, degC. */
@@ -757,7 +762,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.15,
     mechanicalCostFactor: 0.95,
     pueFloor: 1.25,
-    defaultLiquidFractionPct: 0,
+    defaultHeatToLiquidPct: 0,
     typicalTcs: [0, 0],
     typicalFwsLiquid: [0, 0],
     typicalFwsAir: [14, 20],
@@ -770,7 +775,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.3,
     mechanicalCostFactor: 1.35,
     pueFloor: 1.1,
-    defaultLiquidFractionPct: 80,
+    defaultHeatToLiquidPct: 80,
     typicalTcs: [35, 45],
     typicalFwsLiquid: [30, 40],
     typicalFwsAir: [14, 20],
@@ -783,7 +788,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.05,
     mechanicalCostFactor: 1.6,
     pueFloor: 1.03,
-    defaultLiquidFractionPct: 95,
+    defaultHeatToLiquidPct: 95,
     typicalTcs: [40, 50],
     typicalFwsLiquid: [35, 45],
     typicalFwsAir: [16, 22],

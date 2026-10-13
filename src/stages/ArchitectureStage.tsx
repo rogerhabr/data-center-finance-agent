@@ -137,7 +137,7 @@ export function ArchitectureStage({
           ]}
           note={
             platform
-              ? `${platform.acceleratorsPerRack} accelerators · ${platform.liquidFractionPct}% to liquid · ${platform.supportKwPerRack} kW support per rack · ${platform.status}`
+              ? `${platform.acceleratorsPerRack} accelerators · ${platform.heatToLiquidPct}% to liquid · ${platform.supportKwPerRack} kW support per rack · ${platform.status}`
               : `Reference checked ${PLATFORMS_CHECKED_ON}`
           }
           onChange={(value) => onPlatformChange(value)}
@@ -193,7 +193,7 @@ export function ArchitectureStage({
         <div className="engField loopImplied">
           <span>Liquid share of heat</span>
           <div>
-            <b>{deployment.liquidFractionPct.toFixed(0)}%</b>
+            <b>{deployment.liquidHeatSharePct.toFixed(0)}%</b>
           </div>
           <span className="fieldNote">
             {deployment.totalRacks.toLocaleString()} racks · avg{' '}

@@ -159,15 +159,15 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     id: 'liquid-fraction-vs-topology',
     label: 'Liquid heat capture matches the topology',
     status:
-      (hasLiquid && cooling.defaultLiquidFractionPct === 0) ||
-      (!hasLiquid && cooling.defaultLiquidFractionPct > 0 && d.totalItKw > 0)
+      (hasLiquid && cooling.defaultHeatToLiquidPct === 0) ||
+      (!hasLiquid && cooling.defaultHeatToLiquidPct > 0 && d.totalItKw > 0)
         ? 'fail'
         : 'pass',
-    value: `${d.liquidFractionPct.toFixed(0)}% liquid · ${(d.dlcLoadKw / 1000).toFixed(1)} MW liquid, ${(d.airLoadKw / 1000).toFixed(1)} MW air`,
+    value: `${d.liquidHeatSharePct.toFixed(0)}% liquid · ${(d.dlcLoadKw / 1000).toFixed(1)} MW liquid, ${(d.airLoadKw / 1000).toFixed(1)} MW air`,
     detail:
-      hasLiquid && cooling.defaultLiquidFractionPct === 0
+      hasLiquid && cooling.defaultHeatToLiquidPct === 0
         ? `${cooling.label} has no liquid loop, so heat cannot be captured to water.`
-        : !hasLiquid && cooling.defaultLiquidFractionPct > 0
+        : !hasLiquid && cooling.defaultHeatToLiquidPct > 0
           ? `${cooling.label} is selected but no load sits on liquid racks.`
           : 'Split follows the DLC and air load totals.',
   });

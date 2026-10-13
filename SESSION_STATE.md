@@ -161,6 +161,53 @@ navigation timeout that looks like a code fault and is not.
 
 ---
 
+## Rodge usability pass — 2026-10-13, second half
+
+Seven reported problems, all seven addressed. Commits `3645af2` (corner mark and
+colour), `4eafe28` (interview), `990ffbe` (language layer).
+
+| Reported | Root cause | Fix |
+|---|---|---|
+| Icon overlaps "Sign out" | `.rodgeMark.is-corner` is `position: fixed`, so it cannot see `.authBar`; measured 34×9px over the button, which took the click | The bar publishes its own measured height as `--authbar-h`; the mark's top consumes it. Guarded in `verify-rodge-mark` at three widths |
+| Orange still shows | An earlier fix moved only the *speaking* state off orange. `--amber` #e8a84c (hue 35) remained on four Rodge waiting surfaces, and the state got *more* visible after the "idle" fix | New `--voice-waiting` #ff9ec4 on all four. `--amber` kept for warnings app-wide |
+| Capacity question order | Asked liquid and air as two independent absolutes — the person did the arithmetic and nothing reconciled them | Total → liquid share → both halves derived, summing back by construction |
+| Voice too computerish | Announcer register, over-explaining; region question was 103 chars | 29 chars; "And tax?" is 8. Examples moved into the rewords |
+| Stalling | `unclear` re-asked the identical sentence forever — nothing in the loop changed | Per-step reword, a miss admitted, an exit offered by the third attempt |
+| Could not understand answers | Deterministic parser, no generative path | Hybrid: parser keeps every figure it can read; the language layer gets only the turns it refused |
+| Could not answer questions | Same; `onHandoff` only opened a panel | Model answers in Fragments; `renderStatement` rejects any digit in prose or unresolved ref |
+
+**The safety case for letting a model near the figures** is mechanical, not
+prompt-based: the model cannot write a number at all, only cite one, and a
+citation must resolve against the engine's own result or the whole statement is
+discarded. A value it *recovers* from an unparseable sentence is held for
+confirmation, never applied — the one trust gradient in the design.
+
+### Found while working, not fixed
+
+- **`liquidFractionPct` means two different things.** In `platforms.ts` it is a
+  thermal capture rate (85–90% of a rack's heat to water); in `deployment.ts` it
+  is a rack-population share (`dlc/total`). Only the second reaches the
+  arithmetic — the first is printed on the architecture stage and consumed by
+  nothing. So 20 MW of GB200 at `airLoadKw: 0` builds **no air plant for the
+  ~3 MW of residual** those racks really make. The convention appears to be that
+  the user puts that residual in `airLoadKw` themselves, which is nowhere stated.
+  Rodge now says the convention out loud; the duplicate name is untouched because
+  the agreed scope was interview-only. **This is a §1 "two numbers for one
+  quantity" defect and it will bite someone.**
+- **`audit:layout` cannot see an overlap with the auth bar** — the preview build
+  is never signed in, so the bar is not in the DOM. It reported zero findings
+  before and after the fix.
+
+### Mutation runs this half
+
+| Set | Result |
+|---|---|
+| `isd.ts` (climate pipeline) | 7 of 7 caught — and found a vacuous assertion in its own new test |
+| interview + voice routing | 6 of 6 caught |
+| language layer guards | 7 of 7 caught |
+
+---
+
 ## Decision Log
 
 | Decision | Rationale | Date |
@@ -176,6 +223,13 @@ navigation timeout that looks like a code fault and is not.
 | Station `name` kept verbatim and upper-case | It is the string a reviewer searches `isd-history.csv` for. Title-casing would make it prettier and no longer findable. | 2026-10-13 |
 | Repurpose `station.edition` to the period of record | Its docstring always said "which edition of the design conditions these came from" — i.e. the body of observations. The period of record is exactly that, and differs per station. | 2026-10-13 |
 | Restate `audit:climate` check 3, don't delete it | Half its premise became false (figures *are* now computed) and half is permanent (ASHRAE still unread). Collapsing the two caused the original defect; separating them is the fix. | 2026-10-13 |
+| Hybrid: parser for numbers, model for the rest | A model between a person and a stored financial quantity is the sentinel defect with a new door. The parser is deterministic and its read-back exact, so it keeps every figure it can read; the model gets only the turns it refused. | 2026-10-13 |
+| A model may quote figures, by reference only | Roger's call ("quote the model"). Made safe by mechanism not prompt: `renderStatement` discards any statement with a digit in prose or an unresolved ref, so the model can point at a figure and never author one. | 2026-10-13 |
+| A model-recovered value is held, not applied | A figure reconstructed from a sentence the parser could not read is a weaker claim than a parsed one. Costs one "yes", which every dictated change to a live case already costs. | 2026-10-13 |
+| Rodge offers the regional tariff, labelled an estimate | Stops making the user look one up. Not offered as a published rate: that column is all `basis: 'estimated'` and the regulator sites are blocked, so announcing it as a DEWA rate would be the unfalsifiable citation the rules forbid. | 2026-10-13 |
+| Interview-only for the DLC/air overlap | Roger's call. Rodge states the convention rather than the engine deriving the residual, which would be an engine change and move existing cases' numbers. | 2026-10-13 |
+| Orange retired only on Rodge's waiting states | Roger's call. `--amber` carries "warning, look at this" in ~20 places; retiring it app-wide would take the warning semantics with it. | 2026-10-13 |
+| `--voice-waiting` #ff9ec4 despite 78 from `--voice-armed` | Measured: 9.88:1 and 9.24:1 contrast, 123 from the retired amber, 103 from body text. 78 is the weakest number and is written into the token rather than buried — clear of the 35 and 55 rejected before, short of the 126 and 131 accepted. Every yellow sat 54–67 from amber, i.e. the same complaint again. | 2026-10-13 |
 | Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
 
 ---

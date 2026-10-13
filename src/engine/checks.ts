@@ -9,7 +9,6 @@ import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
-  COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
@@ -17,6 +16,7 @@ import {
   overallTierLevel,
 } from './reference';
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
+import { coolingProfileFor } from './coolingProfile';
 
 const money = (v: number) => `$${(v / 1_000_000).toFixed(1)}M`;
 // A number that has gone wrong by orders of magnitude is unreadable in millions,
@@ -43,7 +43,7 @@ const pct = (v: number | null) => (v === null ? 'no IRR' : `${v.toFixed(1)}%`);
  */
 export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResult[] {
   const { technical: t, cost: c, commercial: k, finance: f } = inputs;
-  const cooling = COOLING[t.coolingType];
+  const cooling = coolingProfileFor(t, results.architecture.deployment);
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];

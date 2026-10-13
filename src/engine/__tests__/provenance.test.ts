@@ -86,7 +86,7 @@ describe('every reference value has a provenance entry', () => {
         const entry = ENTRIES.find((e) => e.id === id);
         expect(entry, `no provenance entry for ${id}`).toBeDefined();
         // The entry quotes the figure it stands for, so a changed constant changes it.
-        const carried = JSON.stringify((COOLING as Record<string, Record<string, unknown>>)[key][field]);
+        const carried = JSON.stringify((COOLING as unknown as Record<string, Record<string, unknown>>)[key][field]);
         expect(entry!.method, `${id} does not quote its own value`).toContain(`Value carried: ${carried}.`);
       }
     }

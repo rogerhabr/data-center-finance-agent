@@ -12,6 +12,8 @@ import { REGIONS } from '../reference';
 import { AI_PLATFORMS } from '../platforms';
 import { reseedFromReference } from '../../state';
 import type { ModelInputs } from '../types';
+import { coolingProfileFor } from '../coolingProfile';
+import { resolveDeployment } from '../deployment';
 
 /**
  * The benchmark gaps.
@@ -58,7 +60,7 @@ describe('a case seeded from the reference has no gaps', () => {
     const inputs = caseOf((i) => { i.technical.electricalRedundancy = '2N'; i.technical.mechanicalRedundancy = '2N'; });
     const basis = derivedCostBasis(
       inputs.technical.region,
-      inputs.technical.coolingType,
+      coolingProfileFor(inputs.technical, resolveDeployment(inputs.technical)),
       inputs.technical.electricalRedundancy,
       inputs.technical.mechanicalRedundancy,
     );

@@ -10,7 +10,6 @@ import {
 } from '../engine/model';
 import {
   AIR_DESIGN,
-  COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
@@ -29,6 +28,7 @@ import type { SensitivityRequest } from '../engine/sensitivity';
 import { scenarioMatrix } from '../engine/scenarios';
 import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
+import { coolingProfileFor } from '../engine/coolingProfile';
 
 const HEADER_ROW = 4;
 const INK = 'FF0F2135';
@@ -419,7 +419,7 @@ export function buildWorkbook(
     'Consumption tracks contracted capacity at the design PUE and IT utilisation.',
   );
   energy.section('CONSUMPTION');
-  const cooling = COOLING[inputs.technical.coolingType];
+  const cooling = coolingProfileFor(inputs.technical, results.architecture.deployment);
   const rowWue = energy.scalar(
     'Water usage effectiveness',
     'L/kWh',
@@ -2516,10 +2516,10 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     {
       row: 11,
       label: 'Cooling topology',
-      value: COOLING[t.coolingType].label,
+      value: coolingProfileFor(t, results.architecture.deployment).label,
       unit: 'text',
       fmt: FMT.text,
-      note: `Ceiling ${COOLING[t.coolingType].maxRackDensityKw} kW/rack; PUE floor ${COOLING[t.coolingType].pueFloor.toFixed(2)}`,
+      note: `Ceiling ${coolingProfileFor(t, results.architecture.deployment).maxRackDensityKw} kW/rack; PUE floor ${coolingProfileFor(t, results.architecture.deployment).pueFloor.toFixed(2)}`,
     },
     { row: 12, label: 'Average IT utilisation', value: t.itUtilisationPct, unit: '%', fmt: FMT.pct1 },
     { row: 13, label: 'Delivery phases', value: t.phases, unit: 'count', fmt: FMT.num },

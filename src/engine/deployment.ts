@@ -1,4 +1,4 @@
-import { COOLING } from './reference';
+import { COOLING, liquidPathKey } from './reference';
 import { findPlatform } from './platforms';
 import type { TechnicalInputs } from './types';
 
@@ -142,7 +142,9 @@ export function captureRateFor(t: TechnicalInputs): number {
 
 /** The capture rate a topology gives when no platform has been named, %. */
 export function topologyCaptureRate(coolingType: string): number {
-  return COOLING[coolingType as keyof typeof COOLING]?.defaultHeatToLiquidPct ?? 0;
+  // A hybrid captures at its liquid path's rate; an unknown key captures nothing.
+  const key = coolingType === 'hybrid' ? liquidPathKey('hybrid') : coolingType;
+  return COOLING[key as keyof typeof COOLING]?.defaultHeatToLiquidPct ?? 0;
 }
 
 /**

@@ -9,6 +9,7 @@ import { adviceFor, type Advice } from '../engine/advice';
 import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import type { Patch } from './types';
+import { coolingProfileFor } from '../engine/coolingProfile';
 
 interface Props {
   inputs: ModelInputs;
@@ -32,7 +33,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
   const capex = results.capex;
   const basis = derivedCostBasis(
     inputs.technical.region,
-    inputs.technical.coolingType,
+    coolingProfileFor(inputs.technical, results.architecture.deployment),
     inputs.technical.electricalRedundancy,
     inputs.technical.mechanicalRedundancy,
   );

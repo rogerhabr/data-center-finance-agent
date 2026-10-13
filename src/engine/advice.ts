@@ -1,8 +1,9 @@
-import { AIR_COOLING_DESIGN, COOLING, COOLING_FIELD_LABEL, REGIONS } from './reference';
+import { AIR_COOLING_DESIGN, COOLING_FIELD_LABEL, REGIONS } from './reference';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { resolveDeployment } from './deployment';
 import { designDayC } from './climate';
 import type { ModelInputs } from './types';
+import { coolingProfileFor } from './coolingProfile';
 
 /**
  * Input-level advice. Every rule here exists because a value in that state
@@ -50,7 +51,7 @@ export function adviceFor(
 export function adviseInputs(inputs: ModelInputs): Advice[] {
   const { technical: t, cost: c, commercial: k, energy: e, opex: o, finance: f } = inputs;
   const region = REGIONS[t.region];
-  const cooling = COOLING[t.coolingType];
+  const cooling = coolingProfileFor(t, resolveDeployment(t));
   const out: Advice[] = [];
   const add = (a: Advice) => out.push(a);
 

@@ -11,6 +11,7 @@ import { defaultInputs, derivedCostBasis } from '../defaults';
 import { runModel } from '../model';
 import { reseedFromReference } from '../../state';
 import type { ElectricalRedundancyKey, MechanicalRedundancyKey } from '../types';
+import { COOLING } from '../reference';
 
 const electricalKeys = Object.keys(ELECTRICAL_REDUNDANCY) as ElectricalRedundancyKey[];
 const mechanicalKeys = Object.keys(MECHANICAL_REDUNDANCY) as MechanicalRedundancyKey[];
@@ -146,9 +147,9 @@ describe('electrical and mechanical are independent', () => {
   });
 
   it('moves the electrical and mechanical capex lines separately', () => {
-    const base = derivedCostBasis('dubai', 'none', 'N+1', 'N+1');
-    const richerElectrical = derivedCostBasis('dubai', 'none', '2N', 'N+1');
-    const richerMechanical = derivedCostBasis('dubai', 'none', 'N+1', '2N');
+    const base = derivedCostBasis('dubai', COOLING['none'], 'N+1', 'N+1');
+    const richerElectrical = derivedCostBasis('dubai', COOLING['none'], '2N', 'N+1');
+    const richerMechanical = derivedCostBasis('dubai', COOLING['none'], 'N+1', '2N');
 
     expect(richerElectrical.electricalUsdPerMw).toBeGreaterThan(base.electricalUsdPerMw!);
     expect(richerElectrical.mechanicalUsdPerMw).toBe(base.mechanicalUsdPerMw);

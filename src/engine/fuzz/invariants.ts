@@ -1,4 +1,6 @@
 import { FREE_COOLING_COP } from '../thermal';
+import { COOLING } from '../reference';
+import { coolingProfileFor, purePathScalar } from '../coolingProfile';
 import { HOURS_PER_YEAR } from '../climate';
 import {
   COVENANT_EPSILON_RELATIVE,
@@ -126,6 +128,44 @@ function a5Pue(results: ModelResults): Violation[] {
   return results.effectivePue >= 1
     ? []
     : [{ id: 'A5', detail: `effectivePue ${results.effectivePue} is below 1` }];
+}
+
+/**
+ * A9 — a hybrid hall is priced, floored and watered between its two pure paths.
+ *
+ * The hybrid profile is a convex mix of the air-only profile and the pure liquid path
+ * deconvolved from DLC, so each weighted scalar must lie in the band between those two
+ * whatever the deployed share — and a static technology must reproduce its own table
+ * row exactly. A value outside the band means the weighting extrapolated, which is the
+ * failure a clamp or a sign slip would produce and nothing else would notice.
+ */
+function a9HybridWithinPaths(inputs: ModelInputs, results: ModelResults): Violation[] {
+  const t = inputs.technical;
+  const profile = coolingProfileFor(t, results.architecture.deployment);
+  if (t.coolingType !== 'hybrid') {
+    return profile === COOLING[t.coolingType]
+      ? []
+      : [{ id: 'A9', detail: `static technology ${t.coolingType} did not resolve to its own profile` }];
+  }
+  const dlc = COOLING['liquid-dlc'];
+  const air = COOLING.none;
+  const c = dlc.defaultHeatToLiquidPct / 100;
+  const bad: Violation[] = [];
+  const band = (name: string, value: number, hall: number, airOnly: number) => {
+    const pure = purePathScalar(hall, airOnly, c);
+    const lo = Math.min(pure, airOnly) - 1e-9;
+    const hi = Math.max(pure, airOnly) + 1e-9;
+    if (!(value >= lo && value <= hi)) {
+      bad.push({ id: 'A9', detail: `hybrid ${name} ${value} outside [${lo}, ${hi}]` });
+    }
+  };
+  band('mechanicalCostFactor', profile.mechanicalCostFactor, dlc.mechanicalCostFactor, air.mechanicalCostFactor);
+  band('wueLitresPerKwh', profile.wueLitresPerKwh, dlc.wueLitresPerKwh, air.wueLitresPerKwh);
+  band('pueFloor-1', profile.pueFloor - 1, dlc.pueFloor - 1, air.pueFloor - 1);
+  if (!(profile.kwPerSqm >= Math.min(dlc.kwPerSqm, air.kwPerSqm) - 1e-9 && profile.kwPerSqm <= Math.max(dlc.kwPerSqm, air.kwPerSqm) + 1e-9)) {
+    bad.push({ id: 'A9', detail: `hybrid kwPerSqm ${profile.kwPerSqm} outside the two densities` });
+  }
+  return bad;
 }
 
 function a6FreeCooling(results: ModelResults): Violation[] {
@@ -633,6 +673,7 @@ export const INVARIANTS: readonly Invariant[] = [
   { family: 'A6', run: ({ results }) => a6FreeCooling(results) },
   { family: 'A7', run: ({ results }) => a7CopBlend(results) },
   { family: 'A8', run: ({ results }) => a8Occupancy(results) },
+  { family: 'A9', run: ({ inputs, results }) => a9HybridWithinPaths(inputs, results) },
   { family: 'B1', run: ({ results }) => b1Ebitda(results) },
   { family: 'B2', run: ({ results }) => b2DebtService(results) },
   { family: 'B3', run: ({ results }) => b3DebtRollForward(results) },

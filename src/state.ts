@@ -8,6 +8,8 @@ import { designDayC } from './engine/climate';
 import { heatSplit, topologyCaptureRate } from './engine/deployment';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey, TechnicalInputs } from './engine/types';
+import { coolingProfileFor } from './engine/coolingProfile';
+import { resolveDeployment } from './engine/deployment';
 
 const STORE_KEY = 'dcfa.savedModels.v1';
 
@@ -469,7 +471,7 @@ export function reseedFromReference(inputs: ModelInputs): ModelInputs {
   const r = REGIONS[region];
   const basis = derivedCostBasis(
     region,
-    inputs.technical.coolingType,
+    coolingProfileFor(inputs.technical, resolveDeployment(inputs.technical)),
     inputs.technical.electricalRedundancy,
     inputs.technical.mechanicalRedundancy,
   );

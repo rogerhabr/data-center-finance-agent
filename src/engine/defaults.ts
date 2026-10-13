@@ -1,4 +1,4 @@
-import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from './reference';
+import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, liquidPathKey, type CoolingProfile } from './reference';
 import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
 import { captureRateFor } from './deployment';
@@ -72,7 +72,13 @@ export function pressureDefaults(
  */
 export function derivedCostBasis(
   region: RegionKey,
-  cooling: CoolingKey,
+  /*
+   * The resolved profile, not the key. A hybrid's cost factor depends on the entered
+   * loads, so the caller resolves it through `coolingProfileFor` and this stays a pure
+   * function of what it is handed — and a caller holding only a static key passes
+   * `COOLING[key]`.
+   */
+  cooling: CoolingProfile,
   electricalRedundancy: ElectricalRedundancyKey,
   mechanicalRedundancy: MechanicalRedundancyKey,
 ): Pick<
@@ -85,7 +91,7 @@ export function derivedCostBasis(
   | 'landUsd'
 > {
   const r = REGIONS[region];
-  const c = COOLING[cooling];
+  const c = cooling;
   const e = ELECTRICAL_REDUNDANCY[electricalRedundancy];
   const m = MECHANICAL_REDUNDANCY[mechanicalRedundancy];
   return {
@@ -122,7 +128,7 @@ export function loopDefaults(cooling: CoolingKey): Pick<
   | 'fwsAirSupplyTempC'
   | 'fwsAirReturnTempC'
 > {
-  const c = COOLING[cooling];
+  const c = COOLING[liquidPathKey(cooling)];
   return {
     tcsSupplyTempC: c.typicalTcs[0],
     tcsReturnTempC: c.typicalTcs[1],
@@ -155,7 +161,7 @@ export function defaultProcurement(): ModelInputs['procurement'] {
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
-  const basis = derivedCostBasis(region, 'liquid-dlc', 'N+1', 'N+1');
+  const basis = derivedCostBasis(region, COOLING['liquid-dlc'], 'N+1', 'N+1');
   // Held before the return so the pre-sizing gearing can be the gearing covenant
   // itself rather than a second copy of it.
   const criteria = defaultCriteria();

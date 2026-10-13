@@ -383,7 +383,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
 
   // ----------------------------------------------------------------- build
   const blank = blankInputs(brief.region);
-  const costBasis = derivedCostBasis(brief.region, cooling, redundancy.electrical, redundancy.mechanical);
+  const costBasis = derivedCostBasis(brief.region, COOLING[cooling], redundancy.electrical, redundancy.mechanical);
   const landUsd = Math.round(region.landUsdPerMw * itLoadMw);
 
   const inputs: ModelInputs = withDerivedInputs({

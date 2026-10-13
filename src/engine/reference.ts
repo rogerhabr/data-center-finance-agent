@@ -1,6 +1,7 @@
 import type { ClimateProfile, WeatherStation } from './climate';
 import type {
   CoolingKey,
+  StaticCoolingKey,
   ElectricalRedundancyKey,
   MechanicalRedundancyKey,
   RegionKey,
@@ -751,7 +752,19 @@ export interface CoolingProfile {
  */
 export const COOLING_FIELD_LABEL = 'Cooling technology';
 
-export const COOLING: Record<CoolingKey, CoolingProfile> = {
+/**
+ * The fixed profile that supplies a technology's LIQUID path.
+ *
+ * Identity for the three static technologies. For `hybrid` it is direct-to-chip: the
+ * ceiling, the capture rate and the loop temperatures of a hybrid hall are the liquid
+ * path's, and only the hall-level scalars are weighted — that weighting happens in
+ * `coolingProfile.ts`, not here, so this stays a lookup with no arithmetic in it.
+ */
+export function liquidPathKey(cooling: CoolingKey): StaticCoolingKey {
+  return cooling === 'hybrid' ? 'liquid-dlc' : cooling;
+}
+
+export const COOLING: Record<StaticCoolingKey, CoolingProfile> = {
   none: {
     key: 'none',
     // Not "air only": every option here leaves a real air load behind, so "air" does not

@@ -52,7 +52,7 @@ export function rng(seed: bigint): () => number {
 }
 
 const REGION_KEYS = Object.keys(REGIONS) as RegionKey[];
-const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion'];
+const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion', 'hybrid'];
 const ELECTRICAL: ElectricalRedundancyKey[] = ['N', 'N+1', '2N'];
 const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
 
@@ -97,7 +97,7 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * 1089098's debt-sizing witness did not survive it and was re-found at a seed that
  * exhibits the same trap under this version.
  */
-export const GENERATOR_VERSION = 9;
+export const GENERATOR_VERSION = 10;
 
 export interface GeneratedCase {
   seed: string;
@@ -167,7 +167,7 @@ export function generateCase(seed: bigint): GeneratedCase {
       // A topology that can actually reject the load it is given. "none"
       // captures no heat to water, so a case with DLC racks and no liquid loop
       // is one the product refuses outright rather than an edge worth measuring.
-      coolingType: dlcLoadKw > 0 ? pick(['liquid-dlc', 'immersion'] as const) : pick(COOLING_KEYS),
+      coolingType: dlcLoadKw > 0 ? pick(['liquid-dlc', 'immersion', 'hybrid'] as const) : pick(COOLING_KEYS),
       // Around the station, including well away from it, which is the case the
       // design-day guard exists to complain about.
       designDryBulbC: chance(0.05) ? 0 : climate.cooling04C + between(-12, 12),

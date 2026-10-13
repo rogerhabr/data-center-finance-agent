@@ -63,7 +63,15 @@ export type MechanicalRedundancyKey = 'N' | 'N+1' | 'N+2' | '3N/2' | '2N' | '2(N
  * design choice that does not change what this model computes, and the DLC and
  * air load split already says how much heat goes each way.
  */
-export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion';
+export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion' | 'hybrid';
+
+/**
+ * The technologies with a fixed profile in `reference.COOLING`. `hybrid` is not one:
+ * its scalars are computed from the entered loads in `coolingProfile.ts`, and the
+ * static table is keyed on this subset so that indexing it with a hybrid key does not
+ * compile. The compiler finds every consumer, which is the point.
+ */
+export type StaticCoolingKey = Exclude<CoolingKey, 'hybrid'>;
 
 /** Shape of the construction drawdown across the build months. */
 export type CapexCurve = 'even' | 'sCurve';

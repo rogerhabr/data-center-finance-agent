@@ -10,6 +10,8 @@ import { buildTarps } from '../../procurement/tarps';
 import { populateProject, type ProjectBrief } from '../populate';
 import { gearingForCovenant } from '../../engine/debtSizing';
 import type { RegionKey } from '../../engine/types';
+import { coolingProfileFor } from '../../engine/coolingProfile';
+import { resolveDeployment } from '../../engine/deployment';
 
 /**
  * The populate agent, held to the standard that makes it safe rather than merely
@@ -163,7 +165,7 @@ describe('what it derives from the four things it is told', () => {
       for (const share of [80, 0]) {
         const { inputs } = populateProject(brief({ region: key, liquidSharePct: share }));
         const region = REGIONS[key];
-        const floor = COOLING[inputs.technical.coolingType].pueFloor;
+        const floor = coolingProfileFor(inputs.technical, resolveDeployment(inputs.technical)).pueFloor;
         checked += 1;
         // Never below the physical floor, whatever the climate allows.
         expect(inputs.technical.pue, `${key} at ${share}% liquid is below its topology floor`).toBeGreaterThanOrEqual(floor - 1e-9);

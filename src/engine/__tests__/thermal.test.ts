@@ -13,7 +13,7 @@ import { runChecks } from '../checks';
 import { defaultInputs, loopDefaults } from '../defaults';
 import { runModel } from '../model';
 import { reviewArchitecture } from '../architecture';
-import type { CoolingKey } from '../types';
+import type { StaticCoolingKey } from '../types';
 
 describe('loop hydraulics', () => {
   it('solves flow from Q = m x cp x dT', () => {
@@ -136,7 +136,7 @@ describe('hybrid split', () => {
 });
 
 describe('topology loop defaults', () => {
-  const keys = Object.keys(COOLING) as CoolingKey[];
+  const keys = Object.keys(COOLING) as StaticCoolingKey[];
 
   it('offers liquid technologies without asking for an air method', () => {
     expect(Object.keys(COOLING).sort()).toEqual(['immersion', 'liquid-dlc', 'none']);

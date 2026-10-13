@@ -2,7 +2,10 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runChecks } from '../../engine/checks';
-import { defaultInputs } from '../../engine/defaults';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
+import { COOLING } from '../../engine/reference';
+import { HYBRID_LABEL } from '../../engine/coolingProfile';
+import { reseedFromReference } from '../../state';
 import { runModel } from '../../engine/model';
 import { buildWorkbook, workbookFileName, workbookToBuffer } from '../workbook';
 import { SHEET_NAMES } from '../sheets';
@@ -1064,6 +1067,222 @@ describe('distribution lock-up block', () => {
       expect(cached, `flag year ${y}`).toBe(lockedResults.lockupYears.includes(y) ? 1 : 0);
       const m = sheet.getCell(`${col}${moved}`).value as ExcelJS.CellFormulaValue;
       expect(Number(m.result ?? 0)).toBeCloseTo(lockedResults.periods[y - 1].lockupMovement, 2);
+    }
+  });
+});
+
+/**
+ * Hybrid cooling has no fixed scalars: its WUE and mechanical cost factor are
+ * computed from the deployment's heat split. Two ways that reaches the workbook
+ * wrongly and still looks right: the WUE cell resolving the static DLC profile
+ * (0.30 rather than the weighted 0.255 on this case), and the mechanical line
+ * reading a rate seeded off DLC's 1.35 factor rather than the hybrid's 1.23.
+ *
+ * Case: Abu Dhabi, 7 MW of DLC racks and 3 MW of air racks, derived and reseeded
+ * exactly as the app does it. At DLC's 80% capture, 56% of the heat is on the
+ * liquid path.
+ */
+describe('hybrid cooling reaches the workbook as the engine resolved it', () => {
+  let hi: ModelInputs;
+  let hr: ReturnType<typeof runModel>;
+  let hwb: ExcelJS.Workbook;
+
+  beforeAll(async () => {
+    const raw = defaultInputs('abu-dhabi');
+    raw.technical.coolingType = 'hybrid';
+    raw.technical.dlcLoadKw = 7000;
+    raw.technical.airLoadKw = 3000;
+    hi = reseedFromReference(withDerivedInputs(raw));
+    hr = runModel(hi);
+    const wb = buildWorkbook(hi, hr, runChecks(hi, hr));
+    hwb = new ExcelJS.Workbook();
+    await hwb.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+  });
+
+  const hrow = (name: string, label: string): number => {
+    let n = 0;
+    hwb.getWorksheet(name)!.eachRow((row, r) => {
+      if (String(row.getCell(1).value ?? '').trim() === label) n = r;
+    });
+    if (!n) throw new Error(`label "${label}" not found on ${name}`);
+    return n;
+  };
+  const hval = (name: string, address: string) => hwb.getWorksheet(name)!.getCell(address).value;
+  const hnum = (name: string, address: string): number => {
+    const v = hval(name, address);
+    if (typeof v === 'number') return v;
+    const res = (v as ExcelJS.CellFormulaValue | null)?.result;
+    return res === undefined || res === '' ? 0 : Number(res);
+  };
+  const hformula = (name: string, address: string): string =>
+    (hval(name, address) as ExcelJS.CellFormulaValue).formula;
+
+  it('is the case it claims to be', () => {
+    expect(hr.architecture.deployment.liquidHeatSharePct).toBeCloseTo(56, 9);
+    expect(hval('Inputs', 'B11')).toBe(HYBRID_LABEL);
+  });
+
+  it('writes the weighted WUE the engine used, not the static DLC figure', () => {
+    const wue = hnum('Energy', `C${hrow('Energy', 'Water usage effectiveness')}`);
+    // By hand: s_L = (0.30 - 0.2 x 0.15) / 0.8 = 0.3375; 0.56 x 0.3375 + 0.44 x 0.15 = 0.255.
+    expect(wue).toBeCloseTo(0.255, 12);
+    expect(wue).toBe(hr.architecture.wueLitresPerKwh);
+    expect(wue).not.toBeCloseTo(COOLING['liquid-dlc'].wueLitresPerKwh, 3);
+  });
+
+  it('builds every year of water from IT energy times that WUE cell', () => {
+    const wueRow = hrow('Energy', 'Water usage effectiveness');
+    const itRow = hrow('Energy', 'IT energy consumed');
+    const waterRow = hrow('Energy', 'Water consumption');
+    hr.periods.forEach((p, k) => {
+      const col = yearCol(k + 1);
+      expect(hformula('Energy', `${col}${waterRow}`)).toBe(`${col}${itRow}*$C$${wueRow}`);
+      const itMwh = p.energyMwh / hr.effectivePue;
+      expect(hnum('Energy', `${col}${itRow}`)).toBeCloseTo(itMwh, 6);
+      expect(hnum('Energy', `${col}${waterRow}`)).toBeCloseTo(itMwh * hr.architecture.wueLitresPerKwh, 6);
+    });
+  });
+
+  it('agrees with the architecture water figure once scaled to the contracted load', () => {
+    // waterM3PerYear is stated at full load (itLoadMw x utilisation x 8760 x WUE); the
+    // sheet series is at contracted load. They tie through contracted / itLoadMw.
+    const waterRow = hrow('Energy', 'Water consumption');
+    const last = hr.periods.length;
+    const p = hr.periods[last - 1];
+    const sheetWater = hnum('Energy', `${yearCol(last)}${waterRow}`);
+    expect(sheetWater).toBeGreaterThan(0);
+    expect(sheetWater / hr.architecture.waterM3PerYear).toBeCloseTo(p.contractedMw / hi.technical.itLoadMw, 9);
+  });
+
+  it('prices mechanical plant off the reseeded hybrid rate, through the unchanged formula', () => {
+    const row = hrow('CAPEX', 'Mechanical plant');
+    expect(hformula('CAPEX', `C${row}`)).toBe(
+      `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}` +
+        `*(1+(${IN.mechanicalDeliveryShare}/100)*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
+    );
+    expect(hnum('CAPEX', `C${row}`)).toBeCloseTo(hr.capex.mechanical, 2);
+    // The rate on the Inputs sheet is the hybrid-seeded one, and it is what the engine priced.
+    expect(hval('Inputs', IN.mechanicalUsdPerMw.replace(/^Inputs!|\$/g, ''))).toBe(hi.cost.mechanicalUsdPerMw);
+    const dlcSeeded = reseedFromReference({
+      ...hi,
+      technical: { ...hi.technical, coolingType: 'liquid-dlc' },
+    }).cost.mechanicalUsdPerMw!;
+    // 1.23 / 1.35 of the DLC-seeded rate, to the rounding the seed applies.
+    expect(hi.cost.mechanicalUsdPerMw! / dlcSeeded).toBeCloseTo(1.23 / 1.35, 3);
+  });
+});
+
+/**
+ * The commitment fee is charged on the facility the engine commits, gearing x total
+ * funded cost (model.ts, `debtFacility`), not on what has been drawn by the end of
+ * the horizon. The two are the same number unless the build runs past the horizon,
+ * which is the only case where the sheet's "Facility amount" (= debt funded inside
+ * the model) falls short of the commitment — and the recalculated sheet then
+ * undercharged the fee by a constant every construction year. Found by the T3
+ * LibreOffice parity run: seeds v10/21 and v10/23, 423 cells, present before hybrid.
+ */
+describe('commitment fee on a build that runs past the horizon', () => {
+  let ti: ModelInputs;
+  let tr: ReturnType<typeof runModel>;
+  let twb: ExcelJS.Workbook;
+
+  beforeAll(async () => {
+    ti = defaultInputs('dubai');
+    ti.technical.horizonYears = 3;
+    tr = runModel(ti);
+    const wb = buildWorkbook(ti, tr, runChecks(ti, tr));
+    twb = new ExcelJS.Workbook();
+    await twb.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+  });
+
+  const trow = (name: string, label: string): number => {
+    let n = 0;
+    twb.getWorksheet(name)!.eachRow((row, r) => {
+      if (String(row.getCell(1).value ?? '').trim() === label) n = r;
+    });
+    if (!n) throw new Error(`label "${label}" not found on ${name}`);
+    return n;
+  };
+  const tnum = (name: string, address: string): number => {
+    const v = twb.getWorksheet(name)!.getCell(address).value;
+    if (typeof v === 'number') return v;
+    const res = (v as ExcelJS.CellFormulaValue | null)?.result;
+    return res === undefined || res === '' ? 0 : Number(res);
+  };
+
+  it('is a truncated build', () => {
+    const spent = tr.periods.reduce((a, p) => a + p.capex, 0);
+    expect(spent).toBeLessThan(tr.capex.total * 0.9);
+    expect(tr.periods.some((p) => p.financingFees > 0)).toBe(true);
+  });
+
+  it('bases the fee on gearing x total funded cost, and that evaluates to the engine fee', () => {
+    const feeRow = trow('Cashflow', 'Financing fees');
+    const totalRow = trow('CAPEX', 'Total funded cost');
+    const drawRow = trow('Debt', 'Drawdown');
+    const gearing = ti.finance.gearingPct / 100;
+    const feePct = ti.finance.commitmentFeePct / 100;
+    let drawn = 0;
+    tr.periods.forEach((p, k) => {
+      const col = yearCol(k + 1);
+      const f = (twb.getWorksheet('Cashflow')!.getCell(`${col}${feeRow}`).value as ExcelJS.CellFormulaValue).formula;
+      expect(f).toContain(`MAX(0,${IN.gearingPct}/100*CAPEX!$C$${totalRow}-SUM(Debt!$C$${drawRow}:${col}$${drawRow}))`);
+      // Hand-evaluate the commitment term from the cells the formula names.
+      drawn += tnum('Debt', `${col}${drawRow}`);
+      const commitment = Math.max(0, gearing * tnum('CAPEX', `C${totalRow}`) - drawn) * feePct;
+      expect(commitment).toBeCloseTo(p.financingFees, 2);
+    });
+  });
+});
+
+/**
+ * Exit year 0 means "held to the horizon" in the engine (`buildFlows` keeps every
+ * period). The flows "including exit" honoured that; the two "excluding exit" rows
+ * blanked every year instead, so both no-TV IRRs recalculated to n/a beside a cached
+ * engine rate. Found by the T3 LibreOffice parity run (Returns C31/C33, 58 cells over
+ * 55 seeds, reported as errors rather than mismatches).
+ */
+describe('flows excluding exit when the case is held to the horizon', () => {
+  let ei: ModelInputs;
+  let er: ReturnType<typeof runModel>;
+  let ewb: ExcelJS.Workbook;
+
+  beforeAll(async () => {
+    ei = defaultInputs('dubai');
+    ei.finance.exitYear = 0;
+    er = runModel(ei);
+    const wb = buildWorkbook(ei, er, runChecks(ei, er));
+    ewb = new ExcelJS.Workbook();
+    await ewb.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+  });
+
+  const erow = (label: string): number => {
+    let n = 0;
+    ewb.getWorksheet('Returns')!.eachRow((row, r) => {
+      if (String(row.getCell(1).value ?? '').trim() === label) n = r;
+    });
+    if (!n) throw new Error(`label "${label}" not found on Returns`);
+    return n;
+  };
+
+  it('has a no-TV rate in the engine to reproduce', () => {
+    expect(er.projectIrrNoTvPct).not.toBeNull();
+    expect(er.equityIrrNoTvPct).not.toBeNull();
+  });
+
+  it('keeps every year in both rows, guarded the way the with-TV rows are', () => {
+    const exitRow = erow('Exit year');
+    const rows: Array<[string, 'projectCashFlow' | 'equityCashFlow']> = [
+      ['Project cash flow excluding exit', 'projectCashFlow'],
+      ['Equity cash flow excluding exit', 'equityCashFlow'],
+    ];
+    for (const [label, key] of rows) {
+      const row = erow(label);
+      er.periods.forEach((p, k) => {
+        const v = ewb.getWorksheet('Returns')!.getCell(`${yearCol(k + 1)}${row}`).value as ExcelJS.CellFormulaValue;
+        expect(v.formula.startsWith(`IF(AND($C$${exitRow}>=1,${k + 1}>$C$${exitRow}),""`)).toBe(true);
+        expect(Number(v.result ?? 0)).toBeCloseTo(p[key], 2);
+      });
     }
   });
 });

@@ -420,11 +420,23 @@ export function buildWorkbook(
   );
   energy.section('CONSUMPTION');
   const cooling = coolingProfileFor(inputs.technical, results.architecture.deployment);
+  /*
+   * The WUE the engine watered the hall on, read from its result rather than resolved a
+   * second time. For `hybrid` the figure is computed from the deployment's heat split,
+   * so a second resolution here is a second copy of a derived number — identical today,
+   * free to drift the moment the architecture resolves it differently. The label is
+   * still the profile's, because the architecture result does not carry one.
+   *
+   * This cell is a typed value, not a formula, and so does not follow an edit to the
+   * rack loads on the Inputs sheet. Neither does anything else: the engine derives
+   * `itLoadMw` from those loads, but Inputs!B6 carries the derived figure as a value.
+   */
+  const wueUsed = results.architecture.wueLitresPerKwh;
   const rowWue = energy.scalar(
     'Water usage effectiveness',
     'L/kWh',
     null,
-    cooling.wueLitresPerKwh,
+    wueUsed,
     { fmt: FMT.num2, note: `Derived from cooling topology: ${cooling.label}` },
   );
   energy.blank();
@@ -527,7 +539,7 @@ export function buildWorkbook(
     'm3',
     (y) => `${yearCol(y)}${rowItMwh}*$C$${rowWue}`,
     // Same correction: water tracks IT energy, so it inherited the same error.
-    (y) => (P(y).energyMwh / results.effectivePue) * cooling.wueLitresPerKwh,
+    (y) => (P(y).energyMwh / results.effectivePue) * wueUsed,
     { fmt: FMT.num },
   );
 
@@ -1238,12 +1250,17 @@ export function buildWorkbook(
   // refinancing fee on the balance each time a mini-perm rolls. As typed values
   // these held construction-year equity still while gearing, rate and fees moved
   // around it (T3b: 132 failing probes).
+  //
+  // The fee base is the facility the engine commits, gearing x total funded cost
+  // (`debtFacility` in model.ts), not Debt!"Facility amount", which is what is drawn
+  // inside the horizon. They differ only when the build runs past the horizon, and
+  // there the sheet undercharged the fee by a constant every construction year.
   const codY = `Debt!$C$${rowCodYear}`;
   const rowFees = cash.series(
     'Financing fees',
     'USD',
     (y) =>
-      `IF(${y}<=${codY},MAX(0,Debt!$C$${rowFacility}-SUM(Debt!$C$${rowDraw}:${yearCol(y)}$${rowDraw}))*${pct(IN.commitmentFeePct)},0)` +
+      `IF(${y}<=${codY},MAX(0,${pct(IN.gearingPct)}*CAPEX!$C$${rowTotal}-SUM(Debt!$C$${rowDraw}:${yearCol(y)}$${rowDraw}))*${pct(IN.commitmentFeePct)},0)` +
       `+IF(AND(${IN.refinancingTenorYears}>0,${y}>${codY},${y}<=${codY}+${IN.debtTenorYears},` +
       `MOD(${y}-${codY},MAX(1,${IN.refinancingTenorYears}))=0,Debt!${yearCol(y)}${rowClosing}>0.01),` +
       `Debt!${yearCol(y)}${rowClosing}*${pct(IN.refinancingFeePct)},0)`,
@@ -1632,17 +1649,22 @@ export function buildWorkbook(
   // The same two series without the sale proceeds, so the workbook can state the
   // return with and without the terminal value the way a credit committee asks
   // for it. Both recalculate: change the exit year and all four move.
+  //
+  // Exit year 0 is "held to the horizon" (`buildFlows` keeps every period), so the
+  // truncation is guarded on an exit having been set, as the two rows above are.
+  // Without the guard an exit of 0 blanked every year and both no-TV IRRs
+  // recalculated to n/a beside a cached engine rate.
   const rowProjFlowNoTv = returns.series(
     'Project cash flow excluding exit',
     'USD',
-    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf})`,
-    (y) => (y > exitYear ? '' : P(y).projectCashFlow),
+    (y) => `IF(AND($C$${rowExitYear}>=1,${y}>$C$${rowExitYear}),"",Cashflow!${yearCol(y)}${rowProjectCf})`,
+    (y) => (exitYear >= 1 && y > exitYear ? '' : P(y).projectCashFlow),
   );
   const rowEqFlowNoTv = returns.series(
     'Equity cash flow excluding exit',
     'USD',
-    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf})`,
-    (y) => (y > exitYear ? '' : P(y).equityCashFlow),
+    (y) => `IF(AND($C$${rowExitYear}>=1,${y}>$C$${rowExitYear}),"",Cashflow!${yearCol(y)}${rowEquityCf})`,
+    (y) => (exitYear >= 1 && y > exitYear ? '' : P(y).equityCashFlow),
   );
 
   const rowLevelisedCost = returns.series(

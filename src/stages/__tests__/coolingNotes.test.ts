@@ -4,6 +4,7 @@ import { resolveDeployment } from '../../engine/deployment';
 import { defaultInputs } from '../../engine/defaults';
 import { COOLING, COOLING_FIELD_LABEL } from '../../engine/reference';
 import { coolingTechnologyNote } from '../coolingNotes';
+import { coolingProfileFor } from '../../engine/coolingProfile';
 
 // Built through resolveDeployment rather than as a literal, so a field added to
 // DeploymentResult cannot be silently absent here. A fixture whose field is undefined
@@ -58,7 +59,6 @@ describe('the cooling technology note', () => {
   it('does not call an empty hall a zero-liquid hall', () => {
     const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(0, 0));
     expect(note).not.toMatch(/0% of heat on liquid/);
-    expect(note).toContain('hybrid by construction');
     expect(note).toContain('Enter them to see it');
   });
 
@@ -66,7 +66,7 @@ describe('the cooling technology note', () => {
     const note = coolingTechnologyNote(COOLING.none, deployment(0, 10000));
     expect(note).toContain('No liquid loop');
     expect(note).toContain('all heat to air');
-    expect(note).toContain('hybrid');
+    expect(note).toMatch(/hybrid/i);
     // No liquid ceiling to quote, so it must not quote one. "Max 0 kW/rack" is what the
     // field used to print here, which reads as a hall that can carry no racks at all.
     expect(note).not.toContain('kW/rack');
@@ -86,6 +86,34 @@ describe('the cooling technology note', () => {
     expect(COOLING_FIELD_LABEL).toBe('Cooling technology');
     expect(COOLING_FIELD_LABEL).not.toMatch(/\btype\b/i);
     expect(COOLING.none.label).not.toMatch(/^Air only/);
+  });
+
+  /*
+   * The hybrid branch: the figures in the head are the weighted ones, the cost factor is
+   * named because it is the first question a reviewer asks, and the sentence says the
+   * three move with the split. A fixed liquid technology with air racks says where its
+   * figures come from and how to weight them; without air racks it says nothing extra.
+   */
+  it('names the weighted cost factor on a hybrid and says the figures move with the split', () => {
+    const d = deployment(7000, 3000);
+    const t = { ...defaultInputs('abu-dhabi').technical, coolingType: 'hybrid' as const, dlcLoadKw: 7000, airLoadKw: 3000 };
+    const note = coolingTechnologyNote(coolingProfileFor(t, d), d);
+    expect(note).toContain('mechanical cost factor 1.230');
+    expect(note).toContain('PUE floor 1.15');
+    expect(note).toContain('56% of heat on liquid');
+    expect(note).toMatch(/weighted by that split/);
+  });
+
+  it('tells a fixed liquid technology with air racks how to weight its figures', () => {
+    const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(6000, 4000));
+    expect(note).toMatch(/priced at .* for the whole hall/);
+    expect(note).toMatch(/Choose Hybrid/);
+  });
+
+  it('adds no hybrid hint when there are no air racks to misprice', () => {
+    const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(6000, 0));
+    expect(note).not.toMatch(/Choose Hybrid|whole hall/);
+    expect(note).toContain('80% of heat on liquid');
   });
 
   // Every option leaves a real air load behind, so none of them may claim otherwise.

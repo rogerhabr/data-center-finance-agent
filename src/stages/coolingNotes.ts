@@ -48,13 +48,29 @@ export function coolingTechnologyNote(
   const head = `${envelope} · PUE floor ${cooling.pueFloor.toFixed(2)} · WUE ${cooling.wueLitresPerKwh.toFixed(2)} L/kWh`;
 
   if (cooling.defaultHeatToLiquidPct <= 0) {
-    return `${head} · all heat to air. For a hybrid hall, choose a liquid technology and put load on the DLC racks above.`;
+    return `${head} · all heat to air. For a mixed hall, choose Hybrid and put load on the DLC racks above.`;
   }
 
   if (deployment.totalItKw <= 0) {
-    return `${head} · hybrid by construction — the split comes from ${SPLIT_SOURCE}, not from this field. Enter them to see it.`;
+    return `${head} · the split comes from ${SPLIT_SOURCE}, not from this field. Enter them to see it.`;
   }
 
   const liquid = Math.round(deployment.liquidHeatSharePct);
-  return `${head} · ${liquid}% of heat on liquid, ${100 - liquid}% on air — set by ${SPLIT_SOURCE}, not by this field.`;
+  const split = `${liquid}% of heat on liquid, ${100 - liquid}% on air — set by ${SPLIT_SOURCE}, not by this field`;
+
+  /*
+   * Hybrid is the one technology whose figures above MOVE with the split: the floor and
+   * the WUE in `head` are already the weighted ones, and the cost factor is named here
+   * because it is the figure a reviewer will ask about first.
+   */
+  if (cooling.key === 'hybrid') {
+    return `${head} · mechanical cost factor ${cooling.mechanicalCostFactor.toFixed(3)} · ${split}; the floor, WUE and cost factor are weighted by that split.`;
+  }
+
+  // A fixed liquid technology prices the whole hall at its own figures. Say so only when
+  // there are air racks to misprice, which is what the air load — not the residual — means.
+  const airRacks = deployment.airLoadKw > 0;
+  return airRacks
+    ? `${head} · ${split}; priced at ${cooling.label}'s figures for the whole hall. Choose Hybrid to weight them by the split.`
+    : `${head} · ${split}.`;
 }

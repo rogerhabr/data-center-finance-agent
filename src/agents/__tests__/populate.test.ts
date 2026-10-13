@@ -578,3 +578,26 @@ describe('the debt sizing search', () => {
     expect(gearingForCovenant(inputs, 65)).toBeGreaterThan(0);
   });
 });
+
+
+/*
+ * A mixed brief selects hybrid, the technology priced at the share it gives. The two
+ * ends stay as they were: no liquid share is an all-air hall, and all of it on liquid is
+ * direct-to-chip, which hybrid at 100% of racks reproduces exactly anyway.
+ */
+describe('the populator selects the technology from the liquid share', () => {
+  it('selects hybrid for a mixed share and the fixed profiles at the ends', () => {
+    expect(populateProject(brief({ liquidSharePct: 70 })).inputs.technical.coolingType).toBe('hybrid');
+    expect(populateProject(brief({ liquidSharePct: 100 })).inputs.technical.coolingType).toBe('liquid-dlc');
+    expect(populateProject(brief({ liquidSharePct: 0 })).inputs.technical.coolingType).toBe('none');
+  });
+
+  it('seeds the mechanical rate from the weighted factor on a mixed brief', () => {
+    const mixed = populateProject(brief({ liquidSharePct: 70 })).inputs;
+    const allLiquid = populateProject(brief({ liquidSharePct: 100 })).inputs;
+    // Same region, same tier: the only difference in the seed is the cooling factor, and
+    // a hall with air racks must come out cheaper on the mechanical line than one without.
+    expect(mixed.cost.mechanicalUsdPerMw!).toBeLessThan(allLiquid.cost.mechanicalUsdPerMw!);
+    expect(mixed.cost.mechanicalUsdPerMw!).toBeGreaterThan(populateProject(brief({ liquidSharePct: 0 })).inputs.cost.mechanicalUsdPerMw!);
+  });
+});

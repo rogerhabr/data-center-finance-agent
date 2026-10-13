@@ -884,3 +884,56 @@ describe('redundancy and cooling capacity by voice', () => {
     expect(change!.spoken).toContain('3N/2');
   });
 });
+
+
+/*
+ * The cooling technology by voice. The interview writes hybrid with a split; this is how
+ * it is changed afterwards or chosen outright. The forms for hybrid include the ways
+ * people say "both", and the test that matters is that "dlc and air" is heard as hybrid
+ * and not as the "dlc" inside it.
+ */
+describe('the cooling technology by voice', () => {
+  const field = settableByKey('coolingType')!;
+
+  it('hears each technology, longest form first', () => {
+    const cases: Record<string, string> = {
+      'set the cooling technology to hybrid': 'hybrid',
+      'set the cooling technology to dlc and air': 'hybrid',
+      // Every instruction carries a verb: that is the grammar's gate for all fields, and
+      // a verbless "cooling technology dlc" is a handoff by design, not a miss.
+      'use direct to chip and air for the cooling technology': 'hybrid',
+      'make the cooling type air and liquid': 'hybrid',
+      'set the cooling technology to dlc': 'liquid-dlc',
+      'change the cooling technology to direct to chip': 'liquid-dlc',
+      'set the cooling topology to immersion': 'immersion',
+      'set the cooling technology to air only': 'none',
+      'set the cooling technology to none': 'none',
+    };
+    for (const [said, want] of Object.entries(cases)) {
+      const heard = interpret(said);
+      expect(heard.kind, said).toBe('instruction');
+      if (heard.kind === 'instruction') {
+        expect(heard.change.key, said).toBe('coolingType');
+        expect(heard.change.value, said).toBe(want);
+      }
+    }
+  });
+
+  it('reads the choice back as words, not as the stored key', () => {
+    const change = changeFor(field, 'set the cooling technology to dlc and air');
+    expect(change?.spoken).toContain('hybrid, DLC plus air');
+    expect(change?.spoken).not.toContain('liquid-dlc');
+    expect(changeFor(field, 'cooling technology dlc')?.spoken).toContain('direct-to-chip liquid');
+  });
+
+  it('never reads a technology as a number', () => {
+    expect(changeFor(field, 'set the cooling technology to 2')).toBeNull();
+  });
+
+  it('every stored option is a real cooling key with a label', () => {
+    for (const key of Object.keys(field.options!)) {
+      expect(['none', 'liquid-dlc', 'immersion', 'hybrid']).toContain(key);
+      expect(field.optionLabel?.[key], key).toBeTruthy();
+    }
+  });
+});

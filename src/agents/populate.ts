@@ -9,6 +9,8 @@ import {
 } from '../engine/defaults';
 import { designDayC } from '../engine/climate';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
+import { HYBRID_LABEL, hybridProfile } from '../engine/coolingProfile';
+import type { CoolingProfile } from '../engine/reference';
 import { captureRate, heatSplit } from '../engine/deployment';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
 import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference';
@@ -170,7 +172,10 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
   // `CoolingKey` describes the *liquid* topology, and `none` is an all-air hall
   // rather than a hall with no cooling. A brief with no liquid share is the
   // second, and reading the key as "no cooling" would zero the mechanical plant.
-  const cooling: CoolingKey = liquidShare > 0 ? 'liquid-dlc' : 'none';
+  // A mixed share selects hybrid, the technology whose cost factor, floor and WUE
+  // are weighted by that share rather than taken from the liquid profile wholesale.
+  const cooling: CoolingKey = liquidShare <= 0 ? 'none' : liquidShare >= 100 ? 'liquid-dlc' : 'hybrid';
+  const coolingLabel = cooling === 'hybrid' ? HYBRID_LABEL : COOLING[cooling].label;
 
   add({
     path: 'technical.itLoadMw',
@@ -182,9 +187,9 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
   add({
     path: 'technical.coolingType',
     label: 'Cooling topology',
-    value: COOLING[cooling].label,
+    value: coolingLabel,
     basis: 'derived',
-    source: `${liquidShare}% of the load on a liquid loop, from the brief, selects ${COOLING[cooling].label}`,
+    source: `${liquidShare}% of the load on a liquid loop, from the brief, selects ${coolingLabel}`,
   });
   add({
     path: 'technical.electricalRedundancy',
@@ -243,6 +248,16 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     totalCoolingKw > 0 ? (deployedHeat.liquidHeatKw / totalCoolingKw) * 100 : 0;
   const airCapacityPct =
     totalCoolingKw > 0 ? (deployedHeat.airHeatKw / totalCoolingKw) * 100 : 0;
+  // The profile the rest of the case is struck on. Resolved here, after the loads, for the
+  // same reason the engine resolves it after the deployment: a hybrid's figures are a
+  // function of the split.
+  const profile: CoolingProfile =
+    cooling === 'hybrid'
+      ? hybridProfile(
+          totalCoolingKw > 0 ? deployedHeat.liquidHeatKw / totalCoolingKw : 0,
+          totalCoolingKw > 0 ? dlcLoadKw / totalCoolingKw : 0,
+        )
+      : COOLING[cooling];
   add({
     path: 'technical.liquidCapacityPct',
     label: 'Liquid cooling capacity',
@@ -285,14 +300,14 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
   } else {
     // Half the topology's ceiling: a design at the ceiling has no headroom, and
     // one well below it is not the topology's use case.
-    dlcRackKw = Math.round(COOLING[cooling].maxRackDensityKw / 2);
+    dlcRackKw = Math.round(profile.maxRackDensityKw / 2);
     airRackKw = AIR_RACK_KW;
     add({
       path: 'technical.dlcRackKw',
       label: 'Liquid rack power',
       value: `${dlcRackKw} kW/rack`,
       basis: 'estimated',
-      source: `Half of ${COOLING[cooling].label}'s ${COOLING[cooling].maxRackDensityKw} kW/rack ceiling — no platform was named`,
+      source: `Half of ${profile.label}'s ${profile.maxRackDensityKw} kW/rack ceiling — no platform was named`,
       check:
         'Name a platform in the brief and this becomes a vendor figure. Until then it is the weakest ' +
         'number in the case, and it sizes the hall.',
@@ -335,7 +350,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
    * energy basis is then set to `loops`, so the model derives PUE from the
    * hydraulics rather than believing this number at all.
    */
-  const pue = Math.max(COOLING[cooling].pueFloor, region.puePlausible[0]);
+  const pue = Math.max(profile.pueFloor, region.puePlausible[0]);
   add({
     path: 'technical.pue',
     label: 'Design PUE',
@@ -343,7 +358,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     basis: 'derived',
     source:
       `The lower end of ${region.label}'s ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)} ` +
-      `climate band, held at ${COOLING[cooling].label}'s ${COOLING[cooling].pueFloor.toFixed(2)} physical floor`,
+      `climate band, held at ${profile.label}'s ${profile.pueFloor.toFixed(2)} physical floor`,
     check:
       'The energy basis is set to derive PUE from the loop temperatures and the site climate, so this ' +
       'is a starting point the model then replaces with its own figure.',
@@ -383,7 +398,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
 
   // ----------------------------------------------------------------- build
   const blank = blankInputs(brief.region);
-  const costBasis = derivedCostBasis(brief.region, COOLING[cooling], redundancy.electrical, redundancy.mechanical);
+  const costBasis = derivedCostBasis(brief.region, profile, redundancy.electrical, redundancy.mechanical);
   const landUsd = Math.round(region.landUsdPerMw * itLoadMw);
 
   const inputs: ModelInputs = withDerivedInputs({
@@ -609,7 +624,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
         key === 'electricalUsdPerMw'
           ? `Base rate scaled by ${redundancy.electrical} redundancy`
           : key === 'mechanicalUsdPerMw'
-            ? `Base rate scaled by ${COOLING[cooling].label} and ${redundancy.mechanical} redundancy`
+            ? `Base rate scaled by ${profile.label} and ${redundancy.mechanical} redundancy`
             : 'Base rate, before the regional index',
       check: 'Replace with the BOQ or the contractor’s rates as soon as there is one.',
     });

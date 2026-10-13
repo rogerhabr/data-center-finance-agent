@@ -47,10 +47,48 @@ describe('advice never recommends a value that breaks the model', () => {
     expect(cooling?.message).toMatch(/no heat to water|liquid technology/i);
   });
 
-  it('says nothing about cooling once a liquid technology is chosen', () => {
+  it('stops shouting about cooling once a liquid technology is chosen', () => {
+    // The fixture carries 1,000 kW of air racks, so the hybrid pricing check applies —
+    // a "check", never the "stop" an absent liquid loop earns.
     const i = architecture('liquid-dlc', 9_000, 230);
-    expect(on(i, 'coolingType')).toBeUndefined();
+    expect(on(i, 'coolingType')?.level).toBe('check');
     expect(on(i, 'dlcRackKw')).toBeUndefined();
+  });
+
+  /*
+   * The hybrid pricing check. Air racks under a fixed liquid technology are priced at
+   * that technology's whole-hall figures; the advice quotes both figures so the choice
+   * is visible, and it is a check because pricing conservatively is a legitimate choice.
+   */
+  it('offers hybrid, with both figures, when air racks sit under a fixed liquid technology', () => {
+    const a = on(architecture('liquid-dlc', 9_000, 230), 'coolingType');
+    expect(a?.level).toBe('check');
+    expect(a?.recommended).toBeUndefined();
+    expect(a?.message).toMatch(/1\.0 MW of air-cooled racks/);
+    expect(a?.message).toContain(`factor ${COOLING['liquid-dlc'].mechanicalCostFactor.toFixed(2)}`);
+    expect(a?.message).toMatch(/Hybrid weights them/);
+    // The weighted figure quoted is strictly between the two paths, not either of them.
+    const quoted = Number(a?.message.match(/factor (\d\.\d{3})/)?.[1]);
+    expect(quoted).toBeGreaterThan(COOLING.none.mechanicalCostFactor);
+    expect(quoted).toBeLessThan(COOLING['liquid-dlc'].mechanicalCostFactor);
+  });
+
+  it('is silent about the technology on a hybrid hall carrying both loads', () => {
+    expect(on(architecture('hybrid', 9_000, 230), 'coolingType')).toBeUndefined();
+  });
+
+  it('says a hybrid with no liquid racks is really the air profile', () => {
+    const a = on(architecture('hybrid', 0, 0), 'coolingType');
+    expect(a?.level).toBe('check');
+    expect(a?.message).toMatch(/all-air/);
+  });
+
+  it('keeps the density warning when the hybrid check also applies', () => {
+    // Found by mutation: the first cut put the hybrid check in the density chain and a
+    // hall with both conditions lost its density warning.
+    const i = architecture('liquid-dlc', 9_000, 400);
+    expect(on(i, 'coolingType')?.level).toBe('check');
+    expect(on(i, 'dlcRackKw')?.level).toBe('check');
   });
 
   it('still flags a density above a real liquid envelope', () => {
@@ -64,8 +102,16 @@ describe('advice never recommends a value that breaks the model', () => {
     expect(on(architecture('none', 0, 0), 'coolingType')).toBeUndefined();
   });
 
-  it('raises nothing at all on the reference case', () => {
-    expect(adviseInputs(defaultInputs('dammam'))).toHaveLength(0);
+  /*
+   * The reference case is 40 MW of liquid racks and 10 MW of air racks on direct-to-chip,
+   * so the hybrid pricing check now applies to it — it is priced at DLC's whole-hall
+   * figures with a fifth of its racks on air. Whether the reference case should move to
+   * hybrid is a decision about the default, not about the advice, and it is left as a
+   * visible check rather than silenced. Nothing else may fire on it.
+   */
+  it('raises only the hybrid pricing check on the reference case', () => {
+    const all = adviseInputs(defaultInputs('dammam'));
+    expect(all.map((a) => `${a.key}:${a.level}`)).toEqual(['coolingType:check']);
   });
 });
 

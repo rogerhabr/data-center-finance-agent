@@ -427,6 +427,7 @@ describe('the total and the split', () => {
     const out = answer('liquidSharePct', 'all air', withTotal(30_000));
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.note).toMatch(/sized the cooling plant/i);
+    expect(out.note).toMatch(/cooling technology to hybrid/i);
     expect(out.note).not.toMatch(/separate racks|residual/i);
   });
 
@@ -457,6 +458,26 @@ describe('the total and the split', () => {
     expect(keys).not.toContain('airCapacityPct');
     expect(out.note).not.toMatch(/sized the cooling plant/i);
     expect(out.note).toMatch(/left the cooling plant capacities/i);
+  });
+
+  /*
+   * The split selects hybrid, because hybrid is the technology priced at that split. A
+   * fixed liquid technology would price the air racks the person just described at the
+   * liquid figures. Quiet, like the capacities; said once in the note; and at every share,
+   * since hybrid at 0% is the air profile and at 100% is DLC's own figures exactly.
+   */
+  it('sets the cooling technology to hybrid with the split, and says so once', () => {
+    for (const said of ['70 percent', 'all air', 'all of it']) {
+      const out = answer('liquidSharePct', said, withTotal(10_000));
+      if (out.kind !== 'change') throw new Error(`expected a change for "${said}"`);
+      const tech = out.changes.find((c) => c.key === 'coolingType');
+      expect(tech?.value, said).toBe('hybrid');
+      expect(tech?.quiet, said).toBe(true);
+      expect(tech?.section, said).toBe('technical');
+      expect(out.note, said).toMatch(/cooling technology to hybrid/i);
+      // Once: the phrase is not repeated by the spoken read-back of the loads.
+      expect((out.note?.match(/hybrid/gi) ?? []).length, said).toBe(1);
+    }
   });
 
   it('quotes the total back in the split question, so it need not be repeated', () => {
@@ -939,7 +960,8 @@ describe('the split covers its own cooling duty', () => {
     );
     if (out.kind !== 'change') throw new Error('expected a change');
     const quiet = out.changes.filter((c) => c.quiet).map((c) => c.key);
-    expect(quiet).toEqual(['liquidCapacityPct', 'airCapacityPct']);
+    // The technology is a consequence of the split too, written quietly and said once.
+    expect(quiet).toEqual(['coolingType', 'liquidCapacityPct', 'airCapacityPct']);
     const spokenAloud = out.changes.filter((c) => !c.quiet).map((c) => c.key);
     expect(spokenAloud).toEqual(['dlcLoadKw', 'airLoadKw']);
     // And the plant is still mentioned, once, in prose.

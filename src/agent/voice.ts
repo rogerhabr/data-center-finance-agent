@@ -13,7 +13,7 @@ import {
   recordAnswer,
   type InterviewState,
 } from './interview';
-import { captureRateFor } from '../engine/deployment';
+import { captureRate } from '../engine/deployment';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
@@ -297,6 +297,8 @@ interface Settable {
    * cannot leave it unsayable.
    */
   options?: Readonly<Record<string, readonly string[]>>;
+  /** How a stored option is read back, where the stored key is not sayable as it is. */
+  optionLabel?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -407,6 +409,40 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
    * fields and none of these were among them. The capacities are percentages like any
    * other; the redundancies are the first fields whose value is not a number.
    */
+  {
+    /*
+     * The technology, as an option. Hybrid is what the interview writes with a split; this
+     * is how it is changed afterwards, or chosen outright. The forms for hybrid include the
+     * ways people say "both", and longest-match keeps "dlc and air" from reading as "dlc".
+     */
+    phrases: ['cooling technology', 'cooling type', 'cooling topology', 'cooling tech'],
+    section: 'technical',
+    key: 'coolingType',
+    unit: 'option',
+    name: 'the cooling technology',
+    options: {
+      none: ['none', 'air only', 'all air', 'no liquid loop', 'air cooled only', 'air cooling only'],
+      'liquid-dlc': ['direct to chip', 'direct liquid', 'liquid dlc', 'dlc only', 'dlc', 'd l c'],
+      immersion: ['single phase immersion', 'immersion'],
+      hybrid: [
+        'hybrid',
+        'dlc and air',
+        'dlc plus air',
+        'direct to chip and air',
+        'direct liquid and air',
+        'liquid and air',
+        'air and liquid',
+        'air and dlc',
+        'mixed',
+      ],
+    },
+    optionLabel: {
+      none: 'none, all heat to air',
+      'liquid-dlc': 'direct-to-chip liquid',
+      immersion: 'single-phase immersion',
+      hybrid: 'hybrid, DLC plus air',
+    },
+  },
   {
     // "liquid cooled capacity" is longer than the existing "liquid cooled load", so
     // longest-match keeps the two apart.
@@ -780,7 +816,7 @@ export function changeFor(field: Settable, said: string): Change | null {
       section: field.section,
       key: field.key,
       value: best,
-      spoken: `${field.name} to ${best}`,
+      spoken: `${field.name} to ${field.optionLabel?.[best] ?? best}`,
     };
   }
 
@@ -1158,7 +1194,8 @@ export function respond(
         inputs: inputs ?? null,
         state: session.interview,
         // The rate the deployment will use, so a split Rodge writes covers its own heats.
-        capturePct: inputs ? captureRateFor(inputs.technical) : undefined,
+        // Hybrid's rate, because the split step writes hybrid; the platform still wins.
+        capturePct: inputs ? captureRate('hybrid', inputs.technical.platformId) : undefined,
       };
       const outcome = interviewAnswerFor(
         step,

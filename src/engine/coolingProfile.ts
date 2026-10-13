@@ -89,7 +89,12 @@ export function hybridProfile(heatToLiquidShare: number, liquidRackLoadShare: nu
   };
 }
 
-export const HYBRID_LABEL = 'Hybrid — DLC liquid path + air, weighted by the entered loads';
+/*
+ * Short, because it is a select option and a preview chip: the 59-character first cut
+ * overflowed the brief preview by 140 px at phone width. The note beside the field is
+ * where the weighting is explained.
+ */
+export const HYBRID_LABEL = 'Hybrid (DLC + air)';
 
 /**
  * The profile for a technical block and the deployment resolved from it.

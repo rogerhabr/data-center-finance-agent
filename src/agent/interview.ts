@@ -454,9 +454,25 @@ export function answerFor(
           ]
         : [];
 
+    /*
+     * The technology that reads from the split. Hybrid prices, floors and waters the hall
+     * at the heat share these two loads imply, which is the only technology for which a
+     * split Rodge has just written is also what the hall is costed on; a fixed liquid
+     * technology would price the air racks at liquid figures. Quiet, like the capacities,
+     * because it is a consequence of the split rather than a figure the person gave — and
+     * stated once in the note so it is not a silent write either.
+     */
+    const technology: Change = {
+      section: 'technical',
+      key: 'coolingType',
+      value: 'hybrid',
+      spoken: 'the cooling technology',
+      quiet: true,
+    };
+
     return {
       kind: 'change',
-      changes: [dlc, airChange, ...capacity],
+      changes: [dlc, airChange, technology, ...capacity],
       note: splitNote(share, capacity.length > 0),
     };
   }
@@ -485,8 +501,8 @@ function splitNote(share: number, sized: boolean): string | undefined {
    * user something it had not done.
    */
   const head = sized
-    ? 'I have sized the cooling plant to cover that exactly'
-    : 'I have left the cooling plant capacities where they are for now';
+    ? 'I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover that exactly'
+    : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now';
   if (share <= 0) return `${head}.`;
   return (
     `${head} — no ramp headroom, which the ` +

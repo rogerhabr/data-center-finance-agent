@@ -3,7 +3,7 @@ import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { resolveDeployment } from './deployment';
 import { designDayC } from './climate';
 import type { ModelInputs } from './types';
-import { coolingProfileFor } from './coolingProfile';
+import { coolingProfileFor, hybridProfile } from './coolingProfile';
 
 /**
  * Input-level advice. Every rule here exists because a value in that state
@@ -210,6 +210,36 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       section: 'technical', key: 'dlcRackKw', label: 'DLC rack density', level: 'check',
       message: `${cooling.label} tops out around ${cooling.maxRackDensityKw} kW per rack; above that the heat cannot be captured to water.`,
       recommended: cooling.maxRackDensityKw, basis: `${cooling.label} envelope`,
+    });
+  }
+  /*
+   * Air racks under a fixed liquid technology are priced, floored and watered at that
+   * technology's whole-hall figures. Hybrid weights the three by the heat split; the
+   * difference is quoted so the user can see what the choice is worth before making it.
+   * "check", not "stop": a hall deliberately priced at the liquid figures as a
+   * conservative case is a legitimate position, it just has to be a chosen one.
+   *
+   * Its own block, on purpose. The first cut put it in the density chain above, and a
+   * hall with air racks AND a rack over the ceiling lost its density warning — two
+   * advices on two different fields must not compete for one branch.
+   */
+  if (
+    t.coolingType !== 'hybrid' &&
+    cooling.defaultHeatToLiquidPct > 0 &&
+    t.dlcLoadKw > 0 &&
+    t.airLoadKw > 0
+  ) {
+    const weighted = hybridProfile(deployed.liquidHeatKw / totalKw, t.dlcLoadKw / totalKw);
+    add({
+      section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'check',
+      message: `${(t.airLoadKw / 1000).toFixed(1)} MW of air-cooled racks are priced at ${cooling.label}'s whole-hall figures (mechanical cost factor ${cooling.mechanicalCostFactor.toFixed(2)}, PUE floor ${cooling.pueFloor.toFixed(2)}). Hybrid weights them by the heat split: factor ${weighted.mechanicalCostFactor.toFixed(3)}, floor ${weighted.pueFloor.toFixed(3)}.`,
+      basis: 'the entered loads, through the capture rate',
+    });
+  } else if (t.coolingType === 'hybrid' && t.dlcLoadKw <= 0 && t.airLoadKw > 0) {
+    add({
+      section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'check',
+      message: 'Hybrid with nothing on liquid racks resolves to the all-air figures. That is correct, but "None — all heat to air" says it plainly.',
+      basis: 'no liquid load to weight by',
     });
   }
   if (t.airLoadKw > 0 && t.airRackKw <= 0) {

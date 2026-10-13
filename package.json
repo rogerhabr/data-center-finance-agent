@@ -31,6 +31,8 @@
     "rodge:live": "node --import tsx scripts/rodge-live.mjs",
     "audit:autosave": "node scripts/audit-autosave.mjs",
     "audit:climate": "node scripts/audit-climate.mjs",
+    "climate:verify": "tsx scripts/climate/derive-climate.ts --verify",
+    "climate:rederive": "tsx scripts/climate/derive-climate.ts --rederive",
     "verify:cockpit": "node scripts/verify-cockpit.mjs",
     "verify:voice": "node scripts/verify-voice.mjs",
     "audit:eval": "npx tsx scripts/audit-eval/run.ts",

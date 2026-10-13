@@ -64,6 +64,20 @@ matters more than the result.
   **4 test files**. So this data *is* guarded — by the test suite, not by `audit:climate`.
 - **Caught `docs/sdlc/fuzz-latest.json` holding the `--mutate` run's 94 deliberate
   failures** and re-ran clean rather than commit a knowingly false record.
+- **Committed the pipeline under `scripts/climate/`** with 23 offline tests, a derivation
+  manifest, and a drift guard pinning `reference.ts` to it. The TypeScript port reproduces
+  the original Python's 126 values, stations and periods exactly.
+- **Found and fixed a vacuous assertion in my own new test**, by mutation-testing it. The
+  test "drops the missing sentinel instead of averaging it in" asserted against the Kuwait
+  2024 fixture, which contains **no** `-9999` rows at all (8,372 rows, 8,372 valid) — so
+  replacing the sentinel guard with a constant that never matches left all 22 tests green.
+  It now tests against synthetic bytes that actually contain a sentinel, and a second test
+  pins the fixture as sentinel-free so the reasoning stays visible. This is the third time
+  this failure mode has appeared in this repository; the mutation run is what caught it,
+  not review.
+- **Corrected a figure I had written without checking it.** The provenance method text said
+  "Thirteen regions pool a full 1995-2024". The derivation manifest says **eleven**. Fixed,
+  and `climate:verify` now prints the count so the claim is checkable rather than asserted.
 
 ### What moved, numerically
 
@@ -100,8 +114,11 @@ recording one. The 21 station entries added earlier recorded a gap; these 21 clo
 ### Verification run (all green)
 
 ```
-npm run typecheck            clean
-npx vitest run               2101 tests / 100 files passed
+npm run typecheck            clean (now covering scripts/climate)
+npx vitest run               2124 tests / 101 files passed
+npm run climate:verify       passed — reference.ts matches the derivation manifest
+mutation set on isd.ts       7 of 7 breaks caught (off-by-one, QC floor, sentinel x2,
+                             tenths/degrees, leap year, dedupe key)
 npm run audit:climate        5 checks passed
 SELFTEST=1 audit:climate     10 / 10 breaks caught
 npm run audit:provenance     passed, 178 labelled estimates
@@ -139,6 +156,8 @@ navigation timeout that looks like a code fault and is not.
 | **Fuzz bound is 1 in 30,493, not 1 in 1,000,000** | 0 failing in 91,481 scored bounds the rate at 3.28e-5 at 95% (rule of three). The target is 1e-6. Demonstrating it needs ~3,279,370 scored cases, ~25 min per 1M on 4 cores. | `npm run fuzz -- --n 3279370` on a **frozen** engine. Note the known blocker: the container is reclaimed every 20–40 min and a self-bound trigger queues a notification without waking an idle session, so it cannot run unattended here. Checkpointing is sound and resumes; what is missing is something to restart it. |
 | **178 labelled estimates remain** | Down from 199. The count is the thing to watch. | `npm run audit:provenance` lists all 39 sources still to settle. |
 | **`SESSION_STATE.md` lives in the repo, not OneDrive** | The documented path `mnt/OneDrive - Gulfdatahubfzco/session_memory/` does not exist in this cloud container. | Copy to OneDrive from a Cowork session, or `git rm SESSION_STATE.md` if it should not be tracked here. |
+| **`climate:rederive` is not in CI** | The end-to-end check needs ~48 MB from S3 and several minutes, so CI runs only the offline `climate:verify` drift guard. A change in the upstream dataset would therefore not be noticed automatically. | Run `--fetch && --rederive` by hand before any case that leaves the room, or add a weekly unconditional job on the pattern the flex-parity gate already uses. |
+| **One fixture, one station-year** | The parser is proved against real NOAA bytes for Kuwait 2024 only. Other stations' quirks — the 3-hourly synoptic era, the merge defect's unsorted rows — are covered by synthetic cases, not real ones. | Add a second fixture from a sparse early year (Lagos 1997 is 0.2% complete) if the parser is ever changed. |
 
 ---
 
@@ -186,14 +205,34 @@ estimated and not ASHRAE's — load `src/engine/provenance.ts` (the `climate` fi
 derivation in one read. **Do not relabel any of them `published`**; `audit:climate` check 3
 refuses it as an invariant and three selftest breaks guard the conditions on `derived`.
 
-The reproducible pipeline is three scripts, written to this session's scratchpad and
-therefore **gone with the container** — if this needs re-running, rebuild from the method
-text in the provenance entry, which states the period, QC rule, dedupe key and percentile
-convention precisely enough to reconstruct: download
-`noaa-isd-pds.s3.amazonaws.com/isd-lite/data/<year>/<USAF>-<WBAN>-<year>.gz`, pool, floor at
-80%, nearest-rank. Consider committing the scripts next time.
+**The pipeline is committed and runnable** under `scripts/climate/` — it is no longer a
+description that can decay:
 
-Watch out for: `audit:layout` / `audit:landing` need a `:4202` server started by hand;
-`--mutate` overwrites `fuzz-latest.json` so always re-run clean before committing; and a
-green `audit:climate` does **not** mean the climate data is right — only the test suite
-catches a plausible-but-wrong value.
+```
+npm run climate:verify      offline; reference.ts vs derived.json, fails on any drift
+npm run climate:rederive    recompute from cache, report what moved (needs --fetch first)
+npx tsx scripts/climate/derive-climate.ts --fetch     ~630 files, ~48 MB, resumable
+```
+
+`scripts/climate/isd.ts` is the library (parser, QC floor, percentiles, station table),
+`derived.json` the manifest of what was derived and from what, and
+`__tests__/isd.test.ts` holds both to it in 23 offline tests. The raw observations are
+deliberately **not** committed — `.isd-cache/` is gitignored; one real station-year is kept
+as a fixture.
+
+The TypeScript port was written against the original Python and **reproduces all 126 values
+plus every station and period exactly** — two independent implementations of the same
+method on the same data, which is the strongest check available here given there is no
+authority to compare against.
+
+Watch out for:
+
+- `audit:layout` / `audit:landing` need a `:4202` server started by hand. They do not start
+  one, and the failure reads like a code fault.
+- `fuzz --mutate` overwrites `fuzz-latest.json` with its deliberate failures. Always re-run
+  clean before committing.
+- A green `audit:climate` does **not** mean the climate data is right. It checks shape, not
+  magnitude. `npm run climate:verify` and the test suite are what catch a wrong value.
+- `derive-climate.ts` guards `main()` behind a direct-invocation check. Without it, the test
+  importing `compare` ran the CLI and would have called `process.exit` on a finding, taking
+  the runner down and reporting something other than a test failure.

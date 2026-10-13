@@ -398,9 +398,13 @@ const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
       '`published` claim on any of these outright.' +
       '\n\n' +
       'PERIOD OF RECORD DIFFERS BY STATION and is recorded in each `station.edition`. ' +
-      'Thirteen regions pool a full 1995-2024; the rest are shorter because the hourly ' +
-      'record is, from 25 years at Casablanca down to 2 at Abuja, whose entry is overridden ' +
-      'separately because a two-year sample is the weakest basis in the set. The QC floor ' +
+      'Eleven regions span the full 1995-2024. The other ten start later because the ' +
+      'hourly record does, from 1996 at Doha and Muscat through 2000 at Casablanca and ' +
+      'Rabat to 2023 at Abuja, whose entry is overridden separately because a two-year ' +
+      'sample is the weakest basis in the set. Years used can be fewer than the span: the ' +
+      'QC floor drops 2003 at Frankfurt and 1999 at Singapore from inside an otherwise ' +
+      'full window. `npx tsx scripts/climate/derive-climate.ts --verify` prints the count ' +
+      'and fails if any block here disagrees with the manifest. The QC floor ' +
       'was tested rather than assumed: recomputing Abuja, Lagos and Mumbai at floors of ' +
       '0.80, 0.60, 0.40, 0.20 and 0 moved no cooling percentile by more than 1.0°C and left ' +
       'most identical, so the floor is not carrying the answer. It does move Mumbai’s ' +

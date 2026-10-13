@@ -56,3 +56,8 @@ audits/
 # must not: a real priced bill is a counterparty's position.
 *.xls
 *COST_SPLIT*
+
+# NOAA ISD-Lite download cache for scripts/climate/derive-climate.ts.
+# ~48 MB of public-domain observations that can be refetched; the one station-year
+# the test needs is committed as a fixture instead.
+.isd-cache/

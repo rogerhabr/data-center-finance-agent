@@ -714,7 +714,15 @@ export default function App() {
     <main className="engineeringApp">
       {/* The corner mark, on every page after the landing one. It opens Rodge, so the
           thing that shows his state is also the way to reach him. */}
-      <RodgeMark size="corner" voice={conversation.voice.state} onClick={() => setRodgeOpen(true)} />
+      <RodgeMark
+        size="corner"
+        voice={conversation.voice.state}
+        conversation={{
+          pending: conversation.session.pending !== null,
+          interviewing: conversation.session.interview.active,
+        }}
+        onClick={() => setRodgeOpen(true)}
+      />
       <header className="appHeader">
         <div>
           <span className="brand">data-center-finance-agent</span>

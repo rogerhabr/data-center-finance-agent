@@ -1,4 +1,4 @@
-import { markStateOf, PETALS, type MarkView } from './mark';
+import { markStateOf, PETALS, type ConversationMark, type MarkView } from './mark';
 import type { RunView } from './runView';
 import type { VoiceState } from './voice';
 
@@ -20,6 +20,14 @@ interface Props {
    * the run exactly as it did.
    */
   voice?: VoiceState;
+  /**
+   * What the conversation is waiting on, when it is waiting on the person.
+   *
+   * Optional, so every call site that does not have a conversation keeps behaving exactly
+   * as it did. Without it the mark read "Rodge is idle. Nothing is running." while a
+   * dictated change sat held for confirmation, and while an interview waited on an answer.
+   */
+  conversation?: ConversationMark;
   /** The corner mark is a button; the hero one is not. */
   onClick?: () => void;
 }
@@ -40,8 +48,8 @@ interface Props {
  * JavaScript loads — and the mark remains visible and still rather than disappearing,
  * because it is a status indicator and removing it would remove the status.
  */
-export function RodgeMark({ size, run = null, voice = 'off', onClick }: Props) {
-  const view: MarkView = markStateOf(run, voice);
+export function RodgeMark({ size, run = null, voice = 'off', conversation, onClick }: Props) {
+  const view: MarkView = markStateOf(run, voice, conversation);
   const Tag = onClick ? 'button' : 'div';
 
   return (

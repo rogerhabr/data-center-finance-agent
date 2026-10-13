@@ -135,3 +135,69 @@ describe('the shape', () => {
     }
   });
 });
+
+/*
+ * The mark knew about runs and the microphone and nothing else, so a typed conversation
+ * left it reading "Rodge is idle. Nothing is running." while Rodge was mid-sentence with
+ * a question on the table.
+ *
+ * The worse of the two cases is not the interview. It is `pending`: a dictated change is
+ * read back and held until somebody confirms it, and that safeguard only works if the
+ * person notices it is there. The mark said idle through all of it.
+ */
+describe('what the mark says about a conversation', () => {
+  const quiet = { pending: false, interviewing: false };
+
+  it('still reads idle when nothing at all is happening', () => {
+    expect(markStateOf(null, 'off', quiet).state).toBe('idle');
+    expect(markStateOf(null, 'off').state).toBe('idle');
+  });
+
+  it('is not idle while a change is held for confirmation', () => {
+    const view = markStateOf(null, 'off', { pending: true, interviewing: false });
+    expect(view.state).toBe('waiting');
+    expect(view.label).toMatch(/approve/i);
+    expect(view.label).not.toMatch(/idle/i);
+  });
+
+  it('is not idle while an interview is waiting on an answer', () => {
+    const view = markStateOf(null, 'off', { pending: false, interviewing: true });
+    expect(view.state).toBe('waiting');
+    expect(view.label).toMatch(/asked you a question/i);
+    expect(view.label).not.toMatch(/idle/i);
+  });
+
+  it('says which of the two it is, because what you have to do differs', () => {
+    const held = markStateOf(null, 'off', { pending: true, interviewing: false });
+    const asked = markStateOf(null, 'off', { pending: false, interviewing: true });
+    expect(held.label).not.toBe(asked.label);
+    // Same shape and same rhythm: both are "this needs a person".
+    expect(held.state).toBe(asked.state);
+    expect(held.period).toBe(asked.period);
+  });
+
+  it('puts a held change ahead of an unanswered question', () => {
+    // Both at once happens when a dictated change is confirmed mid-interview. The held
+    // change is the one with a consequence attached, so it is the one named.
+    const view = markStateOf(null, 'off', { pending: true, interviewing: true });
+    expect(view.label).toMatch(/approve/i);
+  });
+
+  /*
+   * Order is urgency. A live microphone is the thing a person most needs to see, so it
+   * outranks both conversation states — otherwise dictating a change would stop the mark
+   * showing that the microphone was open, which is the one thing it must never stop
+   * showing.
+   */
+  it('lets the microphone outrank both of them', () => {
+    expect(markStateOf(null, 'listening', { pending: true, interviewing: true }).state).toBe('listening');
+    expect(markStateOf(null, 'speaking', { pending: true, interviewing: true }).state).toBe('speaking');
+    expect(markStateOf(null, 'armed', { pending: true, interviewing: true }).state).toBe('armed');
+  });
+
+  it('outranks a run, because only a person can clear it', () => {
+    const run = { status: 'running' } as Parameters<typeof markStateOf>[0];
+    expect(markStateOf(run, 'off', quiet).state).toBe('working');
+    expect(markStateOf(run, 'off', { pending: true, interviewing: false }).state).toBe('waiting');
+  });
+});

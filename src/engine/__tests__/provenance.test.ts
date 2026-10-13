@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { REGIONS } from '../reference';
-import { allProvenance, tally, REGION_PROVENANCE_FIELDS } from '../provenance';
+import { COOLING, REGIONS } from '../reference';
+import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '../provenance';
 import type { RegionKey } from '../types';
 
 /**
@@ -54,6 +54,40 @@ describe('every reference value has a provenance entry', () => {
           ENTRIES.some((e) => e.id === id),
           `no provenance entry for ${id}`,
         ).toBe(true);
+      }
+    }
+  });
+
+  /*
+   * The cooling profiles, by the same two tests as the regions.
+   *
+   * Nine fields on three profiles sat in `reference.COOLING` with no entry and the
+   * audit passed, because it tallies what it is handed. These read the actual shape of a
+   * profile, so the next scalar somebody adds to CoolingProfile fails here until its
+   * provenance is written, and every profile is checked for every field.
+   */
+  it('accounts for every reference field on a cooling profile', () => {
+    const fields = Object.keys(COOLING['liquid-dlc']).filter((f) => !NOT_REFERENCE_DATA.has(f));
+    expect(fields.length).toBeGreaterThan(5);
+    for (const field of fields) {
+      expect(
+        COOLING_PROVENANCE_FIELDS,
+        `CoolingProfile.${field} has no provenance entry — add one in provenance.ts`,
+      ).toContain(field);
+    }
+  });
+
+  it('covers every cooling profile, with no field left out for any of them', () => {
+    const keys = Object.keys(COOLING);
+    expect(keys.length).toBeGreaterThan(2);
+    for (const key of keys) {
+      for (const field of COOLING_PROVENANCE_FIELDS) {
+        const id = `reference.COOLING.${key}.${field}`;
+        const entry = ENTRIES.find((e) => e.id === id);
+        expect(entry, `no provenance entry for ${id}`).toBeDefined();
+        // The entry quotes the figure it stands for, so a changed constant changes it.
+        const carried = JSON.stringify((COOLING as Record<string, Record<string, unknown>>)[key][field]);
+        expect(entry!.method, `${id} does not quote its own value`).toContain(`Value carried: ${carried}.`);
       }
     }
   });
@@ -197,10 +231,21 @@ describe('what the model is standing on', () => {
     // the repository already suspected at that station. Casablanca moves the other way,
     // +2.5°C. Kuwait moves 0.8°C at most — its estimates were good, and saying so is part of
     // the measurement.
-    expect(t.total).toBe(245);
+    //
+    // Then 245 to 272 and 178 estimates to 205: the cooling topology profiles. Nine fields
+    // on three profiles — rack ceiling, floor density, WUE, mechanical cost factor, PUE
+    // floor, capture rate and three loop-temperature pairs — had been in `reference.COOLING`
+    // with no entry at all, and the audit passed, because it tallied what it was handed
+    // rather than what the tables carry. This is the climate-station case again: a gap that
+    // already existed, now written down. Nothing became less certain; twenty-seven
+    // assumptions the capex line, the PUE check and the water line were already resting on
+    // are now labelled as assumptions, each with a route to settling it. The audit now also
+    // enumerates the tables and fails on a missing entry, with a SELFTEST that removes one
+    // and expects the failure.
+    expect(t.total).toBe(272);
     expect(t.published).toBe(42);
     expect(t.derived).toBe(25);
-    expect(t.estimated).toBe(178);
+    expect(t.estimated).toBe(205);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

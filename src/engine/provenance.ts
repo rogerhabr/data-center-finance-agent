@@ -1,3 +1,4 @@
+import { COOLING } from './reference';
 import { nvidiaProvenance } from './nvidia/requirements';
 import { scenarioProvenance } from './scenarios';
 /**
@@ -616,6 +617,165 @@ function regionEntries(regionKeys: readonly string[]): Provenance[] {
   );
 }
 
+/**
+ * The cooling topology profiles.
+ *
+ * These nine fields on three profiles were in `reference.COOLING` with no entry here at
+ * all, and `npm run audit:provenance` passed, because the audit tallies the entries it
+ * is given rather than enumerating the tables. Round numbers — 1.35, 1.10, 0.3, 250 —
+ * with no stated basis, read by the capex line, the PUE check, the water line and the
+ * rack-density ceiling. They are registered now as what they are: estimates with a
+ * route to settling each.
+ *
+ * One premise is recorded here because the hybrid profile depends on it: a profile's
+ * hall-level scalars (cost factor, PUE floor, WUE) describe a hall at that profile's
+ * OWN `defaultHeatToLiquidPct`, not a pure liquid path. DLC's 1.35 is the factor for a
+ * hall capturing 80% of its heat to liquid and leaving 20% on air. A hybrid at some
+ * other capture therefore back-solves the pure-path value before weighting, rather
+ * than weighting 1.35 as if it were the liquid path alone. That premise is itself an
+ * estimate until the per-package figures replace it.
+ */
+const COOLING_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
+  {
+    field: 'maxRackDensityKw',
+    label: 'Rack density ceiling for the topology',
+    basis: 'estimated',
+    source: 'None read. Vendor rack and CDU envelopes are the source; none reachable from this sandbox.',
+    method:
+      'The highest per-rack load the topology is taken to cool without redesign: 0 where ' +
+      'there is no liquid loop, 250 kW for direct-to-chip, 300 kW for single-phase ' +
+      'immersion. Used as a ceiling in the checks and advice, never as a design value. ' +
+      'Settled by a CDU or tank datasheet giving the rated heat load per rack or tank.',
+    verified: false,
+    verifyAt: 'CoolIT, Motivair, Vertiv CDU datasheets; GRC / Submer immersion tank datasheets',
+  },
+  {
+    field: 'kwPerSqm',
+    label: 'Deliverable white-space power density',
+    basis: 'estimated',
+    source: 'None read. Design guides and rack-layout practice; no figure cited.',
+    method:
+      'kW of IT per square metre of white space the topology supports once aisle, row ' +
+      'pitch and containment are laid out. Only reached as a fallback when the deployment ' +
+      'carries no white-space area of its own, which a populated case always does. ' +
+      'Settled by a vendor reference design giving rack pitch and rows per hall.',
+    verified: false,
+    verifyAt: 'NVIDIA DGX SuperPOD reference architecture (rack pitch, rows); Uptime Institute density surveys',
+  },
+  {
+    field: 'wueLitresPerKwh',
+    label: 'Water usage effectiveness at the profile capture rate',
+    basis: 'estimated',
+    source: 'None read. The Green Grid WUE definition (white paper #35) sets the metric, not the value.',
+    method:
+      'Litres of water consumed per kWh of IT energy, for a hall at this profile\'s own ' +
+      'default capture rate — the figure is hall-level, not per path. The air-only hall is ' +
+      'taken on evaporative-assisted rejection; the liquid profiles lower; immersion lowest ' +
+      'because the warm loop rejects dry for most of the year. Settled by a published ' +
+      'operator WUE at a stated capture rate and rejection type.',
+    verified: false,
+    verifyAt: 'Operator sustainability reports stating WUE and cooling type; The Green Grid WP#35 for the definition',
+  },
+  {
+    field: 'mechanicalCostFactor',
+    label: 'Mechanical capex multiplier against the air baseline',
+    basis: 'estimated',
+    source: 'None read. Cost consultancies publish per-MW bands by cooling type; none reachable.',
+    method:
+      'Multiplier on BASE_DIRECT_COST_USD_PER_MW.mechanical for a hall at this profile\'s ' +
+      'own default capture rate: 0.95 with no liquid loop, 1.35 for direct-to-chip at 80% ' +
+      'capture, 1.6 for immersion at 95%. One number for rejection and delivery together, ' +
+      'which is its known weakness: the liquid premium sits mostly in delivery (CDUs, ' +
+      'manifolds, dual loops), so a per-package factor would be the honest form. Settled ' +
+      'by a mechanical BOQ with delivery and rejection priced separately for each type.',
+    verified: false,
+    verifyAt: 'Turner & Townsend data centre cost index by cooling type; the project mechanical BOQ',
+  },
+  {
+    field: 'pueFloor',
+    label: 'Lowest PUE the topology realistically reaches',
+    basis: 'estimated',
+    source: 'None read. Uptime Institute survey PUE distributions; vendor claims; no figure cited.',
+    method:
+      'A floor, not a design value: the check fails a case claiming a PUE below it. 1.25 ' +
+      'for an all-air hall, 1.10 for direct-to-chip at 80% capture, 1.03 for immersion. ' +
+      'Hall-level at the profile\'s default capture rate. Settled by a published annualised ' +
+      'PUE for a hall of the stated type in a comparable climate.',
+    verified: false,
+    verifyAt: 'Uptime Institute Global Data Center Survey (PUE by cooling type); operator-published annual PUE',
+  },
+  {
+    field: 'defaultHeatToLiquidPct',
+    label: 'Share of IT heat captured to liquid by the topology',
+    basis: 'estimated',
+    source: 'None read. Cold-plate vendors quote capture bands; none reachable.',
+    method:
+      'Capture rate of the topology at the coarse grain of a technology rather than a named ' +
+      'platform: 0, 80 and 95. The 80% for direct-to-chip is the mid of the band vendors ' +
+      'quote for cold plates on the accelerators and CPUs with memory, NICs and switch ' +
+      'gear left on air; never 100 for immersion because switch gear stays on air. Replaced ' +
+      'by the platform\'s own figure whenever a platform is selected. Settled by a vendor ' +
+      'cold-plate coverage statement for a named rack.',
+    verified: false,
+    verifyAt: 'NVIDIA GB200 NVL72 cooling requirements (liquid-cooled share); CoolIT / Motivair cold-plate coverage statements',
+  },
+  {
+    field: 'typicalTcs',
+    label: 'Typical technology cooling system supply/return',
+    basis: 'estimated',
+    source: 'None read. ASHRAE TC 9.9 liquid cooling classes W32-W45 define the envelope.',
+    method:
+      'Supply and return to the cold plates, degC. Zero where there is no liquid loop. ' +
+      'The DLC pair sits inside ASHRAE W32-W40; immersion warmer. Seeds the editable loop ' +
+      'fields and nothing else. Settled by the ASHRAE class the platform is rated for.',
+    verified: false,
+    verifyAt: 'ASHRAE TC 9.9 Liquid Cooling Guidelines, facility water classes',
+  },
+  {
+    field: 'typicalFwsLiquid',
+    label: 'Typical facility water supply/return, liquid side',
+    basis: 'estimated',
+    source: 'None read. ASHRAE TC 9.9 facility water classes define the envelope.',
+    method:
+      'Supply and return of the facility loop serving the CDUs, degC, a few degrees below ' +
+      'the TCS pair for the approach. Seeds the editable loop fields. Settled by the CDU ' +
+      'approach temperature on its datasheet and the ASHRAE class.',
+    verified: false,
+    verifyAt: 'ASHRAE TC 9.9 Liquid Cooling Guidelines; CDU datasheet approach temperature',
+  },
+  {
+    field: 'typicalFwsAir',
+    label: 'Typical facility water supply/return, air side',
+    basis: 'estimated',
+    source: 'None read. Chilled-water practice; ASHRAE 90.1 and TC 9.9 A1-A4 air classes bound it.',
+    method:
+      'Supply and return of the chilled water serving CRAHs or fan walls, degC. Seeds the ' +
+      'editable loop fields. Settled by the CRAH coil selection at the design supply air.',
+    verified: false,
+    verifyAt: 'CRAH / fan-wall coil selection data; ASHRAE TC 9.9 air classes',
+  },
+];
+
+/** The fields every cooling profile must account for. Used by the audit and its test. */
+export const COOLING_PROVENANCE_FIELDS: readonly string[] = COOLING_FIELDS.map((f) => f.field);
+
+/**
+ * One entry per profile per field, quoting the figure carried so the registry cannot
+ * drift from the table — a changed constant changes its own entry.
+ */
+function coolingEntries(): Provenance[] {
+  return (Object.keys(COOLING) as Array<keyof typeof COOLING>).flatMap((key) =>
+    COOLING_FIELDS.map(({ field, ...rest }) => ({
+      ...rest,
+      id: `reference.COOLING.${key}.${field}`,
+      label: `${COOLING[key].label} — ${rest.label}`,
+      method: `${rest.method} Value carried: ${JSON.stringify(
+        (COOLING[key] as unknown as Record<string, unknown>)[field],
+      )}.`,
+    })),
+  );
+}
+
 /** Cost basis, financing and returns. */
 const FINANCE: Provenance[] = [
   {
@@ -842,6 +1002,7 @@ export function allProvenance(regionKeys: readonly string[]): Provenance[] {
     ...FINANCE,
     ...PROGRAMME,
     ...regionEntries(regionKeys),
+    ...coolingEntries(),
     // Vendor requirements that have actually been read. Unread ones carry no figure and
     // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
     // with estimates nobody made.

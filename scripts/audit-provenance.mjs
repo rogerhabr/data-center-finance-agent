@@ -25,14 +25,36 @@ const dir = mkdtempSync(join(tmpdir(), 'prov-'));
 const entry = join(dir, 'run.ts');
 writeFileSync(
   entry,
-  `import { REGIONS } from '${process.cwd()}/src/engine/reference';
-   import { allProvenance, tally } from '${process.cwd()}/src/engine/provenance';
+  `import { COOLING, REGIONS } from '${process.cwd()}/src/engine/reference';
+   import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '${process.cwd()}/src/engine/provenance';
    const entries = allProvenance(Object.keys(REGIONS));
-   console.log(JSON.stringify({ entries, tally: tally(entries) }));`,
+   // Every id the tables say must exist. The audit used to tally only what it was
+   // handed, so a table with no entries at all passed it — reference.COOLING did, for
+   // nine fields on three profiles.
+   const expected = [
+     ...Object.keys(REGIONS).flatMap((k) => REGION_PROVENANCE_FIELDS.map((f) => 'regions.' + k + '.' + f)),
+     ...Object.keys(COOLING).flatMap((k) => COOLING_PROVENANCE_FIELDS.map((f) => 'reference.COOLING.' + k + '.' + f)),
+   ];
+   console.log(JSON.stringify({ entries, expected, tally: tally(entries) }));`,
 );
 
 const raw = execFileSync('npx', ['tsx', entry], { encoding: 'utf8', cwd: process.cwd() });
-const { entries, tally: t } = JSON.parse(raw.trim().split('\n').pop());
+const parsed = JSON.parse(raw.trim().split('\n').pop());
+const { expected, tally: t } = parsed;
+let { entries } = parsed;
+/*
+ * SELFTEST=1 removes one table-mandated entry before the completeness check and expects
+ * the audit to fail on it. A detector that has stopped matching passes like a clean
+ * registry, so the detector is proven to fire before its silence is believed.
+ */
+const SELFTEST = process.env.SELFTEST === '1';
+if (SELFTEST) {
+  const victim = entries.find((e) => e.id.startsWith('reference.COOLING.'));
+  entries = entries.filter((e) => e !== victim);
+  console.log(`SELFTEST: removed ${victim.id}`);
+}
+const have = new Set(entries.map((e) => e.id));
+const missing = expected.filter((id) => !have.has(id));
 
 const pct = (n) => `${((n / t.total) * 100).toFixed(0)}%`;
 const BASIS_ORDER = { published: 0, derived: 1, estimated: 2 };
@@ -77,6 +99,12 @@ if (t.unverifiedClaims.length > 0) {
   console.log('      A citation nobody has opened is worse than an admitted estimate.');
   for (const e of t.unverifiedClaims) console.log(`        ${e.id}`);
 }
+if (missing.length > 0) {
+  failed = true;
+  console.log(`\nFAIL: ${missing.length} values the reference tables carry have no provenance entry.`);
+  console.log('      A value with no entry is an assumption the model has grown without saying so.');
+  for (const id of missing) console.log(`        ${id}`);
+}
 if (t.noRoute.length > 0) {
   failed = true;
   console.log(`\nFAIL: ${t.noRoute.length} entries have no url and no verifyAt.`);
@@ -89,4 +117,8 @@ console.log(
     ? '\nprovenance audit FAILED\n'
     : `\nprovenance audit passed — ${t.estimated} values are labelled estimates, which is the number to drive down\n`,
 );
+if (SELFTEST) {
+  console.log(failed ? 'SELFTEST: completeness check fires' : 'SELFTEST: detector silent — the audit cannot see a missing entry');
+  process.exit(failed ? 0 : 1);
+}
 process.exit(failed ? 1 : 0);

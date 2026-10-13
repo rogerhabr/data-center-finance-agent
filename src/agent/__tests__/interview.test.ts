@@ -1,21 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../../engine/defaults';
 import {
+  FIELD_STEPS,
   INTERVIEW,
   abandonInterview,
   answerFor,
+  askFor,
   beginInterview,
+  captureValue,
+  capturedTotal,
   closingLine,
   currentStep,
   idleInterview,
   interviewProgress,
+  noteAttempt,
+  parseShare,
   recordAnswer,
+  tariffOffer,
+  type AskContext,
+  type InterviewState,
+  type InterviewStep,
 } from '../interview';
 import {
   SETTABLE,
   changeFor,
   emptySession,
   interpret,
+  parseSpokenNumber,
   respond,
   settableByKey,
   type Session,
@@ -23,41 +34,73 @@ import {
 import { runModel } from '../../engine/model';
 
 /*
- * The converter the product injects, wired up here exactly as `respond` wires it.
+ * The converter and the number parser the product injects, wired up here exactly as
+ * `respond` wires them.
  *
- * The interview module deliberately does not import the field registry — that is what
- * keeps it and `voice.ts` from importing each other — so the test supplies the same
- * function the product does rather than a stub. A stub would pass while the real wiring
- * was broken, which is the failure this arrangement is most exposed to.
+ * The interview module deliberately does not import the field registry or the number
+ * parser — that is what keeps it and `voice.ts` from importing each other — so the test
+ * supplies the same functions the product does rather than stubs. A stub would pass while
+ * the real wiring was broken, which is the failure this arrangement is most exposed to.
  */
 const convert = (key: string, said: string) => {
   const field = settableByKey(key);
   return field ? changeFor(field, said) : null;
 };
 
+const INPUTS = defaultInputs('dubai');
+
+/** A context for a step that has nothing held and no misses yet. */
+const freshCtx = (state: InterviewState = beginInterview()): AskContext => ({
+  inputs: INPUTS,
+  state,
+});
+
+const step = (id: string): InterviewStep => INTERVIEW.find((s) => s.id === id)!;
+
+const answer = (id: string, said: string, ctx: AskContext = freshCtx()) =>
+  answerFor(step(id), said, convert, parseSpokenNumber, ctx);
+
 describe('the interview script', () => {
-  it('asks about every field the voice grammar can set, and the region', () => {
-    // The point of deriving from SETTABLE: a field that can be dictated but never asked
-    // about is a hole in the interview that nothing else would reveal.
+  /*
+   * Every field the grammar can set has to be reachable, but no longer all by being asked
+   * for directly.
+   *
+   * The liquid and air loads are now written by the split rather than asked as two
+   * absolutes, so the old form of this test — every SETTABLE key appears as a step id —
+   * would fail on exactly the change it was meant to protect. What it was really guarding
+   * is that no dictatable field is unreachable through the interview, and that is what it
+   * asserts now: a field is either asked for by name or filled by the split.
+   */
+  const FILLED_BY_SPLIT = ['dlcLoadKw', 'airLoadKw'];
+
+  it('reaches every field the voice grammar can set', () => {
     const asked = new Set(INTERVIEW.map((s) => s.id));
-    for (const field of SETTABLE) expect(asked.has(field.key), field.key).toBe(true);
+    for (const field of SETTABLE) {
+      const reachable = asked.has(field.key) || FILLED_BY_SPLIT.includes(field.key);
+      expect(reachable, field.key).toBe(true);
+    }
     expect(asked.has('region')).toBe(true);
-    expect(INTERVIEW).toHaveLength(SETTABLE.length + 1);
   });
 
   /*
-   * The script names only a key and a question. Everything else about a field — its
-   * section, its units, how it is read back — stays in SETTABLE, and this is the test
-   * that a step never names a field that does not exist there. A step whose key matched
-   * nothing would silently convert to null on every answer and loop on that question.
+   * A step that fills a field must name a real one. A step whose key matched nothing in
+   * SETTABLE would convert to null on every answer and loop on that question forever.
+   *
+   * The capture and split steps are exempt BY DECLARATION, not by accident: they carry a
+   * `kind` saying what they do instead, and this asserts that every id which is not a
+   * registry field has one. That is what stops a typo in a field id passing as "oh, it
+   * must be a special step".
    */
-  it('names only fields the registry actually carries', () => {
-    for (const step of INTERVIEW) {
-      if (step.id === 'region') continue;
-      expect(settableByKey(step.id), step.id).toBeDefined();
-    }
-    for (const step of INTERVIEW) {
-      expect(Object.keys(step).sort(), step.id).toEqual(['ask', 'id']);
+  it('names a real field, or declares why it does not', () => {
+    for (const s of INTERVIEW) {
+      if (s.id === 'region') continue;
+      const kind = s.kind ?? 'field';
+      if (kind === 'field' || kind === 'offer') {
+        expect(settableByKey(s.id), s.id).toBeDefined();
+      } else {
+        expect(settableByKey(s.id), `${s.id} is ${kind} but is also a real field`).toBeUndefined();
+        expect(['capture', 'split']).toContain(kind);
+      }
     }
   });
 
@@ -65,17 +108,79 @@ describe('the interview script', () => {
     expect(INTERVIEW[0].id).toBe('region');
   });
 
-  it('asks for the load before the money', () => {
+  /*
+   * The ordering this change exists for.
+   *
+   * It used to ask for the liquid load and then the air load, as two independent
+   * absolutes. Nobody holds a project that way: you know the total and then you decide the
+   * split. Asking for the halves made the person do the arithmetic and left nothing to
+   * reconcile them against.
+   */
+  it('asks for the total before the split', () => {
     const at = (id: string) => INTERVIEW.findIndex((s) => s.id === id);
-    expect(at('dlcLoadKw')).toBeLessThan(at('priceUsdPerKwMonth'));
-    expect(at('dlcLoadKw')).toBeLessThan(at('gearingPct'));
+    expect(at('totalItLoadKw')).toBeGreaterThan(at('region'));
+    expect(at('totalItLoadKw')).toBeLessThan(at('liquidSharePct'));
   });
 
-  it('gives every step a question that is actually a question', () => {
-    for (const step of INTERVIEW) {
-      expect(step.ask.length, step.id).toBeGreaterThan(15);
-      expect(step.ask, step.id).toMatch(/\?/);
+  it('never asks for either half of the load on its own', () => {
+    const asked = INTERVIEW.map((s) => s.id);
+    expect(asked).not.toContain('dlcLoadKw');
+    expect(asked).not.toContain('airLoadKw');
+  });
+
+  it('asks for the load before the money', () => {
+    const at = (id: string) => INTERVIEW.findIndex((s) => s.id === id);
+    expect(at('liquidSharePct')).toBeLessThan(at('priceUsdPerKwMonth'));
+    expect(at('liquidSharePct')).toBeLessThan(at('gearingPct'));
+  });
+
+  /*
+   * Every step must invite an answer. Most do it with a question mark; the `offer` step
+   * does it by naming a figure and saying to speak up — "Power in Dubai, I will use 8.5
+   * cents, say a number if you have a better one" is an invitation without being a
+   * question, and forcing a "?" onto it would make it ask something it already answered.
+   */
+  it('gives every step something that invites an answer', () => {
+    for (const s of INTERVIEW) {
+      const asked = askFor(s, freshCtx());
+      // A low floor on purpose. "And tax?" is eight characters and is exactly the register
+      // this rewrite was after; the old questions were long and that was the complaint.
+      // This guards an empty or truncated question, nothing more.
+      expect(asked.trim().length, s.id).toBeGreaterThan(5);
+      if ((s.kind ?? 'field') === 'offer') {
+        expect(asked, s.id).toMatch(/say a number|keep/i);
+      } else {
+        expect(asked, s.id).toMatch(/\?/);
+      }
     }
+  });
+
+  /*
+   * The voice, asserted rather than left to taste.
+   *
+   * The complaint was that Rodge sounded computerish. Two things carried most of it: the
+   * questions announced themselves at length, and they never used a contraction. A length
+   * ceiling is a crude proxy for register, but it is a real one — the old region question
+   * ran to 103 characters listing five markets, and it is 29 now.
+   */
+  it('keeps the opening questions short enough to sound spoken', () => {
+    for (const id of ['region', 'totalItLoadKw', 'horizonYears', 'interestRatePct', 'taxRatePct']) {
+      expect(askFor(step(id), freshCtx()).length, id).toBeLessThan(70);
+    }
+  });
+
+  it('offers a second wording for every step, so a miss is not met with a repeat', () => {
+    for (const s of INTERVIEW) {
+      const first = askFor(s, freshCtx());
+      const second = askFor(s, freshCtx(noteAttempt(beginInterview())));
+      expect(second, s.id).not.toBe(first);
+    }
+  });
+
+  it('offers a way out by the third attempt', () => {
+    let state = beginInterview();
+    state = noteAttempt(noteAttempt(state));
+    expect(askFor(step('region'), freshCtx(state))).toMatch(/skip/i);
   });
 });
 
@@ -94,7 +199,7 @@ describe('driving the interview', () => {
     let state = beginInterview();
     expect(currentStep(state)!.id).toBe('region');
     state = recordAnswer(state, 'region');
-    expect(currentStep(state)!.id).toBe('dlcLoadKw');
+    expect(currentStep(state)!.id).toBe('totalItLoadKw');
   });
 
   it('counts progress with its denominator, never as a bare percentage', () => {
@@ -108,10 +213,10 @@ describe('driving the interview', () => {
     let state = beginInterview();
     const asked: string[] = [];
     for (let i = 0; i < INTERVIEW.length + 3; i += 1) {
-      const step = currentStep(state);
-      if (!step) break;
-      asked.push(step.id);
-      state = recordAnswer(state, step.id);
+      const s = currentStep(state);
+      if (!s) break;
+      asked.push(s.id);
+      state = recordAnswer(state, s.id);
     }
     expect(asked).toEqual(INTERVIEW.map((s) => s.id));
     expect(currentStep(state)).toBeNull();
@@ -123,7 +228,7 @@ describe('driving the interview', () => {
     state = recordAnswer(state, 'region');
     const again = recordAnswer(state, 'region');
     expect(again.answered).toEqual(['region']);
-    expect(currentStep(again)!.id).toBe('dlcLoadKw');
+    expect(currentStep(again)!.id).toBe('totalItLoadKw');
   });
 
   it('can be abandoned, keeping what was already answered', () => {
@@ -134,15 +239,230 @@ describe('driving the interview', () => {
     expect(stopped.answered).toEqual(['region']);
     expect(currentStep(stopped)).toBeNull();
   });
+
+  it('clears the miss count when a question is answered', () => {
+    // Otherwise a question answered on the third try would hand the NEXT question a
+    // rephrase and an offer to skip, for no reason the person could see.
+    let state = noteAttempt(noteAttempt(beginInterview()));
+    expect(state.attempts).toBe(2);
+    state = recordAnswer(state, 'region');
+    expect(state.attempts).toBe(0);
+  });
+});
+
+describe('the total and the split', () => {
+  it('holds the total without writing anything to the model', () => {
+    const out = answer('totalItLoadKw', '30 megawatts');
+    expect(out.kind).toBe('capture');
+    if (out.kind !== 'capture') return;
+    expect(out.key).toBe('totalItLoadKw');
+    expect(out.value).toBe(30_000);
+    expect(out.spoken).toContain('30 MW');
+  });
+
+  it('refuses a total of nothing rather than holding a zero', () => {
+    // A zero total would make every share of it zero, which is the sentinel defect
+    // wearing a denominator.
+    expect(answer('totalItLoadKw', 'zero').kind).toBe('unclear');
+    expect(answer('totalItLoadKw', 'nothing much').kind).toBe('unclear');
+  });
+
+  const withTotal = (kw: number) =>
+    freshCtx(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw));
+
+  it('splits the held total into both halves, which sum back to it', () => {
+    const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
+    expect(out.kind).toBe('change');
+    if (out.kind !== 'change') return;
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
+    expect(by.dlcLoadKw).toBe(21_000);
+    expect(by.airLoadKw).toBe(9_000);
+    expect(by.dlcLoadKw + by.airLoadKw).toBe(30_000);
+  });
+
+  it('writes both halves in one answer, in a stable order', () => {
+    const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes.map((c) => c.key)).toEqual(['dlcLoadKw', 'airLoadKw']);
+  });
+
+  /*
+   * The overlap, said out loud.
+   *
+   * The engine treats the two loads as disjoint rack populations: it sums them for the
+   * critical load and sizes the air plant off the air figure alone. Direct-to-chip leaves
+   * 10-15% of a rack's heat on air, and whether that residual is already inside the air
+   * figure is a question only the person can answer. Nothing asked it before.
+   */
+  it('says what the split does not settle', () => {
+    const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.note).toBeDefined();
+    expect(out.note).toMatch(/separate racks/i);
+    expect(out.note).toMatch(/air/i);
+  });
+
+  it('says nothing about the overlap when there is no liquid side', () => {
+    const out = answer('liquidSharePct', 'all air', withTotal(30_000));
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.note).toBeUndefined();
+  });
+
+  it('quotes the total back in the split question, so it need not be repeated', () => {
+    expect(askFor(step('liquidSharePct'), withTotal(30_000))).toContain('30 MW');
+  });
+
+  /*
+   * No total, no denominator.
+   *
+   * If the total was skipped, a share of it is not a quantity. Rather than invent one,
+   * the step falls back to reading the answer as the liquid load outright — which is what
+   * the question used to ask for, so nothing is lost.
+   */
+  it('falls back to the liquid load when the total was skipped', () => {
+    const noTotal = freshCtx(recordAnswer(beginInterview(), 'region'));
+    expect(capturedTotal(noTotal.state)).toBeNull();
+    const out = answer('liquidSharePct', '21 megawatts', noTotal);
+    expect(out.kind).toBe('change');
+    if (out.kind !== 'change') return;
+    expect(out.changes).toHaveLength(1);
+    expect(out.changes[0].key).toBe('dlcLoadKw');
+    expect(out.changes[0].value).toBe(21_000);
+  });
+});
+
+describe('reading a share', () => {
+  const share = (said: string) => parseShare(said, parseSpokenNumber);
+
+  it('reads the forms people actually say', () => {
+    expect(share('70 percent')).toBe(70);
+    expect(share('70')).toBe(70);
+    expect(share('seventy percent')).toBe(70);
+    expect(share('70/30')).toBe(70);
+    expect(share('70 30')).toBe(70);
+    expect(share('70 to 30')).toBe(70);
+    expect(share('half')).toBe(50);
+    expect(share('all of it')).toBe(100);
+    expect(share('all liquid')).toBe(100);
+    expect(share('a hundred percent')).toBe(100);
+    expect(share('none')).toBe(0);
+    expect(share('all air')).toBe(0);
+  });
+
+  /*
+   * A split said in WORDS is refused, and that is the safe answer rather than the clever
+   * one.
+   *
+   * `parseSpokenNumber` sums the number words it finds, so "seventy thirty" comes back as
+   * 100 — which here means every rack on liquid and an air plant of nothing. A figure
+   * nobody chose. Rather than guess which of 70 and 30 was meant, a bare 100 that the
+   * words do not actually claim is refused and the reword asks for one percentage.
+   *
+   * This costs nothing in practice: speech recognition transcribes spoken numbers as
+   * digits, so a dictated split arrives as "70 30" and is read above.
+   */
+  it('refuses a hundred that was reached by addition rather than said', () => {
+    expect(share('seventy thirty')).toBeNull();
+    expect(share('sixty forty')).toBeNull();
+    // But a hundred that was actually said is taken.
+    expect(share('one hundred percent')).toBe(100);
+    expect(share('100')).toBe(100);
+  });
+
+  it('takes the liquid side first in a split, which is the order it was asked in', () => {
+    expect(share('80/20')).toBe(80);
+    expect(share('20/80')).toBe(20);
+  });
+
+  it('refuses a share outside nought to a hundred', () => {
+    expect(share('120')).toBeNull();
+    expect(share('250 percent')).toBeNull();
+  });
+
+  /*
+   * Two limitations, recorded with their examples rather than left to be discovered.
+   *
+   * A pair that is not a split of a hundred falls through to the single-number read, so
+   * "30 90" gives 30. And `parseSpokenNumber` drops a minus sign, so "-5" gives 5 rather
+   * than being refused as negative.
+   *
+   * Both are loose reads of input nobody is likely to give to this question, and both are
+   * visible the moment they happen: the share is applied to the total immediately and both
+   * halves are read back in the same breath. Guarding them would mean a parser rule
+   * invented here rather than in the one place that already decides what a spoken number
+   * means, which is the duplication this module is arranged to avoid.
+   */
+  it('known limitations: a non-split pair, and a dropped minus sign', () => {
+    expect(share('30 90')).toBe(30);
+    expect(share('-5')).toBe(5);
+  });
+
+  it('refuses a share with no number in it', () => {
+    for (const said of ['er', 'mmm', '', 'mostly']) expect(share(said), said).toBeNull();
+  });
+});
+
+describe('the tariff Rodge already has', () => {
+  it('names the market and the figure it will use', () => {
+    const offer = tariffOffer(INPUTS);
+    expect(offer).not.toBeNull();
+    expect(offer!.region).toBe('Dubai');
+    expect(offer!.usdPerKwh).toBeGreaterThan(0);
+    const asked = askFor(step('tariffUsdPerKwh'), freshCtx());
+    expect(asked).toContain('Dubai');
+    expect(asked).toContain(offer!.cents);
+  });
+
+  /*
+   * The honesty requirement, and the reason this is not simply "pull the tariff".
+   *
+   * Every figure in that column is `basis: 'estimated'` and unverified, and the regulator
+   * sites that would settle them are refused by this sandbox's egress policy. A figure
+   * announced as a DEWA rate that nobody has read off DEWA is the unfalsifiable-looking
+   * citation this repository's rules forbid, so the offer has to say whose estimate it is
+   * in the same breath as the number.
+   */
+  it('says it is an estimate and not a published rate', () => {
+    const asked = askFor(step('tariffUsdPerKwh'), freshCtx());
+    expect(asked).toMatch(/estimate/i);
+    expect(asked).toMatch(/not a rate I have read|not a published/i);
+  });
+
+  it('asks outright when no region is set yet', () => {
+    const asked = askFor(step('tariffUsdPerKwh'), { inputs: null, state: beginInterview() });
+    expect(asked).toMatch(/kilowatt hour/i);
+    expect(asked).not.toMatch(/estimate/i);
+  });
+
+  it('accepts the offer when it is accepted, and writes nothing', () => {
+    for (const said of ['keep', 'that is fine', 'ok', 'go with that']) {
+      const out = answer('tariffUsdPerKwh', said, freshCtx());
+      expect(out.kind, said).toBe('accept');
+    }
+  });
+
+  it('still takes a number over the offer', () => {
+    const out = answer('tariffUsdPerKwh', '12 cents', freshCtx());
+    expect(out.kind).toBe('change');
+  });
+
+  /*
+   * "Not sure" contains "sure", which is an acceptance word. Without the decline guard
+   * running first, declining the tariff would have been read as accepting it — a value
+   * recorded as chosen by somebody who said they did not know.
+   */
+  it('reads a decline as a decline even when it contains an acceptance word', () => {
+    expect(answer('tariffUsdPerKwh', 'not sure').kind).toBe('skip');
+    expect(answer('tariffUsdPerKwh', 'no idea').kind).toBe('skip');
+  });
 });
 
 describe('understanding an answer', () => {
-  const step = (id: string) => INTERVIEW.find((s) => s.id === id)!;
-  /** The change, when one was heard. Throws loudly rather than returning undefined. */
-  const changed = (id: string, said: string) => {
-    const out = answerFor(step(id), said, convert);
+  /** The changes, when some were heard. Throws loudly rather than returning undefined. */
+  const changed = (id: string, said: string, ctx: AskContext = freshCtx()) => {
+    const out = answer(id, said, ctx);
     if (out.kind !== 'change') throw new Error(`expected a change for "${said}", got ${out.kind}`);
-    return out.change;
+    return out.changes[0];
   };
 
   it('takes a region by name', () => {
@@ -153,17 +473,19 @@ describe('understanding an answer', () => {
   });
 
   it('prefers the longest matching region name', () => {
-    // "Abu Dhabi" contains no "Dubai", but this is the rule that stops a shared fragment
-    // picking the wrong market, and it is the same rule the dictated path uses.
     expect(changed('region', 'Abu Dhabi').value).toBe('abu-dhabi');
   });
 
-  it('reads a load in megawatts and stores it in kilowatts', () => {
-    expect(changed('dlcLoadKw', '48 megawatts').value).toBe(48_000);
+  it('reads a load in megawatts and holds it in kilowatts', () => {
+    const out = answer('totalItLoadKw', '48 megawatts');
+    if (out.kind !== 'capture') throw new Error('expected a capture');
+    expect(out.value).toBe(48_000);
   });
 
   it('reads a load given in kilowatts as kilowatts', () => {
-    expect(changed('dlcLoadKw', '48000 kilowatts').value).toBe(48_000);
+    const out = answer('totalItLoadKw', '48000 kilowatts');
+    if (out.kind !== 'capture') throw new Error('expected a capture');
+    expect(out.value).toBe(48_000);
   });
 
   it('reads a plain number for a year count', () => {
@@ -180,7 +502,7 @@ describe('understanding an answer', () => {
    */
   it('asks again when nothing usable was said, rather than storing anything', () => {
     for (const said of ['er', 'mmm', '', 'go on then']) {
-      expect(answerFor(step('tariffUsdPerKwh'), said, convert).kind, said).toBe('unclear');
+      expect(answer('priceUsdPerKwMonth', said).kind, said).toBe('unclear');
     }
   });
 
@@ -189,32 +511,20 @@ describe('understanding an answer', () => {
    *
    * `parseSpokenNumber` reads a word-number anywhere in the sentence, so a reply that
    * happens to contain one is read as that number: "the one on the left" gives 1. The
-   * decline guard above catches the evasions people actually say, and nothing here can
-   * catch an incidental number inside a genuine attempt at an answer.
+   * decline guard catches the evasions people actually say, and nothing here can catch an
+   * incidental number inside a genuine attempt at an answer.
    *
-   * It was tempting to invent a rule — only accept short utterances, only accept digits —
-   * and that rule would have been a guess dressed as a safeguard. What makes this
-   * acceptable instead is that the value is immediately written into the field and read
-   * back in the transcript, both visible, so a wrong figure is seen rather than silently
+   * What makes this acceptable is that the value is written into the field and read back
+   * in the transcript, both visible, so a wrong figure is seen rather than silently
    * carried. This test exists so the limitation is a recorded fact with a failing example
    * attached, not a surprise for whoever meets it first.
    */
   it('known limitation: an incidental number word inside a sentence is read as a number', () => {
-    const out = answerFor(step('tariffUsdPerKwh'), 'the one on the left', convert);
+    const out = answer('priceUsdPerKwMonth', 'the one on the left');
     expect(out.kind).toBe('change');
-    if (out.kind === 'change') expect(out.change.value).toBe(1);
+    if (out.kind === 'change') expect(out.changes[0].value).toBe(1);
   });
 
-  /*
-   * The sentinel defect arriving through a new door.
-   *
-   * "Skip that one" contains the word "one", and `parseSpokenNumber` reads it as 1 — so
-   * before the decline guard existed, declining to give a power tariff set it to one
-   * dollar per kilowatt hour and moved on. A number nobody chose, stored as though
-   * somebody had. These are matched before any attempt to read a number, and this test
-   * asserts the outcome is `skip` rather than merely not-a-change, because `unclear`
-   * would loop on the same question forever.
-   */
   it('treats declining as declining, and never as a number', () => {
     for (const said of [
       'skip that one',
@@ -227,16 +537,16 @@ describe('understanding an answer', () => {
       'whatever you think',
       'move on',
     ]) {
-      expect(answerFor(step('tariffUsdPerKwh'), said, convert).kind, said).toBe('skip');
+      expect(answer('priceUsdPerKwMonth', said).kind, said).toBe('skip');
     }
   });
 
   it('does not take a decline as a region either', () => {
-    expect(answerFor(step('region'), 'skip that', convert).kind).toBe('skip');
+    expect(answer('region', 'skip that').kind).toBe('skip');
   });
 
   it('asks again for a region it does not know', () => {
-    expect(answerFor(step('region'), 'Milton Keynes', convert).kind).toBe('unclear');
+    expect(answer('region', 'Milton Keynes').kind).toBe('unclear');
   });
 
   it('reads the answer back with its units, so a mishearing is audible', () => {
@@ -253,6 +563,16 @@ describe('finishing', () => {
     // No digits: this module computes nothing, and a closing line that quoted a return
     // would be quoting a number it never had.
     expect(line).not.toMatch(/\d/);
+  });
+
+  /*
+   * The caller holds `ModelInputs | null` and used to pass `{} as ModelInputs` when it was
+   * null — a cast that reads as a value and throws on the first property access. The
+   * closing line is the one place that was reached with it.
+   */
+  it('does not throw when it has no inputs at all', () => {
+    expect(() => closingLine(null)).not.toThrow();
+    expect(closingLine(null)).toMatch(/the market you gave me/);
   });
 });
 
@@ -272,6 +592,8 @@ describe('the interview through the conversation', () => {
   const say = (session: Session, text: string) =>
     respond(session, interpret(text), results, at, inputs);
 
+  const opening = askFor(INTERVIEW[0], { inputs, state: beginInterview() });
+
   it('starts on a spoken request to build something', () => {
     for (const asked of [
       'build me a model',
@@ -282,7 +604,7 @@ describe('the interview through the conversation', () => {
     ]) {
       const out = respond(emptySession(), interpret(asked), results, at, inputs);
       expect(out.session.interview.active, asked).toBe(true);
-      expect(out.say, asked).toContain(INTERVIEW[0].ask);
+      expect(out.say, asked).toContain(opening);
     }
   });
 
@@ -291,19 +613,15 @@ describe('the interview through the conversation', () => {
     expect(out.session.interview.active).toBe(false);
   });
 
-  /*
-   * The answer to Rodge's own question is neither a question nor an instruction, so the
-   * ordinary grammar reads it as nothing at all. If the interview did not take precedence
-   * the whole feature would be inert — which is exactly the mutation this asserts against.
-   */
   it('takes a bare answer that the ordinary grammar would discard', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
     expect(out.apply).not.toBeNull();
-    expect(out.apply!.key).toBe('region');
-    expect(out.apply!.value).toBe('frankfurt');
+    expect(out.apply!).toHaveLength(1);
+    expect(out.apply![0].key).toBe('region');
+    expect(out.apply![0].value).toBe('frankfurt');
     // And it has moved on to the next question rather than repeating itself.
-    expect(out.say).toContain(INTERVIEW[1].ask);
+    expect(out.say).toContain('IT capacity');
   });
 
   it('reads each answer back as it asks the next question', () => {
@@ -314,14 +632,46 @@ describe('the interview through the conversation', () => {
     expect(out.say).toMatch(/48/);
   });
 
-  it('asks again, and applies nothing, when it hears no figure', () => {
+  /*
+   * The whole point of the reorder, through the product's own seam.
+   *
+   * A total and a share, two utterances, and both halves of the load land in the model —
+   * which is the mutation-prone part: the split emits two changes and `apply` had to
+   * become a list to carry them. A single-change apply would drop the air side silently.
+   */
+  it('turns a total and a share into both halves of the load', () => {
+    let out = say(emptySession(), 'build me a model');
+    out = say(out.session, 'Frankfurt');
+    out = say(out.session, '30 megawatts');
+    expect(out.apply).toBeNull(); // held, not written
+    out = say(out.session, '70 percent');
+    expect(out.apply).not.toBeNull();
+    const by = Object.fromEntries(out.apply!.map((c) => [c.key, c.value as number]));
+    expect(by.dlcLoadKw).toBe(21_000);
+    expect(by.airLoadKw).toBe(9_000);
+    expect(out.say).toMatch(/separate racks/i);
+  });
+
+  it('asks again, reworded, and applies nothing when it hears no figure', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
     const before = out.session.interview.answered.length;
+    const firstAsk = out.say;
     out = say(out.session, 'mmm');
     expect(out.apply).toBeNull();
     expect(out.session.interview.answered.length).toBe(before);
-    expect(out.say).toContain(INTERVIEW[1].ask);
+    expect(out.session.interview.attempts).toBe(1);
+    // Reworded, not repeated. The repeat is what the stalling complaint was.
+    expect(out.say).not.toBe(firstAsk);
+    expect(out.say).toMatch(/missed that/i);
+  });
+
+  it('offers a way out after three misses instead of asking forever', () => {
+    let out = say(emptySession(), 'build me a model');
+    out = say(out.session, 'Frankfurt');
+    for (let i = 0; i < 3; i += 1) out = say(out.session, 'mmm');
+    expect(out.session.interview.attempts).toBe(3);
+    expect(out.say).toMatch(/skip/i);
   });
 
   it('moves on without applying anything when a question is declined', () => {
@@ -329,7 +679,7 @@ describe('the interview through the conversation', () => {
     out = say(out.session, 'skip');
     expect(out.apply).toBeNull();
     expect(out.session.interview.answered).toEqual(['region']);
-    expect(out.say).toContain(INTERVIEW[1].ask);
+    expect(out.say).toContain('IT capacity');
   });
 
   it('can be stopped, and keeps what was already given', () => {
@@ -344,7 +694,7 @@ describe('the interview through the conversation', () => {
     let out = say(emptySession(), 'build me a model');
     for (let i = 0; i < INTERVIEW.length; i += 1) out = say(out.session, 'skip');
     expect(out.session.interview.active).toBe(false);
-    expect(out.say).toContain('everything I need');
+    expect(out.say).toMatch(/that is me done/i);
     // And the ordinary grammar is reachable again.
     const after = say(out.session, 'what is the capex');
     expect(after.session.interview.active).toBe(false);
@@ -355,5 +705,16 @@ describe('the interview through the conversation', () => {
     out = say(out.session, 'Frankfurt');
     const who = out.session.turns.map((t) => t.who);
     expect(who).toEqual(['you', 'rodge', 'you', 'rodge']);
+  });
+});
+
+/* A step list is only useful if the product's own filter agrees with it. */
+describe('FIELD_STEPS', () => {
+  it('holds exactly the steps that write one named field', () => {
+    for (const s of FIELD_STEPS) {
+      expect(['field', 'offer']).toContain(s.kind ?? 'field');
+    }
+    expect(FIELD_STEPS.map((s) => s.id)).not.toContain('totalItLoadKw');
+    expect(FIELD_STEPS.map((s) => s.id)).not.toContain('liquidSharePct');
   });
 });

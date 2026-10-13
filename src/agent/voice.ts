@@ -3,10 +3,13 @@ import {
   INTERVIEW,
   abandonInterview,
   answerFor as interviewAnswerFor,
+  askFor,
   beginInterview,
+  captureValue,
   closingLine,
   currentStep,
   idleInterview,
+  noteAttempt,
   recordAnswer,
   type InterviewState,
 } from './interview';
@@ -757,10 +760,37 @@ export interface Reply {
   session: Session;
   /** What to speak, or nothing. */
   say: string | null;
-  /** A change to apply now, having been confirmed. */
-  apply: Change | null;
+  /**
+   * Changes to apply now, having been confirmed.
+   *
+   * A list rather than one change because a single answer can settle more than one field:
+   * the interview's split question turns "seventy percent" into both halves of the load.
+   * They are applied in order, through the same `patch` a form field uses, which is a
+   * functional update — so the second cannot overwrite the first.
+   */
+  apply: readonly Change[] | null;
   /** An utterance to hand to the agent, because this file could not answer it. */
   handoff: string | null;
+}
+
+/**
+ * What Rodge says before asking again, and it changes with each miss.
+ *
+ * A fixed "I did not catch a figure in that" in front of a fixed question is a loop with
+ * no information in it: nothing about the second attempt tells the person that the second
+ * attempt is happening, so they repeat themselves and so does Rodge. Admitting it is the
+ * thing that makes the reword land.
+ */
+function missNote(attempts: number): string {
+  if (attempts <= 1) return 'Sorry — I missed that.';
+  if (attempts === 2) return 'Still not getting it, and that is on me.';
+  return 'I am clearly not hearing this one.';
+}
+
+/** Sentence case for a read-back fragment that was written to sit mid-sentence. */
+function capitalise(text: string): string {
+  const trimmed = text.replace(/^the /, 'The ');
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 /**
@@ -815,22 +845,53 @@ export function respond(
         return { ...out, session: { ...out.session, interview: abandonInterview(session.interview) } };
       }
 
-      const outcome = interviewAnswerFor(step, heard.said, (key, said) => {
-        const field = settableByKey(key);
-        return field ? changeFor(field, said) : null;
-      });
+      const ctx = { inputs: inputs ?? null, state: session.interview };
+      const outcome = interviewAnswerFor(
+        step,
+        heard.said,
+        (key, said) => {
+          const field = settableByKey(key);
+          return field ? changeFor(field, said) : null;
+        },
+        parseSpokenNumber,
+        ctx,
+      );
 
       if (outcome.kind === 'unclear') {
         /*
          * Asked again, not stored. The step is NOT recorded, so nothing moves on and
          * nothing is written — a zero here is a number nobody chose, which is the defect
          * this repository has paid for more than once.
+         *
+         * What IS recorded is the failed attempt, so the question comes back reworded and
+         * then with a way out of it. Asking the identical sentence a third time is how
+         * this interview used to stall: nothing in the loop ever changed, so nothing the
+         * person did could change it either.
          */
+        const tried = noteAttempt(session.interview);
         const out = reply(
           withYou(heard.said),
-          `I did not catch a figure in that. ${step.ask}`,
+          `${missNote(tried.attempts)} ${askFor(step, { ...ctx, state: tried })}`,
         );
-        return { ...out, session: { ...out.session, interview: session.interview } };
+        return { ...out, session: { ...out.session, interview: tried } };
+      }
+
+      /*
+       * A captured figure does not move the interview's answered list on its own terms —
+       * it is answered, but nothing is written to the model. The total IT load is the only
+       * one of these: the engine stores the two halves and derives the total, so there is
+       * no field for it, and the next question needs it.
+       */
+      if (outcome.kind === 'capture') {
+        const held = captureValue(session.interview, outcome.key, outcome.value);
+        const moved = recordAnswer(held, step.id);
+        const next = currentStep(moved);
+        const lead = `${capitalise(outcome.spoken)}.`;
+        const say = next
+          ? `${lead} ${askFor(next, { ...ctx, state: moved })}`
+          : `${lead} ${closingLine(inputs ?? null)}`;
+        const out = reply(withYou(heard.said), say);
+        return { ...out, session: { ...out.session, interview: moved }, apply: null };
       }
 
       const moved = recordAnswer(session.interview, step.id);
@@ -838,9 +899,12 @@ export function respond(
       const lead =
         outcome.kind === 'skip'
           ? 'Leaving that one unset.'
-          : `${outcome.change.spoken.replace(/^the /, 'The ')}.`;
-      const say = next ? `${lead} ${next.ask}` : `${lead} ${closingLine(inputs ?? ({} as ModelInputs))}`;
-      const out = reply(withYou(heard.said), say);
+          : outcome.kind === 'accept'
+            ? `Keeping ${outcome.spoken}.`
+            : `${capitalise(outcome.changes.map((c) => c.spoken).join(' and '))}.`;
+      const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
+      const tail = next ? askFor(next, { ...ctx, state: moved }) : closingLine(inputs ?? null);
+      const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);
       return {
         ...out,
         session: { ...out.session, interview: moved },
@@ -850,13 +914,17 @@ export function respond(
          *
          * A dictated change to a live case is read back and held, because a misheard
          * number would overwrite something somebody meant. In an interview there is
-         * nothing yet to overwrite, and confirming all ten answers would double a ten
-         * question interview into twenty turns of "yes". What replaces the confirmation
-         * is that every answer is read back in the same breath as the next question — the
+         * nothing yet to overwrite, and confirming every answer would double the
+         * interview into twice as many turns of "yes". What replaces the confirmation is
+         * that every answer is read back in the same breath as the next question — the
          * `lead` above — and lands in a visible field. A wrong figure is heard
          * immediately and corrected by saying so.
+         *
+         * A list rather than one change, because the split writes both halves of the load
+         * at once. They are applied in order through the same `patch`, which is a
+         * functional update, so the second cannot clobber the first.
          */
-        apply: outcome.kind === 'change' ? outcome.change : null,
+        apply: outcome.kind === 'change' ? outcome.changes : null,
       };
     }
   }
@@ -868,9 +936,10 @@ export function respond(
     case 'build': {
       const started = beginInterview();
       const first = currentStep(started);
+      const opening = first ? askFor(first, { inputs: inputs ?? null, state: started }) : '';
       const say =
-        `Right — I will take you through it. ${INTERVIEW.length} questions, and you can say ` +
-        `"skip" to any of them or "stop" to take over yourself. ${first?.ask ?? ''}`.trim();
+        `Right, let's build it. ${INTERVIEW.length} questions — skip any of them, or say ` +
+        `"stop" and take over yourself. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }
@@ -881,7 +950,7 @@ export function respond(
       }
       const change = session.pending;
       const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}.`);
-      return { ...out, apply: change };
+      return { ...out, apply: [change] };
     }
 
     case 'cancel': {

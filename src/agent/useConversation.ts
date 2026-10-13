@@ -89,7 +89,16 @@ export function useConversation({ results, inputs, apply, onHandoff }: Conversat
       current.current = reply.session;
       setSession(reply.session);
 
-      if (reply.apply) apply(reply.apply);
+      /*
+       * In order, one at a time, through the same single-field writer.
+       *
+       * One answer can settle more than one field — the interview's split question turns
+       * "seventy percent" into both halves of the load — but `apply` stays per-field so a
+       * spoken change and a typed one remain the same write. `patch` is a functional
+       * update, so the second of two cannot be computed from a state that predates the
+       * first.
+       */
+      if (reply.apply) for (const change of reply.apply) apply(change);
       if (reply.handoff) onHandoff(reply.handoff);
       if (reply.say) speak.current(reply.say);
     },

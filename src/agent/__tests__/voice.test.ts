@@ -495,8 +495,11 @@ describe('an instruction is read back before it is applied', () => {
     const heard = say(emptySession(), 'set the gearing to sixty five percent');
     const confirmed = say(heard.session, 'yes');
     expect(confirmed.apply).not.toBeNull();
-    expect(confirmed.apply?.key).toBe('gearingPct');
-    expect(confirmed.apply?.value).toBe(65);
+    // `apply` is a list: one answer can settle more than one field, which the
+    // interview's split question does. A confirmation still settles exactly one.
+    expect(confirmed.apply).toHaveLength(1);
+    expect(confirmed.apply?.[0].key).toBe('gearingPct');
+    expect(confirmed.apply?.[0].value).toBe(65);
     // And the pending change is cleared, so a second "yes" cannot apply it again.
     expect(confirmed.session.pending).toBeNull();
     expect(say(confirmed.session, 'yes').apply).toBeNull();
@@ -529,14 +532,14 @@ describe('an instruction is read back before it is applied', () => {
     expect(asked.session.pending).not.toBeNull();
     expect(asked.session.pending?.value).toBe(70);
     const confirmed = say(asked.session, 'yes');
-    expect(confirmed.apply?.value).toBe(70);
+    expect(confirmed.apply?.[0].value).toBe(70);
   });
 
   it('replaces one pending change with the next rather than queueing them', () => {
     const first = say(emptySession(), 'set the gearing to sixty percent');
     const second = say(first.session, 'set the gearing to seventy percent');
     expect(second.session.pending?.value).toBe(70);
-    expect(say(second.session, 'yes').apply?.value).toBe(70);
+    expect(say(second.session, 'yes').apply?.[0].value).toBe(70);
   });
 
   it('reads the value back with its units, which is what makes a mishearing audible', () => {

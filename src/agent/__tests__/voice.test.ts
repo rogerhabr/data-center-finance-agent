@@ -15,6 +15,9 @@ import {
   unknownsIn,
   voiceMarkView,
   type Session,
+  actOnConverse,
+  changeFor,
+  settableByKey,
 } from '../voice';
 import { markStateOf } from '../mark';
 import { detectSupport } from '../useVoice';
@@ -646,5 +649,97 @@ describe('what the browser can do, reported honestly', () => {
 
     const neither = detectSupport({} as never);
     expect(neither.note).toMatch(/neither/i);
+  });
+});
+
+/*
+ * What a conversational turn is worth, before any of it is said.
+ *
+ * `actOnConverse` is the hybrid's judgement: the parser has refused a sentence, the
+ * language layer has had one attempt at it, and this decides whether what came back is
+ * worth speaking. It is a pure function precisely so this can be tested — the same
+ * decision wired into the hook's promise could only be exercised through a browser.
+ */
+describe('acting on what the language layer said', () => {
+  const FALLBACK = 'Sorry — I missed that. How much IT capacity, all in?';
+
+  it('speaks an answer, and holds nothing', () => {
+    const action = actOnConverse(
+      { kind: 'answer', text: 'The cover bottoms out at 1.42×, which is thin.' },
+      FALLBACK,
+    );
+    expect(action).toEqual({
+      kind: 'say',
+      text: 'The cover bottoms out at 1.42×, which is thin.',
+      pending: null,
+    });
+  });
+
+  /*
+   * A figure the model recovered is HELD, not applied — the one trust gradient in the
+   * hybrid. The interview writes a PARSED answer straight into the case because the
+   * parser is deterministic; a value reconstructed from a sentence it could not read
+   * costs one "yes".
+   */
+  it('holds a recovered figure for confirmation rather than applying it', () => {
+    const action = actOnConverse({ kind: 'value', key: 'gearingPct', value: 65 }, FALLBACK);
+    expect(action.kind).toBe('say');
+    if (action.kind !== 'say') return;
+    expect(action.pending).not.toBeNull();
+    expect(action.pending!.key).toBe('gearingPct');
+    expect(action.pending!.value).toBe(65);
+    // Read back with its unit, and asking rather than announcing.
+    expect(action.text).toContain('65 percent');
+    expect(action.text).toMatch(/say yes/i);
+  });
+
+  it('reads a recovered figure back in the same voice the parser uses', () => {
+    const viaModel = actOnConverse({ kind: 'value', key: 'dlcLoadKw', value: 30_000 }, FALLBACK);
+    const viaParser = changeFor(settableByKey('dlcLoadKw')!, '30 megawatts');
+    expect(viaModel.kind).toBe('say');
+    if (viaModel.kind !== 'say') return;
+    // The same `spoken` string either way: one `describe`, one voice.
+    expect(viaModel.pending!.spoken).toBe(viaParser!.spoken);
+  });
+
+  it('falls back to the reworded question when nothing usable came back', () => {
+    const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, FALLBACK);
+    expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+
+  /*
+   * A deployment with no key gets a 501, which arrives here as `unclear`. This is the
+   * assertion that the hybrid degrades to the parser rather than to silence.
+   */
+  it('degrades to the parser when there is no model at all', () => {
+    const action = actOnConverse({ kind: 'unclear', why: 'no model configured' }, FALLBACK);
+    expect(action.kind).toBe('say');
+    if (action.kind === 'say') expect(action.text).toBe(FALLBACK);
+  });
+
+  it('hands the utterance on only when the parser had nothing to say either', () => {
+    expect(actOnConverse({ kind: 'unclear', why: 'nope' }, null)).toEqual({ kind: 'panel' });
+  });
+
+  /*
+   * A key naming no real field is not trusted into a change. The server already checks the
+   * key against the outstanding question; this is the second gate, on the side that owns
+   * the registry, because a field id is the one thing the model could get wrong in a way
+   * that still looks well-formed.
+   */
+  it('refuses a recovered value for a field that does not exist', () => {
+    const action = actOnConverse(
+      { kind: 'value', key: 'notAFieldAtAll', value: 42 },
+      FALLBACK,
+    );
+    expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+
+  it('refuses a recovered value that is not finite', () => {
+    const action = actOnConverse(
+      { kind: 'value', key: 'gearingPct', value: Number.NaN },
+      FALLBACK,
+    );
+    expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
   });
 });

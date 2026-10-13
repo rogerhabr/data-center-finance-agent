@@ -577,6 +577,27 @@ export function changeFor(field: Settable, said: string): Change | null {
   };
 }
 
+/**
+ * A change from a value already in the field's stored unit.
+ *
+ * `changeFor` parses a spoken phrase and scales it by the unit words inside it. The
+ * language layer in `api/_lib/agent/converse.ts` has already done that part and hands back
+ * a plain number, so there is nothing left to parse — but the read-back still has to be
+ * composed the same way, through the same `describe`, or a figure recovered by the model
+ * would be spoken in a different voice from one the parser read.
+ *
+ * Returns null on anything not finite, so a NaN cannot become a change.
+ */
+export function changeForStored(field: Settable, stored: number): Change | null {
+  if (!Number.isFinite(stored)) return null;
+  return {
+    section: field.section,
+    key: field.key,
+    value: stored,
+    spoken: `${field.name} to ${describe(field, stored)}`,
+  };
+}
+
 /** The settable fields, by their stored key, so the interview can name one exactly. */
 export function settableByKey(key: string): Settable | undefined {
   return SETTABLE.find((f) => f.key === key);
@@ -773,6 +794,76 @@ export interface Reply {
   handoff: string | null;
 }
 
+/* ------------------------------------------------------- the language layer's answer */
+
+/**
+ * What the language layer in `api/_lib/agent/converse.ts` came back with.
+ *
+ * Declared here rather than in `client.ts` so that deciding what to DO with it is a pure
+ * function in this file, testable with no network, no hook and no browser — which is the
+ * same reason `respond` lives here. `client.ts` imports this type; the dependency does not
+ * run the other way.
+ */
+export type ConverseOutcome =
+  | { kind: 'value'; key: string; value: number }
+  | { kind: 'answer'; text: string }
+  | { kind: 'unclear'; why: string };
+
+/** What the caller should do about it. */
+export type HandoffAction =
+  /** Say this. `pending` is a change held for confirmation, never applied. */
+  | { kind: 'say'; text: string; pending: Change | null }
+  /** Nothing to say; hand the utterance on as before, which opens the panel. */
+  | { kind: 'panel' };
+
+/**
+ * Decide what one conversational turn is worth, before any of it is said.
+ *
+ * Pure, and separate from the hook, because this is where the hybrid's judgement lives and
+ * a judgement wired into a `useCallback` can only be tested through a browser. The hook is
+ * left as the part that cannot be tested any other way: a promise and two setState calls.
+ *
+ * `fallbackSay` is the reworded question `respond` already composed. It is what gets said
+ * when the model had nothing usable — including when there is no model at all, which
+ * arrives here as `unclear` and is why a deployment without a key behaves exactly as it
+ * did before any of this existed.
+ */
+export function actOnConverse(
+  outcome: ConverseOutcome,
+  fallbackSay: string | null,
+): HandoffAction {
+  if (outcome.kind === 'answer') {
+    // Already rendered through `renderStatement` on the server, so every figure in it
+    // resolved against the engine's own result and no digit reached it as prose.
+    return { kind: 'say', text: outcome.text, pending: null };
+  }
+
+  if (outcome.kind === 'value') {
+    const field = settableByKey(outcome.key);
+    const change = field ? changeForStored(field, outcome.value) : null;
+    /*
+     * HELD, not applied.
+     *
+     * The interview writes a parsed answer straight into the case, because the parser is
+     * deterministic and its read-back is exact. A figure reconstructed from a sentence the
+     * parser could not read is a weaker claim and is treated as one: it costs a "yes", the
+     * same confirmation every dictated change to a live case already goes through.
+     *
+     * A key naming no real field falls through to the fallback rather than being trusted.
+     */
+    if (change) {
+      return {
+        kind: 'say',
+        text: `I think you mean ${change.spoken}. Say yes and I will set it.`,
+        pending: change,
+      };
+    }
+  }
+
+  if (fallbackSay) return { kind: 'say', text: fallbackSay, pending: null };
+  return { kind: 'panel' };
+}
+
 /**
  * What Rodge says before asking again, and it changes with each miss.
  *
@@ -873,7 +964,21 @@ export function respond(
           withYou(heard.said),
           `${missNote(tried.attempts)} ${askFor(step, { ...ctx, state: tried })}`,
         );
-        return { ...out, session: { ...out.session, interview: tried } };
+        return {
+          ...out,
+          session: { ...out.session, interview: tried },
+          /*
+           * Offered to the language layer, with the reworded question kept in `say` as the
+           * fallback.
+           *
+           * This file stays a parser: it has decided it cannot read the answer, and that
+           * decision stands. What the handoff adds is one attempt at understanding the
+           * sentence anyway — "about eight and a half cents", or a question asked instead
+           * of an answer — before the reword is spoken. The caller speaks whichever it
+           * gets, so a deployment with no key behaves exactly as it did.
+           */
+          handoff: heard.said,
+        };
       }
 
       /*

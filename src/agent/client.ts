@@ -1,4 +1,7 @@
 import type { RunEntryView, RunView } from './runView';
+import type { ConverseOutcome } from './voice';
+
+export type { ConverseOutcome };
 
 /**
  * Talking to Rodge.
@@ -26,7 +29,16 @@ export class RodgeUnavailable extends Error {
   }
 }
 
+export interface ConverseRequest {
+  said: string;
+  question: { id: string; ask: string; unit: string; name: string } | null;
+  citable: ReadonlyArray<{ path: string; label: string; format?: string }>;
+  /** The computed case. It is the caller's own model and the server stores none of it. */
+  results: unknown;
+}
+
 export interface RodgeClient {
+  converse(request: ConverseRequest): Promise<ConverseOutcome>;
   create(goal: string, mode: RunView['mode']): Promise<RunView>;
   read(runId: string, afterSeq?: number): Promise<RunAndEntries>;
   step(runId: string): Promise<RunAndEntries>;
@@ -68,6 +80,13 @@ async function call(path: string, init?: RequestInit): Promise<unknown> {
 }
 
 export const httpClient: RodgeClient = {
+  async converse(request) {
+    const body = (await call('/api/agent/converse', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })) as { result: ConverseOutcome };
+    return body.result;
+  },
   async create(goal, mode) {
     const body = (await call('/api/agent/runs', {
       method: 'POST',

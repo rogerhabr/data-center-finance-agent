@@ -22,7 +22,14 @@ import { applyTool, TOOL_SCHEMAS } from './tools.js';
 export interface ModelRequest {
   system: string;
   messages: ModelMessage[];
-  tools: typeof TOOL_SCHEMAS;
+  /**
+   * Optional, because not every caller of `ModelCall` is the stepper.
+   *
+   * `converse.ts` asks for one JSON object and wants no tools at all; requiring the
+   * schemas there would mean passing a set it never intends to use, which reads as though
+   * the model could call them.
+   */
+  tools?: typeof TOOL_SCHEMAS;
 }
 
 export interface ModelMessage {

@@ -1,10 +1,15 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { useVoice, type VoiceControls } from './useVoice';
+import { httpClient, type ConverseOutcome, type ConverseRequest } from './client';
+import { askFor, currentStep } from './interview';
 import {
+  METRICS,
+  actOnConverse,
   emptySession,
   interpret,
   respond,
+  settableByKey,
   type Change,
   type Session,
 } from './voice';
@@ -63,9 +68,33 @@ export interface ConversationDeps {
    * engine produced.
    */
   onHandoff: (said: string) => void;
+  /**
+   * One turn of language, for the sentence the parser refused.
+   *
+   * Injected so the whole hybrid can be driven in a test with no network and no key, and
+   * so a deployment without one degrades to the parser rather than to silence. Defaults to
+   * the HTTP client.
+   */
+  converse?: (request: ConverseRequest) => Promise<ConverseOutcome>;
 }
 
-export function useConversation({ results, inputs, apply, onHandoff }: ConversationDeps): Conversation {
+/**
+ * The figures a spoken answer may cite, from the registry that already defines them.
+ *
+ * Derived from METRICS rather than listed again, so a metric added for the local grammar
+ * is citable by the language layer in the same change. A second list would drift, and the
+ * drift would show up as the model being told it may not mention something Rodge answers
+ * locally.
+ */
+const CITABLE = METRICS.map((m) => ({ path: m.path, label: m.key, format: m.format }));
+
+export function useConversation({
+  results,
+  inputs,
+  apply,
+  onHandoff,
+  converse = httpClient.converse,
+}: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
 
   /*
@@ -81,6 +110,20 @@ export function useConversation({ results, inputs, apply, onHandoff }: Conversat
   current.current = session;
 
   const speak = useRef<(text: string) => void>(() => undefined);
+
+  /** Append one thing Rodge said, and speak it. */
+  const rodgeSays = useCallback((text: string, pending: Change | null = null) => {
+    const next: Session = {
+      pending,
+      // An ISO string, as `respond` writes it. A Date here would make two shapes of turn
+      // and the transcript renderer only knows one.
+      turns: [...current.current.turns, { who: 'rodge' as const, text, at: new Date().toISOString() }],
+      interview: current.current.interview,
+    };
+    current.current = next;
+    setSession(next);
+    speak.current(text);
+  }, []);
 
   const submit = useCallback(
     (said: string) => {
@@ -99,10 +142,60 @@ export function useConversation({ results, inputs, apply, onHandoff }: Conversat
        * first.
        */
       if (reply.apply) for (const change of reply.apply) apply(change);
-      if (reply.handoff) onHandoff(reply.handoff);
+
+      /*
+       * The hybrid, and the reason it is arranged this way.
+       *
+       * `respond` is a parser and stays one: pure, synchronous, no key, no network, which
+       * is the only reason the Web Speech half of this product can be proven at all. It
+       * has already decided it cannot read this sentence, and it has already composed the
+       * reworded question to ask instead — that string is in `reply.say` and is the
+       * fallback.
+       *
+       * What happens here is one attempt at the sentence anyway, before that fallback is
+       * spoken. Nothing is said until the attempt comes back, because saying the reword
+       * and then an answer would be two replies to one utterance. A deployment with no
+       * model configured gets a 501, which lands in the `unclear` branch, and behaves
+       * exactly as it did before this existed.
+       */
+      if (reply.handoff) {
+        const step = currentStep(reply.session.interview);
+        const field = step ? settableByKey(step.id) : undefined;
+        void converse({
+          said: reply.handoff,
+          question:
+            step && field
+              ? {
+                  id: step.id,
+                  ask: askFor(step, { inputs: inputs(), state: reply.session.interview }),
+                  unit: field.unit,
+                  name: field.name,
+                }
+              : null,
+          citable: CITABLE,
+          results: results(),
+        })
+          .then((outcome) => {
+            // The judgement is `actOnConverse`, in voice.ts, where it can be tested
+            // without a promise or a browser. This is only the wiring.
+            const action = actOnConverse(outcome, reply.say);
+            if (action.kind === 'say') rodgeSays(action.text, action.pending);
+            else onHandoff(reply.handoff as string);
+          })
+          .catch(() => {
+            // A thrown call is the same situation as an unusable answer: say what the
+            // parser was going to say. Routed through the same decision so the two cannot
+            // drift.
+            const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, reply.say);
+            if (action.kind === 'say') rodgeSays(action.text, action.pending);
+            else onHandoff(reply.handoff as string);
+          });
+        return;
+      }
+
       if (reply.say) speak.current(reply.say);
     },
-    [results, inputs, apply, onHandoff],
+    [results, inputs, apply, onHandoff, converse, rodgeSays],
   );
 
   const voice = useVoice({ onHeard: submit });

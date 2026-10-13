@@ -659,8 +659,11 @@ async function run() {
   }
 
   console.log(`\nchecked ${checked.length} behaviours`);
-  if (checked.length < 32) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 32`);
+  // 32 to 44 with the session checks. A short run is not a clean run: the harness dying
+  // part way through used to look exactly like a pass, because every check it had reached
+  // had reported ok.
+  if (checked.length < 44) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 44`);
     process.exit(1);
   }
   if (findings.length) {

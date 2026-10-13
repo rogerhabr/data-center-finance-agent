@@ -2,6 +2,7 @@ import { deriveArchitecture } from './architecture';
 import { MATERIAL_DEBT_USD } from './financing';
 import { exitValuation } from './leaseExpiry';
 import { mechanicalCapacityFactor, solveCoolingDelivery } from './coolingDelivery';
+import { resolveDeployment } from './deployment';
 import { solveBoq } from '../boq/engine';
 
 /**
@@ -114,7 +115,7 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
     ratePerMw(c.mechanicalUsdPerMw) *
     mw *
     idx *
-    mechanicalCapacityFactor(solveCoolingDelivery(t), c.mechanicalDeliverySharePct);
+    mechanicalCapacityFactor(solveCoolingDelivery(t, resolveDeployment(t)), c.mechanicalDeliverySharePct);
   const fitOut = ratePerMw(c.fitOutUsdPerMw) * mw * idx;
   const ratesDirectTotal = shell + electrical + mechanical + fitOut;
 

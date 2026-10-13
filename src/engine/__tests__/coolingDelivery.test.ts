@@ -6,6 +6,7 @@ import {
   mechanicalCapacityFactor,
   solveCoolingDelivery,
 } from '../coolingDelivery';
+import { resolveDeployment } from '../deployment';
 import { buildCapex, runModel } from '../model';
 import { runChecks } from '../checks';
 import type { ModelInputs } from '../types';
@@ -18,6 +19,13 @@ const at = (liquidPct: number, airPct: number, edit: (i: ModelInputs) => void = 
   return i;
 };
 
+/*
+ * The delivery solver now takes the deployment too, because the duty it measures capacity
+ * against is the HEAT each plant carries and only the deployment knows the capture rate
+ * that splits it. Wrapped once here rather than at fifteen call sites.
+ */
+const deliveryT = (t: ModelInputs['technical']) => solveCoolingDelivery(t, resolveDeployment(t));
+
 const verdict = (i: ModelInputs, id: string) => {
   const r = runModel(i);
   return runChecks(i, r).find((c) => c.id === id)?.status ?? 'absent';
@@ -25,7 +33,7 @@ const verdict = (i: ModelInputs, id: string) => {
 
 describe('cooling delivery capacity, and the overlap between the two paths', () => {
   it('allows the two capacities to exceed the hall, which is the whole point', () => {
-    const d = solveCoolingDelivery(at(100, 60).technical);
+    const d = deliveryT(at(100, 60).technical);
     expect(d.deliveryCapacityPct).toBeCloseTo(160, 9);
     expect(d.overlapPct).toBeCloseTo(60, 9);
     expect(d.coversHall).toBe(true);
@@ -34,7 +42,7 @@ describe('cooling delivery capacity, and the overlap between the two paths', () 
   });
 
   it('reports a hall the two paths cannot cover between them', () => {
-    const d = solveCoolingDelivery(at(50, 20).technical);
+    const d = deliveryT(at(50, 20).technical);
     expect(d.coversHall).toBe(false);
     expect(d.overlapPct).toBe(0);
     expect(verdict(at(50, 20), 'cooling-capacity-covers-hall')).toBe('fail');
@@ -46,7 +54,7 @@ describe('cooling delivery capacity, and the overlap between the two paths', () 
     const empty = structuredClone(defaultInputs('dubai'));
     empty.technical.dlcLoadKw = 0;
     empty.technical.airLoadKw = 0;
-    const d = solveCoolingDelivery(empty.technical);
+    const d = deliveryT(empty.technical);
     expect(d.totalItCoolingKw).toBe(0);
     expect(d.coversHall).toBe(true);
     expect(verdict(empty, 'cooling-capacity-covers-hall')).toBe('absent');
@@ -54,7 +62,7 @@ describe('cooling delivery capacity, and the overlap between the two paths', () 
 
   it('catches a path starved even where the total covers the hall', () => {
     // 110% in total, but the liquid racks have 5% of the hall to cool 80% of it.
-    const d = solveCoolingDelivery(at(5, 105).technical);
+    const d = deliveryT(at(5, 105).technical);
     expect(d.coversHall).toBe(true);
     expect(d.liquidShortOfDeployed).toBe(true);
     expect(d.airShortOfDeployed).toBe(false);
@@ -128,7 +136,7 @@ describe('what the overlap does to the plant and to the cost', () => {
   });
 
   it('charges the overlap on the delivery share of mechanical plant alone', () => {
-    const d = solveCoolingDelivery(at(100, 60).technical);
+    const d = deliveryT(at(100, 60).technical);
     expect(mechanicalCapacityFactor(d, DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT)).toBeCloseTo(
       1 + (DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT / 100) * 0.6,
       12,
@@ -170,7 +178,7 @@ describe('a hall built to its load prices exactly as it did before capacity was 
     for (const [L, A] of [[80, 20], [90, 10], [50, 50], [30, 20], [0, 0]]) {
       expect(
         mechanicalCapacityFactor(
-          solveCoolingDelivery(at(L, A).technical),
+          deliveryT(at(L, A).technical),
           DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
         ),
       ).toBe(1);
@@ -193,10 +201,14 @@ describe('a hall built to its load prices exactly as it did before capacity was 
       i.technical.airLoadKw = 4_000;
     });
     const derived = withDerivedInputs(legacy).technical;
-    expect(derived.liquidCapacityPct).toBeCloseTo(90, 9);
-    expect(derived.airCapacityPct).toBeCloseTo(10, 9);
+    // The deployed HEAT split, which is what these percentages are shares of: 36,000 kW
+    // of liquid racks at 80% capture put 28,800 into the loop and leave 7,200 on air,
+    // beside the 4,000 of air racks. It reconstructed 90/10 — the LOAD split — which
+    // rebuilt a legacy case with 7.2 MW of air duty it had no plant for.
+    expect(derived.liquidCapacityPct).toBeCloseTo(72, 9);
+    expect(derived.airCapacityPct).toBeCloseTo(28, 9);
     // Which is a hall built exactly to its load: covered, no overlap, no uplift.
-    const d = solveCoolingDelivery(derived);
+    const d = deliveryT(derived);
     expect(d.coversHall).toBe(true);
     expect(d.overlapPct).toBe(0);
     expect(mechanicalCapacityFactor(d, DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT)).toBe(1);
@@ -208,7 +220,7 @@ describe('a hall built to its load prices exactly as it did before capacity was 
     const derived = withDerivedInputs(half).technical;
     expect(derived.liquidCapacityPct).toBe(140);
     expect(derived.airCapacityPct).toBe(0);
-    expect(solveCoolingDelivery(derived).coversHall).toBe(true);
+    expect(deliveryT(derived).coversHall).toBe(true);
   });
 });
 
@@ -242,9 +254,9 @@ describe('the delivery share of mechanical plant is a project input', () => {
   it('ignores a share outside nought to a hundred rather than inverting the cost', () => {
     // A negative share would make an overlap reduce the cost of the plant it buys, and
     // above a hundred it is not a share of anything.
-    expect(mechanicalCapacityFactor(solveCoolingDelivery(at(100, 60).technical), -50)).toBe(1);
+    expect(mechanicalCapacityFactor(deliveryT(at(100, 60).technical), -50)).toBe(1);
     expect(
-      mechanicalCapacityFactor(solveCoolingDelivery(at(100, 60).technical), 400),
+      mechanicalCapacityFactor(deliveryT(at(100, 60).technical), 400),
     ).toBeCloseTo(1.6, 9);
   });
 
@@ -277,7 +289,11 @@ describe('the air-handler redundancy check, which used to be unable to fail', ()
   });
 
   it('passes where the air path carries its load with a spare', () => {
-    expect(verdict(at(80, 20), 'air-handler-redundancy')).toBe('pass');
-    expect(verdict(at(80, 60), 'air-handler-redundancy')).toBe('pass');
+    // Air capacity has to clear the air HEAT, which on the reference case's 40,000 kW of
+    // liquid racks is 36% of the hall and not the 20% its air racks draw. At 20% this now
+    // fails, correctly: the handlers would be one-down against a duty that includes every
+    // liquid rack's residual.
+    expect(verdict(at(64, 40), 'air-handler-redundancy')).toBe('pass');
+    expect(verdict(at(64, 60), 'air-handler-redundancy')).toBe('pass');
   });
 });

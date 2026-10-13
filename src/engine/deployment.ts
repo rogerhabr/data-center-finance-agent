@@ -1,3 +1,5 @@
+import { COOLING } from './reference';
+import { findPlatform } from './platforms';
 import type { TechnicalInputs } from './types';
 
 /**
@@ -83,8 +85,87 @@ export interface DeploymentResult {
    * told apart.
    */
   liquidHeatSharePct: number;
+  /**
+   * The capture rate the heats below were struck at, %.
+   *
+   * Reported so a reviewer can see which figure was used — the chosen platform's, the
+   * topology's default, or zero because the topology has no liquid loop.
+   */
+  heatToLiquidPct: number;
+  /** Heat the liquid loop carries, kW. `dlcLoadKw` times the capture rate. */
+  liquidHeatKw: number;
+  /**
+   * Heat rejected to air, kW.
+   *
+   * The air racks plus the residual of the liquid ones — power supplies, memory and
+   * network in a direct-to-chip rack still breathe. This is the figure the air plant has
+   * to be built against, and it is larger than `airLoadKw` on any hall with liquid in it.
+   */
+  airHeatKw: number;
   /** White space from the rack count and each type's footprint. */
   whiteSpaceSqm: number;
+}
+
+/**
+ * The capture rate this hall runs at, %.
+ *
+ * The share of a liquid rack's heat the cold plates take. The rest — power supplies,
+ * memory, network — leaves the same rack as air and has to be rejected by the air plant.
+ *
+ * The platform wins when one is chosen, because its figure is the specific one; the
+ * topology's default stands in when no platform has been picked. But a topology with no
+ * liquid loop zeroes it whatever the racks could do: cold plates with nothing to connect
+ * them to capture nothing, and `architecture.ts` already warns about exactly that
+ * mismatch. Taking the platform's rate there would build a liquid plant for a hall that
+ * has none.
+ */
+export function captureRate(coolingType: string, platformId: string): number {
+  const topology = topologyCaptureRate(coolingType);
+  if (topology <= 0) return 0;
+  const platform = findPlatform(platformId);
+  return platform ? platform.heatToLiquidPct : topology;
+}
+
+/**
+ * The same rule, for a caller that holds the whole technical block.
+ *
+ * Two entry points rather than two implementations: the agent populator and the fuzz
+ * generator decide the capacity split before they have assembled a `TechnicalInputs`, and
+ * they must use the rate the deployment will go on to use. Seeding the populator from the
+ * topology while the deployment read the platform left every populated case 260 kW short
+ * on its liquid path — a 5% gap that the engine's own capacity check caught, which is the
+ * argument for one rule and not two.
+ */
+export function captureRateFor(t: TechnicalInputs): number {
+  return captureRate(t.coolingType, t.platformId);
+}
+
+/** The capture rate a topology gives when no platform has been named, %. */
+export function topologyCaptureRate(coolingType: string): number {
+  return COOLING[coolingType as keyof typeof COOLING]?.defaultHeatToLiquidPct ?? 0;
+}
+
+/**
+ * The heat each plant carries, from the two rack loads and a capture rate.
+ *
+ * One definition, exported, because five places need this arithmetic — the deployment,
+ * the input reconstruction in `defaults.ts`, the agent populator, the fuzz generator and
+ * the saved-model migration in `state.ts`. Four of them had the load split written out by
+ * hand and all four were building the air path short of the liquid racks' residual. A
+ * fifth copy would have diverged the same way.
+ *
+ * The two always sum to the load drawn: every watt in is a watt rejected.
+ */
+export function heatSplit(
+  dlcLoadKw: number,
+  airLoadKw: number,
+  capturePct: number,
+): { liquidHeatKw: number; airHeatKw: number } {
+  const liquid = Math.max(0, dlcLoadKw);
+  const air = Math.max(0, airLoadKw);
+  const capture = Math.min(100, Math.max(0, capturePct)) / 100;
+  const liquidHeatKw = liquid * capture;
+  return { liquidHeatKw, airHeatKw: liquid - liquidHeatKw + air };
 }
 
 export function resolveDeployment(t: TechnicalInputs): DeploymentResult {
@@ -94,9 +175,29 @@ export function resolveDeployment(t: TechnicalInputs): DeploymentResult {
 
   const dlcRackKw = Math.max(0, t.dlcRackKw);
   const airRackKw = Math.max(0, t.airRackKw);
+  /*
+   * Racks from the LOAD those racks draw, which is what `dlcLoadKw` holds.
+   *
+   * This counted `heat / dlcRackKw` for as long as `sizeFromPlatform` wrote a heat into
+   * `dlcLoadKw`, and came out short by exactly the capture rate — a GB200 hall sized to
+   * 20 MW has 167 compute racks and this said 142, a 15% shortfall that carried into
+   * `whiteSpaceSqm` and therefore into floor area and cost. The field now holds the load,
+   * as its label on the Architecture stage and in the workbook always said it did, and the
+   * heat is derived below instead.
+   */
   const dlcRacks = dlcRackKw > 0 ? Math.ceil(dlcLoadKw / dlcRackKw) : 0;
   const airRacks = airRackKw > 0 ? Math.ceil(airLoadKw / airRackKw) : 0;
   const totalRacks = dlcRacks + airRacks;
+
+  /*
+   * Heat, derived from load and the capture rate. One place, so nothing has to guess.
+   *
+   * The two sum back to `totalItKw` by construction — every watt drawn is a watt
+   * rejected, through one plant or the other — so `totalItCoolingKw` downstream is
+   * unchanged by this.
+   */
+  const heatToLiquidPct = captureRateFor(t);
+  const { liquidHeatKw, airHeatKw } = heatSplit(dlcLoadKw, airLoadKw, heatToLiquidPct);
 
   return {
     dlcLoadKw,
@@ -109,7 +210,10 @@ export function resolveDeployment(t: TechnicalInputs): DeploymentResult {
     totalRacks,
     peakRackKw: Math.max(dlcLoadKw > 0 ? dlcRackKw : 0, airLoadKw > 0 ? airRackKw : 0),
     averageRackKw: totalRacks > 0 ? totalItKw / totalRacks : 0,
-    liquidHeatSharePct: totalItKw > 0 ? (dlcLoadKw / totalItKw) * 100 : 0,
+    heatToLiquidPct,
+    liquidHeatKw,
+    airHeatKw,
+    liquidHeatSharePct: totalItKw > 0 ? (liquidHeatKw / totalItKw) * 100 : 0,
     whiteSpaceSqm:
       dlcRacks * sqmPerRack('liquid', dlcRackKw) + airRacks * sqmPerRack('air', airRackKw),
   };

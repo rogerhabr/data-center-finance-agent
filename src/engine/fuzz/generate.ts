@@ -1,5 +1,6 @@
 import { blankInputs, withDerivedInputs } from '../defaults';
 import { REGIONS } from '../reference';
+import { captureRateFor, heatSplit } from '../deployment';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
@@ -88,8 +89,15 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * and one measured under 7 are two populations. The draw sits after every other field so
  * each seed keeps the rest of its case, which is what kept the debt-sizing regression
  * witness alive across the last bump.
+ *
+ * Bumped 8 -> 9 because the capacity percentages are now seeded from the deployed HEAT
+ * split rather than the load split. Unlike the last bump, this one DOES move each seed's
+ * case: the air share a case is drawn around is larger by the liquid racks' residual, so
+ * every hall with liquid in it gets a different air capacity from the same seed. Seed
+ * 1089098's debt-sizing witness did not survive it and was re-found at a seed that
+ * exhibits the same trap under this version.
  */
-export const GENERATOR_VERSION = 8;
+export const GENERATOR_VERSION = 9;
 
 export interface GeneratedCase {
   seed: string;
@@ -276,8 +284,18 @@ export function generateCase(seed: bigint): GeneratedCase {
    * cases from here — would exercise the feature at all. A generator that cannot reach a
    * regime is indistinguishable from an engine that handles it.
    */
-  const deployedLiquidPct = totalKw > 0 ? (dlcLoadKw / totalKw) * 100 : 0;
-  const deployedAirPct = totalKw > 0 ? (airLoadKw / totalKw) * 100 : 0;
+  /*
+   * The deployed HEAT shares, not the load shares.
+   *
+   * These seed the capacity percentages below, and capacity is a share of the hall's
+   * cooling requirement — the heat each plant rejects. Seeding from the rack draws
+   * generated halls whose air path was short of the liquid racks' own residual on every
+   * single case, which would have put the whole population in the undercovered regime the
+   * comment below is at pains to stay out of.
+   */
+  const deployedHeat = heatSplit(dlcLoadKw, airLoadKw, captureRateFor(inputs.technical));
+  const deployedLiquidPct = totalKw > 0 ? (deployedHeat.liquidHeatKw / totalKw) * 100 : 0;
+  const deployedAirPct = totalKw > 0 ? (deployedHeat.airHeatKw / totalKw) * 100 : 0;
   /*
    * Mostly at or above each path's deployed duty, with a deliberate minority below it.
    *

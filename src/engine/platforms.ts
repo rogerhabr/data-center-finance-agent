@@ -194,11 +194,21 @@ export function sizeFromPlatform(
   const rackLoadKw = computeRacks * platform.rackKw;
   return {
     computeRacks,
-    // The air share inside a compute rack plus the support racks beside it.
-    dlcLoadKw: rackLoadKw * (platform.heatToLiquidPct / 100),
-    airLoadKw:
-      rackLoadKw * (1 - platform.heatToLiquidPct / 100) +
-      computeRacks * platform.supportKwPerRack,
+    /*
+     * LOADS, not heats.
+     *
+     * These used to be the heat split: `dlcLoadKw` got `rackLoadKw * capture` and the
+     * rack's air residual was folded in beside the support racks. That matched what the
+     * cooling chain wanted and contradicted what every label on these fields says, and
+     * `resolveDeployment` — which counts racks by dividing this by the rack's full power —
+     * came out 15% short on every platform-sized hall.
+     *
+     * So the compute racks' full draw goes in the liquid total, the support racks go in
+     * the air total, and the residual is derived from the capture rate where the heat is
+     * actually needed. The two still sum to the same critical IT load.
+     */
+    dlcLoadKw: rackLoadKw,
+    airLoadKw: computeRacks * platform.supportKwPerRack,
     dlcRackKw: platform.rackKw,
   };
 }

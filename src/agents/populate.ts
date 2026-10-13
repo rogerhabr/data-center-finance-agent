@@ -9,6 +9,7 @@ import {
 } from '../engine/defaults';
 import { designDayC } from '../engine/climate';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
+import { captureRate, heatSplit } from '../engine/deployment';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
 import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference';
 import { buildCapex, runModel } from '../engine/model';
@@ -229,9 +230,19 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
    * its load, which is the configuration with no assumption in it, and the question
    * below says what would change it.
    */
+  /*
+   * The deployed HEAT split, which is what these percentages are shares of.
+   *
+   * Writing the load split built the air path to the air racks alone and left the liquid
+   * racks' own residual — their power supplies, memory and network — with nowhere to go,
+   * so the agent produced cases that failed the engine's own capacity check.
+   */
   const totalCoolingKw = dlcLoadKw + airLoadKw;
-  const liquidCapacityPct = totalCoolingKw > 0 ? (dlcLoadKw / totalCoolingKw) * 100 : 0;
-  const airCapacityPct = totalCoolingKw > 0 ? (airLoadKw / totalCoolingKw) * 100 : 0;
+  const deployedHeat = heatSplit(dlcLoadKw, airLoadKw, captureRate(cooling, brief.platformId ?? ''));
+  const liquidCapacityPct =
+    totalCoolingKw > 0 ? (deployedHeat.liquidHeatKw / totalCoolingKw) * 100 : 0;
+  const airCapacityPct =
+    totalCoolingKw > 0 ? (deployedHeat.airHeatKw / totalCoolingKw) * 100 : 0;
   add({
     path: 'technical.liquidCapacityPct',
     label: 'Liquid cooling capacity',

@@ -163,7 +163,9 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       (!hasLiquid && cooling.defaultHeatToLiquidPct > 0 && d.totalItKw > 0)
         ? 'fail'
         : 'pass',
-    value: `${d.liquidHeatSharePct.toFixed(0)}% liquid · ${(d.dlcLoadKw / 1000).toFixed(1)} MW liquid, ${(d.airLoadKw / 1000).toFixed(1)} MW air`,
+    // The heats, which is what the share is a share of. Reporting the rack draws beside a
+    // heat share invited the reader to divide one by the other and get a different number.
+    value: `${d.liquidHeatSharePct.toFixed(0)}% liquid · ${(d.liquidHeatKw / 1000).toFixed(1)} MW to water, ${(d.airHeatKw / 1000).toFixed(1)} MW to air`,
     detail:
       hasLiquid && cooling.defaultHeatToLiquidPct === 0
         ? `${cooling.label} has no liquid loop, so heat cannot be captured to water.`

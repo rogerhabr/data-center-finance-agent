@@ -24,10 +24,14 @@ describe('the cooling technology note', () => {
     }
   });
 
-  it('reports the split that the loads imply', () => {
+  it('reports the heat split that the loads and the capture rate imply', () => {
+    // 6,000 kW of liquid racks and 4,000 of air racks is a 60/40 LOAD split, and the note
+    // reports HEAT: at this topology's 80% capture the loop takes 4,800 kW, which is 48%
+    // of the 10,000 drawn, and the remaining 5,200 — the air racks plus the liquid racks'
+    // residual — goes to air. The note said 60/40 while the two differed by that residual.
     const note = coolingTechnologyNote(COOLING['liquid-dlc'], deployment(6000, 4000));
-    expect(note).toContain('60% of heat on liquid');
-    expect(note).toContain('40% on air');
+    expect(note).toContain('48% of heat on liquid');
+    expect(note).toContain('52% on air');
   });
 
   // The two halves are rounded as a pair. Rounded independently, a true 62.5% split

@@ -1,5 +1,6 @@
 import { AIR_COOLING_DESIGN, COOLING, COOLING_FIELD_LABEL, REGIONS } from './reference';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
+import { resolveDeployment } from './deployment';
 import { designDayC } from './climate';
 import type { ModelInputs } from './types';
 
@@ -55,6 +56,15 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
 
   // ------------------------------------------------------------- architecture
   const totalKw = t.dlcLoadKw + t.airLoadKw;
+  /*
+   * The heats, for every warning about a cooling PATH.
+   *
+   * The capacity percentages are shares of the hall's cooling requirement, so what they
+   * have to cover is the heat each plant carries — not the draw of the racks on that side.
+   * They differ by the liquid racks' air residual, and comparing a capacity against a draw
+   * told a hall its air path was adequate while that residual had nowhere to go.
+   */
+  const deployed = resolveDeployment(t);
   if (totalKw <= 0) {
     add({
       section: 'technical', key: 'dlcLoadKw', label: 'DLC racks — total load', level: 'stop',
@@ -73,26 +83,26 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       add({
         section: 'technical', key: 'liquidCapacityPct', label: 'Liquid cooling capacity', level: 'stop',
         message: `Liquid and air delivery capacity total ${deliveryPct.toFixed(0)}% of the hall's cooling requirement, so ${(100 - deliveryPct).toFixed(0)}% of the load has nothing to cool it. Each is a share of the total IT cooling requirement, and the two together may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.`,
-        recommended: Math.round((Math.max(0, t.dlcLoadKw) / totalKw) * 100),
-        basis: 'the deployed liquid share, which covers the hall exactly once with no ramp headroom',
+        recommended: Math.round((deployed.liquidHeatKw / totalKw) * 100),
+        basis: 'the deployed liquid heat share, which covers the hall exactly once with no ramp headroom',
       });
     }
     // Capacity on the wrong path does not help, so the split is advised separately
     // from the total. A hall can cover 100% and still starve one of its loops.
-    if (Math.max(0, t.liquidCapacityPct) * totalKw < Math.max(0, t.dlcLoadKw) * 100) {
+    if (Math.max(0, t.liquidCapacityPct) * totalKw < deployed.liquidHeatKw * 100) {
       add({
         section: 'technical', key: 'liquidCapacityPct', label: 'Liquid cooling capacity', level: 'check',
-        message: `The liquid path is built below the ${Math.round(t.dlcLoadKw).toLocaleString()} kW its cold plates already make. Air capacity cannot cool a cold plate, so the total covering the hall does not rescue this.`,
-        recommended: Math.round((Math.max(0, t.dlcLoadKw) / totalKw) * 100),
+        message: `The liquid path is built below the ${Math.round(deployed.liquidHeatKw).toLocaleString()} kW its cold plates already make. Air capacity cannot cool a cold plate, so the total covering the hall does not rescue this.`,
+        recommended: Math.round((deployed.liquidHeatKw / totalKw) * 100),
         basis: 'the liquid heat already deployed',
       });
     }
-    if (Math.max(0, t.airCapacityPct) * totalKw < Math.max(0, t.airLoadKw) * 100) {
+    if (Math.max(0, t.airCapacityPct) * totalKw < deployed.airHeatKw * 100) {
       add({
         section: 'technical', key: 'airCapacityPct', label: 'Air cooling capacity', level: 'check',
-        message: `The air path is built below the ${Math.round(t.airLoadKw).toLocaleString()} kW its racks already make. The air side carries the network and storage the compute needs, so it is small but not optional.`,
-        recommended: Math.round((Math.max(0, t.airLoadKw) / totalKw) * 100),
-        basis: 'the air heat already deployed',
+        message: `The air path is built below the ${Math.round(deployed.airHeatKw).toLocaleString()} kW it has to reject — the air racks plus the share of every liquid rack that still breathes. The air side is small but it is not optional.`,
+        recommended: Math.round((deployed.airHeatKw / totalKw) * 100),
+        basis: 'the air heat already deployed, residual included',
       });
     }
   }

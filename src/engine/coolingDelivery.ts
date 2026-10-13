@@ -1,3 +1,4 @@
+import type { DeploymentResult } from './deployment';
 import type { TechnicalInputs } from './types';
 
 /**
@@ -63,9 +64,20 @@ export interface CoolingDelivery {
   airShortOfDeployed: boolean;
 }
 
-export function solveCoolingDelivery(t: TechnicalInputs): CoolingDelivery {
-  const deployedLiquidKw = Math.max(0, t.dlcLoadKw);
-  const deployedAirKw = Math.max(0, t.airLoadKw);
+export function solveCoolingDelivery(
+  t: TechnicalInputs,
+  deployment: DeploymentResult,
+): CoolingDelivery {
+  /*
+   * The HEATS, not the loads.
+   *
+   * These two fields were always documented as the heat the deployed racks produce, and
+   * they were being handed `t.dlcLoadKw` and `t.airLoadKw` — which are the loads those
+   * racks draw. On any hall with liquid in it the air plant was therefore sized against
+   * the air racks alone, with the liquid racks' own residual missing from it.
+   */
+  const deployedLiquidKw = Math.max(0, deployment.liquidHeatKw);
+  const deployedAirKw = Math.max(0, deployment.airHeatKw);
   const totalItCoolingKw = deployedLiquidKw + deployedAirKw;
 
   const liquidCapacityPct = Math.max(0, t.liquidCapacityPct);

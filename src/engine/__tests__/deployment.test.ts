@@ -13,11 +13,30 @@ const hall = (patch: Partial<ModelInputs['technical']>): ModelInputs => {
   return i;
 };
 
+/*
+ * A hall whose capture rate comes from a named platform rather than the topology default.
+ *
+ * `captureRateFor` prefers the platform when one is chosen, so a test that means the
+ * platform's figure has to say so. Omitting it silently fell back to the topology's 80%
+ * and made a 77.27% expectation read 72.73 — which is how this helper came to exist.
+ */
+const platformHall = (
+  id: string,
+  patch: Partial<ModelInputs['technical']>,
+): ModelInputs => hall({ platformId: id, ...patch });
+
 describe('load split by cooling method', () => {
   it('takes IT load as the sum of the two totals', () => {
     const d = resolveDeployment(hall({ dlcLoadKw: 1816, airLoadKw: 184 }).technical);
     expect(d.totalItKw).toBe(2000);
-    expect(d.liquidHeatSharePct).toBeCloseTo(90.8, 4);
+    // A HEAT share, not the load share. 1,816 kW of liquid racks at this topology's 80%
+    // capture put 1,452.8 kW into the loop, which is 72.64% of the 2,000 kW drawn. The
+    // load share is still 90.8% and is a different quantity.
+    expect(d.liquidHeatSharePct).toBeCloseTo(72.64, 4);
+    expect(d.liquidHeatKw).toBeCloseTo(1816 * 0.8, 6);
+    expect(d.airHeatKw).toBeCloseTo(1816 * 0.2 + 184, 6);
+    // Every watt drawn is a watt rejected, through one plant or the other.
+    expect(d.liquidHeatKw + d.airHeatKw).toBeCloseTo(d.totalItKw, 6);
   });
 
   it('counts racks on each side at its own density', () => {
@@ -131,9 +150,10 @@ describe('AI platform reference', () => {
     const sized = sizeFromPlatform(platform!, 1840);
     expect(sized.computeRacks).toBe(8);
     expect(sized.dlcRackKw).toBe(230);
-    // 92% of rack heat to liquid, the rest plus support racks to air.
-    expect(sized.dlcLoadKw).toBeCloseTo(8 * 230 * 0.92, 6);
-    expect(sized.airLoadKw).toBeCloseTo(8 * 230 * 0.08 + 8 * 15, 6);
+    // LOADS, not heats: the compute racks' full draw on the liquid side, the support
+    // racks on the air side. The capture rate splits the heat later, where it is needed.
+    expect(sized.dlcLoadKw).toBeCloseTo(8 * 230, 6);
+    expect(sized.airLoadKw).toBeCloseTo(8 * 15, 6);
     expect(sized.dlcLoadKw + sized.airLoadKw).toBeGreaterThan(8 * 230);
   });
 
@@ -204,19 +224,27 @@ describe('the capture rate and the facility heat share are different quantities'
   const PLATFORM = findPlatform('nvidia-gb200-nvl72')!;
   const TARGET_KW = 20_000;
 
-  it('diverge on a platform-sized hall, by the support load', () => {
+  const sizedHall = () => {
     const sized = sizeFromPlatform(PLATFORM, TARGET_KW);
-    const d = resolveDeployment(
-      hall({
-        dlcLoadKw: sized.dlcLoadKw,
-        airLoadKw: sized.airLoadKw,
-        dlcRackKw: sized.dlcRackKw,
-        airRackKw: 15,
-      }).technical,
-    );
+    return {
+      sized,
+      d: resolveDeployment(
+        platformHall(PLATFORM.id, {
+          dlcLoadKw: sized.dlcLoadKw,
+          airLoadKw: sized.airLoadKw,
+          dlcRackKw: sized.dlcRackKw,
+          airRackKw: 15,
+        }).technical,
+      ),
+    };
+  };
+
+  it('diverge on a platform-sized hall, by the support load', () => {
+    const { d } = sizedHall();
     // The rack captures 85%; the facility sends 77.3% of its heat to liquid, because the
     // leaf switching, management and storage beside the compute are in the denominator.
     expect(PLATFORM.heatToLiquidPct).toBe(85);
+    expect(d.heatToLiquidPct).toBe(85);
     expect(d.liquidHeatSharePct).toBeCloseTo(77.27, 2);
     expect(d.liquidHeatSharePct).toBeLessThan(PLATFORM.heatToLiquidPct);
   });
@@ -224,19 +252,13 @@ describe('the capture rate and the facility heat share are different quantities'
   it('gives thermal the facility share, never a capture rate', () => {
     // `CoolingSplitInput.liquidHeatShare` splits the whole load between the two plants, so
     // it must be the diluted figure. Handing it a capture rate would size the air plant
-    // short by the support load, which is the error this separation prevents.
-    const sized = sizeFromPlatform(PLATFORM, TARGET_KW);
-    const d = resolveDeployment(
-      hall({
-        dlcLoadKw: sized.dlcLoadKw,
-        airLoadKw: sized.airLoadKw,
-        dlcRackKw: sized.dlcRackKw,
-        airRackKw: 15,
-      }).technical,
-    );
-    const airHeatKw = d.totalItKw * (1 - d.liquidHeatSharePct / 100);
-    // Every kilowatt not captured to liquid has to be rejected to air, support included.
-    expect(airHeatKw).toBeCloseTo(sized.airLoadKw, 6);
+    // short by the liquid racks' own residual, which is the error this separation prevents.
+    const { sized, d } = sizedHall();
+    const airHeatFromShare = d.totalItKw * (1 - d.liquidHeatSharePct / 100);
+    expect(airHeatFromShare).toBeCloseTo(d.airHeatKw, 6);
+    // And the air duty is the support racks PLUS the residual, not the support alone.
+    expect(d.airHeatKw).toBeCloseTo(sized.dlcLoadKw * 0.15 + sized.airLoadKw, 6);
+    expect(d.airHeatKw).toBeGreaterThan(sized.airLoadKw);
   });
 
   it('keeps a topology capture rate under a hundred, for the same physical reason', () => {
@@ -247,29 +269,24 @@ describe('the capture rate and the facility heat share are different quantities'
 });
 
 /*
- * KNOWN DEFECT, measured, deliberately pinned rather than quietly corrected.
+ * The defect that pinning announced, now fixed.
  *
- * `sizeFromPlatform` writes the liquid HEAT into `dlcLoadKw` and the rack's FULL power
- * into `dlcRackKw`. `resolveDeployment` then counts racks as one over the other, so the
- * count comes out short by exactly the capture rate. The hall genuinely has 167 compute
- * racks and the deployment says 142.
+ * `sizeFromPlatform` wrote the liquid HEAT into `dlcLoadKw` while `dlcRackKw` held the
+ * rack's full power, and `resolveDeployment` counted racks as one over the other — short
+ * by exactly the capture rate. A GB200 hall sized to 20 MW has 167 compute racks and the
+ * deployment said 142, which carried into `whiteSpaceSqm`, floor area and cost.
  *
- * It carries into `whiteSpaceSqm` and therefore into floor area and cost, and it
- * overstates `averageRackKw` by the same error. The thermal path is unaffected: the heat
- * share wants a heat and gets one.
- *
- * It is pinned, not fixed, because fixing it means choosing which quantity `dlcLoadKw`
- * holds and deriving the other — which moves the rack count, the white space and the
- * capex of every platform-sized case, and that is a decision for whoever owns the numbers.
- * When it is fixed this test fails, and that is the point: the correct count is asserted
- * alongside the wrong one, so the fix announces itself rather than slipping through.
+ * The previous version of this block asserted both the 167 the hall had and the 142 it
+ * counted, so that fixing it would fail the test rather than slip through. It did, and
+ * this is the replacement: the count is now the platform's own, and the white space
+ * follows it.
  */
-describe('known defect: a platform-sized hall under-counts its own racks', () => {
-  it('counts fewer liquid racks than the platform needs, by the capture rate', () => {
+describe('a platform-sized hall counts the racks it actually has', () => {
+  it('counts every compute rack the platform needs', () => {
     const platform = findPlatform('nvidia-gb200-nvl72')!;
     const sized = sizeFromPlatform(platform, 20_000);
     const d = resolveDeployment(
-      hall({
+      platformHall(platform.id, {
         dlcLoadKw: sized.dlcLoadKw,
         airLoadKw: sized.airLoadKw,
         dlcRackKw: sized.dlcRackKw,
@@ -277,12 +294,29 @@ describe('known defect: a platform-sized hall under-counts its own racks', () =>
       }).technical,
     );
 
-    // What the hall actually has, from the platform's own sizing.
     expect(sized.computeRacks).toBe(167);
-    // What the deployment counts. WRONG, and this is the line that should change.
-    expect(d.dlcRacks).toBe(142);
-    // The shortfall is the capture rate, exactly — which is the proof of the cause.
-    expect(d.dlcRacks).toBe(Math.ceil((sized.computeRacks * platform.heatToLiquidPct) / 100));
-    expect(sized.computeRacks - d.dlcRacks).toBe(25);
+    expect(d.dlcRacks).toBe(167);
+    // The old wrong answer, asserted as wrong so a regression to it is named.
+    expect(d.dlcRacks).not.toBe(142);
+    // And the total IT load is unchanged by the fix: it was always 22,044 kW.
+    expect(d.totalItKw).toBe(22_044);
+  });
+
+  it('leaves the heat split exactly where it was', () => {
+    // The point worth keeping: this was a rack-count defect, not a thermal one. The heat
+    // the two plants carry, and therefore the PUE, are untouched on a platform-sized hall.
+    const platform = findPlatform('nvidia-gb200-nvl72')!;
+    const sized = sizeFromPlatform(platform, 20_000);
+    const d = resolveDeployment(
+      platformHall(platform.id, {
+        dlcLoadKw: sized.dlcLoadKw,
+        airLoadKw: sized.airLoadKw,
+        dlcRackKw: sized.dlcRackKw,
+        airRackKw: 15,
+      }).technical,
+    );
+    expect(d.liquidHeatKw).toBeCloseTo(17_034, 6);
+    expect(d.airHeatKw).toBeCloseTo(5_010, 6);
+    expect(d.liquidHeatSharePct).toBeCloseTo(77.27, 2);
   });
 });

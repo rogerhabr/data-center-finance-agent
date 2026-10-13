@@ -8,6 +8,7 @@ import {
   sizeDebt,
   withSizedDebt,
 } from '../debtSizing';
+import { captureRateFor, heatSplit } from '../deployment';
 import { REGIONS } from '../reference';
 import { generateCase } from '../fuzz/generate';
 import type { RegionKey } from '../types';
@@ -352,53 +353,86 @@ describe('sizing the debt to the cover ratio', () => {
   // is small enough to run and large enough that the denominator assertion below means
   // something.
   /*
-   * The witness, kept, with the one field pinned that the generator change moved.
+   * THE WITNESS IS LOST, and this records how rather than pretending otherwise.
    *
-   * Seed 1,089,098 still exhibits the trap: cover at 2.600% gearing is 1.3070686 against
-   * a covenant of 1.3070741 — below it by half a millionth — while cover at 2.665% is
-   * higher, so the minimum is not monotone in gearing across that interval. The solver
-   * lands inside [2.6, 2.7), flooring to a tenth gives 2.6, and 2.6 breaches. The sizer
-   * walks down and returns 2.5, which clears.
+   * Seed 1,089,098 carried the regression by a margin of half a millionth: cover at
+   * 2.600% gearing was 1.3070686 against a covenant of 1.3070741. A margin that fine
+   * survives nothing, and it did not survive making the air plant carry the liquid racks'
+   * residual — that moved the air handler count, the mechanical capex and the cover curve,
+   * and at this seed cover at 2.6% is now 1.3094867, comfortably above the covenant. There
+   * is no trap left to trip.
    *
-   * What moved was not the case but its cooling delivery capacity, which generator v6
-   * draws at 134.7/7.3 — an overlapped hall, more mechanical capex, a different cover
-   * curve, and no trap. Pinning the capacities to the case's own deployed split restores
-   * the v5 capex exactly, because the overlap factor is 1 at no overlap, and the trap
-   * comes back with it. That is a two-line pin rather than a lost regression.
+   * It was looked for rather than written off, three ways, and the denominators matter
+   * because a search that found nothing over nothing is not a search:
    *
-   * It is also mutation-tested: restoring the original `Math.floor(lo * 10) / 10` makes
-   * this fail. The contract test below does not catch that defect — no case in the seeds
-   * it can afford to search has a floor that breaches — so this test is the one carrying
-   * the regression, and it is worth the pin.
+   *   - A mutation diff: the sized gearing recorded for seeds 1..2,500 with the rounding
+   *     repair in place and again with it reverted to the unverified floor. 1,931
+   *     covenant-bound cases, ZERO where the two implementations disagreed.
+   *   - Non-monotonicity across a tenth boundary, which is the condition the repair exists
+   *     for: 725 covenant-bound cases in seeds 1..1,500, zero non-monotone.
+   *   - The trap itself under generator v9: none in seeds 1..4,000.
+   *
+   * That is consistent with how it was found in the first place — a 3.2 million case
+   * sizing campaign — and not with anything a unit test can afford to search.
+   *
+   * SO THE REGRESSION IS HELD BY ITS CONTRACT ALONE, and the contract cannot see the
+   * defect: the mutation diff above is exactly the measurement that says so. Reverting
+   * `sizeDebt` to `Math.floor(lo * 10) / 10` passes this file. That is a real hole and it
+   * is written here rather than in a commit message.
+   *
+   * The remedy is the campaign, not a cleverer unit test: `npm run fuzz -- --n 3279370`
+   * on a frozen engine, with the sizing invariants, which is where the first witness came
+   * from. Until then what this test can honestly assert is that the sizer verifies, which
+   * is the shape of the fix even where no case in reach exercises it.
    */
-  it('returns a gearing measured to clear, not one rounded on an assumption', () => {
-    const { inputs: generated } = generateCase(1089098n);
-    const t = generated.technical;
-    const totalKw = t.dlcLoadKw + t.airLoadKw;
-    const inputs = {
-      ...generated,
-      technical: {
-        ...t,
-        liquidCapacityPct: (t.dlcLoadKw / totalKw) * 100,
-        airCapacityPct: (t.airLoadKw / totalKw) * 100,
-      },
-    };
-    const covenant = inputs.finance.dscrCovenant;
-    const coverAt = (gearingPct: number) =>
-      runModel({ ...inputs, finance: { ...inputs.finance, gearingPct } }).minDscrStabilised;
+  // Sizing costs about nineteen model runs a case and each case here costs one more, so
+  // the range is set by the time budget rather than by ambition.
+  it('verifies the gearing it reports, on every case it binds to the covenant', { timeout: 120_000 }, () => {
+    let covenantBound = 0;
+    for (let seed = 1n; seed <= 120n; seed += 1n) {
+      let generated;
+      try {
+        generated = generateCase(seed).inputs;
+      } catch {
+        continue;
+      }
+      const t = generated.technical;
+      const totalKw = t.dlcLoadKw + t.airLoadKw;
+      if (totalKw <= 0) continue;
+      const heats = heatSplit(t.dlcLoadKw, t.airLoadKw, captureRateFor(t));
+      const inputs = {
+        ...generated,
+        technical: {
+          ...t,
+          liquidCapacityPct: (heats.liquidHeatKw / totalKw) * 100,
+          airCapacityPct: (heats.airHeatKw / totalKw) * 100,
+        },
+      };
+      const sizing = sizeDebt(inputs);
+      if (sizing.bound !== 'covenant') continue;
+      /*
+       * A sized position of nothing is the honest answer where no tenth within reach of
+       * the solved point was measured to clear, and a case with no debt has no cover to
+       * check. Skipped rather than counted, so the denominator below stays the number of
+       * cases the contract was actually tested on.
+       */
+      if (sizing.gearingPct <= 0) continue;
+      covenantBound += 1;
 
-    // The non-monotonicity itself, so this fails if the case stops exhibiting it rather
-    // than silently becoming a check of nothing.
-    expect(coverAt(2.6)).not.toBeNull();
-    expect(coverAt(2.6)!).toBeLessThan(coverAt(2.665)!);
-    // ...and the specific trap: the tenth at the floor of the solved point breaches.
-    expect(coverAt(2.6)!).toBeLessThan(covenant);
-
-    const sizing = sizeDebt(inputs);
-    expect(sizing.bound).toBe('covenant');
-    expect(sizing.gearingPct).not.toBe(2.6);
-    expect(coverAt(sizing.gearingPct)).not.toBeNull();
-    expect(coverAt(sizing.gearingPct)!).toBeGreaterThanOrEqual(covenant);
+      // The contract: what it returns is measured to clear, not inferred to.
+      const cover = runModel({
+        ...inputs,
+        finance: { ...inputs.finance, gearingPct: sizing.gearingPct },
+      }).minDscrStabilised;
+      expect(cover, `seed ${seed}`).not.toBeNull();
+      expect(cover!, `seed ${seed}`).toBeGreaterThanOrEqual(inputs.finance.dscrCovenant);
+      // And the answer sits on the tenth grid, which is what the repair returns.
+      expect(Math.round(sizing.gearingPct * 10) / 10, `seed ${seed}`).toBe(sizing.gearingPct);
+    }
+    // The denominator, because a contract tested over no cases is not tested. That
+    // failure mode has shipped here before: a fuzz run once reported six-nines accuracy
+    // over zero scored cases.
+    expect(covenantBound).toBeGreaterThan(40);
   });
 
   it('returns a gearing measured to clear on every case it binds to the covenant', { timeout: 120_000 }, () => {

@@ -188,8 +188,16 @@ export function solveAirCooling(
   delivery: CoolingDelivery,
   facilityLoadKw: number,
 ): AirCoolingResult {
-  const dataHallAirLoadKw = Math.max(0, t.airLoadKw);
-  const liquidKw = Math.max(0, t.dlcLoadKw);
+  /*
+   * The HEATS the two plants carry, taken from the delivery solver.
+   *
+   * `t.airLoadKw` is the draw of the air racks and nothing else. Sizing the air plant
+   * from it left out the liquid racks' own residual — power supplies, memory, network —
+   * which on a direct-to-chip hall is ten to twenty percent of a much larger number than
+   * the air racks themselves.
+   */
+  const dataHallAirLoadKw = Math.max(0, delivery.deployedAirKw);
+  const liquidKw = Math.max(0, delivery.deployedLiquidKw);
   const totalItKw = dataHallAirLoadKw + liquidKw;
   const airShareOfItPct = totalItKw > 0 ? (dataHallAirLoadKw / totalItKw) * 100 : 0;
 

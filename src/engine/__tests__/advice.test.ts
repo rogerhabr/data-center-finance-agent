@@ -179,3 +179,61 @@ describe('a percentage field holding an amount', () => {
     expect(quiet).toEqual([]);
   });
 });
+
+/*
+ * The capacity warnings are struck against HEAT, not against the rack draws.
+ *
+ * These exist because a mutation went unnoticed: reverting the air-capacity comparison to
+ * `t.airLoadKw` left the whole suite green. Nothing tested the one threshold that decides
+ * whether a hall is told its air path is short, which is precisely the warning that stayed
+ * silent while the reference case carried 8 MW of air plant it did not have.
+ */
+describe('cooling capacity advice is measured against the heat each path rejects', () => {
+  /** A hall whose air capacity covers its air RACKS exactly, and not the air heat. */
+  const coversRacksOnly = (): ModelInputs => {
+    const i = defaultInputs('dubai');
+    i.technical = {
+      ...i.technical,
+      coolingType: 'liquid-dlc',
+      platformId: '',
+      dlcLoadKw: 40_000,
+      airLoadKw: 10_000,
+      dlcRackKw: 140,
+      airRackKw: 12,
+      // 80% covers the 40,000 kW of liquid racks; 20% covers the 10,000 kW of air racks.
+      // At this topology's 80% capture the loop only takes 32,000 and the air plant has
+      // to reject 18,000, so the air path is short by 8,000 kW and the liquid path has
+      // 8,000 kW spare.
+      liquidCapacityPct: 80,
+      airCapacityPct: 20,
+    };
+    return i;
+  };
+
+  it('warns that the air path is short of the heat, not of the racks', () => {
+    const advice = adviseInputs(coversRacksOnly());
+    const air = advice.find((a) => a.key === 'airCapacityPct');
+    expect(air, 'no advice on the air path at all').toBeDefined();
+    // The figure quoted is the duty, which includes every liquid rack's residual.
+    expect(air!.message).toContain('18,000');
+    expect(air!.message).toMatch(/still breathes|residual/i);
+    // And it recommends a share that would actually cover it.
+    expect(air!.recommended).toBe(36);
+  });
+
+  it('does not warn about the liquid path, which has room to spare', () => {
+    // The same case: 80% of the hall against 32,000 kW of liquid heat is generous. A
+    // comparison against the 40,000 kW of liquid racks would have called this short, which
+    // is the mirror image of the defect.
+    const advice = adviseInputs(coversRacksOnly());
+    expect(advice.find((a) => a.key === 'liquidCapacityPct')).toBeUndefined();
+  });
+
+  it('is silent once each path covers the heat it rejects', () => {
+    const i = coversRacksOnly();
+    i.technical = { ...i.technical, liquidCapacityPct: 64, airCapacityPct: 36 };
+    const advice = adviseInputs(i);
+    expect(advice.find((a) => a.key === 'airCapacityPct')).toBeUndefined();
+    expect(advice.find((a) => a.key === 'liquidCapacityPct')).toBeUndefined();
+  });
+});

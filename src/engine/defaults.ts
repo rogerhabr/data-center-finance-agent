@@ -1,6 +1,7 @@
 import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from './reference';
 import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
+import { captureRateFor } from './deployment';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
@@ -177,11 +178,24 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
        * a liquid ramp raises these, and the architecture stage says what the overlap
        * costs when it does.
        *
-       * 80/20 is the deployed split above (40,000 and 10,000 kW of 50,000), derived
-       * from it rather than typed, so the two cannot drift apart.
+       * 64/36 is the deployed HEAT split, which is what these percentages are shares
+       * of: of the 50,000 kW this case draws, the liquid loop carries 32,000 and the air
+       * plant has to reject 18,000.
+       *
+       * It was 80/20, which is the deployed LOAD split — 40,000 kW on liquid racks and
+       * 10,000 on air racks. Those two splits are not the same number, because a
+       * direct-to-chip rack's power supplies, memory and network still breathe: at this
+       * topology's 80% capture, 8,000 kW of the liquid racks' own draw leaves as air. So
+       * the reference case was built with 8 MW of air plant it needed and did not have,
+       * and `cooling-capacity-vs-deployed` could not see it while the air duty was being
+       * measured as the air racks alone.
+       *
+       * Still exact coverage with no overlap, which is the same philosophy as before —
+       * only the arithmetic is now the right arithmetic. A hall built for a liquid ramp
+       * raises these, and the architecture stage says what the overlap costs when it does.
        */
-      liquidCapacityPct: 80,
-      airCapacityPct: 20,
+      liquidCapacityPct: 64,
+      airCapacityPct: 36,
       // The air side's unit duties and the electrical losses that drive the electrical
       // room cooling. Labelled estimates from AIR_COOLING_DESIGN, each with a provenance
       // entry naming what would settle it.
@@ -552,9 +566,18 @@ export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
 
 export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
   const t = inputs.technical;
-  const liquidKw = Math.max(0, t.dlcLoadKw);
-  const airKw = Math.max(0, t.airLoadKw);
-  const itLoadMw = (liquidKw + airKw) / 1000;
+  const liquidLoadKw = Math.max(0, t.dlcLoadKw);
+  const airRackLoadKw = Math.max(0, t.airLoadKw);
+  const itLoadMw = (liquidLoadKw + airRackLoadKw) / 1000;
+  /*
+   * The reconstruction below counts delivery plant "off the heat it served", which is its
+   * own wording, so it needs the heats rather than the rack draws. They differ by the
+   * liquid racks' air residual, and reconstructing off the draws built the air path short
+   * of the duty it would actually see.
+   */
+  const capturePct = captureRateFor(t);
+  const liquidKw = liquidLoadKw * (capturePct / 100);
+  const airKw = liquidLoadKw - liquidKw + airRackLoadKw;
   const phases = Math.max(1, Math.round(t.phases));
   const constructionMonths = Math.max(0, Math.round(t.constructionMonths));
   const phaseSpacingMonths = Math.max(0, Math.round(t.phaseSpacingMonths));

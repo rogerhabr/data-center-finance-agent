@@ -5,6 +5,7 @@ import {
   withDerivedInputs,
 } from './engine/defaults';
 import { designDayC } from './engine/climate';
+import { heatSplit, topologyCaptureRate } from './engine/deployment';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey, TechnicalInputs } from './engine/types';
 
@@ -212,10 +213,23 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     const liquid = Math.max(0, t?.dlcLoadKw ?? 0);
     const air = Math.max(0, t?.airLoadKw ?? 0);
     const total = liquid + air;
+    /*
+     * The HEAT split, so a model saved before this input existed reconstructs a hall that
+     * actually covers itself. Reconstructing off the rack draws left the air path short of
+     * the liquid racks' residual, which is a shortfall the author never chose.
+     *
+     * The capture rate comes from the topology rather than `resolveDeployment`, because a
+     * partial saved model may not carry enough to resolve a deployment at all.
+     */
+    const { liquidHeatKw: liquidHeat, airHeatKw: airHeat } = heatSplit(
+      liquid,
+      air,
+      topologyCaptureRate(t?.coolingType ?? 'none'),
+    );
     return {
       liquidCapacityPct:
-        t?.liquidCapacityPct ?? (total > 0 ? (liquid / total) * 100 : 0),
-      airCapacityPct: t?.airCapacityPct ?? (total > 0 ? (air / total) * 100 : 0),
+        t?.liquidCapacityPct ?? (total > 0 ? (liquidHeat / total) * 100 : 0),
+      airCapacityPct: t?.airCapacityPct ?? (total > 0 ? (airHeat / total) * 100 : 0),
     };
   }
 

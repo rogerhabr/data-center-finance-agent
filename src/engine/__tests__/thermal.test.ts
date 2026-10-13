@@ -360,7 +360,11 @@ describe('air-side design basis', () => {
       airRackKw: 12,
     };
     const r = runModel(inputs);
-    expect(r.architecture.airCooling.dataHallAirLoadKw).toBe(1200);
+    // 1,200 kW of air racks PLUS the residual of 8,000 kW of liquid racks at this
+    // topology's 80% capture — 1,600 kW that leaves the same racks as air. The handlers
+    // are sized against 2,800 kW, not 1,200. This read 1,200 while the air plant was
+    // being sized off the air racks alone, which is what left the residual uncooled.
+    expect(r.architecture.airCooling.dataHallAirLoadKw).toBe(2800);
     expect(r.architecture.airCooling.fanWalls.totalUnits).toBeGreaterThan(0);
     expect(runChecks(inputs, r).find((c) => c.id === 'air-handler-redundancy')?.status).toBe(
       'pass',

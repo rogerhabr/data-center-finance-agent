@@ -182,6 +182,68 @@ citation must resolve against the engine's own result or the whole statement is
 discarded. A value it *recovers* from an unparseable sentence is held for
 confirmation, never applied — the one trust gradient in the design.
 
+## The dlcLoadKw semantic fix — 2026-10-13, third pass
+
+The duplicate name was the symptom. Renaming the three `liquidFractionPct` quantities made
+the real defect legible, and fixing it reached further than the estimate given at the time.
+
+**What `dlcLoadKw` now means: the LOAD the liquid racks draw**, which is what every label
+on it always said — `types.ts`, `advice.ts`, the workbook row, the Architecture stage. The
+cooling chain had been consuming it as a HEAT. The user filled a field labelled *load* and
+the engine spent it as *heat*, and that gap is the liquid racks' air residual: power
+supplies, memory and network in a direct-to-chip rack still breathe.
+
+| What moved | Before | After |
+|---|---|---|
+| Rack count, platform-sized GB200 @ 20 MW | 142 | **167** (the platform's own count) |
+| Reference case air duty | 10,000 kW provisioned | **18,000 kW** actually rejected |
+| Reference case default split | 80/20 (the LOAD split) | **64/36** (the HEAT split) |
+| Hand-entered 21/9 MW heat share | 70% | **56%** |
+| …its PUE on the loops basis | 1.2519 | **1.2776** (+0.0257) |
+| Platform-sized PUE and heats | — | **unchanged** |
+
+The platform-sized case is a pure rack-count fix with no thermal consequence. The
+hand-entered case moves PUE, and it moves it the conservative way: the old model assumed a
+liquid rack sent 100% of its heat to water.
+
+**The reference case was carrying 8 MW of air plant it needed and did not have.** That is
+the finding worth remembering. `cooling-capacity-vs-deployed` could not see it while the
+air duty was measured as the air racks alone. `dscr-covenant` failing at 1.11× on that case
+is pre-existing and was NOT caused by this change — checked by stashing.
+
+### Where the ripple went
+
+One definition now, `heatSplit(dlcLoadKw, airLoadKw, capturePct)` in `deployment.ts`, used
+by five callers that each had the arithmetic written out: the deployment, the input
+reconstruction in `defaults.ts`, the agent populator, the fuzz generator and the
+saved-model migration in `state.ts`. **Four of the five were building the air path short.**
+`captureRate(coolingType, platformId)` is likewise one rule with two entry points — seeding
+the populator from the topology while the deployment read the platform left every populated
+case 260 kW short on its liquid path, which the engine's own check caught.
+
+`GENERATOR_VERSION` 8 → 9, because the generator now seeds capacity from the heat split.
+Unlike the last bump this one moves each seed's case.
+
+### The casualty: a lost regression witness
+
+`debtSizing.test.ts` pinned the rounding-repair regression to generator seed 1,089,098 by a
+margin of **half a millionth** — cover 1.3070686 against a covenant of 1.3070741. More air
+plant moved the cover curve and the trap is gone; cover at 2.6% is now 1.3094867.
+
+Searched for a replacement three ways, with denominators, because a search that found
+nothing over nothing is not a search:
+
+- mutation diff, seeds 1–2,500, **1,931 covenant-bound cases, zero disagreements**
+- non-monotonicity across a tenth, seeds 1–1,500, **725 covenant-bound, zero**
+- the trap itself, seeds 1–4,000, **none**
+
+Consistent with its origin: a 3.2M-case campaign found it. **So that regression is now held
+by its contract alone, and the contract cannot see the defect** — reverting `sizeDebt` to
+`Math.floor(lo * 10) / 10` passes the suite. That is a real hole, written into the test
+rather than a commit message. Remedy is the campaign, not a cleverer unit test.
+
+---
+
 ### Found while working, not fixed
 
 - **`liquidFractionPct` means two different things.** In `platforms.ts` it is a

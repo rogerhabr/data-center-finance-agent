@@ -1,8 +1,67 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { authConfigured, currentAccount, msal, signIn, signOut } from './msal';
 
 interface Props {
   children: (identity: { email: string; name: string } | null) => ReactNode;
+}
+
+/**
+ * The signed-in bar, which publishes its own height to the document.
+ *
+ * It exists as a component rather than inline markup so it can own a hook: the bar is
+ * rendered conditionally, and a measurement hook inside `AuthGate` would sit after an
+ * early return.
+ *
+ * WHY IT MEASURES ITSELF. Rodge's corner mark is `position: fixed`, so it is laid out
+ * against the viewport and cannot see this bar at all. At `top: 12px` with a 38px mark it
+ * occupied y 12-50 and x 1386-1424, while "Sign out" sat at y 7-21 and x 1377-1420 — a
+ * 34x9px overlap directly on the button, measured in a browser at 1440x900. The mark has
+ * to start below the bar.
+ *
+ * The offset could have been a second constant holding the bar's height, which would then
+ * be a copy of a number this element already knows and would drift the first time the
+ * padding or the font changed. Publishing the measured height instead means there is one
+ * source for it: this box. `--authbar-h` is read by `.rodgeMark.is-corner` in styles.css.
+ */
+function AuthBar({ name, email }: { name: string; email: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  const publish = useCallback(() => {
+    const height = ref.current?.getBoundingClientRect().height ?? 0;
+    document.documentElement.style.setProperty('--authbar-h', `${Math.round(height)}px`);
+  }, []);
+
+  useEffect(() => {
+    publish();
+    document.documentElement.setAttribute('data-authbar', '');
+
+    // ResizeObserver rather than a resize listener: the bar's height changes when the
+    // email wraps at narrow widths, which no window event reports. Guarded because
+    // jsdom-based tests and the offline artifact may not have it.
+    const element = ref.current;
+    let observer: ResizeObserver | null = null;
+    if (element && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(publish);
+      observer.observe(element);
+    }
+
+    return () => {
+      observer?.disconnect();
+      document.documentElement.removeAttribute('data-authbar');
+      document.documentElement.style.removeProperty('--authbar-h');
+    };
+  }, [publish]);
+
+  return (
+    <div className="authBar" ref={ref}>
+      <span>
+        {name} · {email}
+      </span>
+      <button type="button" onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </div>
+  );
 }
 
 type State =
@@ -63,14 +122,7 @@ export function AuthGate({ children }: Props) {
   if (state.status === 'signed-in') {
     return (
       <>
-        <div className="authBar">
-          <span>
-            {state.name} · {state.email}
-          </span>
-          <button type="button" onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </div>
+        <AuthBar name={state.name} email={state.email} />
         {children({ email: state.email, name: state.name })}
       </>
     );

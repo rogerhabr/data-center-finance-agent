@@ -683,6 +683,16 @@ export default function App() {
         savedModels={savedModels}
         listNote={listNote}
         onStartNew={startNew}
+        onBuildWithRodge={() => {
+          /*
+           * One path, not two. The interview is started by submitting the same sentence a
+           * user would say, so the button and the voice reach the grammar through exactly
+           * the same door and cannot drift apart.
+           */
+          startNew();
+          setRodgeOpen(true);
+          conversation.submit('build me a model');
+        }}
         onStartCase={startCase}
         onOpen={open}
         onDelete={remove}

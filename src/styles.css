@@ -94,6 +94,28 @@
    */
   --voice-listen: #ff3b30;
   --voice-speak: #00c853;
+  /*
+   * The microphone is open and nothing is being taken down.
+   *
+   * This state exists because the session holds the microphone open between questions,
+   * and the difference between "open" and "recording what you say" is the entire privacy
+   * position of that design. Showing them in one colour would make the quieter state look
+   * like the louder one, and the louder one unremarkable.
+   *
+   * Basis: `derived`, by the same two measurements as the pair above.
+   *
+   *   --voice-armed  #d08bff   7.97:1 on --ink, 7.45:1 on --panel
+   *                            distance 227 from --voice-listen, so "open" can never be
+   *                            mistaken for "recording"
+   *                            distance 126 from --cyan, its nearest neighbour of any
+   *                            mark state — against 131 for --voice-speak, which was
+   *                            accepted, and 55 for the two candidates that were not
+   *
+   * Violet because nothing else in the palette is: every other mark state is a hue this
+   * product already uses for something, and a standby that borrowed one would inherit its
+   * meaning.
+   */
+  --voice-armed: #d08bff;
 
   --field: #091522;
   --field-line: #29445c;
@@ -6536,6 +6558,32 @@ textarea::placeholder {
   height: clamp(130px, 18vw, 200px);
 }
 
+/* The mark inside a control: no caption, sized by the button rather than sizing it. */
+.rodgeMark.is-inline {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+}
+
+.rodgeMark.is-inline svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The offer to be interviewed. It leads the landing choices, so it carries the accent the
+   other two do not — and the mark rather than a two-letter badge, because the thing being
+   offered is him. */
+.loginChoice.rodgeChoice {
+  border-color: color-mix(in srgb, var(--cyan) 45%, var(--line));
+}
+
+.rodgeChoiceIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cyan);
+}
+
 .rodgeMark.is-corner {
   cursor: pointer;
 }
@@ -6631,6 +6679,9 @@ textarea::placeholder {
 .rodgeMark.is-stopped { color: var(--coral); }
 /* Voice. Red listening, green speaking — and the morph keeps running underneath, because
    the colour says what Rodge is doing and the motion says it is still there. */
+/* Armed is violet and slow: the microphone is open, Rodge is waiting to be called by
+   name, and nothing said near him is acted on or shown. */
+.rodgeMark.is-armed { color: var(--voice-armed); }
 .rodgeMark.is-listening { color: var(--voice-listen); }
 .rodgeMark.is-speaking { color: var(--voice-speak); }
 .rodgeMark.is-thinking { color: var(--cyan); }
@@ -6645,12 +6696,59 @@ textarea::placeholder {
     0 0 18px 2px color-mix(in srgb, var(--voice-listen) 30%, transparent);
 }
 
+/* Armed gets a ring but no glow — deliberately a quieter version of the same signal, so
+   an open microphone is visible across a room while still reading as less than one that
+   is taking the words down. Two levels of the same cue, not two unrelated cues. */
+.rodgeMark.is-armed svg {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--voice-armed) 45%, transparent);
+}
+
+/* What the session is doing, in words. Armed is called out in its own colour so the
+   sentence and the mark say the same thing. */
+.voiceSession {
+  margin: 10px 0 0;
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--label);
+}
+
+.voiceSession.is-armed {
+  color: var(--voice-armed);
+}
+
 .rodgeMarkCaption {
   color: var(--muted);
   font-size: 13px;
   text-align: center;
   max-width: 34ch;
   line-height: 1.5;
+}
+
+/* The mark inside a control: no caption, sized by the button rather than sizing it. */
+.rodgeMark.is-inline {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+}
+
+.rodgeMark.is-inline svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The offer to be interviewed. It leads the landing choices, so it carries the accent the
+   other two do not — and the mark rather than a two-letter badge, because the thing being
+   offered is him. */
+.loginChoice.rodgeChoice {
+  border-color: color-mix(in srgb, var(--cyan) 45%, var(--line));
+}
+
+.rodgeChoiceIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cyan);
 }
 
 .rodgeMark.is-corner {

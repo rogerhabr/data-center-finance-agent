@@ -19,9 +19,10 @@ export type MarkState =
   | 'waiting'
   | 'settled'
   | 'stopped'
-  // The three voice states. They are part of this union rather than a parallel one so
-  // that no screen can show a sixth shape, and so the CSS has exactly one list of states
-  // to colour.
+  // The voice states. They are part of this union rather than a parallel one so that no
+  // screen can show a shape outside it, and so the CSS has exactly one list of states to
+  // colour. `armed` is the microphone being open without anything being taken down.
+  | 'armed'
   | 'listening'
   | 'speaking'
   | 'thinking';
@@ -70,6 +71,7 @@ const VIEWS: Record<MarkState, Omit<MarkView, 'state'>> = {
    * the fallbacks for a state asked for without a voice session, which should not happen
    * and must not produce an undefined period if it does.
    */
+  armed: { label: 'Your microphone is open and Rodge is waiting to be called by name.', period: 4.2 },
   listening: { label: 'Rodge is listening.', period: 1.4 },
   speaking: { label: 'Rodge is speaking.', period: 2.6 },
   thinking: { label: 'Rodge is working out an answer.', period: 3.2 },

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoiceState } from './voice';
+import { closesSession, wakeIn } from './wake';
 
 /**
  * The browser half of talking to Rodge. Deliberately thin.
@@ -25,7 +26,64 @@ import type { VoiceState } from './voice';
  * 3. It will mishear numbers. "Forty" and "fourteen" are routinely confused. Nothing in
  *    this file tries to correct for that; the read-back-and-confirm step in `voice.ts`
  *    is what makes it safe, and it is not optional.
+ *
+ * **The session, and why the microphone is now held open.**
+ *
+ * It used to open on a click and close after one sentence, which is the cheapest privacy
+ * position available and makes the feature unusable for somebody whose hands are on a
+ * drawing. So a click now opens a SESSION, and within it:
+ *
+ * - `engaged` — Rodge is in conversation. Everything heard goes to him.
+ * - `armed` — the microphone is open but only an utterance that addresses him by name,
+ *   with a request tone, is acted on. Everything else is dropped the instant it is
+ *   transcribed: not shown, not stored, not put in the transcript, not handed onward.
+ * - `off` — the microphone is closed.
+ *
+ * A click opens the session already engaged, because somebody who pressed the button is
+ * plainly addressing him and should not have to say his name as well. After each reply it
+ * falls back to `armed`. A close phrase, the button, or IDLE_CLOSE_MS of nothing addressed
+ * to him takes it to `off`.
+ *
+ * The microphone cannot be opened by a keyword, and no arrangement of this file could
+ * change that: hearing the keyword requires it to be open already, and the browser
+ * additionally refuses to open one without a user gesture. Opening is always a click.
+ *
+ * **Rodge is suspended while he speaks, rather than filtered.** A continuous recogniser
+ * with a speaker playing into it transcribes the synthesised reply, reads it as a new
+ * utterance and answers itself, forever. Ignoring results while speaking would still leave
+ * the audio going to Google to be transcribed first. So the recogniser is aborted when he
+ * starts speaking and restarted when he stops, which costs nothing and sends nothing.
  */
+
+/**
+ * How long the microphone stays open with nothing addressed to Rodge.
+ *
+ * Thirty seconds, chosen by the person whose microphone it is. The timer is reset by
+ * arming, by a wake, by an utterance while engaged, and when a reply finishes speaking —
+ * so it measures silence towards Rodge, not silence in the room. `estimated`: a judgement
+ * about how long an open microphone should sit unattended, not a measurement.
+ */
+export const IDLE_CLOSE_MS = 30_000;
+
+/**
+ * How long a conversation stays open without needing his name again.
+ *
+ * Falling back to `armed` the moment Rodge finished a sentence made `engaged` a state that
+ * lasted exactly one utterance, and it made a guided interview impossible: Rodge asks
+ * "what is the IT load", the answer is "forty-eight megawatts", and that has no name in it
+ * and no request tone, so the armed filter would have thrown away the answer to his own
+ * question. The browser harness found it as a dictated change that never became a pending
+ * confirmation.
+ *
+ * So engagement decays on a pause rather than on a reply. Speak within this window and you
+ * are still talking to him; pause longer and the microphone goes back to needing his name,
+ * which is what keeps room conversation out. `estimated`: a judgement about the length of
+ * a natural gap between turns, not a measurement.
+ */
+export const ENGAGE_HOLD_MS = 12_000;
+
+/** Where the session is. Distinct from `VoiceState`, which is what the mark is doing. */
+export type SessionPhase = 'off' | 'armed' | 'engaged';
 
 /* The API is not in TypeScript's DOM library, so the shape used here is declared. */
 interface SpeechRecognitionAlternative {
@@ -106,12 +164,16 @@ export interface VoiceHandlers {
 
 export interface VoiceControls {
   state: VoiceState;
+  /** Where the session is: closed, open-and-waiting-for-the-name, or in conversation. */
+  phase: SessionPhase;
   support: VoiceSupport;
   /** What is being heard right now, before it is final. For showing, never for acting on. */
   interim: string;
   /** Why voice is blocked, when it is. */
   problem: string | null;
+  /** Open the session. Must be called from a user gesture; the browser requires one. */
   listen: () => void;
+  /** Close the microphone outright. */
   stopListening: () => void;
   say: (text: string) => void;
   hush: () => void;
@@ -119,6 +181,7 @@ export interface VoiceControls {
 
 export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
   const [state, setState] = useState<VoiceState>('off');
+  const [phase, setPhase] = useState<SessionPhase>('off');
   const [interim, setInterim] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [support] = useState<VoiceSupport>(() => detectSupport());
@@ -134,31 +197,121 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
    */
   const speaking = useRef(false);
 
+  /*
+   * The phase is held in a ref as well as in state, because every recogniser callback is
+   * a closure created when the recogniser was built and would otherwise read whatever the
+   * phase was at that moment. A stale `armed` here means an utterance meant for Rodge is
+   * silently dropped, which is the failure nobody can see.
+   */
+  const phaseRef = useRef<SessionPhase>('off');
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Set while the recogniser is deliberately down so Rodge can speak without hearing himself. */
+  const suspended = useRef(false);
+
+  const setPhaseBoth = useCallback((next: SessionPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
+
+  /** Close the microphone and forget the session. The one place that tears it all down. */
+  const closeSession = useCallback(
+    (reason: 'user' | 'idle' | 'spoken') => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      idleTimer.current = null;
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+      suspended.current = false;
+      setPhaseBoth('off');
+      const r = recognition.current;
+      recognition.current = null;
+      r?.abort();
+      setInterim('');
+      setState('off');
+      if (reason === 'idle') {
+        setProblem(
+          `The microphone closed itself after ${IDLE_CLOSE_MS / 1000} seconds with nothing ` +
+            'addressed to Rodge. Press Talk to open it again.',
+        );
+      }
+    },
+    [setPhaseBoth],
+  );
+
+  /*
+   * Restart the countdown to closing.
+   *
+   * Called on arming, on a wake, on an utterance while engaged, and when a reply finishes
+   * speaking — so what it measures is silence TOWARDS Rodge rather than silence in the
+   * room. A long answer does not eat the window, and a conversation held near the
+   * microphone that never mentions him does not extend it.
+   */
+  const touch = useCallback(() => {
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => closeSession('idle'), IDLE_CLOSE_MS);
+
+    /*
+     * Engagement decays separately, and sooner. Two clocks rather than one because they
+     * answer different questions: how long a conversation stays open without his name,
+     * and how long a microphone stays open at all.
+     */
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => {
+      if (phaseRef.current === 'engaged') {
+        setPhaseBoth('armed');
+        setState((current) => (current === 'listening' ? 'armed' : current));
+      }
+    }, ENGAGE_HOLD_MS);
+  }, [closeSession, setPhaseBoth]);
+
+  const openRecogniser = useRef<() => void>(() => {});
+
   const listen = useCallback(() => {
     if (!support.canListen) {
       setProblem(support.note);
       setState('blocked');
       return;
     }
+    /*
+     * A click is always an address. Somebody who pressed the button is talking to Rodge
+     * and should not have to say his name as well, so the session opens already engaged
+     * and falls back to `armed` once he has replied.
+     */
+    setPhaseBoth('engaged');
+    touch();
     if (recognition.current) return;
+    openRecogniser.current();
+  }, [support, setPhaseBoth, touch]);
+
+  /** Build and start the recogniser. Separate from `listen` so it can be restarted. */
+  const open = useCallback(() => {
+    if (recognition.current) return;
+    if (!support.canListen) return;
 
     const Ctor = ((globalThis as never as Record<string, unknown>).SpeechRecognition ??
       (globalThis as never as Record<string, unknown>).webkitSpeechRecognition) as RecognitionConstructor;
     const r = new Ctor();
     r.lang = 'en-GB';
-    // One utterance at a time. Continuous recognition keeps the microphone open between
-    // sentences, which is both a privacy cost nobody asked for and the thing that makes a
-    // recogniser hear the room. Press to talk, release to send.
-    r.continuous = false;
+    /*
+     * Continuous, now that there is a session to hold open.
+     *
+     * This is the line that carries the privacy cost of the whole feature, and what pays
+     * for it is `wake.ts`: while the phase is `armed`, an utterance that does not address
+     * Rodge is discarded in `onresult` below without being shown, stored or handed on.
+     */
+    r.continuous = true;
     r.interimResults = true;
     r.maxAlternatives = 1;
 
     r.onstart = () => {
       setProblem(null);
-      setState('listening');
+      setState(phaseRef.current === 'engaged' ? 'listening' : 'armed');
     };
 
     r.onresult = (event) => {
+      // Rodge is talking. Anything arriving now is his own voice coming back.
+      if (speaking.current) return;
+
       let finalText = '';
       let pending = '';
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
@@ -167,12 +320,44 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
         if (result.isFinal) finalText += text;
         else pending += text;
       }
-      setInterim(pending);
-      if (finalText.trim()) {
-        setInterim('');
-        setState('thinking');
-        heard.current(finalText.trim());
+
+      /*
+       * Interim text is shown only in conversation.
+       *
+       * While armed, the room is being transcribed and none of it is Rodge's business, so
+       * putting it on screen would be the one place this feature leaked what it heard.
+       */
+      setInterim(phaseRef.current === 'engaged' ? pending : '');
+
+      const said = finalText.trim();
+      if (!said) return;
+      setInterim('');
+
+      if (closesSession(said)) {
+        closeSession('spoken');
+        return;
       }
+
+      if (phaseRef.current === 'engaged') {
+        touch();
+        setState('thinking');
+        heard.current(said);
+        return;
+      }
+
+      const wake = wakeIn(said);
+      // Armed, and not addressed. Dropped here, before anything can see it.
+      if (!wake) return;
+
+      setPhaseBoth('engaged');
+      touch();
+      if (wake.bare) {
+        // Called for, with nothing asked yet. Answer the way a person would.
+        setState('listening');
+        return;
+      }
+      setState('thinking');
+      heard.current(wake.request);
     };
 
     r.onerror = (event) => {
@@ -192,10 +377,17 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
 
     r.onend = () => {
       recognition.current = null;
-      // Back to off unless something else has already moved it on — a final result sets
-      // `thinking` and the reply sets `speaking`, and neither should be undone by the
-      // recogniser closing afterwards.
-      setState((current) => (current === 'listening' ? 'off' : current));
+      /*
+       * A continuous recogniser still ends on its own — a network blip, a long silence,
+       * Chrome's own service timeout. While the session is open that is not the end of
+       * anything, so it is restarted. Without this the microphone appears to work and
+       * then quietly stops, which is worse than never having opened.
+       */
+      if (phaseRef.current !== 'off' && !suspended.current) {
+        openRecogniser.current();
+        return;
+      }
+      setState((current) => (current === 'listening' || current === 'armed' ? 'off' : current));
     };
 
     recognition.current = r;
@@ -206,14 +398,13 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       setProblem(`The microphone could not be opened: ${(error as Error).message}`);
       setState('blocked');
     }
-  }, [support]);
+  }, [support, closeSession, touch, setPhaseBoth]);
+
+  openRecogniser.current = open;
 
   const stopListening = useCallback(() => {
-    recognition.current?.stop();
-    recognition.current = null;
-    setInterim('');
-    setState((current) => (current === 'listening' ? 'off' : current));
-  }, []);
+    closeSession('user');
+  }, [closeSession]);
 
   const say = useCallback(
     (text: string) => {
@@ -239,10 +430,38 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       utterance.rate = 0.95;
       utterance.onstart = () => {
         speaking.current = true;
+        /*
+         * Take the microphone down rather than ignore what it hears.
+         *
+         * Filtering would still send Rodge's own voice to Google to be transcribed before
+         * anything decided to drop it. Aborting sends nothing, and it is the difference
+         * between a feature that answers itself in a loop and one that does not.
+         */
+        if (recognition.current) {
+          suspended.current = true;
+          const r = recognition.current;
+          recognition.current = null;
+          r.abort();
+        }
         setState('speaking');
       };
       const finish = () => {
         speaking.current = false;
+        suspended.current = false;
+        /*
+         * Still in conversation, not back to needing his name.
+         *
+         * He has just answered, so the next thing said is overwhelmingly likely to be said
+         * to him — a follow-up, or the answer to a question he asked. Engagement is given
+         * up on a pause instead, by the hold clock in `touch`. Both clocks restart here so
+         * a long spoken answer does not count against either window.
+         */
+        if (phaseRef.current !== 'off') {
+          touch();
+          setState(phaseRef.current === 'engaged' ? 'listening' : 'armed');
+          openRecogniser.current();
+          return;
+        }
         setState('off');
       };
       utterance.onend = finish;
@@ -255,8 +474,16 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
   const hush = useCallback(() => {
     if (support.canSpeak) window.speechSynthesis.cancel();
     speaking.current = false;
+    suspended.current = false;
+    // Silencing him does not close the session or end the conversation; it stops a sentence.
+    if (phaseRef.current !== 'off') {
+      touch();
+      setState(phaseRef.current === 'engaged' ? 'listening' : 'armed');
+      openRecogniser.current();
+      return;
+    }
     setState('off');
-  }, [support]);
+  }, [support, setPhaseBoth, touch]);
 
   /*
    * Leaving the page must close the microphone and stop the voice.
@@ -267,6 +494,11 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
    */
   useEffect(
     () => () => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      idleTimer.current = null;
+      phaseRef.current = 'off';
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+      holdTimer.current = null;
       recognition.current?.abort();
       recognition.current = null;
       if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
@@ -276,5 +508,5 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
     [],
   );
 
-  return { state, support, interim, problem, listen, stopListening, say, hush };
+  return { state, phase, support, interim, problem, listen, stopListening, say, hush };
 }

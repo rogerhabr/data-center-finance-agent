@@ -50,17 +50,87 @@ nothing while the engine is changing, because:
 - **a generator change invalidates it too**, separately. `GENERATOR_VERSION` went 5 to
   8 over the same period as cases gained cooling capacities, a delivery share and the
   air-side inputs.
-- **it cannot run unattended in an ephemeral container.** The container is reclaimed
-  every twenty to forty minutes. A self-bound scheduled trigger queues a notification
-  and does not wake an idle session: seventy-nine hourly firings produced zero chunks.
-  The checkpointing is sound and `scripts/campaign-run.sh` resumes correctly, but
-  something has to restart it, and that something has to be a live session or an
-  external runner.
+- **it needs something to keep the session alive.** The container is reclaimed after a
+  period of inactivity. A self-bound scheduled trigger queues a notification and does
+  not wake an idle session: seventy-nine hourly firings produced zero chunks. The
+  checkpointing is sound and `scripts/campaign-run.sh` resumes correctly, but something
+  has to hold the session open.
+
+  **That something has now been found, and the campaign has been run to completion.**
+  A harness background task — a shell command started with `run_in_background` — keeps
+  the session active for as long as it runs and notifies when it exits. The campaign
+  ran 4,787 seconds (80 minutes) straight through under one, on four cores, and closed
+  with all 132 chunks recorded. The container was not reclaimed. The earlier claim in
+  this file that it "cannot run unattended here" was true of scheduled triggers and
+  false in general, and it is corrected rather than deleted because the distinction is
+  the useful part: a queued notification does not wake an idle session, a running
+  process keeps it from going idle.
+
+  One caveat earned the hard way during that run: anything else that wants CPU competes
+  with it directly. The first four chunks took five minutes with the cores free and
+  twenty-five while audits, builds and browsers ran alongside. Start the campaign, then
+  stay off the machine.
 
 So: freeze the engine, run it once, record the bound it actually supports, and stop.
 Do not leave it running in the background between changes — that is how three
 separate runs came to be closed at 86,000, 8,000 and zero scored cases, each a
 different population, none of them supporting the claim the campaign is for.
+
+### The campaign of 2026-10-12, closed
+
+Engine `12a84392662f3fbd` at commit `98cbf74`, generator 8. Record in
+`fuzz-campaign-closed-engine-12a84392.json`.
+
+```
+ran        3,279,370 cases in 4787.3s  (685/s)
+skipped      280,731 the product refuses (stop-level advice)
+scored     2,998,639 cases
+failing            0 cases
+bound      < 1.000e-6 at 95% (rule of three on 2,998,639 scored)
+supports   1 in 999,546
+```
+
+That run supports 1 in 999,546, not 1 in 1,000,000 — short by 1,361 scored cases.
+
+**Why a full re-run did not fix it.** The seed count a target needs is computed from the
+refusal rate observed in the previous run, and that rate is only known after the fact, so
+the estimate lands on the boundary every time. A second 78-minute run at `--n 3280859`
+closed at 2,999,981 scored: **nineteen** cases short. Two runs of eighty minutes bought
+1,361 cases and then 19.
+
+The rate itself is not the problem — it is remarkably stable, 8.5605% against 8.5611%
+across the two full runs, six ten-thousandths of a point apart over 3.28M cases each.
+That stability is exactly why the shortfall was small and persistent rather than erratic,
+and why chasing it with more full runs was never going to converge.
+
+**What closed it.** `--offset` samples a fresh region of the seed space. Five thousand
+seeds from 3,280,860 scored 4,581 more cases in seven seconds, and adding them is
+legitimate because the two runs measured the same population: identical engine
+fingerprint, identical generator version, disjoint seed ranges.
+
+```
+run 2   seeds 1 .. 3,280,859          2,999,981 scored   0 failing
+offset  seeds 3,280,860 .. 3,285,859      4,581 scored   0 failing
+                                      -------------------------------
+combined                              3,004,562 scored   0 failing
+bound < 9.9848e-7 at 95%  (rule of three)    supports 1 in 1,001,520
+```
+
+**A summed denominator is a claim, so it is a test and not a sentence.**
+`src/engine/__tests__/campaign.test.ts` reads both run records off disk and recomputes
+all of it: that both carry engine `12a84392662f3fbd` and generator 8, that neither is a
+mutation or sizing run, that the ranges are disjoint, that `scored + skipped == ran` in
+each, that neither found a failing case, and that 3 / 3,004,562 is below 1e-6. It fails
+if a figure in this document is edited without the record behind it, and it fails if the
+two runs ever stop being combinable. Eight mutations of the records were seeded against
+it and all eight were caught.
+
+One correction worth keeping, because it was an error of the kind this file is about: the
+first version of that test required the two runs' refusal rates to agree within a tenth
+of a percentage point, and failed at 0.18. That was the assertion being wrong, not the
+runs disagreeing — a 5,000-case sample cannot pin a rate that tightly, and at p = 0.0856
+one standard error is 0.40 points. The tolerance is now computed from the binomial
+standard error of the smaller sample rather than chosen.
 
 **State the bound the run supports, not the target.** Zero violations in 91,481
 scored bounds the rate below about 1 in 30,000. It is not 1 in a million, and saying

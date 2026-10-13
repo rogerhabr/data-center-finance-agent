@@ -6,6 +6,7 @@ import {
   type SensitivityAxis,
   type SensitivityMetric,
 } from '../engine/sensitivity';
+import { axisValue } from '../engine/scenarios';
 import type { ResolvedPack } from '../engine/sensitivityPack';
 import type { ModelInputs } from '../engine/types';
 import { OVERRIDE_ROW, colLetter, overrideCell, type OverrideAxis } from './cells';
@@ -273,24 +274,20 @@ export function buildSensitivitySheet(
   return { dataTables };
 }
 
-/** The value an axis currently holds in the case being exported. */
+/**
+ * The value an axis currently holds in the case being exported.
+ *
+ * One mapping from axis to field, in `scenarios.ts`. This used to be a second
+ * copy of that switch, and a second copy of a mapping is the defect this
+ * repository keeps paying for — the design day was carried twice and disagreed
+ * for 17 of 21 regions. Adding a third copy for the Scenarios sheet is what made
+ * it worth collapsing.
+ *
+ * The `?? 0` is this caller's own policy and stays here: the value feeds a numeric
+ * cell the sheet's formulas read, and text in it would return `#VALUE!` through
+ * every dependent grid. The absence is carried by the unpriced banner on the
+ * Cover, not by breaking the workbook.
+ */
 function currentAxisValue(inputs: ModelInputs, axis: SensitivityAxis): number {
-  switch (axis) {
-    case 'lease-price':
-      // Zero when absent. This feeds a numeric cell the sheet's own formulas read, so text
-      // here would break the grid; the unpriced banner on the Cover carries the absence.
-      return inputs.commercial.priceUsdPerKwMonth ?? 0;
-    case 'yield-on-cost':
-      return inputs.commercial.targetYieldOnCostPct;
-    case 'lease-term':
-      return inputs.commercial.leaseTermYears;
-    case 'capex-index':
-      return inputs.cost.regionalCostIndex;
-    case 'interest-rate':
-      return inputs.finance.interestRatePct;
-    case 'exit-multiple':
-      return inputs.finance.exitEbitdaMultiple;
-    case 'gearing':
-      return inputs.finance.gearingPct;
-  }
+  return axisValue(inputs, axis) ?? 0;
 }

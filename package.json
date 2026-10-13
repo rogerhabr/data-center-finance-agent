@@ -32,7 +32,9 @@
     "audit:autosave": "node scripts/audit-autosave.mjs",
     "audit:climate": "node scripts/audit-climate.mjs",
     "verify:cockpit": "node scripts/verify-cockpit.mjs",
-    "verify:voice": "node scripts/verify-voice.mjs"
+    "verify:voice": "node scripts/verify-voice.mjs",
+    "audit:eval": "npx tsx scripts/audit-eval/run.ts",
+    "audit:eval:selftest": "npx tsx scripts/audit-eval/run.ts --selftest"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

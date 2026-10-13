@@ -17,6 +17,7 @@ export const SHEET_NAMES = [
   'Returns',
   'Covenants',
   'Sensitivity',
+  'Scenarios',
 ] as const;
 
 export type SheetName = (typeof SHEET_NAMES)[number];
@@ -34,4 +35,5 @@ export const SHEET_DESCRIPTIONS: Record<SheetName, string> = {
   Returns: 'Exit, IRR, NPV, cover and levelised cost',
   Covenants: 'Cover ratios, leverage and every financing criterion, tested',
   Sensitivity: 'Two-way grids over the axes you chose',
+  Scenarios: 'Named cases and solved break-evens, as a snapshot',
 };

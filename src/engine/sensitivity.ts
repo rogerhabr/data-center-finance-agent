@@ -34,6 +34,30 @@ export const METRIC_FORMATS: Record<SensitivityMetric, string> = {
   'development-yield': '0.0"%"',
 };
 
+/**
+ * How close a solve has to get, in each metric's own units.
+ *
+ * One tolerance cannot serve all six, because they are not on one scale. A return
+ * is quoted in percentage points and runs from roughly -60 to 30, so 0.01 is a
+ * basis point and far finer than anybody reads. A cover ratio runs from about 0.5
+ * to 2 and is quoted to two decimals, so 0.01 is a whole displayed digit: a solve
+ * for "the price at which cover reaches 1.20" was landing at 1.1902 and reporting
+ * success, which is a different number on the page.
+ *
+ * So the tolerance is keyed by the metric that determines it, in one place. A
+ * tenth of the last displayed digit, which is the standard worth holding: the
+ * residual cannot change what a reader sees.
+ */
+export const METRIC_SOLVE_TOLERANCE: Record<SensitivityMetric, number> = {
+  'unlevered-no-tv': 0.01,
+  'unlevered-with-tv': 0.01,
+  'levered-no-tv': 0.01,
+  'levered-with-tv': 0.01,
+  // Displayed to 2dp as a multiple, so a tenth of that.
+  'min-dscr': 0.001,
+  'development-yield': 0.01,
+};
+
 export function metricValue(results: ModelResults, metric: SensitivityMetric): number | null {
   switch (metric) {
     case 'unlevered-no-tv':
@@ -171,6 +195,17 @@ export function runSensitivity(
  * bisection over the given bracket. Returns null when the target is not crossed
  * inside the bracket — the honest answer to "what price clears 15%?" is sometimes
  * "no price in this range".
+ *
+ * **Two tolerances, because there are two quantities.** `tolerance` is in the
+ * metric's units — percentage points of IRR, or multiples of cover. `axisTolerance`
+ * is in the axis's units: dollars per kW per month, or a cost index. One number did
+ * both jobs and the units are unrelated, so whichever quantity happened to have the
+ * coarser scale ended the search. On the capex index, whose whole useful range is
+ * 0.9 to 1.3, `hi - lo < 0.01` fires after nine bisections and stopped the solve at
+ * an equity IRR of 14.97 against a target of 15.00 — a residual twenty times the
+ * metric tolerance that was asked for, reported as if it were the answer. The axis
+ * default is now relative to the bracket, so it scales with whatever is being
+ * solved rather than assuming a scale.
  */
 export function solveForTarget(
   inputs: ModelInputs,
@@ -178,7 +213,8 @@ export function solveForTarget(
   metric: SensitivityMetric,
   target: number,
   bracket: [number, number],
-  tolerance = 0.01,
+  tolerance = METRIC_SOLVE_TOLERANCE[metric],
+  axisTolerance = Math.abs(bracket[1] - bracket[0]) * 1e-6,
 ): number | null {
   const evaluate = (value: number): number | null =>
     metricValue(runModel(applyAxis(inputs, axis, value)), metric);
@@ -207,7 +243,7 @@ export function solveForTarget(
     const mid = (lo + hi) / 2;
     const fMid = evaluate(mid);
     if (fMid === null) return null;
-    if (Math.abs(fMid - target) < tolerance || hi - lo < tolerance) return mid;
+    if (Math.abs(fMid - target) < tolerance || hi - lo < axisTolerance) return mid;
     if ((fLo - target) * (fMid - target) <= 0) {
       hi = mid;
     } else {

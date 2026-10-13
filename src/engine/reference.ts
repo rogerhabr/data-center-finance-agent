@@ -123,7 +123,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.7,
       cooling04C: 45.2,
     },
-    station: null,
+    station: {
+      name: 'ABU DHABI INTL',
+      wmo: '412170',
+      elevationM: 27,
+      edition: '2025',
+    },
   },
   dubai: {
     key: 'dubai',
@@ -145,7 +150,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 42.7,
       cooling04C: 44.4,
     },
-    station: null,
+    station: {
+      name: 'DUBAI INTL',
+      wmo: '411940',
+      elevationM: 10,
+      edition: '2025',
+    },
   },
   riyadh: {
     key: 'riyadh',
@@ -169,7 +179,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.6,
       cooling04C: 45.0,
     },
-    station: null,
+    station: {
+      name: 'RIYADH KING KHALED INTL',
+      wmo: '404370',
+      elevationM: 625,
+      edition: '2025',
+    },
   },
   jeddah: {
     key: 'jeddah',
@@ -193,7 +208,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 41.0,
       cooling04C: 42.5,
     },
-    station: null,
+    station: {
+      name: 'JEDDAH KING ABDULAZIZ INTL',
+      wmo: '410240',
+      elevationM: 15,
+      edition: '2025',
+    },
   },
   dammam: {
     key: 'dammam',
@@ -217,7 +237,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 45.2,
       cooling04C: 46.5,
     },
-    station: null,
+    station: {
+      name: 'DAMMAM KING FAHD INTL',
+      wmo: '404150',
+      elevationM: 12,
+      edition: '2025',
+    },
   },
   doha: {
     key: 'doha',
@@ -239,7 +264,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.5,
       cooling04C: 45.0,
     },
-    station: null,
+    station: {
+      name: 'DOHA INTL',
+      wmo: '411700',
+      elevationM: 11,
+      edition: '2025',
+    },
   },
   'kuwait-city': {
     key: 'kuwait-city',
@@ -263,7 +293,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 46.6,
       cooling04C: 48.0,
     },
-    station: null,
+    station: {
+      name: 'KUWAIT INTL',
+      wmo: '405820',
+      elevationM: 63,
+      edition: '2025',
+    },
   },
   manama: {
     key: 'manama',
@@ -287,7 +322,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 40.5,
       cooling04C: 41.8,
     },
-    station: null,
+    station: {
+      name: 'BAHRAIN INTL',
+      wmo: '411500',
+      elevationM: 2,
+      edition: '2025',
+    },
   },
   muscat: {
     key: 'muscat',
@@ -309,7 +349,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 43.0,
       cooling04C: 44.5,
     },
-    station: null,
+    station: {
+      name: 'MUSCAT INTL',
+      wmo: '412560',
+      elevationM: 8,
+      edition: '2025',
+    },
   },
   salalah: {
     key: 'salalah',
@@ -333,7 +378,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 34.5,
       cooling04C: 35.8,
     },
-    station: null,
+    station: {
+      name: 'SALALAH',
+      wmo: '413160',
+      elevationM: 22,
+      edition: '2025',
+    },
   },
   lagos: {
     key: 'lagos',
@@ -357,7 +407,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 33.2,
       cooling04C: 34.0,
     },
-    station: null,
+    station: {
+      name: 'LAGOS IKEJA',
+      wmo: '652010',
+      elevationM: 41,
+      edition: '2025',
+    },
   },
   abuja: {
     key: 'abuja',
@@ -381,7 +436,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 37.5,
       cooling04C: 38.5,
     },
-    station: null,
+    station: {
+      name: 'ABUJA',
+      wmo: '651251',
+      elevationM: 332,
+      edition: '2025',
+    },
   },
   casablanca: {
     key: 'casablanca',
@@ -405,7 +465,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 32.0,
       cooling04C: 34.5,
     },
-    station: null,
+    station: {
+      name: 'CASABLANCA NOUASSEUR',
+      wmo: '601560',
+      elevationM: 200,
+      edition: '2025',
+    },
   },
   rabat: {
     key: 'rabat',
@@ -427,7 +492,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 34.0,
       cooling04C: 36.5,
     },
-    station: null,
+    station: {
+      name: 'SALE',
+      wmo: '601350',
+      elevationM: 84,
+      edition: '2025',
+    },
   },
   'kuala-lumpur': {
     key: 'kuala-lumpur',
@@ -449,7 +519,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 34.0,
       cooling04C: 34.8,
     },
-    station: null,
+    station: {
+      name: 'KUALA LUMPUR INTL',
+      wmo: '486500',
+      elevationM: 21,
+      edition: '2025',
+    },
   },
   'johor-bahru': {
     key: 'johor-bahru',
@@ -473,7 +548,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 33.6,
       cooling04C: 34.4,
     },
-    station: null,
+    station: {
+      name: 'SULTAN ISMAIL',
+      wmo: '486790',
+      elevationM: 41,
+      edition: '2025',
+    },
   },
   singapore: {
     key: 'singapore',
@@ -497,7 +577,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 33.0,
       cooling04C: 33.8,
     },
-    station: null,
+    station: {
+      name: 'SINGAPORE CHANGI INTL',
+      wmo: '486980',
+      elevationM: 7,
+      edition: '2025',
+    },
   },
   mumbai: {
     key: 'mumbai',
@@ -519,7 +604,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 35.5,
       cooling04C: 36.8,
     },
-    station: null,
+    station: {
+      name: 'MUMBAI SHIVAJI INTL',
+      wmo: '430030',
+      elevationM: 11,
+      edition: '2025',
+    },
   },
   dublin: {
     key: 'dublin',
@@ -541,7 +631,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 21.5,
       cooling04C: 23.5,
     },
-    station: null,
+    station: {
+      name: 'DUBLIN AP',
+      wmo: '039690',
+      elevationM: 74,
+      edition: '2025',
+    },
   },
   frankfurt: {
     key: 'frankfurt',
@@ -563,7 +658,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 30.0,
       cooling04C: 32.0,
     },
-    station: null,
+    station: {
+      name: 'FRANKFURT/MAIN',
+      wmo: '106370',
+      elevationM: 100,
+      edition: '2025',
+    },
   },
   'northern-virginia': {
     key: 'northern-virginia',
@@ -587,7 +687,12 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
       cooling1C: 32.8,
       cooling04C: 34.5,
     },
-    station: null,
+    station: {
+      name: 'WASHINGTON DULLES',
+      wmo: '724030',
+      elevationM: 90,
+      edition: '2025',
+    },
   },
 };
 

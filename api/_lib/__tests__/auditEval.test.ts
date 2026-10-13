@@ -8,14 +8,27 @@ import { evaluate, summarise } from '../../../scripts/audit-eval/evaluate';
  */
 // 41/66 on main @ 1dfe14e (2026-10-07); 66/66 once plausibility.ts judged the
 // assumptions against the benchmarks; 69/69 with the exact loss-carry-forward
-// tax identity and the defect only it can see.
-const DETERMINISTIC_FLOOR = 69;
+// tax identity and the defect only it can see; 72/72 with
+// leverage-covenant-tightened, the defect added so the lender-criteria layer has
+// a case no design check can take from it.
+const DETERMINISTIC_FLOOR = 72;
+
+/*
+ * The case count is asserted separately from the floor, and deliberately.
+ *
+ * `of` is the size of the defect set times the bases; the floor is how many were
+ * caught. Pinning both means a defect added without being caught fails on the
+ * floor, and a defect quietly dropped fails on the count — a single assertion of
+ * the ratio would see neither. This is also the test that caught the 24th defect
+ * going in without its denominators updated.
+ */
+const CASES = 72;
 
 describe('audit evaluation', () => {
   it('the deterministic stack catches at least the recorded floor of seeded defects', async () => {
     const { scores } = await evaluate();
     const s = summarise(scores);
-    expect(s.deterministic.of).toBe(69);
+    expect(s.deterministic.of).toBe(CASES);
     expect(s.deterministic.caught).toBeGreaterThanOrEqual(DETERMINISTIC_FLOOR);
   });
 

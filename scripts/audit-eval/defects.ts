@@ -41,6 +41,29 @@ export const DEFECTS: Defect[] = [
     inputs: (i) => { i.finance.gearingPct = Math.min(95, i.criteria.maxGearingPct + 20); } },
   { id: 'rate-shock', what: 'Interest rate +600bp at the sized gearing', expect: ['covenant'],
     inputs: (i) => { i.finance.interestRatePct += 6; } },
+  /*
+   * The criteria-only case, added because the set did not have one.
+   *
+   * The first run of this harness scored 69/69 and reported that the lender-criteria
+   * layer had ZERO sole catches: every defect it found, the design checks found too,
+   * so deleting the layer would not have moved the recall figure. That is a gap in
+   * this file rather than in the layer — of the 11 criteria, 5 already fail on the
+   * clean base (it is sized to its covenant with no headroom) and no defect here
+   * breached one of the remaining 6 without also tripping a check.
+   *
+   * This one does, by changing nothing about the project. The model, the cash flows
+   * and every design assumption are untouched; only the mandate is stricter. Peak
+   * gross debt over stabilised EBITDA sits at 4.58 to 4.66 on the three clean bases
+   * against a 7.0 ceiling, so a 3.5 ceiling breaches all three with room to spare.
+   *
+   * A design check cannot catch it and should not: there is nothing wrong with the
+   * engineering. Reporting the case against the thresholds a lender actually sets is
+   * the criteria layer's whole job, and this is the case that measures whether it
+   * does it. Added in a separate change from the one that recorded the 69/69
+   * baseline, so the baseline it is measured against was not moved to accommodate it.
+   */
+  { id: 'leverage-covenant-tightened', what: 'Lender tightens peak debt/EBITDA to 3.5x; the project is unchanged', expect: ['covenant'],
+    inputs: (i) => { i.criteria.maxDebtToEbitda = 3.5; } },
   { id: 'horizon-short', what: 'Model horizon ends before construction completes', expect: ['horizon'],
     inputs: (i) => { i.technical.horizonYears = Math.max(1, buildYears(i) - 1); } },
   { id: 'hold-unpaid-debt', what: 'Held to a horizon shorter than the debt tenor', expect: ['debt-structure'],

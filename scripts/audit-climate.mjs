@@ -36,12 +36,20 @@ import { join } from 'node:path';
 /**
  * The gate: regions with no station identified, as measured today.
  *
- * Twenty-one, which is every region. It is not a target and it is not round by choice —
- * it is the count. Lower it whenever a station is settled. It must never be raised: a new
- * region without a station is a new undefensible design condition, and the point of the
- * number is that adding one has to be a deliberate act that edits this line.
+ * It is not a target and it is not round by choice — it is the count. Lower it whenever a
+ * station is settled. It must never be raised: a new region without a station is a new
+ * undefensible design condition, and the point of the number is that adding one has to be
+ * a deliberate act that edits this line.
+ *
+ * 21 to 0. Every region now names a station, read from klimaat/StationFinder's MIT-licensed
+ * mirror of the ASHRAE station list. At zero the ceiling stops being a countdown and starts
+ * being an invariant: a region added without a station fails this immediately.
+ *
+ * It settles the station IDENTITY only. The design temperatures in each climate block are
+ * still estimates — ASHRAE's design values are licensed and a public mirror does not carry
+ * them — which is why check 4 below still refuses to let the climate entry claim 'published'.
  */
-const STATIONLESS_CEILING = 21;
+const STATIONLESS_CEILING = 0;
 
 const SELFTEST = process.env.SELFTEST === '1';
 
@@ -60,7 +68,10 @@ function load(mutate = '') {
      const climateEntries = allProvenance(Object.keys(REGIONS))
        .filter((e) => e.id.endsWith('.climate') || e.id === 'climate')
        .map((e) => ({ id: e.id, basis: e.basis, verified: e.verified === true }));
-     const out = { regions, climateEntries };
+     const stationEntries = allProvenance(Object.keys(REGIONS))
+       .filter((e) => e.id.endsWith('.station'))
+       .map((e) => ({ id: e.id, basis: e.basis, verified: e.verified === true }));
+     const out = { regions, climateEntries, stationEntries };
      ${mutate}
      console.log(JSON.stringify(out));`,
   );
@@ -71,7 +82,7 @@ function load(mutate = '') {
 /** Cold to hot, which six percentiles of one distribution must be. */
 const ORDER = ['heating996C', 'heating99C', 'meanC', 'cooling2C', 'cooling1C', 'cooling04C'];
 
-function inspect({ regions, climateEntries }) {
+function inspect({ regions, climateEntries, stationEntries = [] }) {
   const findings = [];
   const checks = [];
 
@@ -136,15 +147,48 @@ function inspect({ regions, climateEntries }) {
     }
   }
 
-  // ------------------------------------- 3. the registry must not outrun the table
+  /*
+   * 3. The registry must not outrun the table — restated once the table caught up.
+   *
+   * This used to read "claims published while any station is null", and it stopped being
+   * able to fire the moment all 21 stations were identified: its own selftest break went
+   * unnoticed, which is exactly the failure mode a selftest exists to surface. A check
+   * whose premise has been satisfied is not a passing check, it is an absent one.
+   *
+   * The two claims are now separated, because knowing WHICH station a design condition
+   * belongs to is not the same as having read the condition, and collapsing them is the
+   * defect this whole file guards against.
+   */
   checks.push('the provenance claim matches what the table can support');
+
+  // 3a. Design values. Nothing in this repository has read one. The station list came from
+  // an MIT-licensed mirror, and a mirror of the station list does not carry ASHRAE's design
+  // values — those are licensed. So a `.climate` entry cannot claim published at all, and
+  // the day somebody reads them this line has to be edited deliberately.
   for (const entry of climateEntries) {
-    if (stationless.length > 0 && (entry.basis === 'published' || entry.verified)) {
+    if (entry.basis === 'published' || entry.verified) {
       findings.push(
         `provenance entry ${entry.id} claims basis '${entry.basis}'` +
-          `${entry.verified ? ' and verified' : ''}, while ${stationless.length} region(s) ` +
-          'have no station identified. A published design condition that cannot name its ' +
-          'station is a citation nobody can check.',
+          `${entry.verified ? ' and verified' : ''}, but no design temperature in this ` +
+          'repository has been read from a source that carries one. Identifying the station ' +
+          'does not source the condition: the station list is a public mirror, and ASHRAE ' +
+          'design values are licensed data a mirror does not carry.',
+      );
+    }
+  }
+
+  // 3b. Station identity. This one may claim published — it was read — but only while every
+  // region actually has a complete station to point at.
+  const incomplete = regions.filter(
+    (r) => r.station === null || !r.station.wmo || !r.station.name || r.station.elevationM == null,
+  );
+  for (const entry of stationEntries) {
+    if (incomplete.length > 0 && (entry.basis === 'published' || entry.verified)) {
+      findings.push(
+        `provenance entry ${entry.id} claims basis '${entry.basis}'` +
+          `${entry.verified ? ' and verified' : ''}, while ${incomplete.length} region(s) ` +
+          'have no station or an incomplete one. A published station list that is missing ' +
+          'rows is a citation nobody can check.',
       );
     }
   }
@@ -254,7 +298,7 @@ function selftest() {
       },
     ],
     [
-      'the registry claiming published while stations are missing',
+      'the registry claiming the design values are published',
       'the provenance claim matches what the table can support',
       (d) => {
         for (const e of d.climateEntries) {
@@ -263,6 +307,17 @@ function selftest() {
         }
         if (d.climateEntries.length === 0) {
           d.climateEntries.push({ id: 'climate', basis: 'published', verified: true });
+        }
+      },
+    ],
+    [
+      'a station removed while the registry calls the station list published',
+      'the provenance claim matches what the table can support',
+      (d) => {
+        d.regions[0].station = null;
+        for (const e of d.stationEntries) {
+          e.basis = 'published';
+          e.verified = true;
         }
       },
     ],
@@ -305,6 +360,11 @@ function firedChecks(data) {
     ['both claim WMO', 'no two regions share one station'],
     ['mis-transcribed', 'every climate block runs cold to hot'],
     ['citation nobody can check', 'the provenance claim matches what the table can support'],
+    // Check 3 fires two different messages now that the station claim and the design-value
+    // claim are separate, and this map keys on the message. Splitting the check without
+    // adding its second phrase here is what made the selftest report MISSED against 21
+    // findings — the detector fired and the attribution did not know its name.
+    ['does not source the condition', 'the provenance claim matches what the table can support'],
   ];
   const fired = new Set();
   for (const f of findings) {

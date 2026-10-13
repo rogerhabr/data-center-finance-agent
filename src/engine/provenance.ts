@@ -1,4 +1,5 @@
 import { nvidiaProvenance } from './nvidia/requirements';
+import { scenarioProvenance } from './scenarios';
 /**
  * Where every reference value came from.
  *
@@ -313,24 +314,36 @@ const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
   {
     field: 'station',
     label: 'The met station the design conditions belong to',
-    basis: 'estimated',
-    source: 'ASHRAE Handbook of Fundamentals Ch. 14, station tables keyed by WMO number',
-    url: 'https://ashrae-meteo.info/',
+    basis: 'published',
+    source:
+      'klimaat/StationFinder (MIT), js/stations_2025.json — a third-party mirror of the ' +
+      'ASHRAE climate database station list, NOT ASHRAE itself',
+    url: 'https://github.com/klimaat/StationFinder',
     method:
-      'NOT YET IDENTIFIED for any of the 21 regions — every row is null, which is the ' +
-      'honest value and is counted by npm run audit:climate. This field exists because ' +
-      'until it did there was nowhere to record a station even for somebody who had looked ' +
-      'one up: the climate block carried six precise design temperatures with no name, no ' +
-      'WMO number, no elevation and no edition. ASHRAE keys its design information by WMO ' +
-      'station, not by city, and the editions differ — a Gulf station can move by more than ' +
-      'a degree between 2009 and 2021 — so a figure without its station and edition cannot ' +
-      'be reproduced by a reviewer. The audit refuses to let the climate entry below claim ' +
-      "'published' while this is null, which is what stops the two drifting apart.",
-    verified: false,
+      'Identified for all 21 regions. Read directly: the repository was cloned and ' +
+      'js/stations_2025.json opened, 12,424 rows of {WMO, Name, Lat, Lon, Elev}. Each ' +
+      'region was matched to the principal airport station for its city and the name, WMO ' +
+      'number and elevation copied across exactly as that file gives them. Three were ' +
+      'resolved by nearest-coordinate rather than by name, which is also what caught the ' +
+      'one trap in the set: the only station named RABAT in the list is CIRIK-RABAT in ' +
+      "Kazakhstan at 44.1N 62.9E, and a name match would have cited it for Morocco's " +
+      'capital. Rabat is WMO 601350 SALE, 9 km away. Johor Bahru is WMO 486790 SULTAN ' +
+      'ISMAIL, 22 km. Abuja has no station in the 2021 edition at all — the nearest is ' +
+      '463 km — and appears only in 2025, which is why the whole set is keyed to 2025.' +
+      '\n\n' +
+      'WHAT THIS IS AND IS NOT. This settles the station IDENTITY, which is geographic ' +
+      'fact and freely redistributable. It does NOT settle the design temperatures in the ' +
+      "climate block below: those remain estimates and ASHRAE's design values are licensed " +
+      'data that a public mirror may not carry. What it buys is that the remaining work is ' +
+      'now a lookup rather than a search — query ashrae-meteo.info by these WMO numbers ' +
+      'and read the 0.4%, 1%, 2% and heating columns off the result.',
+    verified: true,
+    verifiedOn: '2026-10-12',
     verifyAt:
-      'ashrae-meteo.info by WMO or lat/long, or the .stat and .ddy blocks at ' +
-      'climate.onebuilding.org. Both are refused by this sandbox egress policy, so this ' +
-      'needs network access widened before it can be settled from here.',
+      'Reconcile the station list against ASHRAE itself at ashrae-meteo.info by WMO, or ' +
+      'the .stat and .ddy blocks at climate.onebuilding.org. Both are refused by this ' +
+      "sandbox's egress policy, so the figures here rest on the mirror having copied them " +
+      'faithfully, which nobody here has checked against the primary source.',
   },
   {
     field: 'climate',
@@ -742,6 +755,9 @@ export function allProvenance(regionKeys: readonly string[]): Provenance[] {
     // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
     // with estimates nobody made.
     ...nvidiaProvenance(),
+    // Market movements the named scenarios apply. Emitted from the move
+    // definitions in `scenarios.ts`, so the entry cannot drift from the constant.
+    ...scenarioProvenance(),
   ];
 }
 

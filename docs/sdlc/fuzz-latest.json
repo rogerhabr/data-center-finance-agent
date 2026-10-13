@@ -1,31 +1,22 @@
 {
-  "ran": 4000,
-  "skipped": 327,
-  "scored": 3673,
-  "failing": 4,
-  "rate": 0.0010890280424720937,
-  "seconds": 5.92725,
+  "ran": 5000,
+  "skipped": 419,
+  "scored": 4581,
+  "failing": 0,
+  "rate": 0,
+  "seconds": 7.28725,
   "chunks": 1,
   "chunkSize": 25000,
-  "wallSeconds": 23.731,
-  "offset": 1,
-  "mutate": true,
+  "wallSeconds": 29.182,
+  "offset": 3280860,
+  "mutate": false,
   "mode": "engine",
   "generator": 8,
-  "bound95": 0.001984265739414442,
-  "supports": 503,
-  "engine": "3d02feea07517984",
-  "commit": "1da4a47562819529f14101cd30d4612ae38f794e",
-  "head": "1da4a47562819529f14101cd30d4612ae38f794e",
-  "at": "2026-10-12T17:26:25.911Z",
-  "byInvariant": {
-    "A5": {
-      "cases": 4,
-      "example": {
-        "seed": "1000",
-        "id": "A5",
-        "detail": "effectivePue 0.5 is below 1"
-      }
-    }
-  }
+  "bound95": 0.0006548788474132286,
+  "supports": 1527,
+  "engine": "12a84392662f3fbd",
+  "commit": "f12f2bf10c0bea19e8776ee30f194d3e67cf716f",
+  "head": "07d0f96789d0cc03f520511756783f4d0e93189e",
+  "at": "2026-10-12T22:54:33.963Z",
+  "byInvariant": {}
 }

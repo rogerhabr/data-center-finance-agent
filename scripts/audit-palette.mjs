@@ -31,8 +31,17 @@ const css = readFileSync(CSS, 'utf8');
  *
  * 191 to 188 when comments stopped being counted. Nothing on screen changed; three of the
  * figures this gate was holding the line on were prose explaining a colour, not a colour.
+ *
+ * 188 to 124 by collapsing every literal within 10 in RGB distance of a token that already
+ * existed — 64 uses across 33 distinct literals, each one a shade nobody could pick out of
+ * a line-up against the token it was sitting next to. Done in two bands and measured in a
+ * browser after each, because collapsing a literal into a token changes contrast by however
+ * far apart they were: the first band at 6.5 was clean, and the second at 10 immediately
+ * failed 7 elements, which is how --rail-dim was found to be below AA on three of the four
+ * surfaces it is used over. The remaining 66 distinct literals are further than 10 from
+ * anything named, so each is a real decision about whether it should become a token or go.
  */
-const CEILING = 188;
+const CEILING = 124;
 
 const rootStart = css.indexOf(':root {');
 const rootEnd = css.indexOf('\n}', rootStart);

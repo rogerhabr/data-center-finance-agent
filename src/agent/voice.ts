@@ -14,6 +14,8 @@ import {
   type InterviewState,
 } from './interview';
 import { captureRate } from '../engine/deployment';
+import { hybridProfile } from '../engine/coolingProfile';
+import { derivedCostBasis } from '../engine/defaults';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
@@ -1196,6 +1198,23 @@ export function respond(
         // The rate the deployment will use, so a split Rodge writes covers its own heats.
         // Hybrid's rate, because the split step writes hybrid; the platform still wins.
         capturePct: inputs ? captureRate('hybrid', inputs.technical.platformId) : undefined,
+        // The seed the cost basis would strike for that hybrid hall, through the same
+        // function the stage and the reseed action use, so Rodge cannot seed a different
+        // figure from the one the screen would show.
+        seedMechanicalRate: inputs
+          ? (dlcKw: number, airKw: number) => {
+              const total = dlcKw + airKw;
+              if (!(total > 0)) return null;
+              const capture = captureRate('hybrid', inputs.technical.platformId) / 100;
+              const profile = hybridProfile((dlcKw * capture) / total, dlcKw / total);
+              return derivedCostBasis(
+                inputs.technical.region,
+                profile,
+                inputs.technical.electricalRedundancy,
+                inputs.technical.mechanicalRedundancy,
+              ).mechanicalUsdPerMw;
+            }
+          : undefined,
       };
       const outcome = interviewAnswerFor(
         step,

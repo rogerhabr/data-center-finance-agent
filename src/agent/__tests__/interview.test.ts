@@ -480,6 +480,54 @@ describe('the total and the split', () => {
     }
   });
 
+  /*
+   * The mechanical rate reseeds with the split. The case Rodge opens is seeded for the
+   * reference hall, and the split has just described a different one; nothing was entered
+   * by a person, so the reseed overrides no one. Quiet, the figure said once in the note,
+   * and only when the seeder was injected and the capacities were struck — a split with
+   * an unknown capture rate reseeds nothing, because it cannot know the heat share.
+   */
+  it('reseeds the mechanical rate for the hybrid hall the split describes, quietly, and says so once', () => {
+    const seeder = (dlcKw: number, airKw: number) => 1000 * (dlcKw + airKw);
+    const ctx: AskContext = { ...withTotal(10_000), seedMechanicalRate: seeder };
+    const out = answer('liquidSharePct', '70 percent', ctx);
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const rate = out.changes.find((c) => c.key === 'mechanicalUsdPerMw');
+    expect(rate?.section).toBe('cost');
+    expect(rate?.value).toBe(10_000_000);
+    expect(rate?.quiet).toBe(true);
+    expect(out.note).toMatch(/reseeds to 10\.00 million dollars a megawatt/);
+    expect(out.note).toMatch(/change on the cost basis stage/i);
+    expect((out.note?.match(/reseeds/g) ?? []).length).toBe(1);
+  });
+
+  it('reseeds nothing when no seeder was injected, or when the capture rate is unknown', () => {
+    const plain = answer('liquidSharePct', '70 percent', withTotal(10_000));
+    if (plain.kind !== 'change') throw new Error('expected a change');
+    expect(plain.changes.map((c) => c.key)).not.toContain('mechanicalUsdPerMw');
+    expect(plain.note).not.toMatch(/reseeds/);
+
+    const unknown: AskContext = {
+      inputs: INPUTS,
+      state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000),
+      capturePct: undefined,
+      seedMechanicalRate: () => 2_000_000,
+    };
+    const out = answer('liquidSharePct', '70 percent', unknown);
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes.map((c) => c.key)).not.toContain('mechanicalUsdPerMw');
+  });
+
+  it('writes no rate the seeder could not derive', () => {
+    for (const bad of [null, 0, -5, Number.NaN]) {
+      const ctx: AskContext = { ...withTotal(10_000), seedMechanicalRate: () => bad };
+      const out = answer('liquidSharePct', '70 percent', ctx);
+      if (out.kind !== 'change') throw new Error('expected a change');
+      expect(out.changes.map((c) => c.key), String(bad)).not.toContain('mechanicalUsdPerMw');
+      expect(out.note, String(bad)).not.toMatch(/reseeds/);
+    }
+  });
+
   it('quotes the total back in the split question, so it need not be repeated', () => {
     expect(askFor(step('liquidSharePct'), withTotal(30_000))).toContain('30 MW');
   });

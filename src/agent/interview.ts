@@ -42,6 +42,15 @@ export interface AskContext {
    * than the rack draws — the two differ by the liquid racks' air residual.
    */
   capturePct?: number;
+  /**
+   * The mechanical rate the cost basis would seed for a hybrid hall at these two loads,
+   * USD/MW, or null when it cannot be derived. Injected for the same reason as the
+   * capture rate: the split step writes the technology as hybrid, and the rate the case
+   * was opened with was seeded for a different hall. Nothing was entered by a person in
+   * this path, so reseeding overrides no one — and it is said once in the note, like the
+   * capacities, rather than written in silence.
+   */
+  seedMechanicalRate?: (dlcLoadKw: number, airLoadKw: number) => number | null;
 }
 
 export interface InterviewStep {
@@ -470,10 +479,29 @@ export function answerFor(
       quiet: true,
     };
 
+    /*
+     * The mechanical rate, reseeded for the hybrid hall just described. Only when the
+     * capacities were also struck — both rest on knowing the capture rate — and only
+     * when the seeder was injected. Quiet, and the note quotes the figure once.
+     */
+    const seeded = capacity.length > 0 ? ctx.seedMechanicalRate?.(liquid, air) ?? null : null;
+    const rate: Change[] =
+      seeded !== null && Number.isFinite(seeded) && seeded > 0
+        ? [
+            {
+              section: 'cost',
+              key: 'mechanicalUsdPerMw',
+              value: seeded,
+              spoken: 'the mechanical plant rate',
+              quiet: true,
+            },
+          ]
+        : [];
+
     return {
       kind: 'change',
-      changes: [dlc, airChange, technology, ...capacity],
-      note: splitNote(share, capacity.length > 0),
+      changes: [dlc, airChange, technology, ...capacity, ...rate],
+      note: splitNote(share, capacity.length > 0, seeded),
     };
   }
 
@@ -494,15 +522,19 @@ export function answerFor(
  *
  * Said once, after the figures, and only when there is a liquid side for it to apply to.
  */
-function splitNote(share: number, sized: boolean): string | undefined {
+function splitNote(share: number, sized: boolean, seededRate: number | null): string | undefined {
   /*
    * Only claim the sizing when it happened. The capacities are skipped when the capture
    * rate is not yet known, and a note saying they were set would be the model telling the
    * user something it had not done.
    */
+  const reseed =
+    seededRate !== null && Number.isFinite(seededRate) && seededRate > 0
+      ? ` — the mechanical plant rate reseeds to ${(seededRate / 1e6).toFixed(2)} million dollars a megawatt, which you can change on the cost basis stage —`
+      : ', ';
   const head = sized
-    ? 'I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover that exactly'
-    : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now';
+    ? `I have set the cooling technology to hybrid, so the plant is priced at that split${reseed} and sized the cooling plant to cover that exactly`
+    : `I have set the cooling technology to hybrid, so the plant is priced at that split${reseed} and left the cooling plant capacities where they are for now`;
   if (share <= 0) return `${head}.`;
   return (
     `${head} — no ramp headroom, which the ` +

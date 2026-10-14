@@ -1213,7 +1213,10 @@ function peFindings(
               : lockup < 10
                 ? 'warn'
                 : 'pass',
-      value: lockup === null ? 'no lock-up set' : `${lockup.toFixed(0)}% to lock-up`,
+      // `(-0.3).toFixed(0)` is "-0": a signed zero that reads as a measurement of
+      // nothing. Rounded first, and `|| 0` turns the -0 that Math.round returns for a
+      // small negative into the 0 the display is actually claiming at this precision.
+      value: lockup === null ? 'no lock-up set' : `${(Math.round(lockup) || 0).toFixed(0)}% to lock-up`,
       detail: breached
         ? `Cash available for debt service is ${Math.abs(pe.cfadsHeadroomPct).toFixed(0)}% short of the ${inputs.finance.dscrCovenant.toFixed(2)}x covenant in year ${pe.bindingCovenantYear}, a gap of ${moneyOf(Math.abs(pe.cfadsHeadroomUsd ?? 0))}. The structure does not clear its own covenant and the debt has to be resized.`
         : lockup === null

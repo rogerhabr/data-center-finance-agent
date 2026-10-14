@@ -1,7 +1,8 @@
 import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, liquidPathKey, type CoolingProfile } from './reference';
 import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
-import { captureRateFor } from './deployment';
+import { captureRateFor, topologyCaptureRate } from './deployment';
+import { hybridProfile } from './coolingProfile';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
@@ -161,7 +162,24 @@ export function defaultProcurement(): ModelInputs['procurement'] {
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
-  const basis = derivedCostBasis(region, COOLING['liquid-dlc'], 'N+1', 'N+1');
+  /*
+   * The reference case is a hybrid hall: 40,000 kW of liquid racks and 10,000 kW
+   * of air racks, priced at the heat share those loads imply rather than at DLC's
+   * whole-hall figures. It was direct-to-chip, which priced the air fifth of the hall at
+   * the liquid cost factor and left the reference case carrying the advice engine's own
+   * hybrid check. The seed is struck on the same loads the technical block carries below,
+   * through the same capture rate the deployment will use, so the seed and the case
+   * cannot disagree about the split.
+   */
+  const referenceDlcKw = 40_000;
+  const referenceAirKw = 10_000;
+  const referenceTotalKw = referenceDlcKw + referenceAirKw;
+  const referenceCapture = topologyCaptureRate('hybrid') / 100;
+  const referenceProfile = hybridProfile(
+    (referenceDlcKw * referenceCapture) / referenceTotalKw,
+    referenceDlcKw / referenceTotalKw,
+  );
+  const basis = derivedCostBasis(region, referenceProfile, 'N+1', 'N+1');
   // Held before the return so the pre-sizing gearing can be the gearing covenant
   // itself rather than a second copy of it.
   const criteria = defaultCriteria();
@@ -172,9 +190,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       region,
       itLoadMw,
       // 50 MW as 80% liquid, matching the DLC topology's capture share.
-      dlcLoadKw: 40_000,
+      dlcLoadKw: referenceDlcKw,
       dlcRackKw: 200,
-      airLoadKw: 10_000,
+      airLoadKw: referenceAirKw,
       airRackKw: 12,
       /*
        * Delivery capacity matching the deployed split exactly, so there is no overlap
@@ -216,11 +234,11 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       targetTierLevel: 3,
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
-      coolingType: 'liquid-dlc',
+      coolingType: 'hybrid',
       // The station's own 0.4% cooling dry-bulb, so a seeded case runs on the
       // published curve with no translation applied to it at all.
       designDryBulbC: designDayC(r.climate),
-      ...loopDefaults('liquid-dlc'),
+      ...loopDefaults('hybrid'),
       // Row-level CDUs run 300 to 700 kW; hall-level units reach 2.5 MW.
       ...pressureDefaults('typical', 1300),
       itUtilisationPct: 80,

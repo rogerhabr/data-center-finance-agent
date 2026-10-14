@@ -103,15 +103,13 @@ describe('advice never recommends a value that breaks the model', () => {
   });
 
   /*
-   * The reference case is 40 MW of liquid racks and 10 MW of air racks on direct-to-chip,
-   * so the hybrid pricing check now applies to it — it is priced at DLC's whole-hall
-   * figures with a fifth of its racks on air. Whether the reference case should move to
-   * hybrid is a decision about the default, not about the advice, and it is left as a
-   * visible check rather than silenced. Nothing else may fire on it.
+   * The reference case is 40 MW of liquid racks and 10 MW of air racks and is now a
+   * hybrid hall, priced at that split. While it was direct-to-chip it carried the hybrid
+   * pricing check — its own advice engine telling it the air fifth was mispriced — and
+   * moving the default was the decision that cleared it, not silencing the check.
    */
-  it('raises only the hybrid pricing check on the reference case', () => {
-    const all = adviseInputs(defaultInputs('dammam'));
-    expect(all.map((a) => `${a.key}:${a.level}`)).toEqual(['coolingType:check']);
+  it('raises nothing at all on the reference case', () => {
+    expect(adviseInputs(defaultInputs('dammam'))).toHaveLength(0);
   });
 });
 

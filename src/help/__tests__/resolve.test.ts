@@ -272,7 +272,16 @@ describe('the price and the multiple, solved', () => {
   });
 
   it('says so when no price inside the bracket clears it at all', () => {
-    const inputs = overGeared();
+    /*
+     * A covenant no price up to four times the current can reach. The over-geared case
+     * alone used to serve: at the reference capex nothing in the bracket cleared the
+     * PLCR. Once the reference hall was priced as a hybrid the mechanical line fell and
+     * a price of 659.54 did clear it, so the branch under test — the honest "revenue is
+     * not the lever" answer — was no longer reached. The threshold is raised so that it
+     * is, which is what this test is about; the economics of the reference case are not.
+     */
+    const geared = overGeared();
+    const inputs = { ...geared, criteria: { ...geared.criteria, minPlcr: 12 } };
     const { step } = stepFor(inputs, 'plcr', /Raise Contract price/);
     expect(step.action).not.toMatch(/to [\d.]/);
     expect(step.why).toMatch(/four times the current/i);

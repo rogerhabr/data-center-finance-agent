@@ -1,5 +1,5 @@
 # SESSION_STATE.md
-*Last updated: 2026-10-13 (fourth pass) by Claude*
+*Last updated: 2026-10-14 by Claude*
 
 Branch `claude/project-data-center-finance-hav8la` · commit `b153173` · no PR opened.
 
@@ -138,15 +138,8 @@ navigation timeout that looks like a code fault and is not.
 
 ### Pending / in progress
 
-- **Rodge sets hybrid but the mechanical rate stays DLC's seed.** The interview builds the
-  case from `defaultInputs(region)` (seeded at DLC 1.35) and nothing reseeds after the split
-  writes `hybrid`, by the repo rule that a technology change never rewrites a cost line
-  unseen. On the 10 MW brief `capex.mechanical` is 32.60 MUSD either way, so the hybrid
-  pricing reaches capex only through an explicit reseed. For a Rodge-built case nothing was
-  *entered*, so a quiet reseed would override no one — but it is a rule change and is
-  Roger's call. See Open Questions 5.
-- **The reference case now carries one `check`** (DLC with 10 MW of air racks). Whether
-  the default technology moves to hybrid is a decision about the default, left open (OQ 6).
+- **The Matrix/Max revamp** — research delivered, five scoping questions open to Roger
+  (see the 2026-10-14 section). No design or code until answered.
 
 ---
 
@@ -282,6 +275,46 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## Reseed, default move, rejection/delivery split, and the revamp question — 2026-10-14
+
+Commits `b235370` (reference case → hybrid; Rodge's split reseeds the mechanical rate,
+quietly, said once) and `6e8c80a` (mechanical cost factor split into rejection and
+delivery), pushed. Roger's calls: quiet reseed · move the default · split the packages
+with a common rejection factor of 1.0 (scope (a): per-path pricing for hybrid only, fixed
+technologies keep their blended calibration) · everything stays user-overridable.
+
+| Decision | Numbers (10 MW Abu Dhabi, 7,000/3,000 kW) |
+|---|---|
+| Rodge reseeds with the split | mech capex 32.60 → 29.70 MUSD; min DSCR 1.390 → 1.434 |
+| Reference case hybrid | factor 1.270; seed 2,921,000 vs 3,105,000 USD/MW; its own advice `check` cleared |
+| Decomposition | f_del 0.889 / 1.778 / 2.333; delivery share 42 / 59 / 66 % per technology; pure liquid delivery 2.0 |
+| 70/70 delivery on the brief | per-path ratio 1.338 vs blended 1.40; mech 31.69 MUSD; DSCR 1.404 |
+
+Finding exposed by the split: the single 45 % delivery share charged a DLC hall's overlap
+at 45 % of a rate that is 59 % delivery — now seeded per technology.
+
+Proof: 8 engine + 3 stage + 1 workbook mutations caught; suite 2,287; fuzz clean on the
+final hash (91,685 scored, bound 1 in 30,561); LibreOffice recalculation 1e-15 on seven
+cases, 60-seed sweep 156,238 cells / 0 mismatches. `fuzz-latest.json` guarded by a
+conditional commit both times (mutate first, clean last).
+
+### The revamp request (Hebbia Matrix / Max) — research done, design NOT started
+
+Report at `scratchpad/reports/Hebbia Matrix and Max architecture.md` (sent to Roger).
+Four research agents, ~60 searches; every one blocked (403 CONNECT) from hebbia.com,
+Google Patents, USPTO and ~20 hosts, so the report rests on search-surfaced text.
+
+Stance given to Roger: Matrix's verified mechanism is row = source, column = prompt,
+cell = LLM output with citation (granted patents); Max is skills over a corpus with no
+public evidence it composes a grid. A literal rebuild would put an LLM-authored number
+in every cell, which CLAUDE.md §1 and `valueRef` forbid. Proposed instead: three layers
+around the engine — corpus + extraction agents (cells `extracted` with quote/page,
+`not-found` never 0), a grid of cases × fields with basis chips and a DAG runner, Rodge
+as the Max layer (skills over grid ops). Awaiting Roger on: rows = what first; which real
+documents; which extraction model/key; scope; widening the network allowlist.
+
+---
+
 ## Hybrid cooling and voice-settable redundancy — 2026-10-13, fourth pass
 
 Commits `1e837d7` → `651a47c` → `5172ddc` → `54c790a` → `7e040ae`, all on
@@ -399,7 +432,13 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 
 ## Next Session Primer
 
-**Latest pass (hybrid cooling):** load `src/engine/coolingProfile.ts` first — its header
+**Latest (2026-10-14):** the three hybrid decisions are built and pushed (`6e8c80a`). The
+open thread is the Matrix/Max revamp: read the report in the scratchpad (or re-run the
+research once the allowlist includes hebbia.com), then Roger's answers to rows / documents
+/ model / scope / network. Design the corpus + extraction layer first; never an
+LLM-authored number in a cell.
+
+**Earlier pass (hybrid cooling):** load `src/engine/coolingProfile.ts` first — its header
 is the whole derivation. `COOLING` is static-keyed; never index it with `t.coolingType`,
 resolve through `coolingProfileFor(t, deployment)`. Rodge now writes `hybrid` with every
 split, and the four voice fields (capacities, redundancies) plus `coolingType` are option

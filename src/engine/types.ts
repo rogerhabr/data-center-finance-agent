@@ -704,6 +704,31 @@ export interface ModelInputs {
    * than the one its author was reading.
    */
   programme: ProgrammeSnapshot | null;
+  /**
+   * Which of the documents a greenfield case rests on have been provided.
+   *
+   * The registry of documents — which settles which field — is `src/agent/documents.ts`;
+   * this is only what has happened to each on this case. A provided document is a
+   * document somebody has, not a figure anybody has read: extraction, when it exists,
+   * moves the status on and writes the field with a citation. Until then the fields it
+   * settles keep their labelled estimates.
+   */
+  documents: DocumentsSection;
+}
+
+export interface ProvidedDocument {
+  /** The file or reference as the person named it. */
+  name: string;
+  /** ISO timestamp of when it was marked provided. */
+  at: string;
+  /** Where extraction has got to. Absent means merely provided. */
+  status?: 'provided' | 'extracted' | 'confirmed';
+  note?: string;
+}
+
+export interface DocumentsSection {
+  /** Keyed by document kind id from the registry. */
+  provided: Record<string, ProvidedDocument>;
 }
 
 export interface Architecture {

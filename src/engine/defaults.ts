@@ -319,6 +319,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
     boq: emptyBoq(),
     criteria,
     programme: null,
+    documents: { provided: {} },
     finance: {
       /*
        * The ceiling, not a position, and pending sizing.
@@ -505,6 +506,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     boq: emptyBoq(),
     criteria: defaultCriteria(),
     programme: null,
+    documents: { provided: {} },
     finance: {
       gearingPct: 0,
       interestRatePct: 0,
@@ -593,6 +595,9 @@ export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
 }
 
 export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
+  // A case saved before the documents section existed has none; it is present on every
+  // case from here on, empty rather than undefined, so nothing downstream guards for it.
+  if (!inputs.documents) inputs = { ...inputs, documents: { provided: {} } };
   const t = inputs.technical;
   const liquidLoadKw = Math.max(0, t.dlcLoadKw);
   const airRackLoadKw = Math.max(0, t.airLoadKw);

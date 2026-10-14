@@ -7,6 +7,7 @@ import { COOLING, REGIONS, TIER_LABELS } from '../../engine/reference';
 import { buildBaseline } from '../../pmo/baseline';
 import { runProcurement } from '../../procurement/engine';
 import { buildTarps } from '../../procurement/tarps';
+import { provenanceFor } from '../../engine/provenance';
 import { populateProject, type ProjectBrief } from '../populate';
 import { gearingForCovenant } from '../../engine/debtSizing';
 import type { RegionKey } from '../../engine/types';
@@ -599,5 +600,26 @@ describe('the populator selects the technology from the liquid share', () => {
     // a hall with air racks must come out cheaper on the mechanical line than one without.
     expect(mixed.cost.mechanicalUsdPerMw!).toBeLessThan(allLiquid.cost.mechanicalUsdPerMw!);
     expect(mixed.cost.mechanicalUsdPerMw!).toBeGreaterThan(populateProject(brief({ liquidSharePct: 0 })).inputs.cost.mechanicalUsdPerMw!);
+  });
+});
+
+
+/*
+ * A populated field's basis is read from the provenance register, never asserted. The
+ * populator used to write `published` for the tariff and the tax rate on its own
+ * authority while the register recorded both as estimates — found by writing the
+ * document registry against its output.
+ */
+describe('the populator takes each basis from the provenance register', () => {
+  it('labels the tariff and the tax rate as the register does, and says what would settle them', () => {
+    const { fields } = populateProject(brief({ region: 'dubai', liquidSharePct: 70 }));
+    const by = (path: string) => fields.find((f) => f.path === path)!;
+    expect(by('energy.tariffUsdPerKwh').basis).toBe(provenanceFor('regions.dubai.tariffUsdPerKwh', Object.keys(REGIONS))!.basis);
+    expect(by('finance.taxRatePct').basis).toBe(provenanceFor('regions.dubai.taxRatePct', Object.keys(REGIONS))!.basis);
+    expect(by('energy.gridIntensityKgPerKwh').basis).toBe(provenanceFor('regions.dubai.gridIntensityKgPerKwh', Object.keys(REGIONS))!.basis);
+    // And the register says what it says: neither of the first two is published today.
+    expect(by('energy.tariffUsdPerKwh').basis).toBe('estimated');
+    expect(by('energy.tariffUsdPerKwh').source).toMatch(/estimate until/i);
+    expect(by('finance.taxRatePct').source).toMatch(/estimate until/i);
   });
 });

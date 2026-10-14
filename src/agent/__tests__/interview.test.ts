@@ -528,6 +528,56 @@ describe('the total and the split', () => {
     }
   });
 
+  /*
+   * The autonomous first run: with region, total and split known, the populator fills
+   * the rest. Injected like the seeder, applied BEFORE the split's own changes so the
+   * figures the person actually said stand, and reported in words rather than digits.
+   */
+  it('fills the rest of the case from the populator at the split, before its own figures', () => {
+    const ctx: AskContext = {
+      ...withTotal(10_000),
+      populate: () => ({
+        changes: [
+          { section: 'cost', key: 'shellUsdPerMw', value: 1, spoken: 'shell', quiet: true },
+          { section: 'technical', key: 'dlcLoadKw', value: 999, spoken: 'a populator load', quiet: true },
+        ],
+        written: 33,
+        estimates: 18,
+      }),
+      documentsLine: () => 'To replace the estimates I would need the tariff schedule.',
+    };
+    const out = answer('liquidSharePct', '70 percent', ctx);
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const keys = out.changes.map((c) => c.key);
+    expect(keys[0]).toBe('shellUsdPerMw');
+    // The split's own load comes after the populator's, so it is the one that stands.
+    expect(keys.lastIndexOf('dlcLoadKw')).toBeGreaterThan(keys.indexOf('dlcLoadKw'));
+    expect(out.changes.filter((c) => c.key === 'dlcLoadKw').at(-1)?.value).toBe(7000);
+    expect(out.note).toMatch(/thirty-three fields, eighteen of them estimates/);
+    expect(out.note).toMatch(/tariff schedule/);
+    expect(out.note).not.toMatch(/\b33\b|\b18\b/);
+  });
+
+  it('does not run the populator when the capture rate is unknown, and says nothing about it', () => {
+    let ran = 0;
+    const ctx: AskContext = {
+      inputs: INPUTS,
+      state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000),
+      capturePct: undefined,
+      populate: () => { ran += 1; return { changes: [], written: 0, estimates: 0 }; },
+    };
+    const out = answer('liquidSharePct', '70 percent', ctx);
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(ran).toBe(0);
+    expect(out.note).not.toMatch(/filled the rest/);
+  });
+
+  it('names the documents still to provide when it closes', () => {
+    expect(closingLine(INPUTS, 'To replace the estimates I would need the lender term sheet.')).toMatch(/lender term sheet/);
+    expect(closingLine(INPUTS, null)).not.toMatch(/would need/);
+    expect(closingLine(INPUTS, null)).toMatch(/labelled as estimates/);
+  });
+
   it('quotes the total back in the split question, so it need not be repeated', () => {
     expect(askFor(step('liquidSharePct'), withTotal(30_000))).toContain('30 MW');
   });

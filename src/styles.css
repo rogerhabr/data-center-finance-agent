@@ -7701,3 +7701,43 @@ textarea::placeholder {
   color: var(--label);
   opacity: 1;
 }
+
+/* ---------------------------------------------------------------- documents checklist */
+/*
+ * The documents a case rests on, on 01 New project. The mark field takes the same
+ * tokens as every other input: the browser default put muted text on a white box at
+ * 2.4:1, which the layout audit refused.
+ */
+.documentsChecklist .documentsStep { margin-top: var(--s-3); }
+.documentsChecklist h4 {
+  margin: var(--s-3) 0 var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--label);
+}
+.documentsChecklist li.is-ok { border-left-color: var(--mint); }
+.documentsMark {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.documentsMark input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  outline: none;
+  color-scheme: dark;
+}
+.documentsMark input::placeholder { color: var(--label); }
+.documentsMark input:focus {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15);
+}

@@ -876,6 +876,7 @@ export default function App() {
         <StageBoundary stage={STAGE_COPY[stage].title} resetKey={stage}>
           {stage === 'populate' ? (
             <PopulateStage
+            patch={patch}
               inputs={inputs}
               onPopulate={(next) => setInputs(next)}
               onDone={() => setStage('architecture')}

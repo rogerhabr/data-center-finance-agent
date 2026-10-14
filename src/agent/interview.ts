@@ -51,6 +51,19 @@ export interface AskContext {
    * capacities, rather than written in silence.
    */
   seedMechanicalRate?: (dlcLoadKw: number, airLoadKw: number) => number | null;
+  /**
+   * The rest of the case, from the brief the first three answers make.
+   *
+   * Region, total load and split are the populator's brief; everything else it writes is
+   * a labelled estimate or a derivation from them. Injected, like the seeder, so this
+   * module still imports no engine table: the caller runs the populator and hands back
+   * the fields as quiet changes, and the split step applies them before its own, so the
+   * figures the person actually said are the ones that stand. Returns the number of
+   * fields written alongside the changes, for the note.
+   */
+  populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number } | null;
+  /** What Rodge says about the documents still to provide, or null when none. Injected. */
+  documentsLine?: () => string | null;
 }
 
 export interface InterviewStep {
@@ -498,10 +511,19 @@ export function answerFor(
           ]
         : [];
 
+    /*
+     * The autonomous first run. With region, total and split known, the populator can
+     * write the rest of the case — rack powers, redundancy for the tier, the cost basis,
+     * the regional tariff and tax, the programme template — each labelled with its basis.
+     * Applied first, so the split's own figures and the seeded rate land on top of it.
+     */
+    const populated = capacity.length > 0 ? ctx.populate?.(liquid, air) ?? null : null;
+    const filled = populated?.changes ?? [];
+
     return {
       kind: 'change',
-      changes: [dlc, airChange, technology, ...capacity, ...rate],
-      note: splitNote(share, capacity.length > 0, seeded),
+      changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
+      note: splitNote(share, capacity.length > 0, seeded, populated, ctx.documentsLine?.() ?? null),
     };
   }
 
@@ -522,27 +544,55 @@ export function answerFor(
  *
  * Said once, after the figures, and only when there is a liquid side for it to apply to.
  */
-function splitNote(share: number, sized: boolean, seededRate: number | null): string | undefined {
+function splitNote(
+  share: number,
+  sized: boolean,
+  seededRate: number | null,
+  populated: { written: number; estimates: number } | null,
+  documentsLine: string | null,
+): string | undefined {
   /*
-   * Only claim the sizing when it happened. The capacities are skipped when the capture
-   * rate is not yet known, and a note saying they were set would be the model telling the
-   * user something it had not done.
+   * Said the way a person would say it: what was done, what it rests on, what would
+   * improve it, then the next question. Each sentence is one fact. The phrases the tests
+   * hold are kept word for word — "cooling technology to hybrid", "sized the cooling
+   * plant to cover that exactly", "left the cooling plant capacities", "reseeds to …
+   * million dollars a megawatt", "separate racks" — because they are what a listener
+   * checks the case against, not decoration.
    */
-  const reseed =
-    seededRate !== null && Number.isFinite(seededRate) && seededRate > 0
-      ? ` — the mechanical plant rate reseeds to ${(seededRate / 1e6).toFixed(2)} million dollars a megawatt, which you can change on the cost basis stage —`
-      : ', ';
-  const head = sized
-    ? `I have set the cooling technology to hybrid, so the plant is priced at that split${reseed} and sized the cooling plant to cover that exactly`
-    : `I have set the cooling technology to hybrid, so the plant is priced at that split${reseed} and left the cooling plant capacities where they are for now`;
-  if (share <= 0) return `${head}.`;
-  return (
-    `${head} — no ramp headroom, which the ` +
-    'Architecture stage is the place to add. And one thing worth being clear about: I am ' +
-    'treating those as separate racks. Direct-to-chip usually leaves ten to fifteen ' +
-    'percent of its heat on air, so if that residual belongs in the air figure rather ' +
-    'than beside it, say so and I will move it.'
+  const parts: string[] = [];
+  parts.push(
+    sized
+      ? 'I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover that exactly — no ramp headroom; the Architecture stage is where you would add some.'
+      : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now.',
   );
+  if (seededRate !== null && Number.isFinite(seededRate) && seededRate > 0) {
+    parts.push(
+      `The mechanical plant rate reseeds to ${(seededRate / 1e6).toFixed(2)} million dollars a megawatt; you can change on the cost basis stage if you have a better figure.`,
+    );
+  }
+  if (populated) {
+    parts.push(
+      `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.`,
+    );
+    if (documentsLine) parts.push(documentsLine);
+  }
+  if (share > 0) {
+    parts.push(
+      'One thing to be clear about: I am treating those as separate racks. Direct-to-chip usually leaves ten to fifteen percent of its heat on air, so if that residual belongs in the air figure rather than beside it, say so and I will move it.',
+    );
+  }
+  return parts.join(' ');
+}
+
+/** Small counts as words, for a spoken line; larger ones as "many". */
+function countWord(n: number): string {
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+    'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  if (n <= 20) return words[n];
+  if (n < 30) return `twenty-${words[n - 20]}`;
+  if (n < 40) return n === 30 ? 'thirty' : `thirty-${words[n - 30]}`;
+  if (n < 50) return n === 40 ? 'forty' : `forty-${words[n - 40]}`;
+  return 'many';
 }
 
 /**
@@ -668,12 +718,13 @@ function matchRegionName(said: string): keyof typeof REGIONS | null {
  * `{} as ModelInputs` when it was null — a cast that reads as a value and throws on the
  * first property access. Taking the null honestly is the fix.
  */
-export function closingLine(inputs: ModelInputs | null): string {
+export function closingLine(inputs: ModelInputs | null, documentsLine: string | null = null): string {
   const key = inputs?.technical?.region;
   const region = (key && REGIONS[key]?.label) || 'the market you gave me';
   return (
-    `That is me done. The case for ${region} is on the stages now, and every figure in it ` +
-    'is yours rather than a default. Ask me for the capex, the equity return or the cover ' +
-    'whenever you want them.'
+    `That is me done. The case for ${region} is on the stages now: the figures you gave me, ` +
+    'and the rest filled from the references and labelled as estimates.' +
+    (documentsLine ? ` ${documentsLine}` : '') +
+    ' Ask me for the capex, the equity return or the cover whenever you want them.'
   );
 }

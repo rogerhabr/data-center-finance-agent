@@ -639,8 +639,10 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
 /** Which stage a piece of advice belongs to, for the gate on Continue. */
 export const SECTION_STAGE: Record<
   AdviceSection,
-  'architecture' | 'cost' | 'boq' | 'assumptions' | 'programme' | 'procurement' | 'financing'
+  'architecture' | 'cost' | 'boq' | 'assumptions' | 'programme' | 'procurement' | 'financing' | 'populate'
 > = {
+  // The documents a case rests on live on the new-project page, where they are listed.
+  documents: 'populate',
   technical: 'architecture',
   cost: 'cost',
   commercial: 'assumptions',

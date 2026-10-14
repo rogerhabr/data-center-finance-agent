@@ -19,7 +19,7 @@ import { sizeDebt } from '../engine/debtSizing';
 import { standardBoq } from '../procurement/boq';
 import { deriveArchitecture } from '../engine/architecture';
 import { TEMPLATE_WINDOW_MONTHS } from '../pmo/baseline';
-import type { Basis } from '../engine/provenance';
+import { provenanceFor, type Basis } from '../engine/provenance';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
@@ -148,6 +148,22 @@ const money = (v: number) =>
 
 const BASIS_ORDER: Record<Basis, number> = { estimated: 0, derived: 1, published: 2 };
 
+
+
+/*
+ * The basis a region-table figure actually carries, read from the provenance register.
+ *
+ * The populator used to write `basis: 'published'` for the tariff and the tax rate on
+ * its own authority, while the register says both are estimates — the regulator sites
+ * being unreachable from where this was built. A populated field claiming a basis the
+ * register does not is the unfalsifiable citation the rules forbid, and it was found by
+ * writing the document registry against these fields. The register is the one place a
+ * basis is decided; this reads it.
+ */
+const REGION_KEY_LIST = Object.keys(REGIONS);
+function regionBasis(region: RegionKey, field: string): Basis {
+  return provenanceFor(`regions.${region}.${field}`, REGION_KEY_LIST)?.basis ?? 'estimated';
+}
 
 export function populateProject(brief: ProjectBrief): PopulateResult {
   const region = REGIONS[brief.region];
@@ -643,8 +659,9 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     path: 'finance.taxRatePct',
     label: 'Corporate tax rate',
     value: `${region.taxRatePct.toFixed(1)}%`,
-    basis: 'published',
-    source: `${region.country} statutory rate, per the worldwide tax summaries`,
+    basis: regionBasis(brief.region, 'taxRatePct'),
+    source: `${region.country} reference rate — an estimate until the statutory rate or an advisor's memo is provided`,
+    check: 'Confirm the statutory rate and any relief that applies to this vehicle with the tax advisor.',
   });
   // Reported after the sizing, below, because the figure is not known until then.
 
@@ -670,14 +687,15 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     path: 'energy.tariffUsdPerKwh',
     label: 'Power tariff',
     value: `$${region.tariffUsdPerKwh.toFixed(4)}/kWh`,
-    basis: 'published',
-    source: `${region.label} published utility tariff schedule`,
+    basis: regionBasis(brief.region, 'tariffUsdPerKwh'),
+    source: `${region.label} reference tariff — an estimate until the utility's schedule is provided`,
+    check: 'Replace with the rate from the utility\'s published tariff schedule for this connection class.',
   });
   add({
     path: 'energy.gridIntensityKgPerKwh',
     label: 'Grid carbon intensity',
     value: `${region.gridIntensityKgPerKwh.toFixed(3)} kg/kWh`,
-    basis: 'published',
+    basis: regionBasis(brief.region, 'gridIntensityKgPerKwh'),
     source: 'Ember electricity data, wired in live',
   });
 

@@ -16,6 +16,8 @@ import {
 import { captureRate } from '../engine/deployment';
 import { hybridProfile } from '../engine/coolingProfile';
 import { derivedCostBasis } from '../engine/defaults';
+import { populateProject } from '../agents/populate';
+import { spokenDocumentList } from './documents';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
@@ -1201,6 +1203,33 @@ export function respond(
         // The seed the cost basis would strike for that hybrid hall, through the same
         // function the stage and the reseed action use, so Rodge cannot seed a different
         // figure from the one the screen would show.
+        // The rest of the case, from the brief those three answers make, as quiet
+        // changes through the same per-field writer a form uses. The populator's own
+        // `inputs` is not applied wholesale: that would be a second write path.
+        populate: inputs
+          ? (dlcKw: number, airKw: number) => {
+              const total = dlcKw + airKw;
+              if (!(total > 0)) return null;
+              const result = populateProject({
+                projectName: inputs.technical.projectName?.trim() || `${REGIONS[inputs.technical.region].label} ${(total / 1000).toFixed(0)} MW`,
+                region: inputs.technical.region,
+                itLoadMw: total / 1000,
+                liquidSharePct: (dlcKw / total) * 100,
+                platformId: inputs.technical.platformId || undefined,
+              });
+              const changes: Change[] = [];
+              for (const f of result.fields) {
+                const [section, key] = f.path.split('.') as [keyof ModelInputs & string, string];
+                const value = (result.inputs[section] as unknown as Record<string, unknown>)[key];
+                if (typeof value !== 'number' && typeof value !== 'string') continue;
+                // Floating noise off the populator's arithmetic (56.00000000000001) is not a figure.
+                const clean = typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value;
+                changes.push({ section, key, value: clean, spoken: f.label, quiet: true });
+              }
+              return { changes, written: changes.length, estimates: result.tally.estimated };
+            }
+          : undefined,
+        documentsLine: () => (inputs ? spokenDocumentList(inputs) : null),
         seedMechanicalRate: inputs
           ? (dlcKw: number, airKw: number) => {
               const total = dlcKw + airKw;

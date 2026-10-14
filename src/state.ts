@@ -340,6 +340,8 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     criteria,
     procurement,
     programme: saved.programme ?? null,
+    // Saved before the documents section existed: nothing provided, not undefined.
+    documents: saved.documents ?? { provided: {} },
     /*
      * A model saved before the bill existed opens with every template line present and
      * nothing priced, which is what an unpriced bill is. It also opens on its rates,

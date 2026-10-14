@@ -40,7 +40,7 @@ export interface ConverseRequest {
 }
 
 export interface ExtractRequest {
-  document: { name: string; mediaType: 'application/pdf' | 'text/plain'; base64: string };
+  document: { name: string; mediaType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp'; base64: string };
   fields: ReadonlyArray<{ path: string; label: string; unit: string; hint: string }>;
 }
 

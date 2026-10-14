@@ -63,7 +63,12 @@ export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props
     setReadings((r) => ({ ...r, [id]: { name: file.name, findings: null, note: 'Reading…', busy: true } }));
     setProvided(id, file.name);
     try {
-      const mediaType = file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'application/pdf' : 'text/plain';
+      const mediaType =
+        file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+          ? 'application/pdf'
+          : /^image\/(png|jpeg|webp)$/.test(file.type)
+            ? (file.type as 'image/png' | 'image/jpeg' | 'image/webp')
+            : 'text/plain';
       const base64 = await fileToBase64(file);
       const outcome = await client.extract({ document: { name: file.name, mediaType, base64 }, fields: fieldsFor(id) });
       if (outcome.kind === 'unclear') {
@@ -122,7 +127,7 @@ export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props
                     />
                     <input
                       type="file"
-                      accept="application/pdf,text/plain,.pdf,.txt"
+                      accept="application/pdf,text/plain,image/png,image/jpeg,image/webp,.pdf,.txt,.png,.jpg,.jpeg,.webp"
                       aria-label={`Read ${d.name}`}
                       disabled={readings[d.id]?.busy}
                       onChange={(e) => {

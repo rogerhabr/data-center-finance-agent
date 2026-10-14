@@ -34,7 +34,7 @@ export interface ExtractField {
 
 export interface ExtractDocument {
   name: string;
-  mediaType: 'application/pdf' | 'text/plain';
+  mediaType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp';
   /** Base64 with no newlines. */
   base64: string;
 }
@@ -160,11 +160,15 @@ export async function extract(deps: ExtractDeps, input: ExtractInput): Promise<E
         {
           role: 'user',
           content: [
-            {
-              type: 'document',
-              source: { type: 'base64', media_type: input.document.mediaType, data: input.document.base64 },
-              title: input.document.name,
-            },
+            // A page or a table photographed is an image block; a PDF or text a document block.
+            // The gate is the same either way, except that an image has no page to demand.
+            input.document.mediaType.startsWith('image/')
+              ? { type: 'image', source: { type: 'base64', media_type: input.document.mediaType, data: input.document.base64 } }
+              : {
+                  type: 'document',
+                  source: { type: 'base64', media_type: input.document.mediaType, data: input.document.base64 },
+                  title: input.document.name,
+                },
             {
               type: 'text',
               text: `The document is "${input.document.name}". Report on these fields:\n${brief(input.fields)}`,

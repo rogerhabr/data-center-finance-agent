@@ -82,6 +82,16 @@ describe('extract', () => {
     }
   });
 
+  it('sends an image as an image block and accepts a finding without a page from it', async () => {
+    const model = says(json([{ path: TARIFF.path, found: true, value: 0.38, unit: 'AED/kWh', quote: 'AED 0.380 / kWh (38 fils)', page: null }]));
+    const result = await extract({ call: model }, { document: { ...DOC, name: 'tariff.png', mediaType: 'image/png' }, fields: [TARIFF] });
+    if (result.kind !== 'findings') throw new Error('expected findings');
+    expect(result.findings[0]).toMatchObject({ found: true, value: 0.38, unit: 'AED/kWh', page: null });
+    const content = model.seen[0].messages[0].content as Array<Record<string, unknown>>;
+    expect(content[0].type).toBe('image');
+    expect((content[0].source as Record<string, unknown>).media_type).toBe('image/png');
+  });
+
   it('accepts a quote with no page on a plain-text document', async () => {
     const model = says(json([{ path: TARIFF.path, found: true, value: 0.078, unit: 'USD/kWh', quote: 'tariff 0.078', page: null }]));
     const result = await extract({ call: model }, { document: { ...DOC, mediaType: 'text/plain' }, fields: [TARIFF] });

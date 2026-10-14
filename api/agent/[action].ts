@@ -67,7 +67,7 @@ function parseDocument(raw: unknown): ExtractDocument | null {
   if (!raw || typeof raw !== 'object') return null;
   const d = raw as Record<string, unknown>;
   const name = typeof d.name === 'string' ? d.name.trim().slice(0, 200) : '';
-  const mediaType = d.mediaType === 'application/pdf' || d.mediaType === 'text/plain' ? d.mediaType : null;
+  const mediaType = (['application/pdf', 'text/plain', 'image/png', 'image/jpeg', 'image/webp'] as const).find((m) => m === d.mediaType) ?? null;
   const base64 = typeof d.base64 === 'string' ? d.base64.replace(/\s+/g, '') : '';
   if (!name || !mediaType || !base64) return null;
   if (base64.length > MAX_DOCUMENT_BASE64) throw new AuthError(413, 'That document is too large to read here; split it or send the pages that matter.');

@@ -29,7 +29,7 @@ if (!key) {
 }
 
 const bytes = readFileSync(file);
-const mediaType = /\.pdf$/i.test(file) ? 'application/pdf' : 'text/plain';
+const mediaType = /\.pdf$/i.test(file) ? 'application/pdf' : /\.png$/i.test(file) ? 'image/png' : /\.jpe?g$/i.test(file) ? 'image/jpeg' : /\.webp$/i.test(file) ? 'image/webp' : 'text/plain';
 const started = Date.now();
 const result = await extract(
   { call: anthropicCall(key) },

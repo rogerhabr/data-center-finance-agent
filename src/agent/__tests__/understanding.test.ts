@@ -21,6 +21,9 @@ import { interpret, parseSpokenNumber, respond, type Session } from '../voice';
 
 const fresh = (): Session => ({ pending: null, turns: [], interview: idleInterview() });
 
+/** A whole interview, answered the way a person would: fifteen answers to fifteen questions. */
+const FULL = ['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'ninety', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine'];
+
 /** Drive a whole conversation, applying what Rodge writes, as the app does. */
 function converse(lines: readonly string[], start: ModelInputs = withDerivedInputs(blankInputs())) {
   let inputs = start;
@@ -56,7 +59,7 @@ describe('figures as people say them', () => {
   });
 
   it('writes those figures correctly through the interview', () => {
-    const { inputs } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
+    const { inputs } = converse(FULL);
     expect(inputs.commercial.priceUsdPerKwMonth).toBe(190);
     expect(inputs.finance.interestRatePct).toBe(6.5);
     expect(inputs.technical.itLoadMw).toBe(10);
@@ -117,8 +120,33 @@ describe('the electrical side is offered, and the case is read back', () => {
     expect(ups.inputs.technical.upsEfficiencyPct).toBe(97);
   });
 
+  it('asks for the occupancy, the lease term and the utilisation, so the case it builds earns something', () => {
+    const { inputs, last } = converse(FULL);
+    expect(inputs.commercial.targetOccupancyPct).toBe(90);
+    expect(inputs.commercial.leaseTermYears).toBe(10);
+    expect(inputs.technical.itUtilisationPct).toBe(80);
+    // Nothing stop-level is left unsaid at the close.
+    expect(last).not.toMatch(/still stops? it/);
+    const r = runModel(inputs);
+    expect(r.stabilisedRevenue).toBeGreaterThan(0);
+    expect(r.minDscr).not.toBeNull();
+  });
+
+  it('names what still stops the case when a stop-level answer was skipped', () => {
+    const skipped = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'skip', 'ten', 'skip', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
+    expect(skipped.last).toMatch(/Two things still stop it: /);
+    expect(skipped.last).toMatch(/stabilised occupancy/);
+    expect(skipped.last).toMatch(/average IT utilisation/);
+  });
+
+  it('refuses a money figure at zero occupancy and says why', () => {
+    const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'skip', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
+    expect(said[said.length - 1]).toMatch(/is unknown: the stabilised occupancy is nought/);
+    expect(said[said.length - 1]).not.toMatch(/-0\.3/);
+  });
+
   it('reads the case back when it is done: the load, its split and the electrical side', () => {
-    const { last, inputs } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
+    const { last, inputs } = converse(FULL);
     expect(inputs.technical.itLoadMw).toBe(10);
     expect(last).toMatch(/10 MW of IT, 7 MW on liquid and 3 MW on air, N\+1 electrical and N\+1 mechanical/);
     expect(last).toMatch(/Abu Dhabi/);
@@ -126,12 +154,12 @@ describe('the electrical side is offered, and the case is read back', () => {
 
   it('opens by saying who is talking, what will be asked and how to get out, with no digit', () => {
     const { said } = converse(['build me a model']);
-    expect(said[0]).toMatch(/^I'm Rodge\. I'll ask you twelve things/);
+    expect(said[0]).toMatch(/^I'm Rodge\. I'll ask you fifteen things/);
     expect(said[0]).toMatch(/skip/);
     expect(said[0]).toMatch(/stop/);
     expect(said[0]).toMatch(/Where is this one going\?$/);
     expect(said[0].replace(/Where is this one going\?$/, '')).not.toMatch(/\d/);
-    expect(INTERVIEW).toHaveLength(12);
+    expect(INTERVIEW).toHaveLength(15);
   });
 });
 

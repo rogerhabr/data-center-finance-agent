@@ -200,6 +200,30 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
     ask: 'What are you getting for it, per kilowatt per month?',
     retry: 'The colocation rate, in dollars per kilowatt per month.',
   },
+  /*
+   * The three answers without which the case earns nothing.
+   *
+   * Driving the interview end to end in a browser built a ten-megawatt hall whose cover
+   * ratio Rodge then quoted as minus a third, because occupancy, utilisation and the lease
+   * term were never asked and the populator, rightly, will not invent them. A price with
+   * no occupancy is revenue of nought, and a figure quoted off that is a confident wrong
+   * answer. They are the person's decisions, so they are asked plainly.
+   */
+  {
+    id: 'targetOccupancyPct',
+    ask: 'How full will it be once it has leased up? A percentage of the capacity.',
+    retry: 'The stabilised occupancy, as a share of the hall — ninety, a hundred.',
+  },
+  {
+    id: 'leaseTermYears',
+    ask: 'How long are the leases, in years? Nought if it is a rolling book with no expiry.',
+    retry: 'The contract term in years; nought is a real answer and means no expiry.',
+  },
+  {
+    id: 'itUtilisationPct',
+    ask: 'How hard do the racks run on average, as a share of their rated load? It sets the energy bill.',
+    retry: 'Average IT utilisation, as a percentage of the connected load.',
+  },
   {
     id: 'tariffUsdPerKwh',
     kind: 'offer',

@@ -1,4 +1,5 @@
 import { isBlank } from '../engine/defaults';
+import { adviseInputs } from '../engine/advice';
 import {
   INTERVIEW,
   abandonInterview,
@@ -646,6 +647,27 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     name: 'the tax rate',
   },
   {
+    phrases: ['stabilised occupancy', 'stabilized occupancy', 'target occupancy', 'occupancy'],
+    section: 'commercial',
+    key: 'targetOccupancyPct',
+    unit: 'percent',
+    name: 'the stabilised occupancy',
+  },
+  {
+    phrases: ['lease term', 'contract term', 'term of the lease'],
+    section: 'commercial',
+    key: 'leaseTermYears',
+    unit: 'years',
+    name: 'the lease term',
+  },
+  {
+    phrases: ['it utilisation', 'it utilization', 'average utilisation', 'average utilization', 'utilisation', 'utilization'],
+    section: 'technical',
+    key: 'itUtilisationPct',
+    unit: 'percent',
+    name: 'the average IT utilisation',
+  },
+  {
     phrases: ['colocation price', 'colo price', 'price per kilowatt', 'rental rate'],
     section: 'commercial',
     key: 'priceUsdPerKwMonth',
@@ -1080,6 +1102,20 @@ export function answerFor(
         text: 'This case is empty — nothing has been entered yet, so there is no figure to report. Tell me the load to start, or enter it on the Architecture stage.',
       };
     }
+  }
+
+  /*
+   * A hall at zero occupancy earns nothing, and every money figure struck on nothing is
+   * a confident wrong answer: the cover ratio of a case built by the interview read as
+   * minus a third, and Rodge said so as though it were a measurement. The absence is
+   * named instead, with the field that would settle it.
+   * After the empty-case guard, so an empty case is still called empty, once.
+   */
+  if (inputs && EARNS.has(metric.key) && !(inputs.commercial.targetOccupancyPct > 0)) {
+    return {
+      ok: true,
+      text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is nought, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
+    };
   }
 
   /*
@@ -1522,7 +1558,7 @@ export function respond(
                   .join(' and '),
               )}.`;
       const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
-      const tail = next ? askFor(next, { ...ctx, state: moved }) : closingLine(inputs ?? null);
+      const tail = next ? askFor(next, { ...ctx, state: moved }) : `${closingLine(inputs ?? null)}${stopsLine(inputs ?? null)}`;
       const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);
       return {
         ...out,
@@ -1677,6 +1713,11 @@ export function respond(
   }
 }
 
+/** The figures that are revenue, or struck on it. Meaningless at zero occupancy. */
+// Not the net present value or the margin: on a case with neither cost nor revenue each is a
+// real nought, and the registry's rule that a legitimate zero is never called unknown holds.
+const EARNS = new Set(['minDscr', 'equityIrr', 'projectIrr', 'revenue', 'ebitda', 'payback', 'moic']);
+
 /** A metric key as it is said out loud. */
 function readable(key: string): string {
   const metric = METRICS.find((m) => m.key === key);
@@ -1794,4 +1835,22 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
     return value ? `${capitalise(field.name)} is ${label}.` : `${capitalise(field.name)} is not set yet.`;
   }
   return `${capitalise(field.name)} is not something I can read back.`;
+}
+
+/**
+ * What still stops the case when the questions run out, read off the advice engine.
+ *
+ * The closing line used to claim the case was on the stages and leave it there, while
+ * two stop-level findings — occupancy and utilisation at nought — sat on the Assumptions
+ * stage unsaid. Said here, by field, so the person leaves the interview knowing what is
+ * missing rather than finding a negative cover ratio.
+ */
+function stopsLine(inputs: ModelInputs | null): string {
+  if (!inputs) return '';
+  const stops = adviseInputs(inputs).filter((a) => a.level === 'stop');
+  if (stops.length === 0) return '';
+  // First letter down, the rest as written: "average IT utilisation", not "average it utilisation".
+  const names = stops.map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1));
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return ` One thing still stops it: ${list} — ${stops.length === 1 ? 'it is' : 'they are'} flagged on the stages, and you can give ${stops.length === 1 ? 'it' : 'them'} to me now.`.replace('One thing still stops it', stops.length === 1 ? 'One thing still stops it' : `${countInWords(stops.length).charAt(0).toUpperCase()}${countInWords(stops.length).slice(1)} things still stop it`);
 }

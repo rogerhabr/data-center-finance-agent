@@ -496,9 +496,11 @@ describe('an instruction is read back before it is applied', () => {
     // The whole safeguard in one assertion.
     expect(reply.apply).toBeNull();
     expect(reply.session.pending).not.toBeNull();
-    expect(reply.say).toMatch(/I heard/);
+    // Asked like a person: the figure, then the question. Not "I heard: set …".
+    expect(reply.say).toMatch(/yes or no\?$/);
+    expect(reply.say).not.toMatch(/I heard/);
     expect(reply.say).toMatch(/sixty five|65/i);
-    expect(reply.say).toMatch(/say yes/i);
+    expect(reply.say).toMatch(/yes or no/i);
   });
 
   it('applies it on a confirmation, once', () => {

@@ -1358,7 +1358,12 @@ export function respond(
        * "sixteen" — a silent apply would reprice a case on a mishearing with nothing on
        * screen to catch it.
        */
-      const say = `I heard: set ${heard.change.spoken}. Say yes to apply it, or no to drop it.`;
+      /*
+       * Asked, not announced. "I heard: set X. Say yes to apply it, or no to drop it" is a
+       * form reading itself out; a person checking a figure says the figure and asks. The
+       * yes/no is still named, because that is the grammar the confirmation listens for.
+       */
+      const say = `${capitalise(heard.change.spoken)} — yes or no?`;
       return {
         session: {
           pending: heard.change,

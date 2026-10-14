@@ -110,6 +110,8 @@ export function useConversation({
   current.current = session;
 
   const speak = useRef<(text: string) => void>(() => undefined);
+  const settle = useRef<() => void>(() => undefined);
+
 
   /** Append one thing Rodge said, and speak it. */
   const rodgeSays = useCallback((text: string, pending: Change | null = null) => {
@@ -124,6 +126,23 @@ export function useConversation({
     setSession(next);
     speak.current(text);
   }, []);
+
+  /**
+   * Hand a sentence to the panel, and say so.
+   *
+   * The panel used to open in silence. On screen that read as Rodge having gone away to
+   * think and never come back — the mark stayed on "thinking" because nothing was spoken
+   * to clear it — when what had happened was a decision that the sentence was the
+   * agent's to answer, not the grammar's. A person says that in one line. No figure in
+   * it, so there is nothing here the model could have invented.
+   */
+  const handOff = useCallback(
+    (said: string) => {
+      rodgeSays("That one is past what I can do by voice — I have put it in the panel for you.");
+      onHandoff(said);
+    },
+    [onHandoff, rodgeSays],
+  );
 
   const submit = useCallback(
     (said: string) => {
@@ -180,7 +199,7 @@ export function useConversation({
             // without a promise or a browser. This is only the wiring.
             const action = actOnConverse(outcome, reply.say);
             if (action.kind === 'say') rodgeSays(action.text, action.pending);
-            else onHandoff(reply.handoff as string);
+            else handOff(reply.handoff as string);
           })
           .catch(() => {
             // A thrown call is the same situation as an unusable answer: say what the
@@ -188,18 +207,25 @@ export function useConversation({
             // drift.
             const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, reply.say);
             if (action.kind === 'say') rodgeSays(action.text, action.pending);
-            else onHandoff(reply.handoff as string);
+            else handOff(reply.handoff as string);
           });
         return;
       }
 
-      if (reply.say) speak.current(reply.say);
+      if (reply.say) {
+        speak.current(reply.say);
+        return;
+      }
+      // Nothing to say and nothing handed off: the turn is over, and the mark must not
+      // stay on "thinking" for it.
+      settle.current();
     },
     [results, inputs, apply, onHandoff, converse, rodgeSays],
   );
 
   const voice = useVoice({ onHeard: submit });
   speak.current = voice.say;
+  settle.current = voice.settle;
 
   const confirmPending = useCallback(() => submit('yes'), [submit]);
   const dropPending = useCallback(() => submit('no'), [submit]);

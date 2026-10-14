@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoiceState } from './voice';
 import { closesSession, wakeIn } from './wake';
+import {
+  MAX_RESTARTS_WITHOUT_RESULT,
+  chunkForSpeech,
+  pickVoice,
+  restartDelayMs,
+  speechWatchdogMs,
+} from './speech';
 
 /**
  * The browser half of talking to Rodge. Deliberately thin.
@@ -177,6 +184,8 @@ export interface VoiceControls {
   stopListening: () => void;
   say: (text: string) => void;
   hush: () => void;
+  /** Back to listening after a turn that spoke nothing, so the mark cannot stay on thinking. */
+  settle: () => void;
 }
 
 export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
@@ -208,6 +217,18 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Set while the recogniser is deliberately down so Rodge can speak without hearing himself. */
   const suspended = useRef(false);
+  /**
+   * Consecutive restarts with nothing heard in between, and the timer for the next one.
+   *
+   * A continuous recogniser ends itself routinely and is restarted; that is healthy while
+   * results arrive. A recogniser that errors, ends and is restarted at once, over and over,
+   * is the loop this counts: each restart waits longer than the last, and after
+   * `MAX_RESTARTS_WITHOUT_RESULT` the session closes with a reason instead of spinning.
+   */
+  const restartsWithoutResult = useRef(0);
+  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The watchdog that reopens the microphone if synthesis never reports its own end. */
+  const speakWatchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setPhaseBoth = useCallback((next: SessionPhase) => {
     phaseRef.current = next;
@@ -221,6 +242,11 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       idleTimer.current = null;
       if (holdTimer.current) clearTimeout(holdTimer.current);
       holdTimer.current = null;
+      if (restartTimer.current) clearTimeout(restartTimer.current);
+      restartTimer.current = null;
+      if (speakWatchdog.current) clearTimeout(speakWatchdog.current);
+      speakWatchdog.current = null;
+      restartsWithoutResult.current = 0;
       suspended.current = false;
       setPhaseBoth('off');
       const r = recognition.current;
@@ -332,6 +358,8 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       const said = finalText.trim();
       if (!said) return;
       setInterim('');
+      // Something was heard, so the recogniser is working: the restart count starts over.
+      restartsWithoutResult.current = 0;
 
       if (closesSession(said)) {
         closeSession('spoken');
@@ -384,7 +412,23 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
        * then quietly stops, which is worse than never having opened.
        */
       if (phaseRef.current !== 'off' && !suspended.current) {
-        openRecogniser.current();
+        const attempt = restartsWithoutResult.current;
+        if (attempt >= MAX_RESTARTS_WITHOUT_RESULT) {
+          setProblem(
+            `The recogniser stopped ${attempt} times in a row without hearing anything, so the ` +
+              'microphone has been closed rather than restarted again. Check the connection and press Talk.',
+          );
+          setState('blocked');
+          closeSession('user');
+          return;
+        }
+        restartsWithoutResult.current = attempt + 1;
+        const delay = restartDelayMs(attempt);
+        if (restartTimer.current) clearTimeout(restartTimer.current);
+        restartTimer.current = setTimeout(() => {
+          restartTimer.current = null;
+          if (phaseRef.current !== 'off' && !suspended.current) openRecogniser.current();
+        }, delay);
         return;
       }
       setState((current) => (current === 'listening' || current === 'armed' ? 'off' : current));
@@ -417,8 +461,8 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       // Anything already queued is abandoned. A reply to the previous question arriving
       // after the next one has been asked is worse than silence.
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-GB';
+      if (speakWatchdog.current) clearTimeout(speakWatchdog.current);
+      speakWatchdog.current = null;
       /*
        * Slightly under the default rate.
        *
@@ -427,8 +471,16 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
        * measurement — the default 1.0 sounded hurried on "two hundred and forty-seven
        * million dollars" and this is the slowest setting that does not sound laboured.
        */
-      utterance.rate = 0.95;
-      utterance.onstart = () => {
+      const rate = 0.95;
+      /*
+       * In chunks, on sentence boundaries. Chromium stops an utterance after roughly
+       * fifteen seconds, and his longer answers — the split note runs to five sentences —
+       * were being cut off mid-figure. Each chunk is its own utterance; the microphone
+       * comes down on the first and back up after the last.
+       */
+      const chunks = chunkForSpeech(text);
+      const voice = pickVoice(window.speechSynthesis.getVoices?.() ?? []);
+      const onFirstStart = () => {
         speaking.current = true;
         /*
          * Take the microphone down rather than ignore what it hears.
@@ -445,7 +497,12 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
         }
         setState('speaking');
       };
+      let finished = false;
       const finish = () => {
+        if (finished) return;
+        finished = true;
+        if (speakWatchdog.current) clearTimeout(speakWatchdog.current);
+        speakWatchdog.current = null;
         speaking.current = false;
         suspended.current = false;
         /*
@@ -464,12 +521,48 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
         }
         setState('off');
       };
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      window.speechSynthesis.speak(utterance);
+      chunks.forEach((chunk, i) => {
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.lang = 'en-GB';
+        utterance.rate = rate;
+        if (voice) utterance.voice = voice as SpeechSynthesisVoice;
+        if (i === 0) utterance.onstart = onFirstStart;
+        if (i === chunks.length - 1) {
+          utterance.onend = finish;
+          utterance.onerror = finish;
+        }
+        window.speechSynthesis.speak(utterance);
+      });
+      /*
+       * The watchdog. `onend` is not guaranteed in Chromium — an utterance the engine has
+       * let go of, or a paused engine, never reports — and while it has not, the
+       * microphone stays suspended and Rodge appears to have frozen after speaking. So the
+       * microphone comes back when the words should have finished, whether or not the
+       * engine said so.
+       */
+      speakWatchdog.current = setTimeout(finish, speechWatchdogMs(text, rate));
     },
     [support],
   );
+
+  /**
+   * Back to listening after a turn that spoke nothing.
+   *
+   * `onresult` sets `thinking` before handing the utterance on, and only `say` ever
+   * cleared it — so a turn that ended without a reply (a handoff to the panel, an
+   * utterance the grammar read as nothing) left the mark thinking for good while the
+   * microphone was in fact open. That is the stall Roger described. Anything that
+   * finishes a turn without speaking calls this instead.
+   */
+  const settle = useCallback(() => {
+    if (speaking.current) return;
+    if (phaseRef.current === 'off') {
+      setState('off');
+      return;
+    }
+    touch();
+    setState(phaseRef.current === 'engaged' ? 'listening' : 'armed');
+  }, [touch]);
 
   const hush = useCallback(() => {
     if (support.canSpeak) window.speechSynthesis.cancel();
@@ -508,5 +601,5 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
     [],
   );
 
-  return { state, phase, support, interim, problem, listen, stopListening, say, hush };
+  return { state, phase, support, interim, problem, listen, stopListening, say, hush, settle };
 }

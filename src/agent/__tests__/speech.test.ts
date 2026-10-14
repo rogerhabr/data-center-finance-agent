@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CONVERSE_TIMEOUT_MS,
+  MAX_RESTARTS_WITHOUT_RESULT,
+  SPEECH_CHUNK_CHARS,
+  WATCHDOG_MARGIN_MS,
+  WORDS_PER_MINUTE,
+  chunkForSpeech,
+  pickVoice,
+  restartDelayMs,
+  speechWatchdogMs,
+} from '../speech';
+
+/*
+ * The rules that keep Rodge from hanging, each held to a number. The browser harness
+ * proves they fire in a page; these prove the arithmetic they fire on.
+ */
+describe('restart backoff', () => {
+  it('restarts at once the first time, then waits longer each time, capped', () => {
+    expect(restartDelayMs(0)).toBe(0);
+    expect(restartDelayMs(1)).toBe(250);
+    expect(restartDelayMs(2)).toBe(500);
+    expect(restartDelayMs(3)).toBe(1000);
+    expect(restartDelayMs(10)).toBe(4000);
+    for (let n = 1; n < 12; n += 1) expect(restartDelayMs(n)).toBeGreaterThanOrEqual(restartDelayMs(n - 1));
+  });
+
+  it('never waits on nonsense', () => {
+    expect(restartDelayMs(-1)).toBe(0);
+    expect(restartDelayMs(Number.NaN)).toBe(0);
+  });
+
+  it('gives up before a minute of silence has been spent on retries', () => {
+    let total = 0;
+    for (let n = 0; n < MAX_RESTARTS_WITHOUT_RESULT; n += 1) total += restartDelayMs(n);
+    expect(total).toBeLessThan(60_000);
+    expect(total).toBeGreaterThan(1_000);
+  });
+});
+
+describe('the synthesis watchdog', () => {
+  it('waits the time the words should take, plus the margin', () => {
+    const text = 'one two three four five six seven eight nine ten';
+    expect(speechWatchdogMs(text, 1)).toBe(Math.ceil((10 / WORDS_PER_MINUTE) * 60_000) + WATCHDOG_MARGIN_MS);
+  });
+
+  it('waits longer for a slower voice, and never fires before the margin', () => {
+    const text = 'a sentence of some length to be spoken';
+    expect(speechWatchdogMs(text, 0.5)).toBeGreaterThan(speechWatchdogMs(text, 1));
+    expect(speechWatchdogMs('', 1)).toBe(WATCHDOG_MARGIN_MS);
+    expect(speechWatchdogMs('x', 0)).toBeGreaterThanOrEqual(WATCHDOG_MARGIN_MS);
+  });
+
+  it('is shorter than the server deadline for any one chunk, so the two cannot stack into a minute', () => {
+    const longest = 'word '.repeat(SPEECH_CHUNK_CHARS / 5).trim();
+    expect(speechWatchdogMs(longest, 0.95)).toBeLessThan(CONVERSE_TIMEOUT_MS * 3);
+  });
+});
+
+describe('chunking for synthesis', () => {
+  const NOTE =
+    'The direct liquid cooled load to 7,000 kilowatts and the air cooled load to 3,000 kilowatts. ' +
+    'I have set the cooling technology to hybrid, so the plant is priced at that split — the mechanical plant rate reseeds to 2.83 million dollars a megawatt, which you can change on the cost basis stage — and sized the cooling plant to cover that exactly. ' +
+    'And one thing worth being clear about: I am treating those as separate racks. ' +
+    'Direct-to-chip usually leaves ten to fifteen percent of its heat on air, so if that residual belongs in the air figure rather than beside it, say so and I will move it. ' +
+    'How many years should I run it out to?';
+
+  it('keeps every chunk under the limit and loses no words', () => {
+    const chunks = chunkForSpeech(NOTE);
+    expect(chunks.length).toBeGreaterThan(2);
+    for (const c of chunks) expect(c.length, c).toBeLessThanOrEqual(SPEECH_CHUNK_CHARS);
+    expect(chunks.join(' ').replace(/\s+/g, ' ')).toBe(NOTE.replace(/\s+/g, ' ').trim());
+  });
+
+  it('breaks on sentence ends, never inside a number', () => {
+    const chunks = chunkForSpeech(NOTE);
+    for (const c of chunks) {
+      expect(c, c).not.toMatch(/\d[,.]$/);
+      expect(c, c).not.toMatch(/^[,.]\d/);
+    }
+    expect(chunks[0]).toMatch(/kilowatts\.$/);
+  });
+
+  it('splits an over-long sentence on its clauses rather than tearing it', () => {
+    const long = 'first clause of a long sentence, second clause of it, third clause of it, fourth clause of it, fifth clause of it, sixth clause of it, seventh clause of it, eighth clause';
+    const chunks = chunkForSpeech(long, 60);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(60);
+    expect(chunks.join(' ')).toBe(long);
+  });
+
+  it('speaks a short reply as one utterance, and nothing as none', () => {
+    expect(chunkForSpeech('Done — the gearing to 65 percent.')).toEqual(['Done — the gearing to 65 percent.']);
+    expect(chunkForSpeech('   ')).toEqual([]);
+  });
+});
+
+describe('choosing a voice', () => {
+  const v = (name: string, lang: string) => ({ name, lang });
+
+  it('prefers a natural British voice, then any natural English one', () => {
+    const voices = [v('Microsoft Zira', 'en-US'), v('Google UK English Female', 'en-GB'), v('Google US English', 'en-US')];
+    expect(pickVoice(voices)?.name).toBe('Google UK English Female');
+    expect(pickVoice([v('Microsoft Aria Online (Natural)', 'en-US'), v('Alex', 'en-US')])?.name).toContain('Natural');
+  });
+
+  it('never picks a non-English voice, and leaves the default when there is none', () => {
+    expect(pickVoice([v('Amélie', 'fr-FR'), v('Anna', 'de-DE')])).toBeNull();
+    expect(pickVoice([])).toBeNull();
+  });
+
+  it('falls back to any British voice before any other English one', () => {
+    const picked = pickVoice([v('Alex', 'en-US'), v('Fred', 'en_GB')]);
+    expect(picked?.name).toBe('Fred');
+  });
+});

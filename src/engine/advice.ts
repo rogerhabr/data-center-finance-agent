@@ -80,17 +80,35 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
    */
   if (totalKw > 0) {
     const deliveryPct = Math.max(0, t.liquidCapacityPct) + Math.max(0, t.airCapacityPct);
+    /*
+     * The shortfall on each path, in points of the hall's requirement. A total under 100%
+     * always means at least one path is short — if both covered their own heat the total
+     * would be at least 100 — so the stop goes on the SHORT path and recommends that
+     * path's share. It used to sit on the liquid field regardless and recommend the
+     * liquid share, which on a hall whose liquid path already covered its heat exactly
+     * recommended the value the field already held: a "stop" that could not be cleared.
+     */
+    const liquidSharePct = (deployed.liquidHeatKw / totalKw) * 100;
+    const airSharePct = (deployed.airHeatKw / totalKw) * 100;
+    const liquidShort = Math.max(0, liquidSharePct - Math.max(0, t.liquidCapacityPct));
+    const airShort = Math.max(0, airSharePct - Math.max(0, t.airCapacityPct));
+    let stopOn: 'liquidCapacityPct' | 'airCapacityPct' | null = null;
     if (deliveryPct < 100) {
+      stopOn = airShort > liquidShort ? 'airCapacityPct' : 'liquidCapacityPct';
+      const onAir = stopOn === 'airCapacityPct';
       add({
-        section: 'technical', key: 'liquidCapacityPct', label: 'Liquid cooling capacity', level: 'stop',
-        message: `Liquid and air delivery capacity total ${deliveryPct.toFixed(0)}% of the hall's cooling requirement, so ${(100 - deliveryPct).toFixed(0)}% of the load has nothing to cool it. Each is a share of the total IT cooling requirement, and the two together may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.`,
-        recommended: Math.round((deployed.liquidHeatKw / totalKw) * 100),
-        basis: 'the deployed liquid heat share, which covers the hall exactly once with no ramp headroom',
+        section: 'technical', key: stopOn, label: onAir ? 'Air cooling capacity' : 'Liquid cooling capacity', level: 'stop',
+        message: `Liquid and air delivery capacity total ${deliveryPct.toFixed(0)}% of the hall's cooling requirement, so ${(100 - deliveryPct).toFixed(0)}% of the load has nothing to cool it. The ${onAir ? 'air' : 'liquid'} path is the one built short of its heat. Each is a share of the total IT cooling requirement, and the two together may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.`,
+        recommended: Math.round(onAir ? airSharePct : liquidSharePct),
+        basis: onAir
+          ? 'the deployed air heat share, residual included, which covers that path exactly once'
+          : 'the deployed liquid heat share, which covers that path exactly once with no ramp headroom',
       });
     }
     // Capacity on the wrong path does not help, so the split is advised separately
-    // from the total. A hall can cover 100% and still starve one of its loops.
-    if (Math.max(0, t.liquidCapacityPct) * totalKw < deployed.liquidHeatKw * 100) {
+    // from the total. A hall can cover 100% and still starve one of its loops. The path
+    // already carrying the stop is not told twice.
+    if (stopOn !== 'liquidCapacityPct' && Math.max(0, t.liquidCapacityPct) * totalKw < deployed.liquidHeatKw * 100) {
       add({
         section: 'technical', key: 'liquidCapacityPct', label: 'Liquid cooling capacity', level: 'check',
         message: `The liquid path is built below the ${Math.round(deployed.liquidHeatKw).toLocaleString()} kW its cold plates already make. Air capacity cannot cool a cold plate, so the total covering the hall does not rescue this.`,
@@ -98,7 +116,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
         basis: 'the liquid heat already deployed',
       });
     }
-    if (Math.max(0, t.airCapacityPct) * totalKw < deployed.airHeatKw * 100) {
+    if (stopOn !== 'airCapacityPct' && Math.max(0, t.airCapacityPct) * totalKw < deployed.airHeatKw * 100) {
       add({
         section: 'technical', key: 'airCapacityPct', label: 'Air cooling capacity', level: 'check',
         message: `The air path is built below the ${Math.round(deployed.airHeatKw).toLocaleString()} kW it has to reject — the air racks plus the share of every liquid rack that still breathes. The air side is small but it is not optional.`,

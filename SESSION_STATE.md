@@ -143,6 +143,11 @@ navigation timeout that looks like a code fault and is not.
 
 ---
 
+
+### Coverage stop on the short path (2026-10-14)
+- Roger's screenshot: liquid 70 %, air 20 %, "Use 70" — the stop sat on the liquid field and recommended the value it already held, so it could not be cleared. `src/engine/advice.ts` now computes the shortfall per path from the deployed heat shares, puts the stop on the short path (air here: deployed air share incl. residual = 30 %), names it in the message, and the per-path `check` no longer repeats on the field carrying the stop. Five tests in `advice.test.ts` (80/10 → air, 20; 60/20 → liquid, 80; both short → larger; no double-tell; covered → none); mutations A1 (always liquid), A2 (always liquid share), A3 (told twice) each caught.
+- Gates: typecheck, 2332 tests (one failure in a first run that shared the CPU with the fuzz campaign — name not captured — passed on the clean rerun), provenance 206 est., palette 124/124, layout (SELFTEST 169) and landing (SELFTEST 12), build. Fuzz: mutate caught, clean 91,685 scored, 0 failing, bound 1 in 30,561.
+
 ## Technical Debt
 
 | Item | Detail | Remedy |

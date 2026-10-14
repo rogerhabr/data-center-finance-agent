@@ -281,3 +281,60 @@ describe('cooling capacity advice is measured against the heat each path rejects
     expect(advice.find((a) => a.key === 'liquidCapacityPct')).toBeUndefined();
   });
 });
+
+
+/*
+ * The coverage stop sits on the path that is short. Roger's screenshot: liquid at 70%,
+ * air at 20%, liquid already covering its heat exactly (4,550 kW installed, 4,550
+ * deployed) — and the stop sat on the liquid field recommending 70, the value it held.
+ */
+describe('the cooling coverage stop names the short path', () => {
+  const hall = (liquidPct: number, airPct: number): ModelInputs => {
+    const i = defaultInputs('abu-dhabi');
+    // 5,000 kW of liquid racks at 80% capture: 4,000 kW to liquid, 1,000 kW residual to air.
+    i.technical = { ...i.technical, coolingType: 'hybrid', dlcLoadKw: 5_000, airLoadKw: 0, liquidCapacityPct: liquidPct, airCapacityPct: airPct };
+    return i;
+  };
+  const stops = (i: ModelInputs) => adviseInputs(i).filter((a) => a.level === 'stop' && /CapacityPct$/.test(a.key));
+
+  it('puts the stop on the air path when liquid already covers its heat, and never recommends the value held', () => {
+    const i = hall(80, 10);
+    const s = stops(i);
+    expect(s).toHaveLength(1);
+    expect(s[0].key).toBe('airCapacityPct');
+    expect(s[0].recommended).toBe(20);
+    expect(s[0].message).toMatch(/air path is the one built short/);
+    // Nothing on the liquid field: it is right already.
+    expect(on(i, 'liquidCapacityPct')).toBeUndefined();
+    expect(s[0].recommended).not.toBe(i.technical.airCapacityPct);
+  });
+
+  it('puts the stop on the liquid path when that is the short one', () => {
+    const i = hall(60, 20);
+    const s = stops(i);
+    expect(s).toHaveLength(1);
+    expect(s[0].key).toBe('liquidCapacityPct');
+    expect(s[0].recommended).toBe(80);
+    expect(on(i, 'airCapacityPct')).toBeUndefined();
+  });
+
+  it('with both short, stops on the larger shortfall and checks the other', () => {
+    const i = hall(50, 15); // liquid 30 short, air 5 short
+    const s = stops(i);
+    expect(s[0].key).toBe('liquidCapacityPct');
+    expect(on(i, 'airCapacityPct')?.level).toBe('check');
+    const j = hall(78, 5); // liquid 2 short, air 15 short
+    expect(stops(j)[0].key).toBe('airCapacityPct');
+    expect(on(j, 'liquidCapacityPct')?.level).toBe('check');
+  });
+
+  it('does not tell the short path twice', () => {
+    const all = adviseInputs(hall(80, 10)).filter((a) => a.key === 'airCapacityPct');
+    expect(all).toHaveLength(1);
+  });
+
+  it('raises nothing on a hall that covers both paths', () => {
+    expect(stops(hall(80, 20))).toHaveLength(0);
+    expect(stops(hall(90, 40))).toHaveLength(0);
+  });
+});

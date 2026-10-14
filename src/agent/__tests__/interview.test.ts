@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blankInputs, defaultInputs } from '../../engine/defaults';
 import { captureRateFor } from '../../engine/deployment';
+import { populateProject } from '../../agents/populate';
 import {
   FIELD_STEPS,
   INTERVIEW,
@@ -75,14 +76,12 @@ describe('the interview script', () => {
    * asserts now: a field is either asked for by name or filled by the split.
    */
   /*
-   * Fields nobody is asked for and the split does not write.
+   * Fields whose regional default can stand at the end of the interview.
    *
-   * The two redundancy arrangements are dictatable and form-editable but deliberately not
-   * interview questions: a ten-question intake that asks a newcomer to choose between
-   * 4N/3 and 2(N+1) before it has asked what the building is for will lose them, and the
-   * regional default is a defensible starting point in a way an invented load never is.
-   * They are declared here so that adding one to the script, or removing its default,
-   * fails this test rather than passing quietly.
+   * The electrical arrangement is now OFFERED — Rodge says which one he holds and "keep"
+   * leaves it — and the mechanical one is written by the populator and never asked. Both
+   * can therefore reach the engine as the seeded default, which is only defensible while
+   * that default is a real arrangement; the validity test below holds them to that.
    */
   const LEFT_AT_REGIONAL_DEFAULT = ['electricalRedundancy', 'mechanicalRedundancy'];
 
@@ -109,21 +108,28 @@ describe('the interview script', () => {
     expect(filledBySplit).toContain('dlcLoadKw');
     expect(filledBySplit).toContain('airLoadKw');
 
+    /*
+     * The third route is the populator, which the split runs on a real case: the rack
+     * powers, the losses, the design day and the redundancies arrive through it. Measured
+     * by running it, like the split, so a field the populator stops writing is a field this
+     * test stops counting.
+     */
+    const populated = new Set(
+      populateProject({ projectName: 'reach', region: 'dubai', itLoadMw: 10, liquidSharePct: 70 }).fields.map((f) => f.path.split('.')[1]),
+    );
+    expect(populated.size).toBeGreaterThan(15);
+
     for (const field of SETTABLE) {
-      const reachable =
-        asked.has(field.key) ||
-        filledBySplit.includes(field.key) ||
-        LEFT_AT_REGIONAL_DEFAULT.includes(field.key);
+      const reachable = asked.has(field.key) || filledBySplit.includes(field.key) || populated.has(field.key);
       expect(reachable, field.key).toBe(true);
     }
     expect(asked.has('region')).toBe(true);
-
-    // The three routes are disjoint, so a field moving between them has to move its
-    // declaration too rather than quietly satisfying the test twice over.
-    for (const key of LEFT_AT_REGIONAL_DEFAULT) {
-      expect(asked.has(key), `${key} is asked for after all`).toBe(false);
-      expect(filledBySplit, `${key} is written by the split after all`).not.toContain(key);
-    }
+    // The electrical side is offered, not asked cold, and the mechanical side is populated.
+    expect(INTERVIEW.find((s) => s.id === 'electricalRedundancy')?.kind).toBe('offer');
+    expect(INTERVIEW.find((s) => s.id === 'upsEfficiencyPct')?.kind).toBe('offer');
+    expect(asked.has('mechanicalRedundancy')).toBe(false);
+    expect(populated.has('mechanicalRedundancy')).toBe(true);
+    for (const key of LEFT_AT_REGIONAL_DEFAULT) expect(populated.has(key), key).toBe(true);
   });
 
   /*
@@ -829,11 +835,22 @@ describe('understanding an answer', () => {
 
 describe('finishing', () => {
   it('names the market it built, and claims no figure it has not seen', () => {
-    const line = closingLine(defaultInputs('dubai'));
+    const inputs = defaultInputs('dubai');
+    const line = closingLine(inputs);
     expect(line).toContain('Dubai');
-    // No digits: this module computes nothing, and a closing line that quoted a return
-    // would be quoting a number it never had.
-    expect(line).not.toMatch(/\d/);
+    // The case is read back: the load, its split and the electrical side, which are the
+    // person's own figures and the arrangement names.
+    expect(line).toContain(`${inputs.technical.itLoadMw} MW of IT`);
+    expect(line).toContain(`${inputs.technical.electricalRedundancy} electrical`);
+    // No other digit: this module computes nothing, and a closing line that quoted a return
+    // would be quoting a number it never had. The read-back figures are struck out first.
+    const struck = line
+      .replace(/[\d.,]+ (?:MW|kW)/g, '')
+      .replace(inputs.technical.electricalRedundancy, '')
+      .replace(inputs.technical.mechanicalRedundancy, '');
+    expect(struck).not.toMatch(/\d/);
+    // And an empty case reads back no load at all rather than a load of nought.
+    expect(closingLine(blankInputs())).not.toMatch(/of IT/);
   });
 
   /*

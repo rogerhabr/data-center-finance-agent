@@ -18,7 +18,9 @@ import {
   actOnConverse,
   changeFor,
   settableByKey,
+  unreadableLine,
 } from '../voice';
+import { helpLine } from '../explain';
 import { markStateOf } from '../mark';
 import { detectSupport } from '../useVoice';
 
@@ -119,7 +121,8 @@ describe('understanding what was said', () => {
     // "gearing" is a settable field and not a metric, so the question form hands off
     // rather than inventing an answer — which is the honest outcome for a field this
     // grammar cannot read off the results.
-    expect(asked.kind).toBe('handoff');
+    // Asking for the field by name now reads the case back rather than handing off.
+    expect(asked.kind).toBe('current');
     if (told.kind === 'instruction') {
       expect(told.change.section).toBe('finance');
       expect(told.change.key).toBe('gearingPct');
@@ -404,6 +407,7 @@ describe('a figure Rodge says out loud is an engine figure', () => {
         'capex',
         'capexPerMw',
         'facilityLoad',
+        'itLoad',
         'payback',
         'pue',
         'racks',
@@ -726,8 +730,17 @@ describe('acting on what the language layer said', () => {
     if (action.kind === 'say') expect(action.text).toBe(FALLBACK);
   });
 
-  it('hands the utterance on only when the parser had nothing to say either', () => {
-    expect(actOnConverse({ kind: 'unclear', why: 'nope' }, null)).toEqual({ kind: 'panel' });
+  it('says what it can hear when the parser had nothing to say either, instead of handing off to a panel that needs the same key', () => {
+    const action = actOnConverse({ kind: 'unclear', why: 'nope' }, null);
+    expect(action.kind).toBe('say');
+    if (action.kind === 'say') {
+      expect(action.text).toBe(helpLine());
+      expect(action.pending).toBeNull();
+    }
+    // And the same line is never said twice running.
+    expect(unreadableLine(helpLine())).not.toBe(helpLine());
+    expect(unreadableLine(null)).toBe(helpLine());
+    expect(unreadableLine(unreadableLine(helpLine()))).toBe(unreadableLine(helpLine()));
   });
 
   /*

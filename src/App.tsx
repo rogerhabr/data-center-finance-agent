@@ -454,6 +454,12 @@ export default function App() {
       // without a key. Inventing an answer here is the one thing that must not happen.
       setRodgeOpen(true);
     },
+    // "Take me back to the projects" and "open the cost basis", by voice. The same two
+    // moves the header button and the rail make.
+    onNavigate: (target) => {
+      if (target === 'landing') leave();
+      else setStage(target);
+    },
   });
 
   const gaps = useMemo(() => {
@@ -476,6 +482,18 @@ export default function App() {
   // is not a reason to stop someone leaving Architecture.
   const stageAdvice = advice.filter((a) => SECTION_STAGE[a.section] === stage);
   const blocking = stageAdvice.filter((a) => a.level === 'stop');
+
+  /**
+   * Back to the projects page from anywhere.
+   *
+   * The only way out used to be a "Close model" button at the foot of the last stage,
+   * which is not where somebody looking for the way out looks. The draft autosaves, so
+   * leaving loses nothing; the list is refreshed so a case saved a moment ago is there.
+   */
+  const leave = () => {
+    refreshModels();
+    setEntered(false);
+  };
 
   const startNew = () => {
     const fresh = blankInputs();
@@ -728,6 +746,9 @@ export default function App() {
       />
       <header className="appHeader">
         <div>
+          <button type="button" className="brandHome" onClick={leave} title="Back to the projects page. The case is kept as a draft.">
+            ← Projects
+          </button>
           <span className="brand">data-center-finance-agent</span>
           <small>
             {inputs.technical.projectName || 'Unnamed campus'} ·{' '}
@@ -1065,10 +1086,7 @@ export default function App() {
           <button
             type="button"
             className="outlineButton"
-            onClick={() => {
-              refreshModels();
-              setEntered(false);
-            }}
+            onClick={leave}
           >
             Close model
           </button>

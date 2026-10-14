@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { useVoice, type VoiceControls } from './useVoice';
-import { httpClient, type ConverseOutcome, type ConverseRequest } from './client';
+import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client';
 import { askFor, currentStep } from './interview';
+import { helpLine, type NavigateTarget } from './explain';
 import {
   METRICS,
   actOnConverse,
@@ -10,6 +11,7 @@ import {
   interpret,
   respond,
   settableByKey,
+  unreadableLine,
   type Change,
   type Session,
 } from './voice';
@@ -68,6 +70,8 @@ export interface ConversationDeps {
    * engine produced.
    */
   onHandoff: (said: string) => void;
+  /** The person asked to go somewhere: the projects page or a stage. The app moves. */
+  onNavigate?: (target: NavigateTarget) => void;
   /**
    * One turn of language, for the sentence the parser refused.
    *
@@ -93,6 +97,7 @@ export function useConversation({
   inputs,
   apply,
   onHandoff,
+  onNavigate,
   converse = httpClient.converse,
 }: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
@@ -125,6 +130,25 @@ export function useConversation({
     current.current = next;
     setSession(next);
     speak.current(text);
+  }, []);
+
+  /**
+   * The same help line is never said twice running. `unreadableLine` swaps in the short
+   * one when the last thing Rodge said was the long one — the bound that turns a loop of
+   * no-answer into two turns and a way out.
+   */
+  const bounded = useCallback((text: string) => {
+    const last = [...current.current.turns].reverse().find((t) => t.who === 'rodge')?.text ?? null;
+    return text === helpLine() ? unreadableLine(last) : text;
+  }, []);
+
+  /** Once per session: this deployment has no model, said in plain words before the fallback. */
+  const toldNoModel = useRef(false);
+  const noModelNote = useCallback((error: unknown): string => {
+    const noModel = error instanceof RodgeUnavailable && /no model/i.test(error.message);
+    if (!noModel || toldNoModel.current) return '';
+    toldNoModel.current = true;
+    return 'One thing to know: this deployment has no language model configured, so I can only take plain figures, the questions I know by name, and the terms in the help. ';
   }, []);
 
   /**
@@ -161,6 +185,7 @@ export function useConversation({
        * first.
        */
       if (reply.apply) for (const change of reply.apply) apply(change);
+      if (reply.navigate) onNavigate?.(reply.navigate);
 
       /*
        * The hybrid, and the reason it is arranged this way.
@@ -198,16 +223,17 @@ export function useConversation({
             // The judgement is `actOnConverse`, in voice.ts, where it can be tested
             // without a promise or a browser. This is only the wiring.
             const action = actOnConverse(outcome, reply.say);
-            if (action.kind === 'say') rodgeSays(action.text, action.pending);
+            if (action.kind === 'say') rodgeSays(bounded(action.text), action.pending);
             else handOff(reply.handoff as string);
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             // A thrown call is the same situation as an unusable answer: say what the
             // parser was going to say. Routed through the same decision so the two cannot
-            // drift.
+            // drift. A deployment with no model is told so once, out loud, rather than
+            // left to feel like a parser.
             const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, reply.say);
-            if (action.kind === 'say') rodgeSays(action.text, action.pending);
-            else handOff(reply.handoff as string);
+            const text = action.kind === 'say' ? action.text : reply.say ?? '';
+            rodgeSays(`${noModelNote(error)}${bounded(text)}`, action.kind === 'say' ? action.pending : null);
           });
         return;
       }

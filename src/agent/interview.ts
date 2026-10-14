@@ -158,6 +158,38 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
       'A share of the total — "seventy percent", or "seventy thirty", or "all of it" if ' +
       'every rack is direct-to-chip.',
   },
+  /*
+   * The electrical side, offered rather than asked cold.
+   *
+   * The populator writes a redundancy for the tier and the reference UPS and switchgear
+   * figures, and said nothing about any of them; the person building a hall by voice was
+   * never told what electrical case they had, and could not change it without a form.
+   * Each is an offer: the figure Rodge holds is said with its basis, "keep" leaves it, a
+   * figure or an arrangement replaces it.
+   */
+  {
+    id: 'electricalRedundancy',
+    kind: 'offer',
+    ask: (ctx) => {
+      const held = ctx.inputs?.technical.electricalRedundancy;
+      return held
+        ? `On the electrical side I have ${held}, which is what the tier needs. Keep it, or give me another arrangement — two N, two N plus one, four N over three.`
+        : 'What is the electrical redundancy — N plus one, two N, four N over three?';
+    },
+    retry: 'The electrical arrangement, by name: N plus one, two N, two N plus one, four N over three. Or "keep".',
+  },
+  {
+    id: 'upsEfficiencyPct',
+    kind: 'offer',
+    ask: (ctx) => {
+      const ups = ctx.inputs?.technical.upsEfficiencyPct;
+      const loss = ctx.inputs?.technical.switchgearLossPct;
+      return ups && ups > 0
+        ? `For losses I will use ${spokenPct(ups)} percent UPS efficiency${loss && loss > 0 ? ` and ${spokenPct(loss)} percent switchgear and distribution loss` : ''}, our estimates. Keep them, or give me the UPS efficiency.`
+        : 'What UPS efficiency should I use, as a percentage?';
+    },
+    retry: 'The UPS efficiency at design load, as a percentage — or "keep" for the estimate.',
+  },
   {
     id: 'horizonYears',
     ask: 'How many years should I run it out to?',
@@ -362,13 +394,7 @@ export function answerFor(
   // An offer is accepted before it is declined, because "fine" and "ok" read as neither a
   // number nor a refusal and would otherwise loop.
   if (kind === 'offer' && ACCEPTS.test(said) && !DECLINES.test(said)) {
-    const offer = tariffOffer(ctx.inputs);
-    return {
-      kind: 'accept',
-      spoken: offer
-        ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate`
-        : 'that one as it stands',
-    };
+    return { kind: 'accept', spoken: acceptedLine(step, ctx) };
   }
 
   if (DECLINES.test(said)) return { kind: 'skip' };
@@ -529,6 +555,28 @@ export function answerFor(
 
   const change = convert(step.id, said);
   return change ? { kind: 'change', changes: [change] } : { kind: 'unclear' };
+}
+
+/** What was kept, by step, for the read-back. */
+function acceptedLine(step: InterviewStep, ctx: AskContext): string {
+  if (step.id === 'tariffUsdPerKwh') {
+    const offer = tariffOffer(ctx.inputs);
+    return offer ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate` : 'that one as it stands';
+  }
+  if (step.id === 'electricalRedundancy') {
+    const held = ctx.inputs?.technical.electricalRedundancy;
+    return held ? `${held} on the electrical side` : 'the electrical arrangement as it stands';
+  }
+  if (step.id === 'upsEfficiencyPct') {
+    const ups = ctx.inputs?.technical.upsEfficiencyPct;
+    return ups ? `the UPS efficiency at ${spokenPct(ups)} percent, our estimate` : 'the losses as they stand';
+  }
+  return 'that one as it stands';
+}
+
+/** A percentage as it is said: whole when whole, one decimal otherwise. */
+function spokenPct(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
 /**
@@ -721,9 +769,16 @@ function matchRegionName(said: string): keyof typeof REGIONS | null {
 export function closingLine(inputs: ModelInputs | null, documentsLine: string | null = null): string {
   const key = inputs?.technical?.region;
   const region = (key && REGIONS[key]?.label) || 'the market you gave me';
+  const t = inputs?.technical;
+  // The case, read back in one line: the load and its split, and the electrical side,
+  // so what was built is said rather than left for the header to show.
+  const load =
+    t && t.itLoadMw > 0
+      ? ` ${formatLoad(t.itLoadMw * 1000)} of IT, ${formatLoad(Math.max(0, t.dlcLoadKw))} on liquid and ${formatLoad(Math.max(0, t.airLoadKw))} on air, ${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical.`
+      : '';
   return (
-    `That is me done. The case for ${region} is on the stages now: the figures you gave me, ` +
-    'and the rest filled from the references and labelled as estimates.' +
+    `That is me done. The case for ${region} is on the stages now:${load} The figures you gave me stand, ` +
+    'and the rest is filled from the references and labelled as estimates.' +
     (documentsLine ? ` ${documentsLine}` : '') +
     ' Ask me for the capex, the equity return or the cover whenever you want them.'
   );

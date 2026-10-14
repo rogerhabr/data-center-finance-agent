@@ -786,13 +786,15 @@ async function driveResilience(context) {
     for (let i = 0; i < 100; i += 1) {
       await page.waitForTimeout(100);
       if ((await page.evaluate(() => window.__spoken.length)) > before) {
-        said = await page.evaluate(() => window.__spoken.at(-1));
+        // The whole reply, not its last chunk: a long line reaches synthesis in pieces.
+        await page.waitForTimeout(300);
+        said = await page.evaluate((n) => window.__spoken.slice(n).join(' '), before);
         break;
       }
     }
     check(
-      'a sentence that is the panel\'s to answer is handed off out loud, not in silence',
-      said !== null && /panel/i.test(said),
+      'a sentence nobody can read gets the list of what can be heard, out loud, not a panel',
+      said !== null && /I can set a field|Still not reading/i.test(said),
       said === null ? 'nothing spoken within 10 s' : `spoken: ${said}`,
     );
     await page.evaluate(() => window.__finishSpeaking());

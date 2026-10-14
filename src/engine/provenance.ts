@@ -756,6 +756,49 @@ const COOLING_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
   },
 ];
 
+/**
+ * The decomposition of the mechanical cost factor into rejection and delivery. The hall
+ * factors above are the stored estimates; these two are the views derived from them.
+ */
+const COOLING_DECOMPOSITION: Provenance[] = [
+  {
+    id: 'coolingProfile.REJECTION_COST_FACTOR',
+    label: 'Heat rejection cost factor, common to every technology',
+    basis: 'estimated',
+    source:
+      'None. The anchor the decomposition rests on, taken from the physics the model ' +
+      'already states: the heat leaving the building is the IT load whichever loop ' +
+      'delivered it (coolingDelivery.ts).',
+    method:
+      'Taken as 1.0 for air, direct-to-chip and immersion alike, so the whole premium of a ' +
+      'liquid technology sits in its delivery package. This is the simplest anchor and ' +
+      'probably biased: warmer liquid return water buys dry-cooler hours and smaller ' +
+      'chillers, so liquid rejection is likely cheaper per kW than air rejection, which ' +
+      'would push the liquid delivery factor above the figure derived here. Settled by a ' +
+      'mechanical BOQ with the rejection and delivery packages priced separately for each ' +
+      'technology, which replaces both derived views at once.',
+    verified: false,
+    verifyAt: 'The project mechanical BOQ, rejection and delivery packages priced separately',
+  },
+  {
+    id: 'coolingProfile.deliveryCostFactor',
+    label: 'Delivery cost factor and delivery cost share, per technology',
+    basis: 'derived',
+    source: 'reference.COOLING.*.mechanicalCostFactor and coolingDelivery.DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT',
+    method:
+      'Back-solved from each profile\'s hall-level factor at the 45% calibration share with ' +
+      'the common rejection factor: f_del = (f_hall - 0.55 x 1.0) / 0.45, giving 0.889 for ' +
+      'an air hall, 1.778 for direct-to-chip and 2.333 for immersion, and recomposing to ' +
+      'the stored factor exactly. The delivery share of each hall\'s rate follows as 0.45 x ' +
+      'f_del / f_hall: 42.1%, 59.3% and 65.6%. The pure liquid-path delivery factor is ' +
+      'deconvolved from DLC\'s at its 80/20 delivery mix, (1.778 - 0.2 x 0.889) / 0.8 = 2.0, ' +
+      'and a hybrid hall prices each path\'s surplus delivery at that path\'s own factor. ' +
+      'Checkable by hand from the three figures above; the tests pin every number here.',
+    verified: false,
+    verifyAt: 'src/engine/coolingProfile.ts, and the project BOQ for the figures it would replace',
+  },
+];
+
 /** The fields every cooling profile must account for. Used by the audit and its test. */
 export const COOLING_PROVENANCE_FIELDS: readonly string[] = COOLING_FIELDS.map((f) => f.field);
 
@@ -1003,6 +1046,7 @@ export function allProvenance(regionKeys: readonly string[]): Provenance[] {
     ...PROGRAMME,
     ...regionEntries(regionKeys),
     ...coolingEntries(),
+    ...COOLING_DECOMPOSITION,
     // Vendor requirements that have actually been read. Unread ones carry no figure and
     // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
     // with estimates nobody made.

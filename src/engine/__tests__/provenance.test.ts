@@ -242,10 +242,14 @@ describe('what the model is standing on', () => {
     // are now labelled as assumptions, each with a route to settling it. The audit now also
     // enumerates the tables and fails on a missing entry, with a SELFTEST that removes one
     // and expects the failure.
-    expect(t.total).toBe(272);
+    //
+    // Then 272 to 274: the mechanical cost factor decomposed into rejection and delivery.
+    // One estimate — the common rejection factor the decomposition is anchored on — and
+    // one derived entry for the delivery factors and shares back-solved from it.
+    expect(t.total).toBe(274);
     expect(t.published).toBe(42);
-    expect(t.derived).toBe(25);
-    expect(t.estimated).toBe(205);
+    expect(t.derived).toBe(26);
+    expect(t.estimated).toBe(206);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

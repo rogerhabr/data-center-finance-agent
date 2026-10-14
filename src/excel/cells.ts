@@ -177,6 +177,20 @@ export const IN = {
   electricalRoomCrahKw: 'Inputs!$B$124',
   upsEfficiencyPct: 'Inputs!$B$125',
   switchgearLossPct: 'Inputs!$B$126',
+  // What a hybrid hall's per-path delivery ratio is struck on (coolingProfile.ts,
+  // `installedDeliveryRatio`): the two deployed heats, and the delivery cost factor of
+  // each pure path. The factors are formulas on the Inputs sheet over the reference
+  // constants they come from, not typed results, so a reviewer can see and replace the
+  // decomposition rather than inherit two unexplained numbers.
+  deployedLiquidHeatKw: 'Inputs!$B$127',
+  deployedAirHeatKw: 'Inputs!$B$128',
+  rejectionCostFactor: 'Inputs!$B$129',
+  airHallMechanicalCostFactor: 'Inputs!$B$130',
+  liquidDonorMechanicalCostFactor: 'Inputs!$B$131',
+  liquidDonorCapturePct: 'Inputs!$B$132',
+  calibrationDeliverySharePct: 'Inputs!$B$133',
+  airDeliveryCostFactor: 'Inputs!$B$134',
+  liquidDeliveryCostFactor: 'Inputs!$B$135',
 } as const;
 
 /**

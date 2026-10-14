@@ -1,6 +1,6 @@
 import { FREE_COOLING_COP } from '../thermal';
 import { COOLING } from '../reference';
-import { coolingProfileFor, purePathScalar } from '../coolingProfile';
+import { coolingProfileFor, installedDeliveryRatio, pureDeliveryFactors, purePathScalar } from '../coolingProfile';
 import { HOURS_PER_YEAR } from '../climate';
 import {
   COVENANT_EPSILON_RELATIVE,
@@ -164,6 +164,15 @@ function a9HybridWithinPaths(inputs: ModelInputs, results: ModelResults): Violat
   band('pueFloor-1', profile.pueFloor - 1, dlc.pueFloor - 1, air.pueFloor - 1);
   if (!(profile.kwPerSqm >= Math.min(dlc.kwPerSqm, air.kwPerSqm) - 1e-9 && profile.kwPerSqm <= Math.max(dlc.kwPerSqm, air.kwPerSqm) + 1e-9)) {
     bad.push({ id: 'A9', detail: `hybrid kwPerSqm ${profile.kwPerSqm} outside the two densities` });
+  }
+  // The per-path delivery ratio: never a saving, and never above what pricing every
+  // surplus point at the dearer path would charge.
+  const delivery = results.architecture.coolingDelivery;
+  const ratio = installedDeliveryRatio(delivery);
+  const { liquid, air: airFactor } = pureDeliveryFactors();
+  const ceiling = 1 + (delivery.overlapPct / 100 + 1) * (Math.max(liquid, airFactor) / Math.min(liquid, airFactor));
+  if (!(ratio >= 1 && ratio <= ceiling)) {
+    bad.push({ id: 'A9', detail: `hybrid delivery ratio ${ratio} outside [1, ${ceiling}]` });
   }
   return bad;
 }

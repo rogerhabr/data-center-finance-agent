@@ -4,10 +4,17 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { runChecks } from '../../engine/checks';
 import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
 import { COOLING } from '../../engine/reference';
-import { HYBRID_LABEL } from '../../engine/coolingProfile';
+import { HYBRID_LABEL, deliveryRatioFor } from '../../engine/coolingProfile';
+import { solveCoolingDelivery } from '../../engine/coolingDelivery';
+import { resolveDeployment } from '../../engine/deployment';
 import { reseedFromReference } from '../../state';
 import { runModel } from '../../engine/model';
-import { buildWorkbook, workbookFileName, workbookToBuffer } from '../workbook';
+import {
+  buildWorkbook,
+  mechanicalCapacityFactorFormula,
+  workbookFileName,
+  workbookToBuffer,
+} from '../workbook';
 import { SHEET_NAMES } from '../sheets';
 import { IN, yearCol } from '../cells';
 import type { ModelInputs } from '../../engine/types';
@@ -1154,11 +1161,10 @@ describe('hybrid cooling reaches the workbook as the engine resolved it', () => 
     expect(sheetWater / hr.architecture.waterM3PerYear).toBeCloseTo(p.contractedMw / hi.technical.itLoadMw, 9);
   });
 
-  it('prices mechanical plant off the reseeded hybrid rate, through the unchanged formula', () => {
+  it('prices mechanical plant off the reseeded hybrid rate, through the capacity-factor formula', () => {
     const row = hrow('CAPEX', 'Mechanical plant');
     expect(hformula('CAPEX', `C${row}`)).toBe(
-      `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}` +
-        `*(1+(${IN.mechanicalDeliveryShare}/100)*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
+      `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}*${mechanicalCapacityFactorFormula()}`,
     );
     expect(hnum('CAPEX', `C${row}`)).toBeCloseTo(hr.capex.mechanical, 2);
     // The rate on the Inputs sheet is the hybrid-seeded one, and it is what the engine priced.
@@ -1169,6 +1175,159 @@ describe('hybrid cooling reaches the workbook as the engine resolved it', () => 
     }).cost.mechanicalUsdPerMw!;
     // 1.23 / 1.35 of the DLC-seeded rate, to the rounding the seed applies.
     expect(hi.cost.mechanicalUsdPerMw! / dlcSeeded).toBeCloseTo(1.23 / 1.35, 3);
+  });
+});
+
+/**
+ * Mechanical plant under a capacity overlap, per technology.
+ *
+ * The engine strikes the uplift on a delivery RATIO: `1 + overlap` for a fixed
+ * technology, and for hybrid each path's excess at that path's own delivery cost
+ * (coolingProfile.ts, `installedDeliveryRatio`). The cached value cannot tell a right
+ * formula from a wrong one, because the writer copies it from the engine. So these tests
+ * evaluate the formula STRING the file carries — every `Inputs!` reference replaced by
+ * the value the file holds there, Inputs formulas evaluated the same way — and compare
+ * that to the engine. Both branches of the IF are exercised: three hybrid cases (over on
+ * air only, over on both, over on liquid while short on air), one exact cover, and three
+ * fixed technologies with an overlap.
+ *
+ * By hand, Abu Dhabi, 7,000 kW DLC racks + 3,000 kW air racks, 80% capture:
+ *   L = 5,600 kW, A = 4,400 kW; fL = 2.0, fA = 0.8889; need = 0.56·2 + 0.44·0.8889 = 1.5111
+ *   56/70: excess = 0.26·0.8889 = 0.2311                    ratio = 1.1529
+ *   70/70: excess = 0.14·2 + 0.26·0.8889 = 0.5111            ratio = 1.3382
+ *   80/30: excess = 0.24·2 (the air shortfall is not credited) ratio = 1.3176
+ */
+describe('mechanical capacity factor: the formula string evaluates to the engine', () => {
+  type Case = { name: string; cooling: ModelInputs['technical']['coolingType']; dlc: number; air: number; capL: number; capA: number; ratio?: number };
+  const CASES: Case[] = [
+    { name: 'hybrid 56/70', cooling: 'hybrid', dlc: 7000, air: 3000, capL: 56, capA: 70, ratio: 1.1529 },
+    { name: 'hybrid 70/70', cooling: 'hybrid', dlc: 7000, air: 3000, capL: 70, capA: 70, ratio: 1.3382 },
+    { name: 'hybrid 80/30', cooling: 'hybrid', dlc: 7000, air: 3000, capL: 80, capA: 30, ratio: 1.3176 },
+    { name: 'hybrid 56/44', cooling: 'hybrid', dlc: 7000, air: 3000, capL: 56, capA: 44, ratio: 1 },
+    { name: 'dlc 80/40', cooling: 'liquid-dlc', dlc: 7000, air: 3000, capL: 80, capA: 40, ratio: 1.2 },
+    { name: 'immersion 100/30', cooling: 'immersion', dlc: 7000, air: 3000, capL: 100, capA: 30, ratio: 1.3 },
+    { name: 'none 0/125', cooling: 'none', dlc: 0, air: 10000, capL: 0, capA: 125, ratio: 1.25 },
+  ];
+  const built = new Map<string, { i: ModelInputs; r: ReturnType<typeof runModel>; wb: ExcelJS.Workbook }>();
+
+  beforeAll(async () => {
+    for (const k of CASES) {
+      const raw = defaultInputs('abu-dhabi');
+      raw.technical.coolingType = k.cooling;
+      raw.technical.dlcLoadKw = k.dlc;
+      raw.technical.airLoadKw = k.air;
+      const i = reseedFromReference(withDerivedInputs(raw));
+      i.technical.liquidCapacityPct = k.capL;
+      i.technical.airCapacityPct = k.capA;
+      const r = runModel(i);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load((await buildWorkbook(i, r, runChecks(i, r)).xlsx.writeBuffer()) as ArrayBuffer);
+      built.set(k.name, { i, r, wb });
+    }
+  }, 120_000);
+
+  /**
+   * A deliberately small evaluator: IF, MIN, MAX, arithmetic, comparisons and one string
+   * literal, which is every construct these formulas use. A formula reaching for anything
+   * else throws here rather than evaluating to something plausible.
+   */
+  const evaluate = (wb: ExcelJS.Workbook, formula: string, overrides: Record<number, unknown> = {}): number => {
+    const inputs = wb.getWorksheet('Inputs')!;
+    const valueAt = (row: number): unknown => {
+      if (row in overrides) return overrides[row];
+      const v = inputs.getCell(`B${row}`).value;
+      if (v && typeof v === 'object' && 'formula' in v) return evaluate(wb, (v as ExcelJS.CellFormulaValue).formula, overrides);
+      return v;
+    };
+    const js = formula
+      // The resolved inputs (B101-B107) read a Sensitivity override that is blank in a
+      // downloaded file, which is the state being evaluated.
+      .replace(/Sensitivity!\$B\$\d+/g, '""')
+      .replace(/(?:Inputs!)?\$?B\$?(\d+)/g, (_, n) => JSON.stringify(valueAt(Number(n))))
+      .replace(/<>/g, '!==')
+      .replace(/(?<![<>!=])=(?!=)/g, '===');
+    if (/[A-Za-z_]\w*\(/.test(js.replace(/\b(IF|MIN|MAX)\(/g, ''))) throw new Error(`unsupported function in ${formula}`);
+    const fn = new Function('IF', 'MIN', 'MAX', `return (${js});`);
+    return fn((c: boolean, a: unknown, b: unknown) => (c ? a : b), Math.min, Math.max) as number;
+  };
+
+  const mechCell = (wb: ExcelJS.Workbook): ExcelJS.CellFormulaValue => {
+    const ws = wb.getWorksheet('CAPEX')!;
+    let n = 0;
+    ws.eachRow((row, r) => {
+      if (String(row.getCell(1).value ?? '').trim() === 'Mechanical plant') n = r;
+    });
+    return ws.getCell(`C${n}`).value as ExcelJS.CellFormulaValue;
+  };
+
+  it('derives the pure-path delivery factors on the Inputs sheet, 2.0 and 0.8889', () => {
+    const { wb } = built.get('hybrid 56/70')!;
+    expect(evaluate(wb, `${IN.liquidDeliveryCostFactor}`)).toBeCloseTo(2, 12);
+    expect(evaluate(wb, `${IN.airDeliveryCostFactor}`)).toBeCloseTo(0.4 / 0.45, 12);
+    const inputs = wb.getWorksheet('Inputs')!;
+    // Formulas, not typed results: a reviewer must be able to take them apart.
+    for (const addr of [IN.liquidDeliveryCostFactor, IN.airDeliveryCostFactor]) {
+      expect(inputs.getCell(addr.replace(/^Inputs!|\$/g, '')).value).toHaveProperty('formula');
+    }
+  });
+
+  it('writes the deployed heats the engine priced on', () => {
+    for (const k of CASES) {
+      const { i, wb } = built.get(k.name)!;
+      const d = resolveDeployment(i.technical);
+      const inputs = wb.getWorksheet('Inputs')!;
+      expect(inputs.getCell('B127').value, k.name).toBe(d.liquidHeatKw);
+      expect(inputs.getCell('B128').value, k.name).toBe(d.airHeatKw);
+    }
+  });
+
+  for (const k of CASES) {
+    it(`${k.name}: the formula, evaluated from the file's own inputs, is the engine's mechanical line`, () => {
+      const { i, r, wb } = built.get(k.name)!;
+      const cellValue = mechCell(wb);
+      expect(cellValue.formula).toBe(
+        `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}*${mechanicalCapacityFactorFormula()}`,
+      );
+      const evaluated = evaluate(wb, cellValue.formula);
+      expect(evaluated / r.capex.mechanical).toBeCloseTo(1, 12);
+      // Against the stated ratio as well, so the engine and the formula cannot agree on
+      // something other than the hand calculation above.
+      const delivery = solveCoolingDelivery(i.technical, resolveDeployment(i.technical));
+      const ratio = deliveryRatioFor(i.technical.coolingType, delivery);
+      expect(ratio).toBeCloseTo(k.ratio!, 4);
+      const share = i.cost.mechanicalDeliverySharePct / 100;
+      const base = i.cost.mechanicalUsdPerMw! * i.technical.itLoadMw * i.cost.regionalCostIndex;
+      expect(evaluated / base).toBeCloseTo(1 + share * (ratio - 1), 12);
+    });
+  }
+
+  it('a hybrid is not priced at the blended 1 + overlap rate', () => {
+    // The branch must be taken: at 56/70 the blended rate would charge 26 points of
+    // overlap at full price (ratio 1.26), not 26 points of air handlers (1.1529).
+    const { i, wb } = built.get('hybrid 56/70')!;
+    const f = mechCell(wb).formula;
+    const base = i.cost.mechanicalUsdPerMw! * i.technical.itLoadMw * i.cost.regionalCostIndex;
+    const asFixed = evaluate(wb, f, { 11: 'Direct-to-chip liquid (DLC)' }) / base;
+    expect(asFixed).toBeCloseTo(1 + (i.cost.mechanicalDeliverySharePct / 100) * 0.26, 12);
+    expect(evaluate(wb, f) / base).not.toBeCloseTo(asFixed, 3);
+  });
+
+  it('keeps the engine guards: no heat is 1, a share outside 0-100 is clamped, nothing below 1', () => {
+    const { i, wb } = built.get('hybrid 70/70')!;
+    const f = mechanicalCapacityFactorFormula();
+    expect(evaluate(wb, f, { 127: 0, 128: 0 })).toBe(1);
+    expect(evaluate(wb, f, { 11: 'Direct-to-chip liquid (DLC)', 127: 0, 128: 0 })).toBe(1);
+    const at100 = evaluate(wb, f, { 122: 100 });
+    expect(evaluate(wb, f, { 122: 250 })).toBe(at100);
+    expect(evaluate(wb, f, { 122: -10 })).toBe(1);
+    // Factors a reviewer types as nonsense must not make the uplift a discount. Both
+    // negative: the need is not positive, which the engine treats as ratio 1.
+    expect(evaluate(wb, f, { 134: -5, 135: -5 })).toBe(1);
+    void i;
+    // A negative air factor with a positive need: at 56/70 the only excess is air, so
+    // the excess is negative and only the floor at ratio 1 keeps this from a credit.
+    const air = built.get('hybrid 56/70')!.wb;
+    expect(evaluate(air, f, { 134: -0.5 })).toBe(1);
   });
 });
 

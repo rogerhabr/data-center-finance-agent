@@ -2,8 +2,7 @@ import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_RE
 import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
 import { captureRateFor, topologyCaptureRate } from './deployment';
-import { hybridProfile } from './coolingProfile';
-import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
+import { deliveryCostSharePct, hybridProfile } from './coolingProfile';
 import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
 import type {
@@ -90,6 +89,7 @@ export function derivedCostBasis(
   | 'fitOutUsdPerMw'
   | 'regionalCostIndex'
   | 'landUsd'
+  | 'mechanicalDeliverySharePct'
 > {
   const r = REGIONS[region];
   const c = cooling;
@@ -106,6 +106,10 @@ export function derivedCostBasis(
     fitOutUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.fitOut),
     regionalCostIndex: r.costIndex,
     landUsd: 0,
+    // Per technology, from the same factor: 42% for an air hall, 59% for direct-to-chip,
+    // 66% for immersion, and a hybrid's from its weighted factor. One figure for all of
+    // them charged a DLC hall's overlap at 45% of a rate that is 59% delivery.
+    mechanicalDeliverySharePct: Number(deliveryCostSharePct(c.mechanicalCostFactor).toFixed(1)),
   };
 }
 
@@ -257,7 +261,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       // The delivery share of the mechanical rate, which only a project's own bill of
       // quantities really answers. Labelled estimate, and it has no effect at all until
       // a cooling capacity overlap is entered on the architecture.
-      mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      mechanicalDeliverySharePct: basis.mechanicalDeliverySharePct,
       // Rates per MW, which is the right instrument before there are drawings to
       // measure and stays available for ever. The BOQ stage is the other one.
       costBasis: 'rates' as const,

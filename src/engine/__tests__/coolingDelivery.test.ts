@@ -10,9 +10,18 @@ import { resolveDeployment } from '../deployment';
 import { buildCapex, runModel } from '../model';
 import { runChecks } from '../checks';
 import type { ModelInputs } from '../types';
+import { coolingProfileFor, deliveryCostSharePct } from '../coolingProfile';
+import { COOLING } from '../reference';
 
 const at = (liquidPct: number, airPct: number, edit: (i: ModelInputs) => void = () => {}) => {
   const i = structuredClone(defaultInputs('dubai'));
+  /*
+   * A fixed technology, pinned. The reference case became a hybrid hall, whose overlap
+   * is charged per path at each path's delivery cost; these tests are about the blended
+   * `1 + overlap` uplift every FIXED technology is calibrated on, and about the
+   * capacities themselves, which do not depend on the technology at all.
+   */
+  i.technical.coolingType = 'liquid-dlc';
   i.technical.liquidCapacityPct = liquidPct;
   i.technical.airCapacityPct = airPct;
   edit(i);
@@ -141,9 +150,13 @@ describe('what the overlap does to the plant and to the cost', () => {
       1 + (DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT / 100) * 0.6,
       12,
     );
+    // Through the model, at the share the case itself carries — seeded per technology
+    // now, so the test reads it off the case rather than assuming the calibration figure.
     const plain = buildCapex(at(80, 20)).mechanical;
     const ramped = buildCapex(at(100, 60)).mechanical;
-    expect(ramped / plain).toBeCloseTo(1 + (DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT / 100) * 0.6, 9);
+    const share = at(100, 60).cost.mechanicalDeliverySharePct / 100;
+    expect(share).toBeGreaterThan(0);
+    expect(ramped / plain).toBeCloseTo(1 + share * 0.6, 9);
   });
 
   it('leaves shell, electrical and fit-out alone, because the overlap buys cooling', () => {
@@ -271,12 +284,20 @@ describe('the delivery share of mechanical plant is a project input', () => {
     }
   });
 
-  it('defaults to the labelled estimate, which is not a round half', () => {
-    // Recorded so that changing the default is a deliberate act with a test behind it.
-    expect(DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT).toBe(45);
-    expect(defaultInputs('dubai').cost.mechanicalDeliverySharePct).toBe(
-      DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+  it('seeds the share per technology from its own cost factor, never a round half', () => {
+    // 45 is the calibration point the hall factors are decomposed at, not any hall's
+    // share: an air hall is 42% delivery, direct-to-chip 59%, immersion 66%, and the
+    // hybrid reference hall takes its own figure from its weighted factor. None is 50.
+    const seeded = defaultInputs('dubai').cost.mechanicalDeliverySharePct;
+    const reference = defaultInputs('dubai').technical;
+    const expected = deliveryCostSharePct(
+      coolingProfileFor(reference, resolveDeployment(reference)).mechanicalCostFactor,
     );
+    expect(seeded).toBeCloseTo(expected, 1);
+    expect(seeded).not.toBe(50);
+    expect(seeded).not.toBe(DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT);
+    expect(deliveryCostSharePct(COOLING['liquid-dlc'].mechanicalCostFactor)).toBeCloseTo(59.3, 1);
+    expect(deliveryCostSharePct(COOLING.none.mechanicalCostFactor)).toBeCloseTo(42.1, 1);
   });
 });
 

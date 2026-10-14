@@ -56,6 +56,7 @@ import type {
   PeriodResult,
   ReturnTiming,
 } from './types';
+import { deliveryRatioFor } from './coolingProfile';
 
 const MONTHS = 12;
 
@@ -111,11 +112,12 @@ export function buildCapex(rawInputs: ModelInputs): CapexBreakdown {
    * floor area, and not switchgear: the facility electrical load follows the heat
    * actually being moved, which is capped at the IT load.
    */
+  const delivery = solveCoolingDelivery(t, resolveDeployment(t));
   const mechanical =
     ratePerMw(c.mechanicalUsdPerMw) *
     mw *
     idx *
-    mechanicalCapacityFactor(solveCoolingDelivery(t, resolveDeployment(t)), c.mechanicalDeliverySharePct);
+    mechanicalCapacityFactor(delivery, c.mechanicalDeliverySharePct, deliveryRatioFor(t.coolingType, delivery));
   const fitOut = ratePerMw(c.fitOutUsdPerMw) * mw * idx;
   const ratesDirectTotal = shell + electrical + mechanical + fitOut;
 

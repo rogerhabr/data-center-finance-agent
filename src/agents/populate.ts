@@ -451,7 +451,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
       // overlap at nothing, so a case the agent wrote would understate the capex of the
       // first overlap anyone entered on it. The agent's job is a complete case with every
       // estimate labelled, and this is labelled below.
-      mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      mechanicalDeliverySharePct: costBasis.mechanicalDeliverySharePct,
     },
     energy: {
       ...blank.energy,

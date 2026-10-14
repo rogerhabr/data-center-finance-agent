@@ -10,10 +10,12 @@ import {
 } from '../engine/model';
 import {
   AIR_DESIGN,
+  COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
   TIER_LABELS,
+  liquidPathKey,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
@@ -28,7 +30,14 @@ import type { SensitivityRequest } from '../engine/sensitivity';
 import { scenarioMatrix } from '../engine/scenarios';
 import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
-import { coolingProfileFor } from '../engine/coolingProfile';
+import {
+  HYBRID_LABEL,
+  HYBRID_LIQUID_DONOR,
+  REJECTION_COST_FACTOR,
+  coolingProfileFor,
+  pureDeliveryFactors,
+} from '../engine/coolingProfile';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
 
 const HEADER_ROW = 4;
 const INK = 'FF0F2135';
@@ -654,9 +663,7 @@ export function buildWorkbook(
   const rowMech = capexSheet.scalar(
     'Mechanical plant',
     'USD',
-    `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}` +
-      // Both terms are percentages now, so the product carries two factors of 100.
-      `*(1+(${IN.mechanicalDeliveryShare}/100)*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
+    `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}*${mechanicalCapacityFactorFormula()}`,
     c.mechanical,
   );
   const rowFit = capexSheet.scalar('Fit-out and commissioning', 'USD', `${IN.fitOutUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.fitOut);
@@ -2229,6 +2236,151 @@ function cumulativeEquity(results: ModelResults, exitYear: number, year: number)
   return total;
 }
 
+/**
+ * `mechanicalCapacityFactor` (coolingDelivery.ts) with the ratio `deliveryRatioFor`
+ * (coolingProfile.ts) hands it, as one Excel expression.
+ *
+ *     factor = 1 + share × (max(1, ratio) − 1)              share clamped to 0-100%
+ *     fixed:   ratio − 1 = max(0, capL + capA − 100) / 100    capacities floored at 0
+ *     hybrid:  ratio − 1 = (max(0, capL·T − L)·fL + max(0, capA·T − A)·fA) / (L·fL + A·fA)
+ *
+ * T = L + A, the deployed heats. The hybrid line is the engine's share form multiplied
+ * through by T, which is algebraically the same and avoids a division by T that a zero
+ * hall would turn into #DIV/0!. Each guard is the engine's: a hall with no heat is 1, a
+ * hybrid whose need is not positive is 1, and nothing goes below 1.
+ *
+ * The branch is on the technology label in Inputs!B11 against `HYBRID_LABEL`, so the
+ * technology has one cell rather than a label and a key that could disagree. Both
+ * branches reference only Inputs cells, so neither can create a circular reference.
+ */
+export function mechanicalCapacityFactorFormula(): string {
+  const L = `MAX(0,${IN.deployedLiquidHeatKw})`;
+  const A = `MAX(0,${IN.deployedAirHeatKw})`;
+  const T = `(${L}+${A})`;
+  const capL = `MAX(0,${IN.liquidCapacityPct})`;
+  const capA = `MAX(0,${IN.airCapacityPct})`;
+  const fL = IN.liquidDeliveryCostFactor;
+  const fA = IN.airDeliveryCostFactor;
+  const need = `(${L}*${fL}+${A}*${fA})`;
+  const hybridExcess =
+    `IF(${need}<=0,0,(MAX(0,${capL}/100*${T}-${L})*${fL}+MAX(0,${capA}/100*${T}-${A})*${fA})/${need})`;
+  const fixedExcess = `MAX(0,${capL}+${capA}-100)/100`;
+  const share = `MIN(100,MAX(0,${IN.mechanicalDeliveryShare}))/100`;
+  return (
+    `(1+${share}*IF(${T}<=0,0,` +
+    `MAX(0,IF(${IN.coolingType}="${HYBRID_LABEL}",${hybridExcess},${fixedExcess}))))`
+  );
+}
+
+/** Bare `B127` from `Inputs!$B$127`, for formulas written on the Inputs sheet itself. */
+function local(address: string): string {
+  return address.replace(/^Inputs!/, '');
+}
+
+/**
+ * Inputs rows 127-135: what a hybrid's per-path delivery ratio is struck on.
+ *
+ * The heats are typed values, as the IT load in B6 is: the engine derives both from the
+ * rack loads and the capture rate, and the workbook does not re-derive the deployment.
+ * The two pure-path delivery factors are formulas over the reference constants they are
+ * decomposed from (coolingProfile.ts, `deliveryCostFactor` and `pureDeliveryFactors`):
+ *
+ *     del(f) = (f − (1 − d₀)·f_rej) / d₀
+ *     fA     = del(f_air hall)
+ *     fL     = (del(f_DLC hall) − (1 − c)·fA) / c      c = DLC capture at calibration
+ *
+ * so the 2.0 and 0.889 a reviewer sees can be taken apart, and a BOQ that prices
+ * delivery and rejection separately has one place to go in.
+ */
+function deliveryRatioRows(inputs: ModelInputs, results: ModelResults): InputRowSpec[] {
+  const d = results.architecture.deployment;
+  const donor = COOLING[liquidPathKey(HYBRID_LIQUID_DONOR)];
+  const factors = pureDeliveryFactors();
+  const d0 = `${local(IN.calibrationDeliverySharePct)}/100`;
+  const rej = local(IN.rejectionCostFactor);
+  const del = (hall: string) => `(${hall}-(1-${d0})*${rej})/(${d0})`;
+  const fA = local(IN.airDeliveryCostFactor);
+  const c = `${local(IN.liquidDonorCapturePct)}/100`;
+  const used = inputs.technical.coolingType === 'hybrid' ? 'Read by the mechanical plant line because this case is hybrid.' : 'Not read by this case: it is a fixed technology, whose overlap is priced at one blended rate.';
+  return [
+    {
+      row: 127,
+      label: 'Deployed heat to liquid',
+      value: d.liquidHeatKw,
+      unit: 'kW',
+      fmt: FMT.num,
+      note: `DERIVED by the engine from the DLC rack load and the capture rate, carried as a value as the IT load is. The heat the liquid path has to deliver. ${used}`,
+    },
+    {
+      row: 128,
+      label: 'Deployed heat to air',
+      value: d.airHeatKw,
+      unit: 'kW',
+      fmt: FMT.num,
+      note: 'DERIVED by the engine: the air racks plus the residual every liquid rack still rejects to air.',
+    },
+    {
+      row: 129,
+      label: 'Heat rejection cost factor',
+      value: REJECTION_COST_FACTOR,
+      unit: 'x',
+      fmt: FMT.num2,
+      note: 'ESTIMATED anchor. Rejection is taken as the same cost per kW for every technology, because the heat leaving the building is the IT load whichever loop brought it; the whole premium of a liquid technology then sits in delivery. Warmer liquid return water probably makes liquid rejection cheaper, so a BOQ that prices rejection separately replaces this.',
+    },
+    {
+      row: 130,
+      label: 'Air hall mechanical cost factor',
+      value: COOLING.none.mechanicalCostFactor,
+      unit: 'x',
+      fmt: FMT.num2,
+      note: 'Reference hall-level factor for an all-air hall, carried with the basis declared in the engine provenance register.',
+    },
+    {
+      row: 131,
+      label: `${donor.label} mechanical cost factor`,
+      value: donor.mechanicalCostFactor,
+      unit: 'x',
+      fmt: FMT.num2,
+      note: 'Reference hall-level factor for the liquid path a hybrid borrows, stated at that technology\'s own capture rate (next row).',
+    },
+    {
+      row: 132,
+      label: `${donor.label} heat to liquid at calibration`,
+      value: donor.defaultHeatToLiquidPct,
+      unit: '%',
+      fmt: FMT.pct1,
+      note: 'The capture rate the factor above is stated at, which is what lets the pure liquid path be deconvolved from it.',
+    },
+    {
+      row: 133,
+      label: 'Calibration delivery share',
+      value: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      unit: '% of mech',
+      fmt: FMT.pct1,
+      note: 'ESTIMATED. The delivery share the hall-level factors are decomposed at. Not the share the overlap is charged at (row 122): that one follows per technology from this decomposition.',
+    },
+    {
+      row: 134,
+      label: 'Air path delivery cost factor',
+      value: { formula: del(local(IN.airHallMechanicalCostFactor)), result: factors.air },
+      unit: 'x',
+      fmt: '0.0000',
+      note: 'DERIVED: (air hall factor − (1 − d0) × rejection factor) / d0. Prices a hybrid\'s surplus air handlers.',
+    },
+    {
+      row: 135,
+      label: 'Liquid path delivery cost factor',
+      value: {
+        formula: `(${del(local(IN.liquidDonorMechanicalCostFactor))}-(1-${c})*${fA})/(${c})`,
+        result: factors.liquid,
+      },
+      unit: 'x',
+      fmt: '0.0000',
+      note: 'DERIVED: the liquid technology\'s delivery factor with its air residual removed at its calibration capture. Prices a hybrid\'s surplus CDUs and cold-plate loops.',
+    },
+  ];
+}
+
 interface InputRowSpec {
   row: number;
   label: string;
@@ -2940,8 +3092,9 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       value: c.mechanicalDeliverySharePct,
       unit: '% of mech',
       fmt: FMT.num2,
-      note: 'ESTIMATED. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — and so the only part a capacity overlap scales. The rest is heat rejection and the primary side, struck on the IT load. This is a judgement about how a package divides, not a published figure, and it is the number the whole capex impact of an overlap turns on. Replace it from a mechanical BOQ where delivery and rejection are priced separately.',
+      note: 'ESTIMATED. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — and so the only part a capacity overlap scales. The rest is heat rejection and the primary side, struck on the IT load. This is a judgement about how a package divides, not a published figure, and it is the number the whole capex impact of an overlap turns on. Replace it from a mechanical BOQ where delivery and rejection are priced separately. Seeded per technology from the hall cost factor (rows 129-133): about 42% for an air hall, 59% for direct-to-chip, 66% for immersion.',
     },
+    ...deliveryRatioRows(inputs, results),
     {
       row: 99,
       label: 'Target yield on cost',

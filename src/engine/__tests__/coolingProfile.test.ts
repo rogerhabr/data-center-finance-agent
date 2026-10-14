@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CALIBRATION_DELIVERY_SHARE,
   COOLING_OPTIONS,
   HYBRID_LABEL,
+  REJECTION_COST_FACTOR,
   coolingProfileFor,
+  deliveryCostFactor,
+  deliveryCostSharePct,
+  deliveryRatioFor,
   hybridProfile,
+  installedDeliveryRatio,
+  pureDeliveryFactors,
   purePathScalar,
 } from '../coolingProfile';
+import { mechanicalCapacityFactor, solveCoolingDelivery } from '../coolingDelivery';
 import { defaultInputs, derivedCostBasis, withDerivedInputs } from '../defaults';
 import { resolveDeployment } from '../deployment';
 import { runChecks } from '../checks';
@@ -218,19 +226,160 @@ describe('a hybrid hall reaches the lines that price, check and water it', () =>
    * it, got a ratio of exactly 1, and that is how the fact above was found.
    */
   it('prices mechanical capex below the same split on whole-hall DLC, once reseeded', () => {
-    const hybrid = runModel(reseedFromReference(hybridCase(7000, 3000)));
+    // At exact coverage, so neither technology carries an overlap uplift and the only
+    // difference left is the factor the rate was seeded from.
+    const exact = (i: ModelInputs) => {
+      i.technical.liquidCapacityPct = 56;
+      i.technical.airCapacityPct = 44;
+    };
+    const hybrid = runModel(reseedFromReference(hybridCase(7000, 3000, exact)));
     const dlc = runModel(
-      reseedFromReference(withDerivedInputs(hybridCase(7000, 3000, (i) => { i.technical.coolingType = 'liquid-dlc'; }))),
+      reseedFromReference(withDerivedInputs(hybridCase(7000, 3000, (i) => { exact(i); i.technical.coolingType = 'liquid-dlc'; }))),
     );
-    // Same loads, same overlap, same redundancy: the only difference is the factor.
     expect(hybrid.capex.mechanical).toBeGreaterThan(0);
     expect(hybrid.capex.mechanical / dlc.capex.mechanical).toBeCloseTo(1.23 / DLC.mechanicalCostFactor, 6);
   });
 
   it('does not rewrite an entered mechanical rate when the technology changes', () => {
-    // The other half of the rule above, pinned so a future "helpful" auto-reseed fails here.
-    const entered = runModel(hybridCase(7000, 3000));
-    const dlc = runModel(withDerivedInputs(hybridCase(7000, 3000, (i) => { i.technical.coolingType = 'liquid-dlc'; })));
-    expect(entered.capex.mechanical).toBeCloseTo(dlc.capex.mechanical, 6);
+    // The other half of the rule above, pinned so a future "helpful" auto-reseed fails
+    // here. The RATE is what must not move; the capex line may, because a hybrid prices
+    // its overlap per path and a fixed technology at one blended price.
+    const hybrid = hybridCase(7000, 3000);
+    const dlc = withDerivedInputs(hybridCase(7000, 3000, (i) => { i.technical.coolingType = 'liquid-dlc'; }));
+    expect(hybrid.cost.mechanicalUsdPerMw).toBe(dlc.cost.mechanicalUsdPerMw);
+    expect(hybrid.cost.mechanicalDeliverySharePct).toBe(dlc.cost.mechanicalDeliverySharePct);
+  });
+});
+
+
+/*
+ * The rejection/delivery decomposition. One stored factor per profile, two derived views
+ * of it; the anchor is a common rejection factor, labelled an estimate. What can be
+ * proven is the shape: the views recompose to the stored factor exactly, the implied
+ * delivery shares are the hand-derived ones, and the per-path uplift a hybrid pays
+ * collapses to the blended `1 + overlap` precisely when the two paths cost the same.
+ */
+describe('rejection and delivery, decomposed from one factor', () => {
+  it('recomposes the stored hall factor exactly from the two views', () => {
+    for (const key of Object.keys(COOLING) as StaticCoolingKey[]) {
+      const f = COOLING[key].mechanicalCostFactor;
+      const recomposed = (1 - CALIBRATION_DELIVERY_SHARE) * REJECTION_COST_FACTOR + CALIBRATION_DELIVERY_SHARE * deliveryCostFactor(f);
+      expect(recomposed, key).toBeCloseTo(f, 12);
+    }
+  });
+
+  it('pins the hand-derived delivery factors and cost shares', () => {
+    // f_del = (f − 0.55·1)/0.45: 0.889 / 1.778 / 2.333; share = 0.45·f_del/f.
+    expect(deliveryCostFactor(COOLING.none.mechanicalCostFactor)).toBeCloseTo(0.8889, 3);
+    expect(deliveryCostFactor(COOLING['liquid-dlc'].mechanicalCostFactor)).toBeCloseTo(1.7778, 3);
+    expect(deliveryCostFactor(COOLING.immersion.mechanicalCostFactor)).toBeCloseTo(2.3333, 3);
+    expect(deliveryCostSharePct(COOLING.none.mechanicalCostFactor)).toBeCloseTo(42.1, 1);
+    expect(deliveryCostSharePct(COOLING['liquid-dlc'].mechanicalCostFactor)).toBeCloseTo(59.3, 1);
+    expect(deliveryCostSharePct(COOLING.immersion.mechanicalCostFactor)).toBeCloseTo(65.6, 1);
+    // The calibration point is nobody's share: every technology's differs from it.
+    for (const key of Object.keys(COOLING) as StaticCoolingKey[]) {
+      expect(Math.abs(deliveryCostSharePct(COOLING[key].mechanicalCostFactor) - 100 * CALIBRATION_DELIVERY_SHARE), key).toBeGreaterThan(1);
+    }
+  });
+
+  it('deconvolves the pure liquid delivery factor from DLC\'s 80/20 delivery mix', () => {
+    // (1.778 − 0.2·0.889)/0.8 = 2.000
+    const f = pureDeliveryFactors();
+    expect(f.liquid).toBeCloseTo(2.0, 6);
+    expect(f.air).toBeCloseTo(0.8889, 3);
+    expect(f.liquid).toBeGreaterThan(f.air);
+  });
+
+  it('falls back to the calibration share when the factor is not positive', () => {
+    expect(deliveryCostSharePct(0)).toBe(100 * CALIBRATION_DELIVERY_SHARE);
+    expect(deliveryCostSharePct(Number.NaN)).toBe(100 * CALIBRATION_DELIVERY_SHARE);
+  });
+
+  /** The 10 MW case at a given pair of capacities, on the hybrid technology. */
+  const deliveryAt = (liquidPct: number, airPct: number) => {
+    const inputs = hybridCase(7000, 3000, (i) => {
+      i.technical.liquidCapacityPct = liquidPct;
+      i.technical.airCapacityPct = airPct;
+    });
+    return solveCoolingDelivery(inputs.technical, resolveDeployment(inputs.technical));
+  };
+
+  it('charges nothing at or below exact coverage on both paths', () => {
+    expect(installedDeliveryRatio(deliveryAt(56, 44))).toBeCloseTo(1, 12);
+    expect(installedDeliveryRatio(deliveryAt(40, 30))).toBe(1);
+    expect(installedDeliveryRatio(deliveryAt(0, 0))).toBe(1);
+  });
+
+  it('charges each path\'s excess at that path\'s delivery cost', () => {
+    // Heats 56/44. Capacities 56/70: the 26 surplus points are all air handlers, priced
+    // at 0.889 against a need of 0.56·2.0 + 0.44·0.889 = 1.511: 1 + 0.26·0.889/1.511.
+    expect(installedDeliveryRatio(deliveryAt(56, 70))).toBeCloseTo(1 + (0.26 * 0.8889) / 1.5111, 3);
+    // 70/70: 14 points of surplus CDUs at 2.0 and 26 of air at 0.889.
+    expect(installedDeliveryRatio(deliveryAt(70, 70))).toBeCloseTo(1 + (0.14 * 2 + 0.26 * 0.8889) / 1.5111, 3);
+    // Both are below the blended charge, because the surplus is mostly the cheap path.
+    expect(installedDeliveryRatio(deliveryAt(56, 70))).toBeLessThan(1.26);
+    expect(installedDeliveryRatio(deliveryAt(70, 70))).toBeLessThan(1.4);
+    // And a liquid-heavy surplus is dearer than the same points of air surplus.
+    expect(installedDeliveryRatio(deliveryAt(82, 44))).toBeGreaterThan(installedDeliveryRatio(deliveryAt(56, 70)));
+  });
+
+  it('collapses to the blended 1 + overlap when both paths cost the same and neither is short', () => {
+    const equal = { liquid: 1.3, air: 1.3 };
+    for (const [l, a] of [[56, 70], [70, 70], [100, 60], [56, 44]]) {
+      const d = deliveryAt(l, a);
+      expect(installedDeliveryRatio(d, equal), `${l}/${a}`).toBeCloseTo(1 + d.overlapPct / 100, 9);
+    }
+  });
+
+  it('does not credit a shortfall on one path against a surplus on the other', () => {
+    // 64/36 against 56/44 heats: liquid 8 points long, air 8 points short, overlap 0.
+    // The blended form charges nothing; the per-path form charges the surplus CDUs and
+    // forgives nothing for the missing air handlers.
+    const d = deliveryAt(64, 36);
+    expect(d.overlapPct).toBe(0);
+    expect(installedDeliveryRatio(d)).toBeCloseTo(1 + (0.08 * 2) / 1.5111, 3);
+  });
+
+  it('routes a fixed technology to the blended ratio and a hybrid to the per-path one', () => {
+    const d = deliveryAt(56, 70);
+    expect(deliveryRatioFor('liquid-dlc', d)).toBeCloseTo(1.26, 9);
+    expect(deliveryRatioFor('none', d)).toBeCloseTo(1.26, 9);
+    expect(deliveryRatioFor('hybrid', d)).toBeCloseTo(installedDeliveryRatio(d), 12);
+  });
+
+  it('feeds the uplift as a ratio, with the blended form as its default', () => {
+    const d = deliveryAt(56, 70);
+    expect(mechanicalCapacityFactor(d, 50)).toBeCloseTo(1 + 0.5 * 0.26, 12);
+    expect(mechanicalCapacityFactor(d, 50, 1.1529)).toBeCloseTo(1 + 0.5 * 0.1529, 9);
+    // A ratio below one is a shortfall, never a saving.
+    expect(mechanicalCapacityFactor(d, 50, 0.8)).toBe(1);
+  });
+
+  it('reaches the capex line: the same hybrid hall costs less at 56/70 than at the blended charge', () => {
+    const inputs = reseedFromReference(hybridCase(7000, 3000, (i) => {
+      i.technical.liquidCapacityPct = 56;
+      i.technical.airCapacityPct = 70;
+    }));
+    const exact = reseedFromReference(hybridCase(7000, 3000, (i) => {
+      i.technical.liquidCapacityPct = 56;
+      i.technical.airCapacityPct = 44;
+    }));
+    const d = solveCoolingDelivery(inputs.technical, resolveDeployment(inputs.technical));
+    const share = inputs.cost.mechanicalDeliverySharePct / 100;
+    const expectedUplift = 1 + share * (installedDeliveryRatio(d) - 1);
+    const actual = runModel(inputs).capex.mechanical / runModel(exact).capex.mechanical;
+    expect(actual).toBeCloseTo(expectedUplift, 9);
+    expect(actual).toBeLessThan(1 + share * 0.26);
+  });
+
+  it('seeds the delivery share per technology through the cost basis', () => {
+    const t = defaultInputs('abu-dhabi').technical;
+    const dlc = derivedCostBasis('abu-dhabi', COOLING['liquid-dlc'], 'N+1', 'N+1').mechanicalDeliverySharePct;
+    const air = derivedCostBasis('abu-dhabi', COOLING.none, 'N+1', 'N+1').mechanicalDeliverySharePct;
+    const hyb = derivedCostBasis('abu-dhabi', coolingProfileFor({ ...t, coolingType: 'hybrid', dlcLoadKw: 7000, airLoadKw: 3000 }, resolveDeployment({ ...t, dlcLoadKw: 7000, airLoadKw: 3000 })), 'N+1', 'N+1').mechanicalDeliverySharePct;
+    expect(dlc).toBeCloseTo(59.3, 1);
+    expect(air).toBeCloseTo(42.1, 1);
+    expect(hyb).toBeGreaterThan(air);
+    expect(hyb).toBeLessThan(dlc);
   });
 });

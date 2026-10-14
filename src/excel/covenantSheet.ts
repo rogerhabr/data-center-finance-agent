@@ -291,10 +291,12 @@ export function buildCovenantSheet(
     'DSCR in the tested years',
     'x',
     (y) =>
-      `IF(AND(${yearCol(y)}${rowCfads}<>"",Cashflow!${yearCol(y)}${src.debtServiceRow}>0,${yearCol(y)}$${HEADER_ROW}>=${src.stabilisedYear}),${yearCol(y)}${rowDscr},"")`,
+      // And only the years held: after a sale the building is the buyer's, and the
+      // engine's stabilised minimum stops at the project end for the same reason.
+      `IF(AND(${yearCol(y)}${rowCfads}<>"",Cashflow!${yearCol(y)}${src.debtServiceRow}>0,${yearCol(y)}$${HEADER_ROW}>=${src.stabilisedYear},${yearCol(y)}$${HEADER_ROW}<=C${rowProjectEnd}),${yearCol(y)}${rowDscr},"")`,
     (y) => {
       const p = results.periods[y - 1];
-      return p.debtService > 0 && p.year >= src.stabilisedYear ? (at(y).dscr ?? '') : '';
+      return p.debtService > 0 && p.year >= src.stabilisedYear && p.year <= position.projectEndYear ? (at(y).dscr ?? '') : '';
     },
     { fmt: FMT.ratio },
   );

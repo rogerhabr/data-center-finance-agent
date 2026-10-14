@@ -114,10 +114,21 @@ describe('the interview script', () => {
      * by running it, like the split, so a field the populator stops writing is a field this
      * test stops counting.
      */
-    const populated = new Set(
-      populateProject({ projectName: 'reach', region: 'dubai', itLoadMw: 10, liquidSharePct: 70 }).fields.map((f) => f.path.split('.')[1]),
-    );
-    expect(populated.size).toBeGreaterThan(15);
+    // The whole case the populator writes, listed or not, against the blank it starts
+    // from — the same measure the voice path applies, so a field it writes without a
+    // basis still counts as reachable (and the grid shows it as the estimate it is).
+    const result = populateProject({ projectName: 'reach', region: 'dubai', itLoadMw: 10, liquidSharePct: 70 });
+    const written = result.inputs;
+    const blankCase = blankInputs('dubai');
+    // The listed fields count even where the figure happens to equal the blank's, as the
+    // mechanical arrangement does; the voice path writes them regardless.
+    const populated = new Set<string>(result.fields.map((f) => f.path.split('.')[1]));
+    for (const section of ['technical', 'cost', 'commercial', 'energy', 'opex', 'finance', 'criteria'] as const) {
+      const a = written[section] as unknown as Record<string, unknown>;
+      const b = blankCase[section] as unknown as Record<string, unknown>;
+      for (const key of Object.keys(a)) if (a[key] !== b[key]) populated.add(key);
+    }
+    expect(populated.size).toBeGreaterThan(40);
 
     for (const field of SETTABLE) {
       const reachable = asked.has(field.key) || filledBySplit.includes(field.key) || populated.has(field.key);

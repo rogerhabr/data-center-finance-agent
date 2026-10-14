@@ -867,7 +867,20 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     exitEnterpriseValuePostTax,
   );
 
-  const dscrValues = periods
+  /*
+   * The cover is struck over the years the project is actually held.
+   *
+   * With an exit set, the years after it belong to the buyer: the leases may well have
+   * run out by then, and a cover ratio struck on an empty building nobody owns any more
+   * was reported as the headline minimum. A hall sold in year ten with leases to year
+   * twelve read a minimum DSCR of minus one point three, while the financing criteria,
+   * which already bound their cover series at the exit, read one point five on the same
+   * case — two answers to one question. Without an exit the whole horizon counts, which
+   * is the honest reading of a case that intends to hold through the expiry.
+   */
+  const projectEndYear = exitYear >= 1 ? exitYear : horizon;
+  const held = periods.filter((p) => p.year <= projectEndYear);
+  const dscrValues = held
     .map((p) => p.dscr)
     .filter((d): d is number => d !== null && Number.isFinite(d));
 
@@ -1002,7 +1015,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     projectNpv: npv(discount, [0, ...projectFlows.slice(1)]),
     minDscr: dscrValues.length ? Math.min(...dscrValues) : null,
     minDscrStabilised: (() => {
-      const settled = periods
+      const settled = held
         .filter((p) => p.debtService > 0 && p.year >= stabilised)
         .map((p) => p.dscr)
         .filter((d): d is number => d !== null && Number.isFinite(d));

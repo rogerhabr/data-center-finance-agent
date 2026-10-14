@@ -5,6 +5,8 @@ import { writeField } from '../../engine/ledger';
 import type { ModelInputs } from '../../engine/types';
 import { EXPLAINS, QUESTION_LIKE, explainTerm, helpLine, navigationIn, termIn } from '../explain';
 import { INTERVIEW, idleInterview } from '../interview';
+import { populateProject } from '../../agents/populate';
+import { entryFor } from '../../engine/ledger';
 import { interpret, parseSpokenNumber, respond, type Session } from '../voice';
 
 /**
@@ -132,15 +134,58 @@ describe('the electrical side is offered, and the case is read back', () => {
     expect(r.minDscr).not.toBeNull();
   });
 
-  it('names what still stops the case when a stop-level answer was skipped', () => {
-    const skipped = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'skip', 'ten', 'skip', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
-    expect(skipped.last).toMatch(/Two things still stop it: /);
-    expect(skipped.last).toMatch(/stabilised occupancy/);
-    expect(skipped.last).toMatch(/average IT utilisation/);
+  it('writes the populator’s whole case, so a hall built by voice is the hall the New project page builds', () => {
+    const { inputs } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent']);
+    const page = populateProject({ projectName: inputs.technical.projectName, region: 'abu-dhabi', itLoadMw: 10, liquidSharePct: 70 }).inputs;
+    const differences: string[] = [];
+    for (const section of ['technical', 'cost', 'commercial', 'energy', 'opex', 'finance', 'criteria'] as const) {
+      const a = inputs[section] as unknown as Record<string, unknown>;
+      const b = page[section] as unknown as Record<string, unknown>;
+      for (const key of Object.keys(b)) {
+        const same = typeof b[key] === 'number' && typeof a[key] === 'number' ? Math.abs((a[key] as number) - (b[key] as number)) < 1e-6 : a[key] === b[key];
+        if (!same) differences.push(`${section}.${key}: voice ${String(a[key])} vs page ${String(b[key])}`);
+      }
+    }
+    // The capacities and the mechanical rate are the split's own, struck at the hybrid
+    // capture rate rather than the populator's; everything else is the same case.
+    const own = new Set(['technical.liquidCapacityPct', 'technical.airCapacityPct', 'cost.mechanicalUsdPerMw', 'cost.mechanicalDeliverySharePct']);
+    expect(differences.filter((d) => !own.has(d.split(':')[0]))).toEqual([]);
+    // And the unlisted figures carry a record saying what they are.
+    expect(inputs.finance.exitYear).toBe(10);
+    expect(entryFor(inputs, 'finance.exitYear')).toMatchObject({ agent: 'populate', basis: 'estimated' });
+    expect(entryFor(inputs, 'finance.exitYear')?.source).toMatch(/no per-field basis/);
+    expect(entryFor(inputs, 'energy.tariffUsdPerKwh')?.source).not.toMatch(/no per-field basis/);
+  });
+
+  it('offers the populated occupancy and utilisation, keeps them on "keep", and takes a figure', () => {
+    const kept = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'ten', 'keep']);
+    expect(kept.said[8]).toMatch(/^Keeping the occupancy at 95 percent, our estimate\./);
+    expect(kept.inputs.commercial.targetOccupancyPct).toBe(95);
+    expect(kept.said[10]).toMatch(/^Keeping the utilisation at 80 percent, our estimate\./);
+    expect(kept.said[8]).toMatch(/How long are the leases/);
+  });
+
+  it('names the lease-versus-exit trap at the close, and takes a dictated change mid-interview with a yes', () => {
+    // Leases of five years against a twenty-year horizon, with the exit cleared by a
+    // dictated change half-way through: the building sits empty from year seven.
+    const run = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'five', 'keep', 'set the exit year to zero', 'yes', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
+    expect(run.said[11]).toBe('The exit year to 0 years — yes or no?');
+    expect(run.said[12]).toMatch(/^Done\. I have set the exit year to 0 years\. Power in Abu Dhabi/);
+    expect(run.inputs.finance.exitYear).toBe(0);
+    expect(run.session.interview.active).toBe(false);
+    expect(run.last).toMatch(/One thing still stops it: lease term/);
+    // "No" to a pending change drops the change and keeps the interview.
+    const dropped = converse(['build me a model', 'Abu Dhabi', 'set the gearing to seventy percent', 'no']);
+    expect(dropped.said[3]).toMatch(/^Dropped\. Nothing was changed\. How much IT capacity/);
+    expect(dropped.session.interview.active).toBe(true);
+    // And on the default path the populator's exit year keeps the trap shut.
+    const plain = converse(FULL);
+    expect(plain.inputs.finance.exitYear).toBe(10);
+    expect(plain.last).not.toMatch(/still stops? it/);
   });
 
   it('refuses a money figure at zero occupancy and says why', () => {
-    const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'skip', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
+    const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'zero', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
     expect(said[said.length - 1]).toMatch(/is unknown: the stabilised occupancy is nought/);
     expect(said[said.length - 1]).not.toMatch(/-0\.3/);
   });

@@ -211,8 +211,14 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
    */
   {
     id: 'targetOccupancyPct',
-    ask: 'How full will it be once it has leased up? A percentage of the capacity.',
-    retry: 'The stabilised occupancy, as a share of the hall — ninety, a hundred.',
+    kind: 'offer',
+    ask: (ctx) => {
+      const held = ctx.inputs?.commercial.targetOccupancyPct;
+      return held && held > 0
+        ? `For occupancy I have ${spokenPct(held)} percent once it has leased up, our estimate. Keep it, or give me yours.`
+        : 'How full will it be once it has leased up? A percentage of the capacity.';
+    },
+    retry: 'The stabilised occupancy, as a share of the hall — ninety, a hundred. Or "keep".',
   },
   {
     id: 'leaseTermYears',
@@ -221,8 +227,14 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'itUtilisationPct',
-    ask: 'How hard do the racks run on average, as a share of their rated load? It sets the energy bill.',
-    retry: 'Average IT utilisation, as a percentage of the connected load.',
+    kind: 'offer',
+    ask: (ctx) => {
+      const held = ctx.inputs?.technical.itUtilisationPct;
+      return held && held > 0
+        ? `For the energy bill I have the racks running at ${spokenPct(held)} percent of their rated load on average, our estimate. Keep it, or give me yours.`
+        : 'How hard do the racks run on average, as a share of their rated load? It sets the energy bill.';
+    },
+    retry: 'Average IT utilisation, as a percentage of the connected load. Or "keep".',
   },
   {
     id: 'tariffUsdPerKwh',
@@ -595,6 +607,14 @@ function acceptedLine(step: InterviewStep, ctx: AskContext): string {
     const ups = ctx.inputs?.technical.upsEfficiencyPct;
     return ups ? `the UPS efficiency at ${spokenPct(ups)} percent, our estimate` : 'the losses as they stand';
   }
+  if (step.id === 'targetOccupancyPct') {
+    const held = ctx.inputs?.commercial.targetOccupancyPct;
+    return held ? `the occupancy at ${spokenPct(held)} percent, our estimate` : 'the occupancy as it stands';
+  }
+  if (step.id === 'itUtilisationPct') {
+    const held = ctx.inputs?.technical.itUtilisationPct;
+    return held ? `the utilisation at ${spokenPct(held)} percent, our estimate` : 'the utilisation as it stands';
+  }
   return 'that one as it stands';
 }
 
@@ -661,9 +681,8 @@ function countWord(n: number): string {
   const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
     'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
   if (n <= 20) return words[n];
-  if (n < 30) return `twenty-${words[n - 20]}`;
-  if (n < 40) return n === 30 ? 'thirty' : `thirty-${words[n - 30]}`;
-  if (n < 50) return n === 40 ? 'forty' : `forty-${words[n - 40]}`;
+  const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  if (n < 100) return n % 10 === 0 ? tens[n / 10] : `${tens[Math.floor(n / 10)]}-${words[n % 10]}`;
   return 'many';
 }
 

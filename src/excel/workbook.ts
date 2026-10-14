@@ -1806,7 +1806,14 @@ export function buildWorkbook(
   );
   // No debt service anywhere is "n/a", as the engine reports it: MIN over a row
   // of blanks is 0, which reads as a covenant breach on an unlevered case.
-  const dscrRange = `Cashflow!$C$${rowDscr}:$${last}$${rowDscr}`;
+  //
+  // Bounded at the exit year, as the engine's is: the years after a sale belong to the
+  // buyer, and a cover struck on the empty building after the leases ran out was the
+  // headline minimum on a case the financing criteria read as comfortably covered.
+  // OFFSET from the first year column, one row high and as many columns wide as the
+  // years held — the exit year when one is set, the whole horizon when none is.
+  const yearsHeld = `IF(${IN.exitYear}>=1,MIN(${IN.exitYear},${horizon}),${horizon})`;
+  const dscrRange = `OFFSET(Cashflow!$C$${rowDscr},0,0,1,${yearsHeld})`;
   const rowMetricMinDscr = returns.scalar(
     'Minimum DSCR',
     'x',

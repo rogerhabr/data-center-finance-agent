@@ -1,4 +1,5 @@
-import { isBlank } from '../engine/defaults';
+import { blankInputs, isBlank } from '../engine/defaults';
+import { FIELD_SECTIONS } from '../engine/ledger';
 import { adviseInputs } from '../engine/advice';
 import {
   INTERVIEW,
@@ -666,6 +667,20 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     key: 'itUtilisationPct',
     unit: 'percent',
     name: 'the average IT utilisation',
+  },
+  {
+    phrases: ['exit year', 'year of exit', 'sale year', 'exit'],
+    section: 'finance',
+    key: 'exitYear',
+    unit: 'years',
+    name: 'the exit year',
+  },
+  {
+    phrases: ['exit ebitda multiple', 'exit multiple', 'ebitda multiple', 'sale multiple'],
+    section: 'finance',
+    key: 'exitEbitdaMultiple',
+    unit: 'plain',
+    name: 'the exit EBITDA multiple',
   },
   {
     phrases: ['colocation price', 'colo price', 'price per kilowatt', 'rental rate'],
@@ -1396,6 +1411,31 @@ export function respond(
   if (session.interview.active && heard.kind !== 'build') {
     const step = currentStep(session.interview);
     if (step) {
+      /*
+       * A dictated change in the middle of the interview is a change, not an answer: it
+       * is read back and held for a yes, exactly as outside the interview, and the open
+       * question waits. "Yes" and "no" with a change pending answer the change; "no"
+       * with nothing pending is the stop word it always was.
+       */
+      if (heard.kind === 'instruction') {
+        const say = `${capitalise(heard.change.spoken)} — yes or no?`;
+        return {
+          session: { pending: heard.change, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: session.interview },
+          say,
+          apply: null,
+          handoff: null,
+        };
+      }
+      if (heard.kind === 'confirm' && session.pending) {
+        const change = session.pending;
+        const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
+        const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}. ${again}`);
+        return { ...out, apply: [change] };
+      }
+      if (heard.kind === 'cancel' && session.pending) {
+        const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
+        return reply(withYou(heard.said), `Dropped. Nothing was changed. ${again}`);
+      }
       if (heard.kind === 'cancel') {
         const out = reply(
           withYou(heard.said),
@@ -1453,17 +1493,43 @@ export function respond(
                 liquidSharePct: (dlcKw / total) * 100,
                 platformId: inputs.technical.platformId || undefined,
               });
+              /*
+               * Every figure the populator wrote, not only the ones it lists.
+               *
+               * It lists twenty-nine fields with a basis each and writes forty-odd more into
+               * the case with none — occupancy, utilisation, the exit year and multiple, the
+               * escalations, the operating lines, the loop temperatures. The New project page
+               * applies the whole case; this path applied the list, so a hall built by voice
+               * had no occupancy, no exit and no escalation, and Rodge quoted a negative cover
+               * on it. Both paths now write the same case. A listed field carries the
+               * populator's basis; an unlisted one is recorded as the estimate it is, with
+               * the gap named, so the grid shows it rather than hiding it.
+               */
               const changes: Change[] = [];
               const at = new Date().toISOString();
-              for (const f of result.fields) {
-                const [section, key] = f.path.split('.') as [keyof ModelInputs & string, string];
-                const value = (result.inputs[section] as unknown as Record<string, unknown>)[key];
-                if (typeof value !== 'number' && typeof value !== 'string') continue;
-                // Floating noise off the populator's arithmetic (56.00000000000001) is not a figure.
-                const clean = typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value;
-                changes.push({ section, key, value: clean, spoken: f.label, quiet: true, origin: populateEntry(f, at) });
+              const listed = new Map(result.fields.map((f) => [f.path, f]));
+              const blank = blankInputs(inputs.technical.region);
+              for (const section of FIELD_SECTIONS) {
+                const written = result.inputs[section] as unknown as Record<string, unknown>;
+                const empty = blank[section] as unknown as Record<string, unknown>;
+                for (const key of Object.keys(written)) {
+                  const path = `${section}.${key}`;
+                  // The region is the interview's own first answer and carries the climate
+                  // through its own write path; writing it here would be a second one.
+                  if (path === 'technical.region') continue;
+                  const value = written[key];
+                  if (typeof value !== 'number' && typeof value !== 'string') continue;
+                  const f = listed.get(path);
+                  if (!f && value === empty[key]) continue;
+                  // Floating noise off the populator's arithmetic (56.00000000000001) is not a figure.
+                  const clean = typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value;
+                  const origin: LedgerEntry = f
+                    ? populateEntry(f, at)
+                    : { basis: 'estimated', source: 'Populator default for the region; no per-field basis recorded. The New project page writes the same figure.', agent: 'populate', at };
+                  changes.push({ section, key, value: clean, spoken: f?.label ?? key, quiet: true, origin });
+                }
               }
-              return { changes, written: changes.length, estimates: result.tally.estimated };
+              return { changes, written: changes.length, estimates: changes.filter((c) => c.origin?.basis === 'estimated').length };
             }
           : undefined,
         documentsLine: () => (inputs ? spokenDocumentList(inputs) : null),
@@ -1847,7 +1913,9 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
  */
 function stopsLine(inputs: ModelInputs | null): string {
   if (!inputs) return '';
-  const stops = adviseInputs(inputs).filter((a) => a.level === 'stop');
+  // The stops, and the one check that turns a finished case into an empty building: a
+  // lease that expires before the horizon with no exit set.
+  const stops = adviseInputs(inputs).filter((a) => a.level === 'stop' || (a.level === 'check' && (a.key === 'leaseTermYears' || a.key === 'exitYear')));
   if (stops.length === 0) return '';
   // First letter down, the rest as written: "average IT utilisation", not "average it utilisation".
   const names = stops.map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1));

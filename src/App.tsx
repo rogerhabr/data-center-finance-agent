@@ -886,7 +886,7 @@ export default function App() {
             />
           ) : null}
           {stage === 'grid' ? (
-            <CaseGridStage inputs={inputs} patch={patch} onOpenDocuments={() => setStage('populate')} />
+            <CaseGridStage inputs={inputs} results={results} patch={patch} onOpenDocuments={() => setStage('populate')} />
           ) : null}
           {stage === 'architecture' ? (
             <ArchitectureStage

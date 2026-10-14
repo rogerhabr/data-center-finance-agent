@@ -1,13 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { since } from '../collab';
 import { recordEntry } from '../engine/ledger';
 import type { Basis } from '../engine/provenance';
-import type { LedgerAgent, LedgerEntry, ModelInputs } from '../engine/types';
+import type { LedgerAgent, LedgerEntry, ModelInputs, ModelResults } from '../engine/types';
+import { num, pct, ratio, usd } from '../format';
 import type { Patch } from '../stages/types';
-import { buildCaseGrid, type CellState, type GridRow } from './model';
+import { buildCaseGrid, fieldPaths, type CellState, type GridRow } from './model';
+import { PROBES, measureMoves, readProbes, type Move, type OutputProbe } from './moves';
 
 interface Props {
   inputs: ModelInputs;
+  /** The engine's run on `inputs`, so the strip at the top recomputes with every cell. */
+  results: ModelResults;
   patch: Patch;
   /** Where the documents are listed and read; the document cell sends the reader there. */
   onOpenDocuments: () => void;
@@ -39,8 +43,32 @@ const AGENT_COPY: Record<LedgerAgent, string> = {
   reference: 'the reference',
 };
 
-export function CaseGridStage({ inputs, patch, onOpenDocuments }: Props) {
+/** A probe's reading, written for the strip and the moves cell. Null is the word, never a nought. */
+function probeText(probe: OutputProbe, value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return 'unknown';
+  switch (probe.format) {
+    case 'usd': return usd(value);
+    case 'usdPerMw': return `${usd(value)}/MW`;
+    case 'mw': return `${num(value, 2)} MW`;
+    case 'ratio': return ratio(value);
+    case 'pct': return pct(value);
+    case 'usdPerKwMonth': return `$${num(value, 0)}/kW·mo`;
+    case 'litres': return `${num(value, 2)} L/kWh`;
+    case 'tons': return `${num(value, 0)} tons`;
+    case 'count': return num(value, 0);
+  }
+}
+
+export function CaseGridStage({ inputs, results, patch, onOpenDocuments }: Props) {
   const grid = useMemo(() => buildCaseGrid(inputs), [inputs]);
+  const readings = useMemo(() => readProbes(results), [results]);
+  /*
+   * What each field moves, measured by running the engine once per field. About half a
+   * second for the whole case, so it runs on the deferred inputs: the cell the person
+   * just edited paints first, and the moves column catches up a beat later.
+   */
+  const deferred = useDeferredValue(inputs);
+  const moves = useMemo(() => measureMoves(deferred, fieldPaths(deferred)), [deferred]);
   const [only, setOnly] = useState<CellState | 'all'>('all');
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -92,6 +120,15 @@ export function CaseGridStage({ inputs, patch, onOpenDocuments }: Props) {
         </p>
       </div>
 
+      <ul className="caseGridStrip" aria-label="The case as it stands">
+        {PROBES.map((p) => (
+          <li key={p.key} data-probe={p.key}>
+            <span>{p.label}</span>
+            <b>{probeText(p, readings[p.key])}</b>
+          </li>
+        ))}
+      </ul>
+
       <div className="caseGridBar">
         <div className="caseGridFilters" role="group" aria-label="Show only">
           <button type="button" className={only === 'all' ? 'caseGridFilter is-on' : 'caseGridFilter'} onClick={() => setOnly('all')}>
@@ -130,6 +167,7 @@ export function CaseGridStage({ inputs, patch, onOpenDocuments }: Props) {
               <th scope="col">Source</th>
               <th scope="col">Document</th>
               <th scope="col">Written by</th>
+              <th scope="col">Moves</th>
             </tr>
           </thead>
           {grid.groups.map((group) => {
@@ -138,7 +176,7 @@ export function CaseGridStage({ inputs, patch, onOpenDocuments }: Props) {
             return (
               <tbody key={group.id}>
                 <tr className="caseGridGroup">
-                  <th scope="rowgroup" colSpan={6}>
+                  <th scope="rowgroup" colSpan={7}>
                     {group.label} <em>{rows.length === group.rows.length ? group.rows.length : `${rows.length} of ${group.rows.length}`}</em>
                   </th>
                 </tr>
@@ -151,6 +189,7 @@ export function CaseGridStage({ inputs, patch, onOpenDocuments }: Props) {
                     onValue={(v) => writeValue(row, v)}
                     onStanding={(basis, source) => writeStanding(row, basis, source)}
                     onOpenDocuments={onOpenDocuments}
+                    move={moves[row.path]}
                   />
                 ))}
               </tbody>
@@ -169,9 +208,10 @@ interface RowProps {
   onValue: (raw: string | boolean) => void;
   onStanding: (basis: Basis, source: string) => void;
   onOpenDocuments: () => void;
+  move: Move | undefined;
 }
 
-function GridRowView({ row, open, onToggle, onValue, onStanding, onOpenDocuments }: RowProps) {
+function GridRowView({ row, open, onToggle, onValue, onStanding, onOpenDocuments, move }: RowProps) {
   const doc = row.documents[0];
   return (
     <>
@@ -214,15 +254,36 @@ function GridRowView({ row, open, onToggle, onValue, onStanding, onOpenDocuments
             <small className="caseGridNone">nobody recorded</small>
           )}
         </td>
+        <td className="caseGridMoves">
+          <MovesCell move={move} />
+        </td>
       </tr>
       {open ? (
         <tr className="caseGridEdit">
-          <td colSpan={6}>
+          <td colSpan={7}>
             <StandingEditor row={row} onSave={onStanding} onClose={onToggle} />
           </td>
         </tr>
       ) : null}
     </>
+  );
+}
+
+/**
+ * What the field moves, as measured: the outputs that changed when the engine was run
+ * with the field nudged. "Nothing" is a measurement; "not measured" says why.
+ */
+function MovesCell({ move }: { move: Move | undefined }) {
+  if (!move) return <small className="caseGridNone">measuring…</small>;
+  if (!move.measured) return <small className="caseGridNone" title={move.why}>not measured</small>;
+  if (move.moved.length === 0) return <small className="caseGridNone" title={`Nudged ${String(move.step?.from)} → ${String(move.step?.to)}: none of the watched outputs changed.`}>nothing watched</small>;
+  const detail = move.moved
+    .map((m) => `${m.label}: ${probeText(PROBES.find((p) => p.key === m.key)!, m.from)} → ${probeText(PROBES.find((p) => p.key === m.key)!, m.to)}`)
+    .join('\n');
+  return (
+    <small title={`Nudged ${String(move.step?.from)} → ${String(move.step?.to)}.\n${detail}`}>
+      {move.moved.map((m) => m.label).join(', ')}
+    </small>
   );
 }
 

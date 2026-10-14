@@ -70,12 +70,20 @@ async function drive(page) {
   const gearing = row(page, 'Gearing');
   const input = gearing.locator('td.num input');
   const before = await input.inputValue();
+  const irrBefore = await page.locator('.caseGridStrip li[data-probe="equityIrr"] b').innerText();
   await input.fill(String(Number(before) + 3));
   await input.blur();
   await page.waitForTimeout(300);
   const afterEdit = await row(page, 'Gearing').innerText();
   check('a value typed into a cell is recorded as a hand edit', /by hand/.test(afterEdit) && /no source stated/i.test(afterEdit), afterEdit.replace(/\n/g, ' | ').slice(0, 200));
   // The chip is set in capitals by CSS, and innerText reports it so; matched without case.
+  const irrAfter = await page.locator('.caseGridStrip li[data-probe="equityIrr"] b').innerText();
+  check('the strip recomputed: the equity IRR moved with the gearing', irrBefore !== irrAfter && irrBefore !== '' && !/unknown/.test(irrAfter), `before ${irrBefore}, after ${irrAfter}`);
+  await page.waitForTimeout(1_200);
+  const movesText = await row(page, 'Gearing').locator('.caseGridMoves').innerText();
+  check('the moves cell says gearing moves the equity IRR, measured', /Equity IRR/.test(movesText), movesText.slice(0, 160));
+  const nameMoves = await row(page, 'Project name').locator('.caseGridMoves').innerText();
+  check('a text field reads as not measured, not as moving nothing', /not measured/.test(nameMoves), nameMoves.slice(0, 80));
   check('and a hand edit is an estimate, not a better basis', /estimated/i.test(afterEdit), afterEdit.replace(/\n/g, ' | ').slice(0, 200));
 
   // ----------------------------------- 4. it reached the case: the form shows the value
@@ -138,7 +146,7 @@ async function run() {
   }
   check('the page raised no errors', errors.length === 0, errors.join(' | ').slice(0, 300));
   console.log(`\n${checked.length} checks, ${findings.length} findings`);
-  if (checked.length < 14) {
+  if (checked.length < 17) {
     console.log('fewer checks ran than this audit makes; a silent skip is a failure');
     process.exit(1);
   }
@@ -153,6 +161,20 @@ async function run() {
  * A detector that stopped matching would pass every break, which is why they exist.
  */
 const BREAKS = [
+  {
+    name: 'the strip frozen at its first reading',
+    expect: 'the strip recomputed',
+    script: () => {
+      const frozen = new Map();
+      new MutationObserver(() => {
+        for (const b of document.querySelectorAll('.caseGridStrip li b')) {
+          const key = b.parentElement.getAttribute('data-probe');
+          if (!frozen.has(key)) frozen.set(key, b.textContent);
+          else if (b.textContent !== frozen.get(key)) b.textContent = frozen.get(key);
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    },
+  },
   {
     name: 'a hand edit shown as the populator',
     expect: 'a value typed into a cell is recorded as a hand edit',

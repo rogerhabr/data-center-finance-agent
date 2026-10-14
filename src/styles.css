@@ -7921,3 +7921,24 @@ textarea::placeholder {
 .caseGridStanding .field > span { font-size: var(--t-xs); color: var(--label); }
 .caseGridStanding .field small { color: var(--amber); }
 .caseGridStandingActions { display: flex; gap: var(--s-2); }
+
+.caseGridStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.caseGridStrip li {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+}
+.caseGridStrip li span { display: block; font-size: var(--t-xs); color: var(--label); }
+.caseGridStrip li b { display: block; font-size: var(--t-md); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.caseGridMoves { max-width: 220px; }
+.caseGridMoves small { display: block; color: var(--muted); }

@@ -389,7 +389,9 @@ describe('sizing the debt to the cover ratio', () => {
   // the range is set by the time budget rather than by ambition.
   it('verifies the gearing it reports, on every case it binds to the covenant', { timeout: 120_000 }, () => {
     let covenantBound = 0;
-    for (let seed = 1n; seed <= 120n; seed += 1n) {
+    // 160 rather than 120 since generator v11: half the cases now sell, and fewer of
+    // the rest bind to the covenant, so the same floor needs a wider range to clear.
+    for (let seed = 1n; seed <= 160n; seed += 1n) {
       let generated;
       try {
         generated = generateCase(seed).inputs;

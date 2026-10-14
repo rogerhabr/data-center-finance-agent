@@ -1842,7 +1842,10 @@ export function buildWorkbook(
      * eleven year-ends in deficit and a payback of 11.3 give 11 and 12. The note
      * says whole years, so whole years is what both sides now report.
      */
-    results.periods.filter((_, i) => cumulativeEquity(results, exitYear, i + 1) < 0).length,
+    // Over the years held, as the row is: past a set exit the row is "" and COUNTIF
+    // does not count it, while this counted every year to the horizon. The generator
+    // never drew an exit until v11, so no parity run could reach the disagreement.
+    results.periods.filter((_, i) => (exitYear < 1 || i + 1 <= exitYear) && cumulativeEquity(results, exitYear, i + 1) < 0).length,
     { fmt: FMT.num, note: 'Whole years with negative cumulative equity cash flow.' },
   );
   // First year cumulative equity turns non-negative, interpolated inside it, as

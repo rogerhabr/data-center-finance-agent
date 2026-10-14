@@ -108,9 +108,12 @@ describe('the lease-term note, against what the grid actually prints', () => {
     }
   });
 
-  it('leaves minimum DSCR unexcused, because the lender sees past the exit', () => {
-    expect(new Set(printedRows('min-dscr').slice(2)).size).toBeGreaterThan(1);
-    expect(note('min-dscr')).toBeNull();
+  it('excuses minimum DSCR past the exit, because the cover is struck over the years held', () => {
+    // Flat past the exit now: the engine's headline minimum stops at the sale, as the
+    // financing criteria always did, so a lease that runs out after it moves nothing.
+    expect(new Set(printedRows('min-dscr').slice(2)).size).toBe(1);
+    expect(note('min-dscr')).toMatch(/struck over the years held/);
+    expect(note('min-dscr')).toMatch(/returns the same number/);
   });
 
   it('says nothing when lease term is on neither axis', () => {

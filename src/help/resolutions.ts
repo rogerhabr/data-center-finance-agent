@@ -415,6 +415,35 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
   ],
 
   // ------------------------------------------------------------------ private equity
+  /*
+   * The two private-equity measures the generator reached only once it drew exits:
+   * three million cases had sold nothing, so neither ever failed on a case the
+   * resolution test could see.
+   */
+  'pe-development-spread': ({ inputs }) => [
+    step(
+      'Lower Exit EBITDA multiple to what the market pays',
+      ASSUMPTIONS,
+      `The spread between the yield on cost and the exit yield is what the build is rewarded with, and at ${inputs.finance.exitEbitdaMultiple.toFixed(1)}× the sale is doing the work the build should. A multiple nobody has paid in this market is a sale assumption, not a development return.`,
+    ),
+    step(
+      'Or raise the development yield, which is EBITDA over funded cost',
+      COST,
+      'A spread that is too thin says the hall costs more to build than its income supports at the exit yield. The cost basis and the rates per megawatt are where that is settled, not the multiple.',
+    ),
+  ],
+  'pe-wale-at-exit': ({ inputs }) => [
+    step(
+      'Set a lease term that outlives the exit',
+      ASSUMPTIONS,
+      `A buyer pays for contracted income. With the exit in year ${Math.round(inputs.finance.exitYear)}${inputs.commercial.leaseTermYears > 0 ? ` and a ${inputs.commercial.leaseTermYears}-year lease` : ' and a rolling book'}, what is being sold is a letting market rather than a signed income stream; a term that runs past the sale is what the multiple rests on.`,
+    ),
+    step(
+      'Or bring Exit year forward to sit inside the lease',
+      ASSUMPTIONS,
+      'The same leases are worth more sold with years left on them than sold as they expire. Moving the sale earlier changes nothing about the building and everything about what a buyer is acquiring.',
+    ),
+  ],
   'pe-net-of-promote': () => [
     step(
       'Reduce the carried interest, or raise the return before it',

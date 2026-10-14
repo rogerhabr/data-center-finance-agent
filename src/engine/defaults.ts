@@ -1,4 +1,5 @@
 import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, liquidPathKey, type CoolingProfile } from './reference';
+import { emptyLedger } from './ledger';
 import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
 import { captureRateFor, topologyCaptureRate } from './deployment';
@@ -320,6 +321,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
     criteria,
     programme: null,
     documents: { provided: {} },
+    ledger: emptyLedger(),
     finance: {
       /*
        * The ceiling, not a position, and pending sizing.
@@ -507,6 +509,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     criteria: defaultCriteria(),
     programme: null,
     documents: { provided: {} },
+    ledger: emptyLedger(),
     finance: {
       gearingPct: 0,
       interestRatePct: 0,
@@ -598,6 +601,9 @@ export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
   // A case saved before the documents section existed has none; it is present on every
   // case from here on, empty rather than undefined, so nothing downstream guards for it.
   if (!inputs.documents) inputs = { ...inputs, documents: { provided: {} } };
+  // Likewise the ledger: a case saved before it existed has no record of where its
+  // fields came from, which is an empty ledger, not an absent one.
+  if (!inputs.ledger) inputs = { ...inputs, ledger: emptyLedger() };
   const t = inputs.technical;
   const liquidLoadKw = Math.max(0, t.dlcLoadKw);
   const airRackLoadKw = Math.max(0, t.airLoadKw);

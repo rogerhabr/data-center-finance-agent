@@ -5,6 +5,7 @@ import {
   withDerivedInputs,
 } from './engine/defaults';
 import { designDayC } from './engine/climate';
+import { emptyLedger } from './engine/ledger';
 import { heatSplit, topologyCaptureRate } from './engine/deployment';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey, TechnicalInputs } from './engine/types';
@@ -342,6 +343,9 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
     programme: saved.programme ?? null,
     // Saved before the documents section existed: nothing provided, not undefined.
     documents: saved.documents ?? { provided: {} },
+    // And before the ledger existed: no record of where anything came from, which the
+    // grid shows as unrecorded rather than guessing a basis for ninety fields.
+    ledger: saved.ledger ?? emptyLedger(),
     /*
      * A model saved before the bill existed opens with every template line present and
      * nothing priced, which is what an unpriced bill is. It also opens on its rates,
@@ -502,9 +506,13 @@ export function inputCount(inputs: ModelInputs): number {
   // programme is somebody else's file — neither is a field a user drove this
   // case with, and counting them would inflate the figure in the header every
   // time a package was added.
-  const { procurement, programme, criteria, ...assumptions } = inputs;
+  // Neither is the documents checklist nor the ledger: one records which files exist,
+  // the other where each figure came from, and both were counting as one "input" each.
+  const { procurement, programme, criteria, documents, ledger, ...assumptions } = inputs;
   void procurement;
   void programme;
   void criteria;
+  void documents;
+  void ledger;
   return Object.values(assumptions).reduce((acc, section) => acc + Object.keys(section).length, 0);
 }

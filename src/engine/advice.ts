@@ -661,6 +661,9 @@ export const SECTION_STAGE: Record<
 > = {
   // The documents a case rests on live on the new-project page, where they are listed.
   documents: 'populate',
+  // The ledger records where fields came from; it raises no advice of its own and is
+  // shown where the case is written.
+  ledger: 'populate',
   technical: 'architecture',
   cost: 'cost',
   commercial: 'assumptions',

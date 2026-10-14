@@ -714,6 +714,12 @@ export interface ModelInputs {
    * settles keep their labelled estimates.
    */
   documents: DocumentsSection;
+  /**
+   * Where each input on this case came from, field by field — the per-case record the
+   * reference register cannot keep. Every write path records into it; a field with no
+   * entry is unrecorded, which the grid shows as its own state.
+   */
+  ledger: LedgerSection;
 }
 
 export interface ProvidedDocument {
@@ -729,6 +735,31 @@ export interface ProvidedDocument {
 export interface DocumentsSection {
   /** Keyed by document kind id from the registry. */
   provided: Record<string, ProvidedDocument>;
+}
+
+/** Who wrote a field on a case. */
+export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference';
+
+/**
+ * Where one input on a case came from. See `ledger.ts` for why a case needs this beside
+ * the reference register. Carries no figure: the value is on the input.
+ */
+export interface LedgerEntry {
+  basis: 'published' | 'derived' | 'estimated';
+  /** What it rests on, precisely enough to check: a publication, a derivation, a document and quote, or "entered by hand". */
+  source: string;
+  agent: LedgerAgent;
+  /** ISO time of the write. */
+  at: string;
+  /** The document kind id, when a document was read for it. */
+  document?: string;
+  page?: number;
+  quote?: string;
+}
+
+export interface LedgerSection {
+  /** Keyed by dotted path, e.g. `energy.tariffUsdPerKwh`. A path with no entry is unrecorded. */
+  entries: Record<string, LedgerEntry>;
 }
 
 export interface Architecture {

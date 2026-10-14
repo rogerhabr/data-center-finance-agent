@@ -14,6 +14,7 @@ import { blankInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } fro
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
+import { rodgeEntry, writeField } from './engine/ledger';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
@@ -179,11 +180,10 @@ export default function App() {
     defaultSensitivityState(blankInputs()),
   );
 
-  const patch = useCallback<Patch>((section, key, value) => {
-    setInputs((current) => ({
-      ...current,
-      [section]: { ...current[section], [key]: value },
-    }));
+  // Through `writeField`, so the ledger records who wrote the figure and from what —
+  // a hand edit with no source when nobody says otherwise.
+  const patch = useCallback<Patch>((section, key, value, origin) => {
+    setInputs((current) => writeField(current, section, key, value, origin));
     setSaveNote(null);
   }, []);
 
@@ -443,7 +443,9 @@ export default function App() {
         changeRegion(change.value as RegionKey);
         return;
       }
-      patch(change.section as never, change.key as never, change.value as never);
+      // A quiet change from the populator carries the populator's basis; a figure the
+      // person dictated carries none, and the ledger says so.
+      patch(change.section as never, change.key as never, change.value as never, change.origin ?? rodgeEntry());
     },
     onHandoff: () => {
       // Deliberately nothing beyond opening the panel. The utterance is already in the

@@ -3,6 +3,7 @@ import { LIFECYCLE, documentsFor } from '../agent/documents';
 import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client';
 import { changesFromFindings, type Finding } from '../agent/extraction';
 import { fieldsFor } from '../agent/fieldHints';
+import { extractEntry } from '../engine/ledger';
 import type { ModelInputs } from '../engine/types';
 import type { Patch } from './types';
 
@@ -87,7 +88,8 @@ export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props
   const applyFinding = (id: string, finding: Finding) => {
     const [change] = changesFromFindings([finding], readings[id]?.name ?? 'the document');
     if (!change) return;
-    patch(change.section as never, change.key as never, change.value as never);
+    const name = readings[id]?.name ?? inputs.documents.provided[id]?.name ?? 'the document';
+    patch(change.section as never, change.key as never, change.value as never, extractEntry({ id, name }, finding));
     setProvided(id, readings[id]?.name ?? inputs.documents.provided[id]?.name ?? '', 'confirmed');
     setReadings((r) => ({ ...r, [id]: { ...r[id], findings: (r[id]?.findings ?? []).filter((f) => f.path !== finding.path) } }));
   };

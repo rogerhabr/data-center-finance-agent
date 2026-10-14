@@ -8,6 +8,7 @@ import {
   withDerivedInputs,
 } from '../engine/defaults';
 import { designDayC } from '../engine/climate';
+import { ledgerFromFields } from '../engine/ledger';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
 import { HYBRID_LABEL, hybridProfile } from '../engine/coolingProfile';
 import type { CoolingProfile } from '../engine/reference';
@@ -165,7 +166,11 @@ function regionBasis(region: RegionKey, field: string): Basis {
   return provenanceFor(`regions.${region}.${field}`, REGION_KEY_LIST)?.basis ?? 'estimated';
 }
 
-export function populateProject(brief: ProjectBrief): PopulateResult {
+/**
+ * @param writtenAt When the case was written, for the ledger. Defaults to now; a caller
+ *   that needs two runs to reproduce byte for byte passes the same time to both.
+ */
+export function populateProject(brief: ProjectBrief, writtenAt: string = new Date().toISOString()): PopulateResult {
   const region = REGIONS[brief.region];
   const fields: PopulatedField[] = [];
   const assumptions: string[] = [];
@@ -794,5 +799,8 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     `${tally.estimated} estimated. ${questions.length} question${questions.length === 1 ? '' : 's'} ` +
     'left for you, because they are commercial judgement rather than derivable.';
 
-  return { inputs, fields, assumptions, questions, tally, summary };
+  // The case carries its own record of where each field came from, so the bases shown
+  // afterwards are the ones written rather than ones recomputed from a brief.
+  const ledger = ledgerFromFields(fields, writtenAt);
+  return { inputs: { ...inputs, ledger }, fields, assumptions, questions, tally, summary };
 }

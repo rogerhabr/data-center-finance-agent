@@ -17,6 +17,8 @@ import { captureRate } from '../engine/deployment';
 import { hybridProfile } from '../engine/coolingProfile';
 import { derivedCostBasis } from '../engine/defaults';
 import { populateProject } from '../agents/populate';
+import { populateEntry } from '../engine/ledger';
+import type { LedgerEntry } from '../engine/types';
 import { spokenDocumentList } from './documents';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
@@ -279,6 +281,12 @@ export interface Change {
    * under four clauses joined by "and". They are stated once, in prose, instead.
    */
   quiet?: true;
+  /**
+   * What the ledger records for the write, when the change knows better than "dictated".
+   * The populator's quiet changes carry its basis and source; a figure the person said
+   * carries nothing, and the ledger records it as dictated with no source stated.
+   */
+  origin?: LedgerEntry;
 }
 
 interface Settable {
@@ -1218,13 +1226,14 @@ export function respond(
                 platformId: inputs.technical.platformId || undefined,
               });
               const changes: Change[] = [];
+              const at = new Date().toISOString();
               for (const f of result.fields) {
                 const [section, key] = f.path.split('.') as [keyof ModelInputs & string, string];
                 const value = (result.inputs[section] as unknown as Record<string, unknown>)[key];
                 if (typeof value !== 'number' && typeof value !== 'string') continue;
                 // Floating noise off the populator's arithmetic (56.00000000000001) is not a figure.
                 const clean = typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value;
-                changes.push({ section, key, value: clean, spoken: f.label, quiet: true });
+                changes.push({ section, key, value: clean, spoken: f.label, quiet: true, origin: populateEntry(f, at) });
               }
               return { changes, written: changes.length, estimates: result.tally.estimated };
             }

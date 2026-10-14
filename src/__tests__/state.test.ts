@@ -165,10 +165,13 @@ describe('reference re-seed', () => {
 
 describe('input count', () => {
   it('counts every editable assumption, and only those', () => {
-    const { procurement, programme, criteria, ...assumptions } = defaultInputs();
+    const { procurement, programme, criteria, documents, ledger, ...assumptions } = defaultInputs();
     expect(inputCount(defaultInputs())).toBe(
       Object.values(assumptions).reduce((a, g) => a + Object.keys(g).length, 0),
     );
+    // Nor the documents checklist or the ledger, which record files and provenance, not figures.
+    expect(Object.keys(documents)).toEqual(['provided']);
+    expect(Object.keys(ledger)).toEqual(['entries']);
     // A BOQ, an imported programme and the covenant thresholds are scope,
     // schedule and policy — none of them is a figure the case is driven by, and
     // counting them would inflate the header.

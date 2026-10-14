@@ -381,9 +381,14 @@ describe('awkward briefs', () => {
   });
 
   it('is deterministic, so a populated case reproduces', () => {
-    const a = populateProject(brief({ startDate: '2027-01-04' }));
-    const b = populateProject(brief({ startDate: '2027-01-04' }));
+    // At one written-at time, since the ledger stamps each entry with it.
+    const a = populateProject(brief({ startDate: '2027-01-04' }), '2026-10-14T00:00:00Z');
+    const b = populateProject(brief({ startDate: '2027-01-04' }), '2026-10-14T00:00:00Z');
     expect(JSON.stringify(a.inputs)).toBe(JSON.stringify(b.inputs));
+    // And the only thing two clocks change is the stamp.
+    const c = populateProject(brief({ startDate: '2027-01-04' }), '2026-10-15T00:00:00Z');
+    const strip = (x: typeof a) => JSON.stringify({ ...x.inputs, ledger: Object.fromEntries(Object.entries(x.inputs.ledger.entries).map(([k, e]) => [k, { ...e, at: '' }])) });
+    expect(strip(a)).toBe(strip(c));
     expect(JSON.stringify(a.fields)).toBe(JSON.stringify(b.fields));
   });
 });

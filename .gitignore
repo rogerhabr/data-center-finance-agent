@@ -61,3 +61,6 @@ audits/
 # ~48 MB of public-domain observations that can be refetched; the one station-year
 # the test needs is committed as a fixture instead.
 .isd-cache/
+
+# Provided documents (tariff schedules, term sheets, BOQs) are read, never committed.
+docs/corpus/

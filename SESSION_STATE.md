@@ -138,8 +138,8 @@ navigation timeout that looks like a code fault and is not.
 
 ### Pending / in progress
 
-- **The Matrix/Max revamp** — research delivered, five scoping questions open to Roger
-  (see the 2026-10-14 section). No design or code until answered.
+- **G2 grid and G3 Rodge-as-Max** — not started. G2: rows = lifecycle fields, columns = value / basis / source / document / agent, DAG recompute through the engine. G3: skills over grid ops; comps across the 21 regions; exports with citations.
+- **Live extraction run** once `ANTHROPIC_API_KEY` is in the environment: one real tariff PDF through the checklist, the finding's quote checked against the page by hand.
 
 ---
 
@@ -272,6 +272,27 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 | `isd.ts` (climate pipeline) | 7 of 7 caught — and found a vacuous assertion in its own new test |
 | interview + voice routing | 6 of 6 caught |
 | language layer guards | 7 of 7 caught |
+
+---
+
+## Rodge hardened, the greenfield spine, and the extraction layer — 2026-10-14, later
+
+Commits `e5a396e` (Stage R), `f5699a8` (G0), and this one (G1), pushed. Roger's answers to
+the revamp questions: rows follow the greenfield lifecycle; placeholders for documents
+with prompts for values; the first Rodge run mostly autonomous; "you have to solve" the
+model key; the path with most accuracy and fluidity; network to be widened; and Rodge
+himself to be tested for humanness and hangs.
+
+| Stage | What | Proof |
+|---|---|---|
+| R | Server deadline (8 s spoken), recogniser restart backoff + cap, synthesis watchdog, sentence-chunked speech, a chosen voice, the silent hand-off spoken (a stall reproducible on the committed build), confirmation asked not announced | `verify-voice.mjs` resilience section: 54 checks; five fixes reverted each fail their own check; two helper mutations |
+| G0 | `documents` section on the case; registry of 15 documents × the fields they settle, in lifecycle order; checklist on 01 New project; Rodge's split runs the populator (three answers → full labelled case) and names the documents; populator's basis read from provenance (it had asserted `published` for an estimated tariff and tax rate) | registry tested against the populator's actual estimates; 5 mutations; layout refused the browser-default inputs at 2.4:1 |
+| G1 | `extract` action on the agent route: a PDF/text document + the fields it should settle → per-field `{found, value, unit, quote, page}` under a structured-output schema, through the injected `ModelCall`; the gate refuses any value whose digits are not in the quote, any PDF finding without a page, any unasked path; unreported = not found; bad shape = unclear. Checklist upload → findings with quote and page → Apply per finding (confirm) → status `confirmed`. `EXTRACT_MODEL = claude-opus-5-5`. Document cap 1.8 MB base64 under the 2 MB body ceiling | 9 scripted-model tests, 5 mutations caught; hints tested for completeness and for carrying no figure; layout audit caught the file inputs escaping the grid at 390 px |
+
+**Not verified:** the live extraction path — no `ANTHROPIC_API_KEY` in this environment (told
+Roger where to add it; never in chat). Everything above is against a scripted model. The
+network allowlist still denies `www.hebbia.com` and `patents.google.com` (connection
+refused).
 
 ---
 

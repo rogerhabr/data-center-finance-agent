@@ -30,6 +30,10 @@ export interface ModelRequest {
    * the model could call them.
    */
   tools?: typeof TOOL_SCHEMAS;
+  /** A different model from the agent's, for a caller whose task warrants one. */
+  model?: string;
+  /** A structured-output format, for a caller that wants one JSON object and nothing else. */
+  outputFormat?: unknown;
 }
 
 export interface ModelMessage {

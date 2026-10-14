@@ -1,6 +1,7 @@
 import type { RunEntryView, RunView } from './runView';
 import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech';
 import type { ConverseOutcome } from './voice';
+import type { ExtractOutcome } from './extraction';
 
 export type { ConverseOutcome };
 
@@ -38,8 +39,14 @@ export interface ConverseRequest {
   results: unknown;
 }
 
+export interface ExtractRequest {
+  document: { name: string; mediaType: 'application/pdf' | 'text/plain'; base64: string };
+  fields: ReadonlyArray<{ path: string; label: string; unit: string; hint: string }>;
+}
+
 export interface RodgeClient {
   converse(request: ConverseRequest): Promise<ConverseOutcome>;
+  extract(request: ExtractRequest): Promise<ExtractOutcome>;
   create(goal: string, mode: RunView['mode']): Promise<RunView>;
   read(runId: string, afterSeq?: number): Promise<RunAndEntries>;
   step(runId: string): Promise<RunAndEntries>;
@@ -105,6 +112,11 @@ export const httpClient: RodgeClient = {
       // A spoken turn cannot wait a minute. The parser's fallback is ready the whole time.
       CONVERSE_TIMEOUT_MS,
     )) as { result: ConverseOutcome };
+    return body.result;
+  },
+  async extract(request) {
+    // Reading a document is a long call; it gets the run deadline, not the spoken one.
+    const body = (await call('/api/agent/extract', { method: 'POST', body: JSON.stringify(request) })) as { result: ExtractOutcome };
     return body.result;
   },
   async create(goal, mode) {

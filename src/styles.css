@@ -7741,3 +7741,28 @@ textarea::placeholder {
   border-color: var(--mint);
   box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15);
 }
+.documentsMark input[type="file"] {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: var(--s-1) 0;
+  font-size: var(--t-xs);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}
+.documentsNote { display: block; margin-top: var(--s-1); color: var(--label); }
+.documentsFindings { margin: var(--s-2) 0 0; padding-left: var(--s-3); }
+.documentsFindings li { margin-bottom: var(--s-2); border-left: 2px solid var(--mint); padding-left: var(--s-2); }
+.documentsFindings small { display: block; color: var(--label); }
+.documentsFindings button { margin-top: var(--s-1); }
+/*
+ * The file input has an intrinsic width the flex row cannot shrink below, and at phone
+ * width it pushed the whole brief grid 181 px past its parent — the audit's finding. The
+ * row wraps, every control is bounded by its row, and a long quote breaks rather than
+ * holds its line.
+ */
+.documentsChecklist, .documentsChecklist li { min-width: 0; overflow-wrap: anywhere; }
+.documentsMark { flex-wrap: wrap; }
+.documentsMark input, .documentsMark input[type="file"] { max-width: 100%; flex: 1 1 160px; }
+.documentsFindings li { min-width: 0; }

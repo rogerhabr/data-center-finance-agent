@@ -1,10 +1,37 @@
+import { useState } from 'react';
 import { LIFECYCLE, documentsFor } from '../agent/documents';
+import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client';
+import { changesFromFindings, type Finding } from '../agent/extraction';
+import { fieldsFor } from '../agent/fieldHints';
 import type { ModelInputs } from '../engine/types';
 import type { Patch } from './types';
 
 interface Props {
   inputs: ModelInputs;
   patch: Patch;
+  /** Injected so the checklist can be driven without a server. */
+  client?: RodgeClient;
+}
+
+/** What one document's reading came back with, kept beside it until applied. */
+interface Reading {
+  name: string;
+  findings: Finding[] | null;
+  note: string | null;
+  busy: boolean;
+}
+
+/** Base64 of a file with no newlines, as the API wants it. */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error('could not read the file'));
+    reader.onload = () => {
+      const url = String(reader.result ?? '');
+      resolve(url.slice(url.indexOf(',') + 1).replace(/\s+/g, ''));
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 /**
@@ -15,9 +42,50 @@ interface Props {
  * settles keep their labelled estimates until extraction reads the document, which is
  * the layer this list is laid out for. A provided document is a document somebody has.
  */
-export function DocumentsChecklist({ inputs, patch }: Props) {
+export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props) {
   const docs = documentsFor(inputs);
   const missing = docs.filter((d) => d.status === 'missing').length;
+  const [readings, setReadings] = useState<Record<string, Reading>>({});
+
+  const setProvided = (id: string, name: string, status?: 'provided' | 'extracted' | 'confirmed') => {
+    const provided = { ...inputs.documents.provided };
+    const prior = provided[id];
+    provided[id] = { name, at: prior?.at ?? new Date().toISOString(), ...(status ? { status } : {}) };
+    patch('documents', 'provided', provided as never);
+  };
+
+  /*
+   * Read a file: provided the moment it is chosen, extracted once the server has read it.
+   * Nothing is written to a field here. Each finding is shown with its quote and page and
+   * applied one by one, which is the same confirmation a dictated figure costs.
+   */
+  const read = async (id: string, file: File) => {
+    setReadings((r) => ({ ...r, [id]: { name: file.name, findings: null, note: 'Reading…', busy: true } }));
+    setProvided(id, file.name);
+    try {
+      const mediaType = file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'application/pdf' : 'text/plain';
+      const base64 = await fileToBase64(file);
+      const outcome = await client.extract({ document: { name: file.name, mediaType, base64 }, fields: fieldsFor(id) });
+      if (outcome.kind === 'unclear') {
+        setReadings((r) => ({ ...r, [id]: { name: file.name, findings: null, note: `Could not read it: ${outcome.why}.`, busy: false } }));
+        return;
+      }
+      const found = outcome.findings.filter((f) => f.found).length;
+      setReadings((r) => ({ ...r, [id]: { name: file.name, findings: outcome.findings, note: found ? null : 'Read it, and found none of these figures stated in it.', busy: false } }));
+      setProvided(id, file.name, 'extracted');
+    } catch (error) {
+      const why = error instanceof RodgeUnavailable ? error.message : 'the server could not be reached';
+      setReadings((r) => ({ ...r, [id]: { name: file.name, findings: null, note: `Not read: ${why}`, busy: false } }));
+    }
+  };
+
+  const applyFinding = (id: string, finding: Finding) => {
+    const [change] = changesFromFindings([finding], readings[id]?.name ?? 'the document');
+    if (!change) return;
+    patch(change.section as never, change.key as never, change.value as never);
+    setProvided(id, readings[id]?.name ?? inputs.documents.provided[id]?.name ?? '', 'confirmed');
+    setReadings((r) => ({ ...r, [id]: { ...r[id], findings: (r[id]?.findings ?? []).filter((f) => f.path !== finding.path) } }));
+  };
 
   const mark = (id: string, name: string) => {
     const provided = { ...inputs.documents.provided };
@@ -52,7 +120,31 @@ export function DocumentsChecklist({ inputs, patch }: Props) {
                       defaultValue={inputs.documents.provided[d.id]?.name ?? ''}
                       onBlur={(e) => mark(d.id, e.currentTarget.value)}
                     />
+                    <input
+                      type="file"
+                      accept="application/pdf,text/plain,.pdf,.txt"
+                      aria-label={`Read ${d.name}`}
+                      disabled={readings[d.id]?.busy}
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0];
+                        if (file) void read(d.id, file);
+                      }}
+                    />
                   </label>
+                  {readings[d.id]?.note ? <small className="documentsNote">{readings[d.id].note}</small> : null}
+                  {readings[d.id]?.findings?.some((f) => f.found) ? (
+                    <ul className="documentsFindings">
+                      {readings[d.id].findings!.filter((f) => f.found).map((f) => (
+                        <li key={f.path}>
+                          <b>{f.path}</b> = <span className="num">{f.value}{f.unit ? ` ${f.unit}` : ''}</span>
+                          <small>“{f.quote}”{f.page !== null ? ` — page ${f.page}` : ''}</small>
+                          <button type="button" className="populateApply" onClick={() => applyFinding(d.id, f)}>
+                            Apply
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
             </ul>

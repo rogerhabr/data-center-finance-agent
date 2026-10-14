@@ -193,6 +193,13 @@ describe('what Rodge knows and where he can take you', () => {
     expect(stage).toEqual(['assumptions']);
   });
 
+  it('carries on from the open question after an aside or a move, and says so when nothing is open', () => {
+    const { said, session } = converse(['build me a model', 'Dubai', 'open the architecture', 'carry on']);
+    expect(said[3]).toBe('Where we were: How much IT capacity, all in?');
+    expect(session.interview.active).toBe(true);
+    expect(converse(['continue']).last).toMatch(/no question open/);
+  });
+
   it('keeps the interview where it was when the person goes somewhere mid-way', () => {
     const { session, navigated } = converse(['build me a model', 'Dubai', 'open the architecture']);
     expect(navigated).toEqual(['architecture']);

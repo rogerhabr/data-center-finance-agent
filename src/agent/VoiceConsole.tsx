@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function VoiceConsole({ conversation, agentConfigured }: Props) {
-  const { voice, session, submit, confirmPending, dropPending, clear } = conversation;
+  const { voice, session, model, submit, confirmPending, dropPending, clear } = conversation;
   const [typed, setTyped] = useState('');
   const [showGrammar, setShowGrammar] = useState(false);
 
@@ -119,6 +119,18 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
       ) : null}
 
       {voice.support.note ? <p className="voiceNote">{voice.support.note}</p> : null}
+      {/*
+        Said once out loud and kept on screen: a Rodge with no model behind him reads like
+        a rule engine, and the person deserves to know that is what they have rather than
+        wonder. The remedy is named: the key the server reads.
+      */}
+      {model === 'absent' ? (
+        <p className="voiceNote voiceNoModel">
+          No language model is configured on this deployment, so Rodge takes plain figures, the
+          questions he knows by name and the terms in the help, and nothing he cannot read.
+          Set <code>ANTHROPIC_API_KEY</code> on the server to give him one.
+        </p>
+      ) : null}
       {voice.problem ? <p className="voiceProblem">{voice.problem}</p> : null}
 
       {/* What is being heard, before it is final. Shown, never acted on. */}

@@ -257,3 +257,28 @@ describe('what the model is told', () => {
     expect((call.seen[0] as { tools?: unknown }).tools).toBeUndefined();
   });
 });
+
+
+describe('explaining a term', () => {
+  it('passes a digit-free explanation through, and grounds the prompt in the glossary', async () => {
+    const model = says(text('{"kind":"explain","text":"PUE is the facility power divided by the IT power, so it says how much of what you buy from the grid reaches the racks."}'));
+    const out = await converse({ call: model }, input({ said: 'what is PUE' }));
+    expect(out.kind).toBe('explain');
+    if (out.kind === 'explain') expect(out.text).toMatch(/^PUE is the facility power/);
+    const system = (model.seen[0] as { system: string }).system;
+    expect(system).toContain('Glossary');
+    expect(system).toContain('Design PUE —');
+    expect(system).toContain('"kind":"explain"');
+  });
+
+  it('throws an explanation away when it states a figure', async () => {
+    const out = await converse({ call: says(text('{"kind":"explain","text":"A typical PUE is 1.3 in the Gulf."}')) }, input({ said: 'what is PUE' }));
+    expect(out).toEqual({ kind: 'unclear', why: 'the explanation stated a figure, which it may not' });
+  });
+
+  it('throws an empty or over-long explanation away', async () => {
+    expect((await converse({ call: says(text('{"kind":"explain","text":"  "}')) }, input())).kind).toBe('unclear');
+    const long = 'a'.repeat(800);
+    expect((await converse({ call: says(text(`{"kind":"explain","text":"${long}"}`)) }, input())).kind).toBe('unclear');
+  });
+});

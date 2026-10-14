@@ -42,6 +42,11 @@ export interface Conversation {
    * exactly the same conversation in writing.
    */
   submit: (said: string) => void;
+  /**
+   * Whether this deployment has a language model behind Rodge, as far as the session has
+   * found out: unknown until the first sentence the parser could not read is tried.
+   */
+  model: 'unknown' | 'absent' | 'present';
   /** Apply or drop a pending change by hand, for anyone who would rather click. */
   confirmPending: () => void;
   dropPending: () => void;
@@ -101,6 +106,7 @@ export function useConversation({
   converse = httpClient.converse,
 }: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
+  const [model, setModel] = useState<'unknown' | 'absent' | 'present'>('unknown');
 
   /*
    * The session, readable from inside the recogniser's callback.
@@ -146,6 +152,7 @@ export function useConversation({
   const toldNoModel = useRef(false);
   const noModelNote = useCallback((error: unknown): string => {
     const noModel = error instanceof RodgeUnavailable && /no model/i.test(error.message);
+    if (noModel) setModel('absent');
     if (!noModel || toldNoModel.current) return '';
     toldNoModel.current = true;
     return 'One thing to know: this deployment has no language model configured, so I can only take plain figures, the questions I know by name, and the terms in the help. ';
@@ -205,26 +212,40 @@ export function useConversation({
       if (reply.handoff) {
         const step = currentStep(reply.session.interview);
         const field = step ? settableByKey(step.id) : undefined;
+        const asked = step ? askFor(step, { inputs: inputs(), state: reply.session.interview }) : null;
+        /*
+         * The outstanding question, for every kind of step. The total-load and split steps
+         * have no settable of their own, so the model used to be told nothing was being
+         * asked during the two questions it was most often reached from. It is now told
+         * the question and the unit; a value it recovers for those two still falls to the
+         * reworded question, since nothing can write them but the interview itself.
+         */
+        const question = step && asked
+          ? {
+              id: step.id,
+              ask: asked,
+              unit: field ? field.unit : step.kind === 'split' ? 'percent' : 'mw-or-kw',
+              name: field ? field.name : step.kind === 'split' ? 'the share on liquid' : 'the total IT load',
+            }
+          : null;
+        // After a model answer mid-interview, the open question is asked again, so an
+        // aside the model took does not leave the person wondering what was being asked.
+        const again = asked && (reply.say === null || !reply.say.includes(asked)) ? ` ${asked}` : '';
         void converse({
           said: reply.handoff,
-          question:
-            step && field
-              ? {
-                  id: step.id,
-                  ask: askFor(step, { inputs: inputs(), state: reply.session.interview }),
-                  unit: field.unit,
-                  name: field.name,
-                }
-              : null,
+          question,
           citable: CITABLE,
           results: results(),
         })
           .then((outcome) => {
+            setModel('present');
             // The judgement is `actOnConverse`, in voice.ts, where it can be tested
             // without a promise or a browser. This is only the wiring.
             const action = actOnConverse(outcome, reply.say);
-            if (action.kind === 'say') rodgeSays(bounded(action.text), action.pending);
-            else handOff(reply.handoff as string);
+            if (action.kind === 'say') {
+              const spoken = outcome.kind === 'answer' || outcome.kind === 'explain' ? `${action.text}${again}` : action.text;
+              rodgeSays(bounded(spoken), action.pending);
+            } else handOff(reply.handoff as string);
           })
           .catch((error: unknown) => {
             // A thrown call is the same situation as an unusable answer: say what the
@@ -263,5 +284,5 @@ export function useConversation({
     setSession(fresh);
   }, [voice]);
 
-  return { voice, session, submit, confirmPending, dropPending, clear };
+  return { voice, session, model, submit, confirmPending, dropPending, clear };
 }

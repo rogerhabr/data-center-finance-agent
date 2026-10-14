@@ -5,6 +5,7 @@ import {
   type RecordedCall,
 } from '../../../src/agent/valueRef.js';
 import type { ModelCall } from './stepper.js';
+import { LEXICON } from '../../../src/help/lexicon.js';
 
 /**
  * Rodge's language layer: the one turn the deterministic grammar could not take.
@@ -69,6 +70,8 @@ export type ConverseResult =
   | { kind: 'value'; key: string; value: number }
   /** An answer, every figure in it resolved from the engine. */
   | { kind: 'answer'; text: string }
+  /** A meaning or a method, in prose with no figure in it, grounded in the product's own glossary. */
+  | { kind: 'explain'; text: string }
   /** Nothing usable, with the reason, which the caller may show. */
   | { kind: 'unclear'; why: string };
 
@@ -76,7 +79,7 @@ export const CONVERSE_SYSTEM = `You are the language layer of Rodge, a data cent
 
 Reply with ONE JSON object and nothing else. No prose around it, no code fence.
 
-Choose exactly one of three shapes.
+Choose exactly one of four shapes.
 
 1. The person answered the outstanding question with a quantity the parser missed, for example "about eight and a half cents" or "call it thirty five mega".
 {"kind":"value","key":"<the outstanding field id>","value":<number in the stored unit>}
@@ -87,7 +90,11 @@ The value must be a plain number in the stored unit stated below. Do not include
 YOU MAY NOT WRITE A NUMBER IN A TEXT FRAGMENT. Not a figure, not a year, not a count, not "about twenty". Any digit in prose and the whole answer is thrown away and the person is told you could not answer. Every figure must be a ref citing one of the paths listed below. Refs are the only way to state a number, and they are checked against the engine's own result.
 Answer in two or three sentences. You may say whether a figure looks strong or thin, and why, as long as the figures themselves are refs.
 
-3. Neither of those, or you are unsure.
+3. The person asked what something means or how something works — a term, a method, why a figure matters — rather than for a figure.
+{"kind":"explain","text":"<two or three plain sentences>"}
+Ground it in the glossary below where a term is there; say it the way a colleague would, not a manual. NO DIGIT in the text: no figure, no year, no count, no "N+1" written with a numeral — say "N plus one". A digit and the whole explanation is thrown away.
+
+4. Neither of those, or you are unsure.
 {"kind":"unclear","why":"<a short reason, no digits>"}
 
 Never offer a figure that is not in the citable list. If the person asks for something the engine has not computed, that is shape 3 and the reason is that it is not computed. If a cited figure is null, that means unknown, not zero, and you should say it is not known rather than call it nothing.`;
@@ -180,7 +187,10 @@ export async function converse(
 ${outstanding}
 
 Citable paths, with what the engine currently holds for each. The call id is always "model".
-${menu || '  (nothing is computed yet)'}`;
+${menu || '  (nothing is computed yet)'}
+
+Glossary — the product's own terms, as its help defines them. Use these meanings when explaining; do not contradict them.
+${glossary()}`;
 
   let reply;
   try {
@@ -223,6 +233,19 @@ ${menu || '  (nothing is computed yet)'}`;
     return { kind: 'value', key: input.question.id, value };
   }
 
+  if (parsed.kind === 'explain') {
+    /*
+     * The same gate as prose in an answer, as a mechanism: an explanation may carry no
+     * digit at all, because there is nothing it could cite one against. Length is bounded
+     * so a model that wrote an essay is cut off here rather than read out for a minute.
+     */
+    const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+    if (!text) return { kind: 'unclear', why: 'the explanation was empty' };
+    if (/\d/.test(text)) return { kind: 'unclear', why: 'the explanation stated a figure, which it may not' };
+    if (text.length > 700) return { kind: 'unclear', why: 'the explanation ran too long to say' };
+    return { kind: 'explain', text };
+  }
+
   if (parsed.kind === 'answer') {
     if (!Array.isArray(parsed.fragments)) {
       return { kind: 'unclear', why: 'the answer carried no fragments' };
@@ -250,4 +273,11 @@ ${menu || '  (nothing is computed yet)'}`;
 
   const why = typeof parsed.why === 'string' && !/\d/.test(parsed.why) ? parsed.why : '';
   return { kind: 'unclear', why: why || 'the model had nothing usable to say' };
+}
+
+/** The glossary as the system prompt carries it: one line per term, authored in the help. */
+function glossary(): string {
+  return LEXICON.flatMap((g) => g.entries)
+    .map((e) => `  ${e.term} — ${e.meaning}`)
+    .join('\n');
 }

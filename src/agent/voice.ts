@@ -671,6 +671,8 @@ export type Heard =
   | { kind: 'help'; said: string }
   /** Asking what an input currently holds: "what is the UPS efficiency". Read off the case, never computed. */
   | { kind: 'current'; field: Settable; said: string }
+  /** "Carry on": back to the open interview question after an aside or a move. */
+  | { kind: 'resume'; said: string }
   /** "Build me a model" — start the guided interview. */
   | { kind: 'build'; said: string }
   | { kind: 'instruction'; change: Change; said: string }
@@ -804,6 +806,7 @@ const CANCEL = /^(no|nope|cancel|stop|forget it|never mind|nevermind|discard)\b/
 const ASKS_UNKNOWN = /(what|which).*(unknown|missing|not known)|what('s| is) unknown/;
 const SETS = /\b(set|make|change|use|populate|put|let'?s? (?:use|make)|update)\b/;
 const ASKS_CURRENT = /\b(what(?:'s| is| are)|how much is|how high is|tell me|read me|read back)\b/;
+const RESUMES = /^\s*(carry on|continue|go on|where were we|next question|back to the questions|ask me again|what was the question)\b/;
 /*
  * Asking to be taken through it.
  *
@@ -835,6 +838,7 @@ export function interpret(said: string): Heard {
   if (CANCEL.test(text)) return { kind: 'cancel', said };
   if (ASKS_UNKNOWN.test(text)) return { kind: 'unknowns', said };
   if (asksHelp(text)) return { kind: 'help', said };
+  if (RESUMES.test(text)) return { kind: 'resume', said };
   // Before the setting grammar, because going somewhere is the clearer intent of a
   // sentence that names a stage and a verb.
   const target = navigationIn(text);
@@ -1217,6 +1221,8 @@ export interface Reply {
 export type ConverseOutcome =
   | { kind: 'value'; key: string; value: number }
   | { kind: 'answer'; text: string }
+  /** A meaning in prose, gated on the server to carry no digit. */
+  | { kind: 'explain'; text: string }
   | { kind: 'unclear'; why: string };
 
 /** What the caller should do about it. */
@@ -1245,6 +1251,15 @@ export function actOnConverse(
   if (outcome.kind === 'answer') {
     // Already rendered through `renderStatement` on the server, so every figure in it
     // resolved against the engine's own result and no digit reached it as prose.
+    return { kind: 'say', text: outcome.text, pending: null };
+  }
+
+  if (outcome.kind === 'explain') {
+    // Gated on the server to carry no digit; checked again here, because a figure said
+    // out loud cannot be unsaid and the gate is cheap.
+    if (/\d/.test(outcome.text) || !outcome.text.trim()) {
+      return fallbackSay ? { kind: 'say', text: fallbackSay, pending: null } : { kind: 'say', text: helpLine(), pending: null };
+    }
     return { kind: 'say', text: outcome.text, pending: null };
   }
 
@@ -1364,6 +1379,9 @@ export function respond(
        * cannot read is offered to the language layer with the step still open, and the
        * fallback says it could not be answered rather than pretending it was a bad answer.
        */
+      if (heard.kind === 'resume') {
+        return reply(withYou(heard.said), `Where we were: ${askFor(step, { inputs: inputs ?? null, state: session.interview })}`);
+      }
       const aside = heard.kind === 'question' || heard.kind === 'explain' || heard.kind === 'navigate' || heard.kind === 'help' || heard.kind === 'unknowns' || heard.kind === 'current';
       if (aside || (QUESTION_LIKE.test(heard.said) && heard.kind === 'handoff')) {
         const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
@@ -1622,6 +1640,12 @@ export function respond(
 
     case 'current': {
       const say = currentLine(heard.field, inputs);
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
+    }
+
+    case 'resume': {
+      const say = 'There is no question open. Say "build me a model" to start one, or ask me anything.';
       const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
       return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
     }

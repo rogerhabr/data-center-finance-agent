@@ -611,6 +611,15 @@ async function drive(page) {
   await page.waitForTimeout(300);
   await page.evaluate(() => window.__say('stop listening'));
   await page.waitForTimeout(400);
+  /*
+   * Measured after any reply has finished, not during it. The microphone comes down
+   * while Rodge speaks, so a swallowed close that reached the grammar and drew a spoken
+   * reply looked closed for as long as the reply lasted — the self-test's break for this
+   * check went unnoticed the moment the grammar started answering unreadable sentences
+   * out loud. A real close stays closed once the speaking stops.
+   */
+  await page.evaluate(() => window.__finishSpeaking?.());
+  await page.waitForTimeout(400);
   check(
     'saying "stop listening" closes the microphone',
     await page.evaluate(() => window.__micOpen === false),

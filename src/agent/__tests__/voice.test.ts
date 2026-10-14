@@ -715,6 +715,13 @@ describe('acting on what the language layer said', () => {
     expect(viaModel.pending!.spoken).toBe(viaParser!.spoken);
   });
 
+  it('speaks a model explanation, and refuses one with a digit in it', () => {
+    const said = actOnConverse({ kind: 'explain', text: 'The cover ratio is cash available against debt service.' }, FALLBACK);
+    expect(said).toEqual({ kind: 'say', text: 'The cover ratio is cash available against debt service.', pending: null });
+    const leaked = actOnConverse({ kind: 'explain', text: 'Lenders want 1.3 times.' }, FALLBACK);
+    expect(leaked).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+
   it('falls back to the reworded question when nothing usable came back', () => {
     const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, FALLBACK);
     expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });

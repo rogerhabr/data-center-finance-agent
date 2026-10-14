@@ -82,11 +82,11 @@ export function BoqStage({ inputs, results, patch, patchBoqLine }: Props) {
         <td className="boqQty">
           {/*
             A derived quantity is shown, not editable in place: it is settled on
-            02 Architecture and typing it again here would make two copies of one
+            03 Architecture and typing it again here would make two copies of one
             quantity, free to disagree with the plant the model says is being built.
           */}
           {derived || line.quantityBasis === 'overridden' ? (
-            <span title={derived ? 'From 02 Architecture' : 'Overridden'}>
+            <span title={derived ? 'From 03 Architecture' : 'Overridden'}>
               {qty(line.quantity, line.unit)}
               <small>{derived ? 'derived' : 'overridden'}</small>
             </span>
@@ -245,7 +245,7 @@ export function BoqStage({ inputs, results, patch, patchBoqLine }: Props) {
           label="Direct cost comes from"
           value={inputs.cost.costBasis}
           options={[
-            { value: 'rates', label: 'Rates per MW (03 Cost basis)' },
+            { value: 'rates', label: 'Rates per MW (04 Cost basis)' },
             { value: 'boq', label: 'This bill of quantities' },
           ]}
           note={

@@ -657,13 +657,13 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
 /** Which stage a piece of advice belongs to, for the gate on Continue. */
 export const SECTION_STAGE: Record<
   AdviceSection,
-  'architecture' | 'cost' | 'boq' | 'assumptions' | 'programme' | 'procurement' | 'financing' | 'populate'
+  'architecture' | 'cost' | 'boq' | 'assumptions' | 'programme' | 'procurement' | 'financing' | 'populate' | 'grid'
 > = {
   // The documents a case rests on live on the new-project page, where they are listed.
   documents: 'populate',
   // The ledger records where fields came from; it raises no advice of its own and is
-  // shown where the case is written.
-  ledger: 'populate',
+  // shown on the grid, where the case is read as a whole.
+  ledger: 'grid',
   technical: 'architecture',
   cost: 'cost',
   commercial: 'assumptions',

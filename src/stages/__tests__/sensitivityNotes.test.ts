@@ -135,8 +135,8 @@ describe('the stage references the notes send people to', () => {
     // 05 since the bill of quantities took 04. The point of the assertion is that the
     // helper tracks STAGES, which the loop below checks for every stage; this pins one
     // known label so a silently-empty STAGES could not pass it.
-    expect(stageRef('assumptions')).toBe('05 Assumptions');
-    expect(stageRef('cost')).toBe('03 Cost basis');
+    expect(stageRef('assumptions')).toBe('06 Assumptions');
+    expect(stageRef('cost')).toBe('04 Cost basis');
     // And they are derived, not written out: moving a stage must move the note.
     for (const stage of STAGES) {
       expect(stageRef(stage.key)).toBe(`${stage.index} ${stage.label}`);

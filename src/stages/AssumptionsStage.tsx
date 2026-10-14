@@ -466,7 +466,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
               <>
                 <p>
                   Ground rent on a leasehold site. Leave it at zero on a freehold site, where
-                  the acquisition sits in capex as <b>Land</b> on 02 Cost basis — entering it
+                  the acquisition sits in capex as <b>Land</b> on 04 Cost basis — entering it
                   in both places pays for the same ground twice.
                 </p>
                 <p>

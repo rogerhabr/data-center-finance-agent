@@ -28,7 +28,7 @@ const line = (label: string, value: number, perMw: number) => ({ label, value, p
 export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }: Props) {
   const c = inputs.cost;
   // Read off the architecture rather than recomputed, so the figure quoted here and the
-  // one quoted on 02 Architecture cannot disagree.
+  // one quoted on 03 Architecture cannot disagree.
   const overlapPct = results.architecture.coolingDelivery.overlapPct;
   const mw = inputs.technical.itLoadMw;
   const capex = results.capex;
@@ -141,7 +141,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
         {/*
           Beside the mechanical rate it divides, because that is the only place it means
           anything. It does nothing at all until a cooling capacity overlap is entered on
-          02 Architecture, and the note says so rather than leaving a field that appears
+          03 Architecture, and the note says so rather than leaving a field that appears
           to do nothing looking broken.
         */}
         <NumberField
@@ -161,7 +161,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
              */
             (upliftPct > 0
               ? `ESTIMATED unless taken from your BOQ; seeded ${basis.mechanicalDeliverySharePct.toFixed(1)}% for this technology from its cost factor. ${overlapPct.toFixed(0)} points of cooling capacity overlap raises mechanical plant by ${upliftPct.toFixed(1)}%.`
-              : `ESTIMATED unless taken from your BOQ; seeded ${basis.mechanicalDeliverySharePct.toFixed(1)}% for this technology from its cost factor. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — rather than heat rejection and the primary side. It only bites when a cooling capacity on 02 Architecture exceeds the heat on that path.`)
+              : `ESTIMATED unless taken from your BOQ; seeded ${basis.mechanicalDeliverySharePct.toFixed(1)}% for this technology from its cost factor. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — rather than heat rejection and the primary side. It only bites when a cooling capacity on 03 Architecture exceeds the heat on that path.`)
           }
           advice={adviceFor(advice, 'cost', 'mechanicalDeliverySharePct')}
             edit={editOn('cost', 'mechanicalDeliverySharePct')}
@@ -247,7 +247,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
               × <b>{num(c.regionalCostIndex, 2)}</b> regional index
             </>
           ) : null}
-          . The load comes from the DLC and air totals on <b>01 Architecture</b> — change it there,
+          . The load comes from the DLC and air totals on <b>03 Architecture</b> — change it there,
           not here.
         </p>
         <div className="capexTable">
@@ -276,7 +276,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
               is set on Assumptions. Showing a value without saying where it is
               entered reads as a value that cannot be entered at all. */}
           <span>
-            Debt / equity at {inputs.finance.gearingPct}% debt · set on 03 Assumptions
+            Debt / equity at {inputs.finance.gearingPct}% debt · set on 06 Assumptions
           </span>
           <b>
             {usd(results.debtFunded)} / {usd(results.equityFunded)}

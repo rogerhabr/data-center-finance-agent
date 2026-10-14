@@ -31,10 +31,10 @@ const full = () => withDerivedInputs(defaultInputs());
 const empty = () => withDerivedInputs(blankInputs());
 
 describe('every stage has a cockpit', () => {
-  it('covers all twelve, with no stage falling through', () => {
+  it('covers all thirteen, with no stage falling through', () => {
     // The denominator. A switch with a missing arm returns undefined and every assertion
-    // below would then be testing one stage twelve times.
-    expect(STAGES).toHaveLength(12);
+    // below would then be testing one stage thirteen times.
+    expect(STAGES).toHaveLength(13);
     for (const stage of STAGES) {
       const c = cockpit(stage.key, full());
       expect(c.stage, stage.key).toBe(stage.key);
@@ -221,7 +221,10 @@ describe('counting what has been set', () => {
       finance: { ...empty().finance, gearingPct: 71 },
     });
     const counted = STAGES.filter((s) => touchedOn(s.key, inputs).set > 0).map((s) => s.key);
-    expect(counted).toEqual(['assumptions']);
+    // The grid is the whole case and counts every figure section by design; it is the
+    // one stage allowed to count a field another stage owns.
+    expect(counted).toEqual(['grid', 'assumptions']);
+    expect(touchedOn('grid', inputs).set).toBe(1);
   });
 
   it('never reports more set than exist', () => {

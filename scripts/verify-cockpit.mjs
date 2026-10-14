@@ -63,6 +63,7 @@ async function drive(page) {
 
   // ------------------------------------------------- 1. it is there, on every stage
   const labels = [
+    'Case grid',
     'Architecture',
     'Cost basis',
     'Bill of quantities',

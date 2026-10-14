@@ -70,7 +70,7 @@ async function enterCase(page, kw = 48_000) {
   // Move off Architecture, so the recorded stage is something a default cannot produce.
   // By class and text, not by accessible name: the rail renders the stage number and its
   // label as two adjacent elements with no space between them, so the accessible name is
-  // "08Financing" and a name match on "08 Financing" waits forever without saying why.
+  // "08Financing" and a name match on "09 Financing" waits forever without saying why.
   await page.locator('.railStage').filter({ hasText: 'Financing' }).first().click();
   await page.waitForTimeout(SETTLE_MS);
 }

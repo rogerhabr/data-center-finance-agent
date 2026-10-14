@@ -277,7 +277,7 @@ export function PopulateStage({ inputs, onPopulate, onDone, patch }: Props) {
                   baseline programme are seeded from it.
                 </p>
                 <button type="button" onClick={onDone}>
-                  Go to Architecture
+                  Go to the Case grid
                 </button>
               </div>
             ) : null}

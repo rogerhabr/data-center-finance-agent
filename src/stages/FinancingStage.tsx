@@ -319,7 +319,7 @@ export function FinancingStage({ inputs, results, patch, editOn, onApplyAxis }: 
           What the structure has to clear. None of these moves a cash flow — they decide only
           whether the figures above are acceptable, which is why the verdict changes when you move
           one and nothing else does. The DSCR covenant itself is a term of the facility and lives
-          with the debt package on <em>03 Assumptions</em>.
+          with the debt package on <em>06 Assumptions</em>.
         </p>
         <div className="assumptionColumns">
           <div className="assumptionGroup">

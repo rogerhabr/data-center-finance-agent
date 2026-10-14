@@ -32,7 +32,7 @@ export function procurementFindings(position: ProcurementPosition): AgentFinding
         value: 'none',
         detail:
           'Nothing is under control until the BOQ is in. Until then the case is carrying the ' +
-          'cost basis from 02 Cost basis as though it were a priced position, which it is not.',
+          'cost basis from 04 Cost basis as though it were a priced position, which it is not.',
       },
       // The cost basis is a procurement plan whether or not anyone has written
       // one out. Reporting only "no BOQ" until someone loads a file left the

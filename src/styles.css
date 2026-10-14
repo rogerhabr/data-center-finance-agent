@@ -7766,3 +7766,158 @@ textarea::placeholder {
 .documentsMark { flex-wrap: wrap; }
 .documentsMark input, .documentsMark input[type="file"] { max-width: 100%; flex: 1 1 160px; }
 .documentsFindings li { min-width: 0; }
+
+/* ------------------------------------------------------------------ the case grid */
+/*
+ * The case as a table: every input down the page with what it stands on beside it. The
+ * table scrolls inside its own box at phone width rather than widening the page, like the
+ * provenance grid; the field column stays put while it does, because a value with no
+ * label is meaningless. Inputs in cells take the field tokens so they meet the contrast
+ * floor the layout audit measures.
+ */
+.caseGridBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: var(--s-4) 0 var(--s-3);
+}
+.caseGridFilters { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.caseGridFilter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.caseGridFilter em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.caseGridFilter.is-on { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15); }
+.caseGridFilter.is-published em { color: var(--mint); }
+.caseGridFilter.is-derived em { color: var(--cyan); }
+.caseGridFilter.is-estimated em { color: var(--amber); }
+.caseGridFilter.is-unrecorded em { color: var(--coral); }
+.caseGridFind { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; flex: 1 1 220px; max-width: 320px; }
+.caseGridFind span { font-size: var(--t-xs); color: var(--label); }
+.caseGridFind input,
+.caseGridTable td input,
+.caseGridTable td select,
+.caseGridStanding input,
+.caseGridStanding select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: var(--s-1) var(--s-2);
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  outline: none;
+  color-scheme: dark;
+}
+.caseGridFind input::placeholder,
+.caseGridStanding input::placeholder { color: var(--label); }
+.caseGridFind input:focus,
+.caseGridTable td input:focus,
+.caseGridTable td select:focus,
+.caseGridStanding input:focus,
+.caseGridStanding select:focus { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15); }
+.caseGridTable td input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
+.caseGridGap { color: var(--coral); font-size: var(--t-sm); }
+
+.caseGridScroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.caseGridTable { width: 100%; min-width: 880px; border-collapse: separate; border-spacing: 0; font-size: var(--t-sm); }
+.caseGridTable th,
+.caseGridTable td {
+  padding: var(--s-2) var(--s-2);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-soft);
+}
+.caseGridTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-2);
+  color: var(--label);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.caseGridTable th.num,
+.caseGridTable td.num { text-align: right; }
+.caseGridTable td.num { min-width: 140px; }
+.caseGridTable tbody th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  min-width: 180px;
+  max-width: 240px;
+  font-weight: 500;
+  color: var(--text);
+}
+.caseGridTable tbody th[scope="row"] b { display: block; font-size: var(--t-sm); font-weight: 600; }
+.caseGridTable tbody th[scope="row"] small { display: block; color: var(--muted); font-size: var(--t-xs); }
+.caseGridRow.is-published th[scope="row"] { border-left: 2px solid var(--mint); }
+.caseGridRow.is-derived th[scope="row"] { border-left: 2px solid var(--cyan); }
+.caseGridRow.is-estimated th[scope="row"] { border-left: 2px solid var(--amber); }
+.caseGridRow.is-unrecorded th[scope="row"] { border-left: 2px solid var(--coral); }
+.caseGridGroup th {
+  position: sticky;
+  top: 33px;
+  z-index: 1;
+  background: var(--panel-2);
+  color: var(--heading);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.caseGridGroup th em { font-style: normal; font-weight: 400; color: var(--muted); margin-left: var(--s-2); }
+/* A button, so it takes the panel behind it rather than the agent's button face, which
+   put mint on near-white at 1.6:1. */
+.caseGridBasis { cursor: pointer; font: inherit; background: var(--panel); }
+.basisChip.is-unrecorded { border-color: var(--coral); color: var(--coral); }
+.caseGridSource { max-width: 320px; }
+/* Wrapped in full. A clamp hid the end of a source behind overflow:hidden, which the
+   layout audit reports as text a reader cannot reach — and a source is the one thing on
+   this page a reader has to be able to read to the end. */
+.caseGridSource small { display: block; color: var(--muted); }
+.caseGridDoc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.caseGridDoc small { color: var(--muted); font-size: var(--t-xs); }
+.caseGridNone { color: var(--muted); }
+.caseGridFlag { display: inline-flex; align-items: center; gap: var(--s-2); justify-content: flex-end; }
+.caseGridEdit td { background: var(--panel-2); }
+.caseGridStanding { display: grid; gap: var(--s-3); max-width: 720px; }
+.caseGridStanding p { margin: 0; color: var(--text); }
+.caseGridStanding .field { display: flex; flex-direction: column; gap: var(--s-1); }
+.caseGridStanding .field > span { font-size: var(--t-xs); color: var(--label); }
+.caseGridStanding .field small { color: var(--amber); }
+.caseGridStandingActions { display: flex; gap: var(--s-2); }

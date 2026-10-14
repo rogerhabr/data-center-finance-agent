@@ -742,7 +742,7 @@ export interface CoolingProfile {
 /**
  * What this field is called everywhere it is named: the stage, its advice, the help
  * lexicon and the resolution steps. One definition because four copies diverge — the
- * stage numbering carried four and said "07 Financing" for a stage that had moved to 08.
+ * stage numbering carried four and said "09 Financing" for a stage that had moved to 08.
  *
  * It is "technology", not "type", and deliberately not "air or liquid". The field does
  * not set the air/liquid split: that is derived from the DLC and air load totals in

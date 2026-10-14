@@ -5,7 +5,7 @@ import type { Change } from './voice';
 /**
  * Building a case from nothing, one question at a time.
  *
- * The product's normal path is twelve stages of forms, which is the right shape for
+ * The product's normal path is thirteen stages of forms, which is the right shape for
  * somebody who knows what they are building. It is the wrong shape for somebody who has
  * just arrived and wants a number: they do not know which of eighty fields matter, and the
  * empty model cannot tell them because every field looks equally blank.

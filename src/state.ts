@@ -16,6 +16,7 @@ const STORE_KEY = 'dcfa.savedModels.v1';
 
 export type Stage =
   | 'populate'
+  | 'grid'
   | 'architecture'
   | 'cost'
   | 'boq'
@@ -51,8 +52,14 @@ export const STAGES: Array<{ key: Stage; index: string; label: string; phase: Ph
   // populate the eighty-odd fields the next three stages would otherwise ask for
   // one at a time, and every one of them arrives with its basis attached.
   { key: 'populate', index: '01', label: 'New project', phase: 'build' },
-  { key: 'architecture', index: '02', label: 'Architecture', phase: 'build' },
-  { key: 'cost', index: '03', label: 'Cost basis', phase: 'build' },
+  /*
+   * The case as a grid, second: every input down the page with what it stands on beside
+   * it. The forms that follow are where a discipline is worked through; this is where the
+   * whole case is seen at once, and where a figure's basis and source are stated.
+   */
+  { key: 'grid', index: '02', label: 'Case grid', phase: 'build' },
+  { key: 'architecture', index: '03', label: 'Architecture', phase: 'build' },
+  { key: 'cost', index: '04', label: 'Cost basis', phase: 'build' },
   /**
    * The bill of quantities, as its own stage.
    *
@@ -66,8 +73,8 @@ export const STAGES: Array<{ key: Stage; index: string; label: string; phase: Ph
    * Procurement buys packages against a programme. They share a discipline vocabulary
    * and answer different questions.
    */
-  { key: 'boq', index: '04', label: 'Bill of quantities', phase: 'build' },
-  { key: 'assumptions', index: '05', label: 'Assumptions', phase: 'build' },
+  { key: 'boq', index: '05', label: 'Bill of quantities', phase: 'build' },
+  { key: 'assumptions', index: '06', label: 'Assumptions', phase: 'build' },
   /**
    * The programme and procurement are two stages, not one.
    *
@@ -78,22 +85,22 @@ export const STAGES: Array<{ key: Stage; index: string; label: string; phase: Ph
    * being the same page. They are argued over by different people, they answer
    * different questions, and one page could show neither of them properly.
    */
-  { key: 'programme', index: '06', label: 'Programme', phase: 'commit' },
-  { key: 'procurement', index: '07', label: 'Procurement', phase: 'commit' },
+  { key: 'programme', index: '07', label: 'Programme', phase: 'commit' },
+  { key: 'procurement', index: '08', label: 'Procurement', phase: 'commit' },
   // The criteria read a finished debt schedule, so they sit after the
   // assumptions that build one — and before Sensitivity, because the first
   // question after "does it clear the covenants" is "by how much".
-  { key: 'financing', index: '08', label: 'Financing', phase: 'commit' },
-  { key: 'sensitivity', index: '09', label: 'Sensitivity', phase: 'test' },
-  { key: 'review', index: '10', label: 'Review', phase: 'test' },
+  { key: 'financing', index: '09', label: 'Financing', phase: 'commit' },
+  { key: 'sensitivity', index: '10', label: 'Sensitivity', phase: 'test' },
+  { key: 'review', index: '11', label: 'Review', phase: 'test' },
   // The panel reads the finished case, so it sits after Review and before the
   // workbook — the last thing anyone looks at before the file leaves the room.
-  { key: 'panel', index: '11', label: 'Expert panel', phase: 'argue' },
-  { key: 'export', index: '12', label: 'Excel model', phase: 'argue' },
+  { key: 'panel', index: '12', label: 'Expert panel', phase: 'argue' },
+  { key: 'export', index: '13', label: 'Excel model', phase: 'argue' },
 ];
 
 /**
- * A stage as the rail prints it, e.g. "04 Bill of quantities".
+ * A stage as the rail prints it, e.g. "05 Bill of quantities".
  *
  * One place, because there were four: the rail, the app's stage headings, the guided
  * resolutions and the sensitivity notes each wrote the numbers out, and inserting a

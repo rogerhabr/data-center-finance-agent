@@ -290,7 +290,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       value: `${fw.totalUnits} units · ${fw.unitsPerSideInstalled} per side`,
       detail: fw.holdsOneDown
         ? `${AIR_DESIGN.containment}. ${fw.unitsPerSideRequired} required per side plus one spare at ${fw.unitSensibleKw} kW each, against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW of deployed air load per side.`
-        : `One unit down leaves ${Math.round(fw.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 02 Architecture.`,
+        : `One unit down leaves ${Math.round(fw.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 03 Architecture.`,
     });
   }
 
@@ -320,7 +320,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       label: 'Electrical room CRAHs cover the UPS and switchgear losses',
       status: 'fail',
       value: 'unknown — the electrical room load cannot be worked out',
-      detail: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set, so the heat the electrical rooms reject is unknown rather than zero. Enter ${missing.length > 1 ? 'them' : 'it'} on 02 Architecture. This heat is produced whatever the racks are cooled by, and it used to be reported as 990,000 kW on a 10 MW hall because an unset efficiency was read as a 1%-efficient UPS.`,
+      detail: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set, so the heat the electrical rooms reject is unknown rather than zero. Enter ${missing.length > 1 ? 'them' : 'it'} on 03 Architecture. This heat is produced whatever the racks are cooled by, and it used to be reported as 990,000 kW on a 10 MW hall because an unset efficiency was read as a 1%-efficient UPS.`,
     });
   } else if (air.electricalRoomHeatKw > 0 && erc !== null) {
     checks.push({
@@ -330,7 +330,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       value: `${erc.totalUnits} CRAH · ${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of loss`,
       detail:
         erc.totalUnits <= 0
-          ? `${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss has no cooling against it, because the electrical room CRAH duty is not set. Enter it on 02 Architecture — this heat is produced whatever the racks are cooled by.`
+          ? `${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss has no cooling against it, because the electrical room CRAH duty is not set. Enter it on 03 Architecture — this heat is produced whatever the racks are cooled by.`
           : erc.holdsOneDown
             ? `UPS loss ${Math.round(air.upsLossKw ?? 0).toLocaleString()} kW at ${t.upsEfficiencyPct}% efficiency plus ${Math.round(air.switchgearLossKw ?? 0).toLocaleString()} kW of switchgear and distribution loss, carried by ${erc.unitsPerSideRequired} CRAH plus one spare at ${erc.unitSensibleKw} kW. Rejected ${air.electricalRoomsOnCentralPlant ? 'by the central plant, so it is in the chiller duty' : 'by dedicated DX, so it is outside the chiller duty'}.`
             : `One CRAH down leaves ${Math.round(erc.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(erc.loadPerSideKw).toLocaleString()} kW of electrical room load.`,
@@ -487,7 +487,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         status: 'fail',
         value: 'unknown — the rejection duty cannot be worked out',
         detail:
-          'The electrical rooms sit on the central plant but their heat is unknown, because the UPS efficiency or the switchgear loss is not set. The rejection duty is therefore unknown rather than zero, and the chiller plant cannot be sized or priced until it is entered on 02 Architecture.',
+          'The electrical rooms sit on the central plant but their heat is unknown, because the UPS efficiency or the switchgear loss is not set. The rejection duty is therefore unknown rather than zero, and the chiller plant cannot be sized or priced until it is entered on 03 Architecture.',
       });
     } else {
       // A tenth of a percent, to absorb the ton conversion rather than any real gap.

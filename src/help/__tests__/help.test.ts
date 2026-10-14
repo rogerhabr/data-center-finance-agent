@@ -28,7 +28,7 @@ describe('the guide tracks the stages that exist', () => {
   });
 
   it('names the number of stages correctly in its heading', () => {
-    const words: Record<number, string> = { 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten', 11: 'eleven', 12: 'twelve' };
+    const words: Record<number, string> = { 13: 'thirteen', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten', 11: 'eleven', 12: 'twelve' };
     const expected = words[STAGES.length];
     expect(expected, `no word for ${STAGES.length} stages`).toBeDefined();
     const headings = GUIDE.map((s) => s.heading.toLowerCase());
@@ -39,7 +39,7 @@ describe('the guide tracks the stages that exist', () => {
   });
 
   it('points every cross-reference at a stage that exists', () => {
-    // "on 02 Architecture" in prose has to name a real stage, or it sends the reader
+    // "on 03 Architecture" in prose has to name a real stage, or it sends the reader
     // somewhere there is nothing to find.
     const prose = [
       ...GUIDE.flatMap((s) => s.body ?? []),

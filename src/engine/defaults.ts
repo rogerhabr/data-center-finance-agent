@@ -450,7 +450,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       // to the reference cases and to what the populate agent writes, not to a blank
       // model: a new case carries no number a user did not enter, and 45 is a number
       // nobody entered. Zero means "not entered", and because it would otherwise let a
-      // cooling overlap be bought for nothing, the advice on 03 Cost basis asks for it as
+      // cooling overlap be bought for nothing, the advice on 04 Cost basis asks for it as
       // soon as an overlap exists.
       mechanicalDeliverySharePct: 0,
       costBasis: 'rates' as const,

@@ -1191,7 +1191,7 @@ function unpricedLines(inputs: ModelInputs, boqDrivesCost: boolean): UnpricedLin
  * without a stage rail is a worse engine.
  */
 function stageRefForUnpriced(stage: 'assumptions' | 'cost'): string {
-  return stage === 'assumptions' ? '05 Assumptions' : '03 Cost basis';
+  return stage === 'assumptions' ? '06 Assumptions' : '04 Cost basis';
 }
 
 /**

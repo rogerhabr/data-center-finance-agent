@@ -23,6 +23,7 @@ import { CostBasisStage } from './stages/CostBasisStage';
 import { BoqStage } from './stages/BoqStage';
 import type { BoqBasis } from './boq/taxonomy';
 import { PopulateStage } from './stages/PopulateStage';
+import { CaseGridStage } from './grid/CaseGridStage';
 import { ProgrammeStage } from './stages/ProgrammeStage';
 import { ProcurementStage } from './stages/ProcurementStage';
 import { FinancingStage } from './stages/FinancingStage';
@@ -881,8 +882,11 @@ export default function App() {
             patch={patch}
               inputs={inputs}
               onPopulate={(next) => setInputs(next)}
-              onDone={() => setStage('architecture')}
+              onDone={() => setStage('grid')}
             />
+          ) : null}
+          {stage === 'grid' ? (
+            <CaseGridStage inputs={inputs} patch={patch} onOpenDocuments={() => setStage('populate')} />
           ) : null}
           {stage === 'architecture' ? (
             <ArchitectureStage

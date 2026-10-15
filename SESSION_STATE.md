@@ -340,7 +340,14 @@ estimates only; a correction after the interview has finished goes through yes/n
   "change") each caught, the last two only after their tests were added.
 - Browser: two harness checks on the fake-clock page (re-open the total by voice, old share
   offered, 32,000 / 8,000 kW in the draft, resumed) and a self-test break that swallows
-  the request. Results in the section below once the run lands.
+  the request: harness 60 of 60, the break caught (it trips both new checks).
+- Checklist at `660343b`: typecheck; 2,477 tests (one engine scenarios test timed out
+  under the parallel browser load and passes alone, 27 of 27); provenance 206 estimates;
+  palette 124; layout passed with 169 self-test findings; landing 0 app errors with 12
+  self-test findings; build. Engine untouched, so no fuzz.
+- A background run that started while the preview server was down reported nothing for
+  the harness and a missed self-test; both were the absent server, not the code, and were
+  re-run against a live preview.
 
 **Not verified:** a real recogniser's transcript of these phrases; the console's own grammar
 list is text, not measured.

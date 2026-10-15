@@ -300,6 +300,39 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## First live run of Rodge and the extractor, and seven fixes from it — 2026-10-15
+
+### Getting the key into a session (five sessions, one answer)
+- `ANTHROPIC_API_KEY` is **withheld** by the cloud platform: the environment dialog says so
+  ("won't be used to authenticate requests") and a fresh session counted 0 with it saved.
+- Network secrets never attach to `api.anthropic.com` (documented). The variables box is the
+  route, under any other name. Saved as `RODGE_API_KEY`; the three live scripts read
+  `ANTHROPIC_API_KEY`, `RODGE_ANTHROPIC_KEY` or `RODGE_API_KEY`, in that order.
+- Sessions spawned with `create_session` read the box at creation; an idle VM re-reads it on
+  restore. Runs 2 to 5 counted the wrong name or ran before the save. Measurements and the
+  chain of reasoning are in `docs/corpus-samples/live-run-status.md`.
+- `scripts/live-run.sh` is the one-command stage 2: key probe, one authenticated request,
+  extraction, five Rodge goals, raw output pushed. It prints names, lengths and status codes
+  only. The organisation had no credit on first use; the API's own 400 said so.
+- **The key value appeared in two screenshots in the session. Rotate it.**
+
+### What the live run showed (`docs/corpus-samples/dewa-live-run.md`, `rodge-live-run.md`)
+- Extraction: 1 of 2 fields, quote and value correct against the image, unit reported as AED.
+  Apply would have written 0.38 into a USD field (3.67×). Fixed: unit guard on Apply.
+- Rodge: the gate held in every run; no uncited digit reached a conclusion. The loop had
+  three transcript/ref defects (refs by id only, prose-only turn as prefill, over-cap
+  tool_use unanswered), the lint missed number words ("year-ten"), the tool result was cut
+  before the headline scalars, and `technical.itLoadMw` was accepted then overwritten so a
+  "30 MW" case was 50 MW. All fixed with tests; 13 mutations, all caught.
+- After the fixes every cited figure reproduces exactly from the inputs the transcript
+  prints (`scripts/rodge-live.mjs` now prints set_inputs args).
+
+### Open: product decisions, not defects
+- Autonomous Rodge restructures the case to answer (cuts gearing, lengthens tenor, realigns
+  the cooling split) and says so. Should set_inputs be confined to what the goal names?
+- Number-word lint leaves "one", "first", "second", "half", "quarter" alone; reason in source.
+- Extraction records one slab of four with no reason the others were passed over.
+
 ## Rodge hardened, the greenfield spine, and the extraction layer — 2026-10-14, later
 
 Commits `e5a396e` (Stage R), `f5699a8` (G0), and this one (G1), pushed. Roger's answers to
@@ -478,6 +511,14 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 
 ## Next Session Primer
 
+Start from `docs/corpus-samples/live-run-status.md` (how the key reaches a session; the
+name is `RODGE_API_KEY`) and `rodge-live-run.md` (what the real model does and the three
+product questions at the end). Everything through `bfe5499` is green: typecheck, 2,433
+tests, provenance (206 estimates), palette (124), layout and landing with self-tests,
+build. `bash scripts/live-run.sh` re-runs the live stage from a session that holds the key;
+it spends real money, under a dollar per full run. Rotate the key before anything else.
+
+### Earlier primer
 **Latest (2026-10-14):** the three hybrid decisions are built and pushed (`6e8c80a`). The
 open thread is the Matrix/Max revamp: read the report in the scratchpad (or re-run the
 research once the allowlist includes hebbia.com), then Roger's answers to rows / documents

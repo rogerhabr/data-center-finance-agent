@@ -272,3 +272,9 @@ a mutation that proves the test bites (thirteen mutations in all, every one caug
 Re-run results and their reproduction from the engine are in `rodge-live-run.md`. The
 extraction defect is fixed in code; the extraction itself was not re-run, since the reading
 was correct and only Apply was wrong.
+
+## Confined autonomy — 2026-10-15, 4cebeea
+
+Autonomous set_inputs is confined to what the goal or a steer names; the rest parks. Six
+mutations caught. Three live runs stayed inside the goal and said so; figures reproduce
+exactly. Details in `rodge-live-run.md`.

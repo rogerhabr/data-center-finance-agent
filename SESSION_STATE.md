@@ -327,9 +327,15 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 - After the fixes every cited figure reproduces exactly from the inputs the transcript
   prints (`scripts/rodge-live.mjs` now prints set_inputs args).
 
+### Decided and done: confined autonomy (4cebeea)
+- Autonomous set_inputs may touch only what the goal or a steer names (`src/agent/named.ts`:
+  spoken phrase, region-seeded set measured from defaults, the two loads, project name).
+  Anything else parks with the reason. A malformed call is refused before permission is
+  considered. Three live runs stayed inside the goal and said what they would change.
+
 ### Open: product decisions, not defects
-- Autonomous Rodge restructures the case to answer (cuts gearing, lengthens tenor, realigns
-  the cooling split) and says so. Should set_inputs be confined to what the goal names?
+- The liquid/air split ratio is the model's choice when a goal states a load; disclosed,
+  not owned. Park the loads unless the goal states the split?
 - Number-word lint leaves "one", "first", "second", "half", "quarter" alone; reason in source.
 - Extraction records one slab of four with no reason the others were passed over.
 

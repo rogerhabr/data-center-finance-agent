@@ -286,3 +286,30 @@ fifth next turn each time.
   ledger will show.
 - **It runs the engine once per change at most** and reads the checks, so a run costs between
   five and twelve turns and under a minute.
+
+## Confined autonomy — 2026-10-15, commit 4cebeea
+
+Decision taken by the owner: in autonomous mode Rodge may change only what the goal names.
+A field by its spoken phrase; the inputs a named region seeds (measured as the ten inputs
+whose default differs between regions); the two loads when a load is stated; the project
+name. Anything else is parked for the owner with the reason, and the run waits. A steer
+from the owner counts as the goal continued.
+
+Three runs against the real model after the change, every figure reproduced from the
+printed inputs by a direct engine run:
+
+| Run | What it changed | What it said about the rest | Figures |
+|---|---|---|---|
+| Kuwait, unattended | region, design dry-bulb, the two loads (24,000 + 6,000 kW), and the eight reference-seeded inputs | "I did not change gearing or tenor because they were outside the goal. I would cut gearing or lengthen the tenor, then re-run." | equity IRR 25.36 % with exit, −11.72 % without; project IRR 15.26 %; capex $380,872,499; minimum DSCR 1.06×, covenant fails |
+| Kuwait, approvals granted | the same | "I did not change anything else." | identical, plus MOIC 4.98×, EBITDA $43,336,195, levelised cost $212 against revenue $221 |
+| Dubai at 120 kW racks | `dlcRackKw` only | "I did not change any financing inputs, because you only named the rack rating." Then three changes it would put to the owner, unrun. | minimum DSCR 1.13×, average 1.29×, by year 1.13 / 1.21 / 1.28 / 1.37; capex $567,432,823; debt $368,831,335; EBITDA $68,486,676; 334 liquid racks; equity IRR 28.62 % with exit, −7.94 % without |
+
+Two things worth knowing:
+
+- **The parking path was not exercised live.** Told the rule in its instructions, the model
+  did not attempt an unnamed change in any of the three runs, so no call was parked. The
+  path is proven by tests and by mutation (six breaks, all caught), not by a live park.
+- **The liquid/air split is still the model's choice.** "Thirty megawatts" names the two
+  loads but not their ratio; this run chose 80/20, the earlier one 64/36, both disclosed.
+  If the split should be the owner's, the goal has to state it, or the loads have to be
+  parked unless it does.

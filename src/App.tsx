@@ -35,7 +35,6 @@ import { AgentsStage } from './stages/AgentsStage';
 import { AgentPulse } from './components/AgentPulse';
 import { CorpusBrowser } from './components/CorpusBrowser';
 import { whoAmI, type CorpusVersion, type Identity } from './corpus';
-import type { StarterCase } from './engine/cases';
 import { usePanel } from './usePanel';
 import {
   SensitivityStage,
@@ -510,28 +509,6 @@ export default function App() {
   };
 
   /**
-   * A case that ships with the model.
-   *
-   * It opens unsaved and with no model identity, exactly like `startNew`: the
-   * name is offered in the save box but nothing is written anywhere until the
-   * reader saves, so opening a starter case cannot overwrite a model of theirs
-   * that happens to share its name.
-   */
-  const startCase = (starter: StarterCase) => {
-    const seeded = starter.build();
-    setInputs(seeded);
-    setSensitivity(defaultSensitivityState(seeded));
-    setOpenModel(null);
-    setSaveName(starter.name);
-    setSaveNote(
-      `${starter.name} opened from the cases that ship with the model. The load and the cooling split are the specification; every rate behind them is a regional benchmark, not a priced position.`,
-    );
-    setStage('architecture');
-    setEntered(true);
-    setEdits(null);
-  };
-
-  /**
    * Who the server says we are. Null until it answers, and on a build with no
    * sign-in it never does — which is the same as not being an admin, and is
    * handled the same way.
@@ -716,7 +693,6 @@ export default function App() {
           setRodgeOpen(true);
           conversation.submit('build me a model');
         }}
-        onStartCase={startCase}
         onOpen={open}
         onDelete={remove}
         corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}

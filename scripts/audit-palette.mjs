@@ -41,7 +41,7 @@ const css = readFileSync(CSS, 'utf8');
  * surfaces it is used over. The remaining 66 distinct literals are further than 10 from
  * anything named, so each is a real decision about whether it should become a token or go.
  */
-const CEILING = 124;
+const CEILING = 123;
 
 const rootStart = css.indexOf(':root {');
 const rootEnd = css.indexOf('\n}', rootStart);

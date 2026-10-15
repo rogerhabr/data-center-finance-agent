@@ -1,4 +1,4 @@
-import { markStateOf, PETALS, type ConversationMark, type MarkView } from './mark';
+import { EQ_BARS, markStateOf, PETALS, type ConversationMark, type MarkView } from './mark';
 import type { RunView } from './runView';
 import type { VoiceState } from './voice';
 
@@ -93,6 +93,29 @@ export function RodgeMark({ size, run = null, voice = 'off', conversation, onCli
         {/* The core carries the pulse. It is the part a reader tracks, so it keeps the
             base period while the petals drift around it. */}
         <circle className="rodgeMarkCore" cx="50" cy="50" r="11" />
+        {/*
+          The equaliser, over the core, for as long as he is speaking. Hidden and still in
+          every other state by CSS, so a glance at the bars is a glance at whether Rodge is
+          talking. Each bar carries its own period and phase; the colours are in the
+          stylesheet, one token per bar.
+        */}
+        <g className="rodgeMarkEq" aria-hidden="true">
+          {EQ_BARS.map((bar, i) => (
+            <rect
+              key={i}
+              className="rodgeMarkEqBar"
+              x={bar.x}
+              y={34}
+              width={4}
+              height={32}
+              rx={2}
+              style={{
+                ['--eq-period' as string]: `${bar.period}s`,
+                ['--eq-delay' as string]: `${bar.delay}s`,
+              }}
+            />
+          ))}
+        </g>
       </svg>
       {size === 'hero' ? <span className="rodgeMarkCaption">{view.label}</span> : null}
     </Tag>

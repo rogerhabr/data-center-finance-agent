@@ -1,3 +1,4 @@
+import { COOLING } from './reference';
 import { nvidiaProvenance } from './nvidia/requirements';
 import { scenarioProvenance } from './scenarios';
 /**
@@ -331,37 +332,91 @@ const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
       'ISMAIL, 22 km. Abuja has no station in the 2021 edition at all — the nearest is ' +
       '463 km — and appears only in 2025, which is why the whole set is keyed to 2025.' +
       '\n\n' +
-      'WHAT THIS IS AND IS NOT. This settles the station IDENTITY, which is geographic ' +
-      'fact and freely redistributable. It does NOT settle the design temperatures in the ' +
-      "climate block below: those remain estimates and ASHRAE's design values are licensed " +
-      'data that a public mirror may not carry. What it buys is that the remaining work is ' +
-      'now a lookup rather than a search — query ashrae-meteo.info by these WMO numbers ' +
-      'and read the 0.4%, 1%, 2% and heating columns off the result.',
+      'SINCE RECONCILED against a second, independent primary source: NOAA’s own station ' +
+      'history file, isd-history.csv, in the ISD archive. Every one of the 21 was looked up ' +
+      'by USAF id and its elevation compared. Eighteen agreed within 0.5 m, which is the ' +
+      'strongest evidence available here that the mirror copied the list faithfully. Three ' +
+      'did not, and all three now carry NOAA’s figure, because the design conditions are ' +
+      'computed from NOAA’s observations at NOAA’s station and the elevation has to be the ' +
+      'one that station actually sits at: Muscat 8 m to 14.6 m, Frankfurt 100 m to 110.9 m, ' +
+      'and Abuja, below. Elevations are no longer round, which is the point — each is now ' +
+      'the exact figure in isd-history.csv rather than something tidied.' +
+      '\n\n' +
+      'ABUJA CHANGED STATION. The ASHRAE list gave 651251 ABUJA at 332 m. No such id exists ' +
+      'in ISD; the two candidates are 651250 ABUJA, a sparse synoptic station whose best ' +
+      'year carries 3,300 observations and which never once reaches the 80% QC floor, and ' +
+      '651125 NNAMDI AZIKIWE INTL at 342.3 m, the airport actually serving the city, 28 km ' +
+      'away and the correct site for a data centre load. This repository now uses 651125. ' +
+      'That is a deliberate departure from the ASHRAE list, made because the ASHRAE id ' +
+      'could not be resolved in the dataset the figures come from, and it is why Abuja has ' +
+      'the shortest period of record in the set.' +
+      '\n\n' +
+      'WHAT THIS IS AND IS NOT. This settles the station IDENTITY, which is geographic fact ' +
+      'and freely redistributable. It does NOT make the design temperatures ASHRAE’s: those ' +
+      'are derived from NOAA observations at these stations, and ASHRAE’s own published ' +
+      'values remain licensed data nobody here has read.',
     verified: true,
-    verifiedOn: '2026-10-12',
+    verifiedOn: '2026-10-13',
     verifyAt:
-      'Reconcile the station list against ASHRAE itself at ashrae-meteo.info by WMO, or ' +
-      'the .stat and .ddy blocks at climate.onebuilding.org. Both are refused by this ' +
-      "sandbox's egress policy, so the figures here rest on the mirror having copied them " +
-      'faithfully, which nobody here has checked against the primary source.',
+      'Both station identity and elevation now agree between two independent sources — ' +
+      'klimaat/StationFinder’s ASHRAE 2025 mirror and NOAA isd-history.csv — for 18 of 21, ' +
+      'with the three disagreements resolved to NOAA. What is still unchecked against ' +
+      'ASHRAE itself is whether ASHRAE keys each city to the station assumed here; ' +
+      'ashrae-meteo.info would settle it and is refused by this sandbox’s egress policy.',
   },
   {
     field: 'climate',
-    label: 'ASHRAE annual design conditions, six percentiles',
-    basis: 'estimated',
-    source: 'ASHRAE Handbook of Fundamentals Ch. 14 / Standard 169 station tables',
-    url: 'https://ashrae-meteo.info/',
+    label: 'Annual design dry-bulb, six percentiles, computed from NOAA hourly observations',
+    basis: 'derived',
+    source:
+      'NOAA Integrated Surface Database (ISD-Lite), hourly surface observations, via the ' +
+      'AWS Open Data mirror of the NCEI archive. US Government work, public domain',
+    url: 'https://noaa-isd-pds.s3.amazonaws.com/isd-lite/data/',
     method:
-      'Representative design conditions for each city, not reconciled against the station ' +
-      'tables. The shape of the answer is right and the ordering between climates is right; ' +
-      'individual figures are not defensible to a reviewer holding the handbook. The station ' +
-      'these belong to is the separate `station` field above, null for every region — and ' +
-      'npm run audit:climate gates the combination that must never ship, a published ' +
-      'design condition with no station to check it against. It also checks each block runs ' +
-      'cold to hot, which is the likeliest error when 21 of these are copied out by hand.',
-    verified: false,
+      'Computed here, not read off a table. For each region the station USAF id was taken ' +
+      'from the `station` field, every available ISD-Lite station-year from 1995 to 2024 ' +
+      'downloaded, and the hourly dry-bulb pooled across years. A station-year enters the ' +
+      'pool only if at least 80% of that year’s hours carry a valid (non -9999) air ' +
+      'temperature; observations are deduplicated on (year, month, day, hour), because the ' +
+      'ISD merge defect documented in the archive’s own NOTICE-ISD-MERGE-ISSUE.TXT can ' +
+      'emit repeated and unsorted hours for 2005 onward.' +
+      '\n\n' +
+      'The percentile definitions are ASHRAE’s and the arithmetic is nearest-rank on the ' +
+      'pooled series, no interpolation, so every figure is an observed hourly temperature: ' +
+      'cooling at p% is the dry-bulb EXCEEDED p% of the pooled hours, i.e. the (100-p)th ' +
+      'percentile; heating at 99.6% is the value exceeded 99.6% of hours, i.e. the 0.4th ' +
+      'percentile; meanC is the arithmetic mean of the pooled hours. The two tail functions ' +
+      'were checked by hand against a synthetic 1000-hour ramp where the answer is known by ' +
+      'counting, and an off-by-one mutation in the warm-tail index was confirmed to change ' +
+      'the result — a percentile function that cannot fail its own test is not evidence.' +
+      '\n\n' +
+      'WHAT THESE ARE NOT. They are not ASHRAE’s published design conditions and must never ' +
+      'be labelled as such: ASHRAE’s values are licensed data and no licensed copy was ' +
+      'available here. They will not match ASHRAE’s, for three reasons worth stating to a ' +
+      'reviewer — a different period of record, different QC, and ISD-Lite carrying one ' +
+      'observation near each hour mark rather than an average over the hour, which leaves a ' +
+      'small sampling bias in meanC in particular. `audit:climate` check 3 refuses a ' +
+      '`published` claim on any of these outright.' +
+      '\n\n' +
+      'PERIOD OF RECORD DIFFERS BY STATION and is recorded in each `station.edition`. ' +
+      'Eleven regions span the full 1995-2024. The other ten start later because the ' +
+      'hourly record does, from 1996 at Doha and Muscat through 2000 at Casablanca and ' +
+      'Rabat to 2023 at Abuja, whose entry is overridden separately because a two-year ' +
+      'sample is the weakest basis in the set. Years used can be fewer than the span: the ' +
+      'QC floor drops 2003 at Frankfurt and 1999 at Singapore from inside an otherwise ' +
+      'full window. `npx tsx scripts/climate/derive-climate.ts --verify` prints the count ' +
+      'and fails if any block here disagrees with the manifest. The QC floor ' +
+      'was tested rather than assumed: recomputing Abuja, Lagos and Mumbai at floors of ' +
+      '0.80, 0.60, 0.40, 0.20 and 0 moved no cooling percentile by more than 1.0°C and left ' +
+      'most identical, so the floor is not carrying the answer. It does move Mumbai’s ' +
+      'heating tail by 1.6°C, which is the one place the choice shows.',
+    verified: true,
+    verifiedOn: '2026-10-13',
     verifyAt:
-      'ashrae-meteo.info by WMO/lat-long, or the .stat file at climate.onebuilding.org',
+      'Re-run the derivation against the same bucket, or reconcile against ASHRAE itself ' +
+      'with a licensed Handbook of Fundamentals Ch. 14 copy or vendor selection data. ' +
+      'ashrae-meteo.info and climate.onebuilding.org are both refused by this sandbox’s ' +
+      'egress policy, and ASHRAE’s figures are licensed in any case.',
   },
   {
     field: 'tariffUsdPerKwh',
@@ -479,6 +534,43 @@ const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
  * Keyed by full id so the audit can find them.
  */
 const REGION_OVERRIDES: Record<string, Omit<Provenance, 'id'>> = {
+  /*
+   * Abuja's design conditions rest on two years. Every other region gets the shared
+   * `climate` entry; this one is separated because the shared entry would overstate it.
+   */
+  'regions.abuja.climate': {
+    label: 'abuja — Annual design dry-bulb, two-year sample, the weakest in the set',
+    basis: 'derived',
+    source:
+      'NOAA Integrated Surface Database (ISD-Lite), station 651125 NNAMDI AZIKIWE INTL, ' +
+      'via the AWS Open Data mirror. US Government work, public domain',
+    url: 'https://noaa-isd-pds.s3.amazonaws.com/isd-lite/data/',
+    method:
+      'Same derivation as the shared climate entry — pooled hourly dry-bulb, nearest-rank ' +
+      'ASHRAE percentiles — but only 2023 and 2024 clear the 80% QC floor, so the figures ' +
+      'rest on 14,555 hours and the 0.4% cooling tail on roughly 58 of them. Two years is ' +
+      'not a climate normal and this entry exists to say so where somebody will see it.' +
+      '\n\n' +
+      'WHY THE FIGURES ARE USED RATHER THAN WITHHELD. The sample was stress-tested before ' +
+      'being trusted: recomputing with the floor dropped to 0.60, 0.40, 0.20 and 0 — 6, 8, ' +
+      '16 and 20 years, up to 72,313 pooled hours with all 24 hours of the day represented ' +
+      'throughout — returns heating996C 18.0, heating99C 19.0 and cooling04C 38.0 ' +
+      'unchanged at every floor, with cooling2C moving once between 36.0 and 37.0 and meanC ' +
+      'inside 0.3°C. Twenty years of data agree with the two, so the figures are not an ' +
+      'artefact of the short window even though the window is short.' +
+      '\n\n' +
+      'The alternative station was tried and is worse: 651250 ABUJA, the synoptic site the ' +
+      'ASHRAE list points at, carries 30,268 valid observations across 24 years, its best ' +
+      'year reaching 3,300, and it clears the QC floor in no year at all. There is no ' +
+      'longer usable hourly record for this city in ISD.',
+    verified: false,
+    verifyAt:
+      'A licensed ASHRAE Handbook of Fundamentals Ch. 14 entry for Abuja — which the 2021 ' +
+      'edition does not carry at all and 2025 does — or this same derivation re-run once ' +
+      'Nnamdi Azikiwe has accumulated more complete years. Marked unverified not because ' +
+      'the derivation is unchecked but because a two-year period of record is not something ' +
+      'this repository should let itself call settled.',
+  },
   'regions.abu-dhabi.gridIntensityKgPerKwh': {
     label: 'abu-dhabi — Grid carbon intensity',
     basis: 'derived',
@@ -522,6 +614,208 @@ function regionEntries(regionKeys: readonly string[]): Provenance[] {
         ? { ...override, id }
         : { ...rest, id, label: `${key} — ${rest.label}` };
     }),
+  );
+}
+
+/**
+ * The cooling topology profiles.
+ *
+ * These nine fields on three profiles were in `reference.COOLING` with no entry here at
+ * all, and `npm run audit:provenance` passed, because the audit tallies the entries it
+ * is given rather than enumerating the tables. Round numbers — 1.35, 1.10, 0.3, 250 —
+ * with no stated basis, read by the capex line, the PUE check, the water line and the
+ * rack-density ceiling. They are registered now as what they are: estimates with a
+ * route to settling each.
+ *
+ * One premise is recorded here because the hybrid profile depends on it: a profile's
+ * hall-level scalars (cost factor, PUE floor, WUE) describe a hall at that profile's
+ * OWN `defaultHeatToLiquidPct`, not a pure liquid path. DLC's 1.35 is the factor for a
+ * hall capturing 80% of its heat to liquid and leaving 20% on air. A hybrid at some
+ * other capture therefore back-solves the pure-path value before weighting, rather
+ * than weighting 1.35 as if it were the liquid path alone. That premise is itself an
+ * estimate until the per-package figures replace it.
+ */
+const COOLING_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
+  {
+    field: 'maxRackDensityKw',
+    label: 'Rack density ceiling for the topology',
+    basis: 'estimated',
+    source: 'None read. Vendor rack and CDU envelopes are the source; none reachable from this sandbox.',
+    method:
+      'The highest per-rack load the topology is taken to cool without redesign: 0 where ' +
+      'there is no liquid loop, 250 kW for direct-to-chip, 300 kW for single-phase ' +
+      'immersion. Used as a ceiling in the checks and advice, never as a design value. ' +
+      'Settled by a CDU or tank datasheet giving the rated heat load per rack or tank.',
+    verified: false,
+    verifyAt: 'CoolIT, Motivair, Vertiv CDU datasheets; GRC / Submer immersion tank datasheets',
+  },
+  {
+    field: 'kwPerSqm',
+    label: 'Deliverable white-space power density',
+    basis: 'estimated',
+    source: 'None read. Design guides and rack-layout practice; no figure cited.',
+    method:
+      'kW of IT per square metre of white space the topology supports once aisle, row ' +
+      'pitch and containment are laid out. Only reached as a fallback when the deployment ' +
+      'carries no white-space area of its own, which a populated case always does. ' +
+      'Settled by a vendor reference design giving rack pitch and rows per hall.',
+    verified: false,
+    verifyAt: 'NVIDIA DGX SuperPOD reference architecture (rack pitch, rows); Uptime Institute density surveys',
+  },
+  {
+    field: 'wueLitresPerKwh',
+    label: 'Water usage effectiveness at the profile capture rate',
+    basis: 'estimated',
+    source: 'None read. The Green Grid WUE definition (white paper #35) sets the metric, not the value.',
+    method:
+      'Litres of water consumed per kWh of IT energy, for a hall at this profile\'s own ' +
+      'default capture rate — the figure is hall-level, not per path. The air-only hall is ' +
+      'taken on evaporative-assisted rejection; the liquid profiles lower; immersion lowest ' +
+      'because the warm loop rejects dry for most of the year. Settled by a published ' +
+      'operator WUE at a stated capture rate and rejection type.',
+    verified: false,
+    verifyAt: 'Operator sustainability reports stating WUE and cooling type; The Green Grid WP#35 for the definition',
+  },
+  {
+    field: 'mechanicalCostFactor',
+    label: 'Mechanical capex multiplier against the air baseline',
+    basis: 'estimated',
+    source: 'None read. Cost consultancies publish per-MW bands by cooling type; none reachable.',
+    method:
+      'Multiplier on BASE_DIRECT_COST_USD_PER_MW.mechanical for a hall at this profile\'s ' +
+      'own default capture rate: 0.95 with no liquid loop, 1.35 for direct-to-chip at 80% ' +
+      'capture, 1.6 for immersion at 95%. One number for rejection and delivery together, ' +
+      'which is its known weakness: the liquid premium sits mostly in delivery (CDUs, ' +
+      'manifolds, dual loops), so a per-package factor would be the honest form. Settled ' +
+      'by a mechanical BOQ with delivery and rejection priced separately for each type.',
+    verified: false,
+    verifyAt: 'Turner & Townsend data centre cost index by cooling type; the project mechanical BOQ',
+  },
+  {
+    field: 'pueFloor',
+    label: 'Lowest PUE the topology realistically reaches',
+    basis: 'estimated',
+    source: 'None read. Uptime Institute survey PUE distributions; vendor claims; no figure cited.',
+    method:
+      'A floor, not a design value: the check fails a case claiming a PUE below it. 1.25 ' +
+      'for an all-air hall, 1.10 for direct-to-chip at 80% capture, 1.03 for immersion. ' +
+      'Hall-level at the profile\'s default capture rate. Settled by a published annualised ' +
+      'PUE for a hall of the stated type in a comparable climate.',
+    verified: false,
+    verifyAt: 'Uptime Institute Global Data Center Survey (PUE by cooling type); operator-published annual PUE',
+  },
+  {
+    field: 'defaultHeatToLiquidPct',
+    label: 'Share of IT heat captured to liquid by the topology',
+    basis: 'estimated',
+    source: 'None read. Cold-plate vendors quote capture bands; none reachable.',
+    method:
+      'Capture rate of the topology at the coarse grain of a technology rather than a named ' +
+      'platform: 0, 80 and 95. The 80% for direct-to-chip is the mid of the band vendors ' +
+      'quote for cold plates on the accelerators and CPUs with memory, NICs and switch ' +
+      'gear left on air; never 100 for immersion because switch gear stays on air. Replaced ' +
+      'by the platform\'s own figure whenever a platform is selected. Settled by a vendor ' +
+      'cold-plate coverage statement for a named rack.',
+    verified: false,
+    verifyAt: 'NVIDIA GB200 NVL72 cooling requirements (liquid-cooled share); CoolIT / Motivair cold-plate coverage statements',
+  },
+  {
+    field: 'typicalTcs',
+    label: 'Typical technology cooling system supply/return',
+    basis: 'estimated',
+    source: 'None read. ASHRAE TC 9.9 liquid cooling classes W32-W45 define the envelope.',
+    method:
+      'Supply and return to the cold plates, degC. Zero where there is no liquid loop. ' +
+      'The DLC pair sits inside ASHRAE W32-W40; immersion warmer. Seeds the editable loop ' +
+      'fields and nothing else. Settled by the ASHRAE class the platform is rated for.',
+    verified: false,
+    verifyAt: 'ASHRAE TC 9.9 Liquid Cooling Guidelines, facility water classes',
+  },
+  {
+    field: 'typicalFwsLiquid',
+    label: 'Typical facility water supply/return, liquid side',
+    basis: 'estimated',
+    source: 'None read. ASHRAE TC 9.9 facility water classes define the envelope.',
+    method:
+      'Supply and return of the facility loop serving the CDUs, degC, a few degrees below ' +
+      'the TCS pair for the approach. Seeds the editable loop fields. Settled by the CDU ' +
+      'approach temperature on its datasheet and the ASHRAE class.',
+    verified: false,
+    verifyAt: 'ASHRAE TC 9.9 Liquid Cooling Guidelines; CDU datasheet approach temperature',
+  },
+  {
+    field: 'typicalFwsAir',
+    label: 'Typical facility water supply/return, air side',
+    basis: 'estimated',
+    source: 'None read. Chilled-water practice; ASHRAE 90.1 and TC 9.9 A1-A4 air classes bound it.',
+    method:
+      'Supply and return of the chilled water serving CRAHs or fan walls, degC. Seeds the ' +
+      'editable loop fields. Settled by the CRAH coil selection at the design supply air.',
+    verified: false,
+    verifyAt: 'CRAH / fan-wall coil selection data; ASHRAE TC 9.9 air classes',
+  },
+];
+
+/**
+ * The decomposition of the mechanical cost factor into rejection and delivery. The hall
+ * factors above are the stored estimates; these two are the views derived from them.
+ */
+const COOLING_DECOMPOSITION: Provenance[] = [
+  {
+    id: 'coolingProfile.REJECTION_COST_FACTOR',
+    label: 'Heat rejection cost factor, common to every technology',
+    basis: 'estimated',
+    source:
+      'None. The anchor the decomposition rests on, taken from the physics the model ' +
+      'already states: the heat leaving the building is the IT load whichever loop ' +
+      'delivered it (coolingDelivery.ts).',
+    method:
+      'Taken as 1.0 for air, direct-to-chip and immersion alike, so the whole premium of a ' +
+      'liquid technology sits in its delivery package. This is the simplest anchor and ' +
+      'probably biased: warmer liquid return water buys dry-cooler hours and smaller ' +
+      'chillers, so liquid rejection is likely cheaper per kW than air rejection, which ' +
+      'would push the liquid delivery factor above the figure derived here. Settled by a ' +
+      'mechanical BOQ with the rejection and delivery packages priced separately for each ' +
+      'technology, which replaces both derived views at once.',
+    verified: false,
+    verifyAt: 'The project mechanical BOQ, rejection and delivery packages priced separately',
+  },
+  {
+    id: 'coolingProfile.deliveryCostFactor',
+    label: 'Delivery cost factor and delivery cost share, per technology',
+    basis: 'derived',
+    source: 'reference.COOLING.*.mechanicalCostFactor and coolingDelivery.DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT',
+    method:
+      'Back-solved from each profile\'s hall-level factor at the 45% calibration share with ' +
+      'the common rejection factor: f_del = (f_hall - 0.55 x 1.0) / 0.45, giving 0.889 for ' +
+      'an air hall, 1.778 for direct-to-chip and 2.333 for immersion, and recomposing to ' +
+      'the stored factor exactly. The delivery share of each hall\'s rate follows as 0.45 x ' +
+      'f_del / f_hall: 42.1%, 59.3% and 65.6%. The pure liquid-path delivery factor is ' +
+      'deconvolved from DLC\'s at its 80/20 delivery mix, (1.778 - 0.2 x 0.889) / 0.8 = 2.0, ' +
+      'and a hybrid hall prices each path\'s surplus delivery at that path\'s own factor. ' +
+      'Checkable by hand from the three figures above; the tests pin every number here.',
+    verified: false,
+    verifyAt: 'src/engine/coolingProfile.ts, and the project BOQ for the figures it would replace',
+  },
+];
+
+/** The fields every cooling profile must account for. Used by the audit and its test. */
+export const COOLING_PROVENANCE_FIELDS: readonly string[] = COOLING_FIELDS.map((f) => f.field);
+
+/**
+ * One entry per profile per field, quoting the figure carried so the registry cannot
+ * drift from the table — a changed constant changes its own entry.
+ */
+function coolingEntries(): Provenance[] {
+  return (Object.keys(COOLING) as Array<keyof typeof COOLING>).flatMap((key) =>
+    COOLING_FIELDS.map(({ field, ...rest }) => ({
+      ...rest,
+      id: `reference.COOLING.${key}.${field}`,
+      label: `${COOLING[key].label} — ${rest.label}`,
+      method: `${rest.method} Value carried: ${JSON.stringify(
+        (COOLING[key] as unknown as Record<string, unknown>)[field],
+      )}.`,
+    })),
   );
 }
 
@@ -751,6 +1045,8 @@ export function allProvenance(regionKeys: readonly string[]): Provenance[] {
     ...FINANCE,
     ...PROGRAMME,
     ...regionEntries(regionKeys),
+    ...coolingEntries(),
+    ...COOLING_DECOMPOSITION,
     // Vendor requirements that have actually been read. Unread ones carry no figure and
     // are counted by `npm run audit:nvidia` instead, so they cannot pad this register
     // with estimates nobody made.

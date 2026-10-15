@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function VoiceConsole({ conversation, agentConfigured }: Props) {
-  const { voice, session, submit, confirmPending, dropPending, clear } = conversation;
+  const { voice, session, model, submit, confirmPending, dropPending, clear } = conversation;
   const [typed, setTyped] = useState('');
   const [showGrammar, setShowGrammar] = useState(false);
 
@@ -119,6 +119,18 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
       ) : null}
 
       {voice.support.note ? <p className="voiceNote">{voice.support.note}</p> : null}
+      {/*
+        Said once out loud and kept on screen: a Rodge with no model behind him reads like
+        a rule engine, and the person deserves to know that is what they have rather than
+        wonder. The remedy is named: the key the server reads.
+      */}
+      {model === 'absent' ? (
+        <p className="voiceNote voiceNoModel">
+          No language model is configured on this deployment, so Rodge takes plain figures, the
+          questions he knows by name and the terms in the help, and nothing he cannot read.
+          Set <code>ANTHROPIC_API_KEY</code> on the server to give him one.
+        </p>
+      ) : null}
       {voice.problem ? <p className="voiceProblem">{voice.problem}</p> : null}
 
       {/* What is being heard, before it is final. Shown, never acted on. */}
@@ -230,7 +242,15 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
           </p>
           <ul>
             {SETTABLE.map((field) => (
-              <li key={`${field.section}.${field.key}`}>set {field.phrases[0]} to …</li>
+              <li key={`${field.section}.${field.key}`}>
+                {/*
+                 * A field whose value is one of a fixed set names them, because "…" is
+                 * no help at all when the answer has to be "2N+1" rather than a number
+                 * you can guess the units of.
+                 */}
+                set {field.phrases[0]} to{' '}
+                {field.options ? Object.keys(field.options).join(', ') : '…'}
+              </li>
             ))}
             <li>set the region to …</li>
           </ul>

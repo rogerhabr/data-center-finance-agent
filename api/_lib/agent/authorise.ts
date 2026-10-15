@@ -1,3 +1,4 @@
+import { unnamedIn } from '../../../src/agent/named.js';
 import type { RunMode } from './runStore.js';
 
 /**
@@ -39,9 +40,16 @@ export interface AuthoriseInput {
   tool: string;
   args: Record<string, unknown>;
   mode: RunMode;
+  /**
+   * The fields the goal and the owner's steers name, as `section.key`. In autonomous mode
+   * a change to any other field is parked for the owner rather than made: the agent may
+   * answer the question asked, not restructure the case to produce an answer. Absent means
+   * nothing is named, which is the confined reading, not the permissive one.
+   */
+  named?: ReadonlySet<string>;
 }
 
-export function authorise({ tool, args, mode }: AuthoriseInput): Authorisation {
+export function authorise({ tool, args, mode, named }: AuthoriseInput): Authorisation {
   // --------------------------------------------------------------- deny first
   //
   // Evaluated before anything else so no mode, allowlist or future convenience
@@ -82,9 +90,20 @@ export function authorise({ tool, args, mode }: AuthoriseInput): Authorisation {
   }
 
   if (mode === 'autonomous') {
+    const section = typeof args.section === 'string' ? args.section : '';
+    const values = args.values && typeof args.values === 'object' && !Array.isArray(args.values) ? (args.values as Record<string, unknown>) : {};
+    const outside = unnamedIn(section, values, named ?? new Set());
+    if (outside.length) {
+      return {
+        decision: 'ask',
+        why:
+          `Autonomous: the goal does not name ${outside.map((k) => `${section}.${k}`).join(', ')}, so this change waits for the owner. ` +
+          'Change only what the goal names, or finish and say what you would change and why.',
+      };
+    }
     return {
       decision: 'allow',
-      why: 'Autonomous: changes to the scratch scenario proceed and are recorded for review.',
+      why: 'Autonomous: a change to a field the goal names proceeds and is recorded for review.',
     };
   }
 

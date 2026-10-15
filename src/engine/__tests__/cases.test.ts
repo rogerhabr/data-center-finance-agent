@@ -4,6 +4,8 @@ import { withDerivedInputs } from '../defaults';
 import { runModel } from '../model';
 import { runChecks } from '../checks';
 import { runPanel } from '../../agents/panel';
+import { liquidPathKey } from '../reference';
+import { captureRateFor } from '../deployment';
 
 /**
  * The cases that ship with the model.
@@ -120,7 +122,11 @@ describe('Kuwait GOOGLIQUID is the case that was asked for', () => {
   });
 
   it('is on a liquid cooling topology, since 80% of the load is on cold plates', () => {
-    expect(withDerivedInputs(KUWAIT!.build()).technical.coolingType).toBe('liquid-dlc');
+    // Hybrid qualifies: its liquid path is direct-to-chip and it captures at DLC's rate.
+    // What the case must not be is an all-air hall with 80% of its racks on cold plates.
+    const t = withDerivedInputs(KUWAIT!.build()).technical;
+    expect(liquidPathKey(t.coolingType)).toBe('liquid-dlc');
+    expect(captureRateFor(t)).toBeGreaterThan(0);
   });
 
   /**

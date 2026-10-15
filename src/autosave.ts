@@ -202,6 +202,10 @@ export function changedFields(a: ModelInputs, b: ModelInputs): FieldChange[] {
   const changes: FieldChange[] = [];
   const sections = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof ModelInputs>;
   for (const section of [...sections].sort()) {
+    // The ledger records who wrote each field and from what. It changes with every
+    // write, so listing it would double every change with a second line saying the
+    // first was recorded.
+    if (section === 'ledger') continue;
     const left = a[section] as unknown;
     const right = b[section] as unknown;
     if (left === right) continue;

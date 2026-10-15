@@ -1,10 +1,17 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { useVoice, type VoiceControls } from './useVoice';
+import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client';
+import { askFor, currentStep } from './interview';
+import { helpLine, type NavigateTarget } from './explain';
 import {
+  METRICS,
+  actOnConverse,
   emptySession,
   interpret,
   respond,
+  settableByKey,
+  unreadableLine,
   type Change,
   type Session,
 } from './voice';
@@ -35,6 +42,11 @@ export interface Conversation {
    * exactly the same conversation in writing.
    */
   submit: (said: string) => void;
+  /**
+   * Whether this deployment has a language model behind Rodge, as far as the session has
+   * found out: unknown until the first sentence the parser could not read is tried.
+   */
+  model: 'unknown' | 'absent' | 'present';
   /** Apply or drop a pending change by hand, for anyone who would rather click. */
   confirmPending: () => void;
   dropPending: () => void;
@@ -63,10 +75,38 @@ export interface ConversationDeps {
    * engine produced.
    */
   onHandoff: (said: string) => void;
+  /** The person asked to go somewhere: the projects page or a stage. The app moves. */
+  onNavigate?: (target: NavigateTarget) => void;
+  /**
+   * One turn of language, for the sentence the parser refused.
+   *
+   * Injected so the whole hybrid can be driven in a test with no network and no key, and
+   * so a deployment without one degrades to the parser rather than to silence. Defaults to
+   * the HTTP client.
+   */
+  converse?: (request: ConverseRequest) => Promise<ConverseOutcome>;
 }
 
-export function useConversation({ results, inputs, apply, onHandoff }: ConversationDeps): Conversation {
+/**
+ * The figures a spoken answer may cite, from the registry that already defines them.
+ *
+ * Derived from METRICS rather than listed again, so a metric added for the local grammar
+ * is citable by the language layer in the same change. A second list would drift, and the
+ * drift would show up as the model being told it may not mention something Rodge answers
+ * locally.
+ */
+const CITABLE = METRICS.map((m) => ({ path: m.path, label: m.key, format: m.format }));
+
+export function useConversation({
+  results,
+  inputs,
+  apply,
+  onHandoff,
+  onNavigate,
+  converse = httpClient.converse,
+}: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
+  const [model, setModel] = useState<'unknown' | 'absent' | 'present'>('unknown');
 
   /*
    * The session, readable from inside the recogniser's callback.
@@ -81,6 +121,59 @@ export function useConversation({ results, inputs, apply, onHandoff }: Conversat
   current.current = session;
 
   const speak = useRef<(text: string) => void>(() => undefined);
+  const settle = useRef<() => void>(() => undefined);
+
+
+  /** Append one thing Rodge said, and speak it. */
+  const rodgeSays = useCallback((text: string, pending: Change | null = null) => {
+    const next: Session = {
+      pending,
+      // An ISO string, as `respond` writes it. A Date here would make two shapes of turn
+      // and the transcript renderer only knows one.
+      turns: [...current.current.turns, { who: 'rodge' as const, text, at: new Date().toISOString() }],
+      interview: current.current.interview,
+    };
+    current.current = next;
+    setSession(next);
+    speak.current(text);
+  }, []);
+
+  /**
+   * The same help line is never said twice running. `unreadableLine` swaps in the short
+   * one when the last thing Rodge said was the long one — the bound that turns a loop of
+   * no-answer into two turns and a way out.
+   */
+  const bounded = useCallback((text: string) => {
+    const last = [...current.current.turns].reverse().find((t) => t.who === 'rodge')?.text ?? null;
+    return text === helpLine() ? unreadableLine(last) : text;
+  }, []);
+
+  /** Once per session: this deployment has no model, said in plain words before the fallback. */
+  const toldNoModel = useRef(false);
+  const noModelNote = useCallback((error: unknown): string => {
+    const noModel = error instanceof RodgeUnavailable && /no model/i.test(error.message);
+    if (noModel) setModel('absent');
+    if (!noModel || toldNoModel.current) return '';
+    toldNoModel.current = true;
+    return 'One thing to know: this deployment has no language model configured, so I can only take plain figures, the questions I know by name, and the terms in the help. ';
+  }, []);
+
+  /**
+   * Hand a sentence to the panel, and say so.
+   *
+   * The panel used to open in silence. On screen that read as Rodge having gone away to
+   * think and never come back — the mark stayed on "thinking" because nothing was spoken
+   * to clear it — when what had happened was a decision that the sentence was the
+   * agent's to answer, not the grammar's. A person says that in one line. No figure in
+   * it, so there is nothing here the model could have invented.
+   */
+  const handOff = useCallback(
+    (said: string) => {
+      rodgeSays("That one is past what I can do by voice — I have put it in the panel for you.");
+      onHandoff(said);
+    },
+    [onHandoff, rodgeSays],
+  );
 
   const submit = useCallback(
     (said: string) => {
@@ -89,15 +182,103 @@ export function useConversation({ results, inputs, apply, onHandoff }: Conversat
       current.current = reply.session;
       setSession(reply.session);
 
-      if (reply.apply) apply(reply.apply);
-      if (reply.handoff) onHandoff(reply.handoff);
-      if (reply.say) speak.current(reply.say);
+      /*
+       * In order, one at a time, through the same single-field writer.
+       *
+       * One answer can settle more than one field — the interview's split question turns
+       * "seventy percent" into both halves of the load — but `apply` stays per-field so a
+       * spoken change and a typed one remain the same write. `patch` is a functional
+       * update, so the second of two cannot be computed from a state that predates the
+       * first.
+       */
+      if (reply.apply) for (const change of reply.apply) apply(change);
+      if (reply.navigate) onNavigate?.(reply.navigate);
+
+      /*
+       * The hybrid, and the reason it is arranged this way.
+       *
+       * `respond` is a parser and stays one: pure, synchronous, no key, no network, which
+       * is the only reason the Web Speech half of this product can be proven at all. It
+       * has already decided it cannot read this sentence, and it has already composed the
+       * reworded question to ask instead — that string is in `reply.say` and is the
+       * fallback.
+       *
+       * What happens here is one attempt at the sentence anyway, before that fallback is
+       * spoken. Nothing is said until the attempt comes back, because saying the reword
+       * and then an answer would be two replies to one utterance. A deployment with no
+       * model configured gets a 501, which lands in the `unclear` branch, and behaves
+       * exactly as it did before this existed.
+       */
+      if (reply.handoff) {
+        const step = currentStep(reply.session.interview);
+        const field = step ? settableByKey(step.id) : undefined;
+        const asked = step ? askFor(step, { inputs: inputs(), state: reply.session.interview }) : null;
+        /*
+         * The outstanding question, for every kind of step. The total-load and split steps
+         * have no settable of their own, so the model used to be told nothing was being
+         * asked during the two questions it was most often reached from. It is now told
+         * the question and the unit; a value it recovers for those two still falls to the
+         * reworded question, since nothing can write them but the interview itself.
+         */
+        const question = step && asked
+          ? {
+              id: step.id,
+              ask: asked,
+              unit: field ? field.unit : step.id === 'totalItLoadKw' ? 'mw-or-kw' : 'percent',
+              name: field
+                ? field.name
+                : step.id === 'dlcSharePct'
+                  ? 'the share on direct-to-chip'
+                  : step.id === 'airSharePct'
+                    ? 'the share on air'
+                    : 'the total IT load',
+            }
+          : null;
+        // After a model answer mid-interview, the open question is asked again, so an
+        // aside the model took does not leave the person wondering what was being asked.
+        const again = asked && (reply.say === null || !reply.say.includes(asked)) ? ` ${asked}` : '';
+        void converse({
+          said: reply.handoff,
+          question,
+          citable: CITABLE,
+          results: results(),
+        })
+          .then((outcome) => {
+            setModel('present');
+            // The judgement is `actOnConverse`, in voice.ts, where it can be tested
+            // without a promise or a browser. This is only the wiring.
+            const action = actOnConverse(outcome, reply.say);
+            if (action.kind === 'say') {
+              const spoken = outcome.kind === 'answer' || outcome.kind === 'explain' ? `${action.text}${again}` : action.text;
+              rodgeSays(bounded(spoken), action.pending);
+            } else handOff(reply.handoff as string);
+          })
+          .catch((error: unknown) => {
+            // A thrown call is the same situation as an unusable answer: say what the
+            // parser was going to say. Routed through the same decision so the two cannot
+            // drift. A deployment with no model is told so once, out loud, rather than
+            // left to feel like a parser.
+            const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, reply.say);
+            const text = action.kind === 'say' ? action.text : reply.say ?? '';
+            rodgeSays(`${noModelNote(error)}${bounded(text)}`, action.kind === 'say' ? action.pending : null);
+          });
+        return;
+      }
+
+      if (reply.say) {
+        speak.current(reply.say);
+        return;
+      }
+      // Nothing to say and nothing handed off: the turn is over, and the mark must not
+      // stay on "thinking" for it.
+      settle.current();
     },
-    [results, inputs, apply, onHandoff],
+    [results, inputs, apply, onHandoff, converse, rodgeSays],
   );
 
   const voice = useVoice({ onHeard: submit });
   speak.current = voice.say;
+  settle.current = voice.settle;
 
   const confirmPending = useCallback(() => submit('yes'), [submit]);
   const dropPending = useCallback(() => submit('no'), [submit]);
@@ -109,5 +290,5 @@ export function useConversation({ results, inputs, apply, onHandoff }: Conversat
     setSession(fresh);
   }, [voice]);
 
-  return { voice, session, submit, confirmPending, dropPending, clear };
+  return { voice, session, model, submit, confirmPending, dropPending, clear };
 }

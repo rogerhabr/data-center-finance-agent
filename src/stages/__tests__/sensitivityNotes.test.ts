@@ -108,9 +108,12 @@ describe('the lease-term note, against what the grid actually prints', () => {
     }
   });
 
-  it('leaves minimum DSCR unexcused, because the lender sees past the exit', () => {
-    expect(new Set(printedRows('min-dscr').slice(2)).size).toBeGreaterThan(1);
-    expect(note('min-dscr')).toBeNull();
+  it('excuses minimum DSCR past the exit, because the cover is struck over the years held', () => {
+    // Flat past the exit now: the engine's headline minimum stops at the sale, as the
+    // financing criteria always did, so a lease that runs out after it moves nothing.
+    expect(new Set(printedRows('min-dscr').slice(2)).size).toBe(1);
+    expect(note('min-dscr')).toMatch(/struck over the years held/);
+    expect(note('min-dscr')).toMatch(/returns the same number/);
   });
 
   it('says nothing when lease term is on neither axis', () => {
@@ -135,8 +138,8 @@ describe('the stage references the notes send people to', () => {
     // 05 since the bill of quantities took 04. The point of the assertion is that the
     // helper tracks STAGES, which the loop below checks for every stage; this pins one
     // known label so a silently-empty STAGES could not pass it.
-    expect(stageRef('assumptions')).toBe('05 Assumptions');
-    expect(stageRef('cost')).toBe('03 Cost basis');
+    expect(stageRef('assumptions')).toBe('06 Assumptions');
+    expect(stageRef('cost')).toBe('04 Cost basis');
     // And they are derived, not written out: moving a stage must move the note.
     for (const stage of STAGES) {
       expect(stageRef(stage.key)).toBe(`${stage.index} ${stage.label}`);

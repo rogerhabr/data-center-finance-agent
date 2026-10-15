@@ -204,7 +204,7 @@ export function ProcurementStage({ inputs, results, patch }: Props) {
             <b>No bill of quantities loaded</b>
             <p>
               Nothing is under control until the BOQ is in — until then the case is carrying the
-              cost basis from <em>02 Cost basis</em> as though it were a priced position, which it
+              cost basis from <em>04 Cost basis</em> as though it were a priced position, which it
               is not. Start from the standard package list and the case&apos;s own capex lines, then
               replace each allowance as the real quantities and quotes arrive.
             </p>

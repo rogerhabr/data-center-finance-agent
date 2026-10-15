@@ -87,7 +87,7 @@ describe('running the engine', () => {
       ]),
     );
     const before = d.scenario.technical.pue;
-    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const outcome = await makeStepper(d)({ run: run({ goal: 'Set the design PUE tighter' }), steers: [] });
 
     expect(d.scenario.technical.pue).toBe(1.25);
     const [result] = of(outcome, 'tool_result') as Array<{
@@ -175,15 +175,73 @@ describe('stating a plan', () => {
 });
 
 describe('the two modes differ mechanically, not by label', () => {
-  it('applies a change without asking when autonomous', async () => {
+  it('applies a change the goal names without asking when autonomous', async () => {
     const d = deps(
       scriptedModel([
         use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.3 }, why: 'x' }),
       ]),
     );
-    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous' }), steers: [] });
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Set the design PUE to one point three' }), steers: [] });
     expect(outcome.kind).toBe('progress');
     expect(d.scenario.technical.pue).toBe(1.3);
+  });
+
+  /*
+   * Autonomy is confined to what the goal names. On the first live run, asked for an IRR,
+   * the agent cut gearing and lengthened the tenor to produce one, and reported the IRR of
+   * the case it had made. The figures were true; the case was not the one asked about.
+   */
+  it('parks a change the goal does not name, even when autonomous', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'finance', values: { gearingPct: 50 }, why: 'to clear the covenant' }),
+      ]),
+    );
+    const was = d.scenario.finance.gearingPct;
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Build a 30 megawatt Kuwait case and tell me the equity IRR' }), steers: [] });
+    expect(outcome.kind).toBe('awaiting_approval');
+    expect(d.scenario.finance.gearingPct).toBe(was);
+    const request = payloads(outcome).find((p) => (p as { toolUseId?: string })?.toolUseId === 't1') as { why: string };
+    expect(request.why).toContain('finance.gearingPct');
+    expect(request.why).toContain('does not name');
+  });
+
+  it('lets a named region seed its own fields, and parks a field it does not seed, in one call', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'energy', values: { tariffUsdPerKwh: 0.055 }, why: 'Kuwait reference' }),
+        use('t2', 'set_inputs', { section: 'technical', values: { pue: 1.4 }, why: 'my choice' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Build a 30 megawatt Kuwait case and tell me the equity IRR' }), steers: [] });
+    expect(d.scenario.energy.tariffUsdPerKwh).toBe(0.055);
+    expect(outcome.kind).toBe('awaiting_approval');
+    expect(d.scenario.technical.pue).not.toBe(1.4);
+  });
+
+  it('counts a steer from the owner as naming a field', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'finance', values: { debtTenorYears: 12 }, why: 'as steered' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Tell me the equity IRR' }), steers: ['use a twelve year tenor'] });
+    expect(outcome.kind).toBe('progress');
+    expect(d.scenario.finance.debtTenorYears).toBe(12);
+  });
+
+  it('remembers an earlier steer on a later step', async () => {
+    const d = deps(
+      scriptedModel(
+        [use('t0', 'run_model')],
+        [use('t1', 'set_inputs', { section: 'finance', values: { debtTenorYears: 12 }, why: 'as steered' })],
+      ),
+    );
+    const stepper = makeStepper(d);
+    await stepper({ run: run({ mode: 'autonomous', goal: 'Tell me the equity IRR' }), steers: ['use a twelve year tenor'] });
+    const outcome = await stepper({ run: run({ mode: 'autonomous', goal: 'Tell me the equity IRR' }), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(d.scenario.finance.debtTenorYears).toBe(12);
   });
 
   /*
@@ -416,5 +474,100 @@ describe('a turn that does nothing', () => {
     const outcome = await makeStepper(d)({ run: run(), steers: [] });
     expect(d.recorded.length).toBeLessThanOrEqual(4);
     expect(outcome.kind).toBe('progress');
+  });
+});
+
+/*
+ * The transcript must stay a shape the API accepts. Both cases below were taken from the
+ * first live run, which lost two of five goals to a 400 on the next request.
+ */
+describe('the transcript after an awkward turn', () => {
+  it('answers a prose-only turn so the next request does not end on the assistant', async () => {
+    const d = deps(scriptedModel([{ type: 'text', text: 'Let me think about this.' }]));
+    await makeStepper(d)({ run: run(), steers: [] });
+    const last = d.messages[d.messages.length - 1];
+    expect(last.role).toBe('user');
+    expect(JSON.stringify(last.content)).toContain('finish');
+  });
+
+  it('answers every tool_use past the cap with a refusal rather than silence', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => use(`t${i}`, 'run_model'));
+    const d = deps(scriptedModel(many));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(d.recorded).toHaveLength(4);
+    const last = d.messages[d.messages.length - 1];
+    expect(last.role).toBe('user');
+    const results = last.content as Array<{ type: string; tool_use_id: string; content: string }>;
+    const answered = new Set(results.map((r) => r.tool_use_id));
+    for (const u of many) expect(answered.has(u.id!), `${u.id} has no tool_result`).toBe(true);
+    const refused = results.filter((r) => r.content.includes('refused'));
+    expect(refused.map((r) => r.tool_use_id).sort()).toEqual(['t4', 't5']);
+    expect(kinds(outcome).filter((k) => k === 'error')).toHaveLength(2);
+  });
+});
+
+describe('finishing with a ref by tool name', () => {
+  const engineResult = runModel(defaultInputs()) as unknown as Record<string, unknown>;
+  const recorded: RecordedCall[] = [{ id: 'toolu_01abc', tool: 'run_model', result: engineResult }];
+
+  it('accepts "run_model" as the call, which is what the live model wrote', async () => {
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', {
+          fragments: [
+            { text: 'Minimum cover is ' },
+            { ref: { call: 'run_model', path: 'minDscr', format: 'ratio' } },
+            { text: '.' },
+          ],
+        }),
+      ]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('done');
+    const note = payloads(outcome).find((p) => (p as { conclusion?: string })?.conclusion) as { conclusion: string };
+    expect(note.conclusion).toBe(`Minimum cover is ${(engineResult.minDscr as number).toFixed(2)}×.`);
+  });
+
+  it('still refuses a figure spelt as a word in prose', async () => {
+    const d = deps(
+      scriptedModel([use('f1', 'finish', { fragments: [{ text: 'It relies on the year-ten exit.' }] })]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(JSON.stringify(payloads(outcome))).toContain('ten');
+  });
+});
+
+describe('a field the engine derives', () => {
+  /*
+   * technical.itLoadMw exists on the section, so the unknown-key guard lets it through,
+   * and withDerivedInputs then overwrites it from the two loads on the next run. On the
+   * first live run the model set it to thirty, was told the change was made, and reported
+   * a fifty-megawatt case as the requested one.
+   */
+  it('is refused by name, with the fields that move it', async () => {
+    const d = deps(
+      scriptedModel([use('t1', 'set_inputs', { section: 'technical', values: { itLoadMw: 30 }, why: 'the goal' })]),
+    );
+    const was = d.scenario.technical.itLoadMw;
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean; result: { error: string } }>;
+    expect(result.ok).toBe(false);
+    expect(result.result.error).toContain('dlcLoadKw');
+    expect(result.result.error).toContain('airLoadKw');
+    expect(d.scenario.technical.itLoadMw).toBe(was);
+  });
+
+  it('is refused even when set beside a field that is fine', async () => {
+    const d = deps(
+      scriptedModel([use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.2, itLoadMw: 30 }, why: 'x' })]),
+    );
+    const pue = d.scenario.technical.pue;
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean }>;
+    expect(result.ok).toBe(false);
+    expect(d.scenario.technical.pue).toBe(pue);
   });
 });

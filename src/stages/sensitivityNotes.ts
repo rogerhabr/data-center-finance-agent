@@ -73,10 +73,19 @@ export function termAxisNote(
     );
   }
 
-  // Minimum DSCR is the lender's view across the loan rather than the investor's
-  // across the hold, so it is measured past the exit and a lease expiring in year
-  // twelve is not the same case as one expiring in year twenty. It needs no excuse.
-  if (metric === 'min-dscr') return null;
+  // Minimum DSCR is struck over the years held — the exit, when one is set — so a
+  // lease expiring after the sale is the buyer's problem and every term past the exit
+  // returns the same cover. It used to be measured across the whole loan, past the
+  // sale, which disagreed with the financing criteria on every sold case; the lender's
+  // own view of the years after the sale is on the Covenants sheet, bounded the same way.
+  if (metric === 'min-dscr') {
+    return (
+      `Minimum DSCR is struck over the years held, and the exit is year ${exitYear}, so every ` +
+      `lease term beyond ${exitYear} years returns the same number — the cover in the held years ` +
+      `is identical and what happens to the building after the sale is the buyer's. Raise Exit ` +
+      `year on ${stageRef('assumptions')} to see a longer hold tested against a lease that runs out.`
+    );
+  }
 
   // The with-TV metrics do respond, but only through the exit value, so the move is
   // a fraction of the one the shorter terms show. Saying nothing here invites a

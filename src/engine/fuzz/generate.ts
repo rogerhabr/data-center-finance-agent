@@ -1,5 +1,6 @@
 import { blankInputs, withDerivedInputs } from '../defaults';
 import { REGIONS } from '../reference';
+import { captureRateFor, heatSplit } from '../deployment';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
@@ -51,7 +52,7 @@ export function rng(seed: bigint): () => number {
 }
 
 const REGION_KEYS = Object.keys(REGIONS) as RegionKey[];
-const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion'];
+const COOLING_KEYS: CoolingKey[] = ['none', 'liquid-dlc', 'immersion', 'hybrid'];
 const ELECTRICAL: ElectricalRedundancyKey[] = ['N', 'N+1', '2N'];
 const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
 
@@ -88,8 +89,25 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * and one measured under 7 are two populations. The draw sits after every other field so
  * each seed keeps the rest of its case, which is what kept the debt-sizing regression
  * witness alive across the last bump.
+ *
+ * Bumped 8 -> 9 because the capacity percentages are now seeded from the deployed HEAT
+ * split rather than the load split. Unlike the last bump, this one DOES move each seed's
+ * case: the air share a case is drawn around is larger by the liquid racks' residual, so
+ * every hall with liquid in it gets a different air capacity from the same seed. Seed
+ * 1089098's debt-sizing witness did not survive it and was re-found at a seed that
+ * exhibits the same trap under this version.
  */
-export const GENERATOR_VERSION = 8;
+/*
+ * Bumped 10 -> 11 because the exit, the terminal value and the lease term are now drawn.
+ * Three million cases had run with every one of them at zero: no case ever sold, no
+ * lease ever expired, and the whole exit path — the terminal value, the cash flows
+ * truncated at the sale, the headline cover struck over the held years — was outside
+ * the campaign and outside the workbook parity run, which draws from the same seeds.
+ * The headline minimum DSCR disagreed with the financing criteria on any case sold
+ * before its leases ran out, and nothing here could have found it. Drawn last, after the
+ * criteria, so v10/seed n and v11/seed n are the same case in every other respect.
+ */
+export const GENERATOR_VERSION = 11;
 
 export interface GeneratedCase {
   seed: string;
@@ -159,7 +177,7 @@ export function generateCase(seed: bigint): GeneratedCase {
       // A topology that can actually reject the load it is given. "none"
       // captures no heat to water, so a case with DLC racks and no liquid loop
       // is one the product refuses outright rather than an edge worth measuring.
-      coolingType: dlcLoadKw > 0 ? pick(['liquid-dlc', 'immersion'] as const) : pick(COOLING_KEYS),
+      coolingType: dlcLoadKw > 0 ? pick(['liquid-dlc', 'immersion', 'hybrid'] as const) : pick(COOLING_KEYS),
       // Around the station, including well away from it, which is the case the
       // design-day guard exists to complain about.
       designDryBulbC: chance(0.05) ? 0 : climate.cooling04C + between(-12, 12),
@@ -276,8 +294,18 @@ export function generateCase(seed: bigint): GeneratedCase {
    * cases from here — would exercise the feature at all. A generator that cannot reach a
    * regime is indistinguishable from an engine that handles it.
    */
-  const deployedLiquidPct = totalKw > 0 ? (dlcLoadKw / totalKw) * 100 : 0;
-  const deployedAirPct = totalKw > 0 ? (airLoadKw / totalKw) * 100 : 0;
+  /*
+   * The deployed HEAT shares, not the load shares.
+   *
+   * These seed the capacity percentages below, and capacity is a share of the hall's
+   * cooling requirement — the heat each plant rejects. Seeding from the rack draws
+   * generated halls whose air path was short of the liquid racks' own residual on every
+   * single case, which would have put the whole population in the undercovered regime the
+   * comment below is at pains to stay out of.
+   */
+  const deployedHeat = heatSplit(dlcLoadKw, airLoadKw, captureRateFor(inputs.technical));
+  const deployedLiquidPct = totalKw > 0 ? (deployedHeat.liquidHeatKw / totalKw) * 100 : 0;
+  const deployedAirPct = totalKw > 0 ? (deployedHeat.airHeatKw / totalKw) * 100 : 0;
   /*
    * Mostly at or above each path's deployed duty, with a deliberate minority below it.
    *
@@ -330,5 +358,26 @@ export function generateCase(seed: bigint): GeneratedCase {
   inputs.technical.switchgearLossPct = Math.round(between(0.2, 3) * 100) / 100;
   inputs.technical.electricalRoomsOnCentralPlant = chance(0.75);
 
+  /*
+   * The exit, the terminal value and the lease term. Half the cases hold to the horizon
+   * and half sell, in any year of it; a sold case prices on a multiple or on an entered
+   * value; a lease is a rolling book or a term that may run out before the horizon,
+   * which is the shape that turns the years after a sale into an empty building.
+   */
+  const horizon = inputs.technical.horizonYears;
+  const exitYear = chance(0.5) ? 0 : intBetween(1, horizon);
+  const entered = chance(0.25);
+  inputs.finance = {
+    ...inputs.finance,
+    exitYear,
+    terminalValueBasis: entered ? 'entered' : 'multiple',
+    exitEbitdaMultiple: entered ? 0 : chance(0.05) ? 0 : between(4, 30),
+    terminalValueUsd: entered ? between(0, 5e9) : 0,
+    exitTaxRatePct: between(0, 50),
+  };
+  inputs.commercial = {
+    ...inputs.commercial,
+    leaseTermYears: chance(0.4) ? 0 : intBetween(1, horizon),
+  };
   return { seed: `v${GENERATOR_VERSION}/${seed}`, inputs: withDerivedInputs(inputs) };
 }

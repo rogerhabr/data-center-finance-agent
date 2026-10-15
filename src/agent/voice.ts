@@ -1,16 +1,30 @@
-import { isBlank } from '../engine/defaults';
+import { blankInputs, isBlank } from '../engine/defaults';
+import { FIELD_SECTIONS } from '../engine/ledger';
+import { adviseInputs } from '../engine/advice';
 import {
   INTERVIEW,
   abandonInterview,
   answerFor as interviewAnswerFor,
+  askFor,
   beginInterview,
+  captureValue,
   closingLine,
   currentStep,
   idleInterview,
+  noteAttempt,
   recordAnswer,
   type InterviewState,
 } from './interview';
-import { REGIONS } from '../engine/reference';
+import { captureRate } from '../engine/deployment';
+import { hybridProfile } from '../engine/coolingProfile';
+import { derivedCostBasis } from '../engine/defaults';
+import { populateProject } from '../agents/populate';
+import { populateEntry } from '../engine/ledger';
+import type { LedgerEntry } from '../engine/types';
+import { spokenDocumentList } from './documents';
+import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
+import { STAGES } from '../state';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
 import {
   renderStatement,
@@ -108,6 +122,17 @@ export interface MetricQuery {
  * belong.
  */
 export const METRICS: readonly MetricQuery[] = Object.freeze([
+  {
+    // The one figure the interview is built around, and until now the one it could not
+    // be asked for: "what is the total IT load" was handed to a panel.
+    key: 'itLoad',
+    phrases: ['total it load', 'critical it load', 'it load', 'critical load', 'it capacity', 'how many megawatts', 'how big is the hall', 'size of the hall'],
+    path: 'architecture.deployment.totalItKw',
+    format: 'kw',
+    lead: 'The critical IT load is ',
+    zeroMeansUnset: true,
+    unsetBecause: 'no liquid or air load has been entered yet',
+  },
   {
     key: 'minDscr',
     phrases: ['minimum dscr', 'min dscr', 'lowest dscr', 'dscr', 'debt service cover', 'cover ratio'],
@@ -261,6 +286,22 @@ export interface Change {
   value: number | string;
   /** How to read it back, e.g. "the liquid cooled load to 40,000 kW". */
   spoken: string;
+  /**
+   * Applied, but not read back as a figure the person gave.
+   *
+   * The read-back exists so a misheard number is audible before it is believed, and that
+   * argument only applies to numbers somebody actually said. The cooling capacities Rodge
+   * writes alongside a load split are DERIVED from that split, and reciting them as though
+   * they had been dictated both misattributes them and buries the two figures that matter
+   * under four clauses joined by "and". They are stated once, in prose, instead.
+   */
+  quiet?: true;
+  /**
+   * What the ledger records for the write, when the change knows better than "dictated".
+   * The populator's quiet changes carry its basis and source; a figure the person said
+   * carries nothing, and the ledger records it as dictated with no source stated.
+   */
+  origin?: LedgerEntry;
 }
 
 interface Settable {
@@ -268,9 +309,23 @@ interface Settable {
   section: Change['section'];
   key: string;
   /** What the spoken number means, and how to turn it into the stored unit. */
-  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'plain';
+  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'plain' | 'option';
   /** How the field is named when read back. */
   name: string;
+  /**
+   * For a field whose value is one of a fixed set rather than a number.
+   *
+   * Maps each stored value to the ways somebody might say it. The electrical and
+   * mechanical redundancy fields are the only ones today, and they were the reason an
+   * evaluation run could not set 4N/3 by voice at all: the grammar could only ever read a
+   * number, so a field whose value is an arrangement was unreachable.
+   *
+   * Generated from the redundancy tables rather than written out, so adding a topology
+   * cannot leave it unsayable.
+   */
+  options?: Readonly<Record<string, readonly string[]>>;
+  /** How a stored option is read back, where the stored key is not sayable as it is. */
+  optionLabel?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -281,7 +336,245 @@ interface Settable {
  * bill of quantities is not a thing anybody wants to do, and offering it would make the
  * grammar worse for the cases that matter.
  */
+/**
+ * The ways somebody might say a redundancy arrangement out loud.
+ *
+ * Derived from the key rather than listed, so adding a topology to the redundancy tables
+ * makes it sayable in the same change. "2N+1" becomes "2n+1", "two n plus one", "2 n plus
+ * 1" and so on; the written form is kept because the typed box takes the same grammar and
+ * somebody typing will write "4N/3".
+ *
+ * Speech recognition is the reason the list is this long. It transcribes a spoken "two N
+ * plus one" as digits, words, or a mixture, and none of those is wrong.
+ */
+/*
+ * Every digit, not just the multipliers.
+ *
+ * This held 2, 3 and 4 only, so "N+1" never generated "n plus one" and "2N+1" never
+ * generated "two n plus one" — the spoken forms of the two commonest arrangements in the
+ * table. Saying either out loud set the wrong topology: "two n plus one" matched 2N's own
+ * "two n" and stored 2N, silently, which is a redundancy downgrade nobody asked for.
+ */
+const WORD_FOR_DIGIT: Record<string, string> = {
+  '0': 'zero',
+  '1': 'one',
+  '2': 'two',
+  '3': 'three',
+  '4': 'four',
+  '5': 'five',
+  '6': 'six',
+  '7': 'seven',
+  '8': 'eight',
+  '9': 'nine',
+};
+
+/** A number-word running into a letter, e.g. "twon" — a form nobody says. */
+const RUN_ON = /(zero|one|two|three|four|five|six|seven|eight|nine)[a-z]/;
+
+function spokenFormsFor(key: string): readonly string[] {
+  const lower = key.toLowerCase();
+  const tidy = (t: string) => t.replace(/\s+/g, ' ').trim();
+  const forms = new Set<string>([lower]);
+
+  /*
+   * A bracketed arrangement gets distinctive wording, not the generated kind.
+   *
+   * "2(N+1)" and "2N+1" both reduce to "two n plus one" if the brackets are simply
+   * dropped, and they are different arrangements: two independent N+1 systems against
+   * one 2N system with a spare. A form that could mean either must belong to neither, so
+   * the brackets keep "two times" and "twice", and the bare "two n plus one" is left to
+   * 2N+1 alone. The written "2(n+1)" is unambiguous and stays.
+   */
+  if (/[()]/.test(lower)) {
+    const inner = tidy(lower.replace(/^(\d)\(/, '').replace(/\)$/, '').replace(/\+/g, ' plus '));
+    const multiplier = lower.match(/^(\d)/)?.[1] ?? '';
+    const word = WORD_FOR_DIGIT[multiplier] ?? multiplier;
+    // "twice" is a multiplier of two and nothing else; a 3(N+1) must not inherit it.
+    const leads = [`${multiplier} times`, `${word} times`, ...(multiplier === '2' ? ['twice'] : [])];
+    for (const lead of leads) {
+      forms.add(tidy(`${lead} ${inner}`));
+      forms.add(tidy(`${lead} ${inner.replace(/\d/g, (d) => WORD_FOR_DIGIT[d] ?? d)}`));
+    }
+    return [...forms].filter((f) => f && !RUN_ON.test(f));
+  }
+
+  // "n+1" -> "n plus 1"; "4n/3" -> "4n over 3".
+  const spelled = tidy(lower.replace(/\+/g, ' plus ').replace(/\//g, ' over '));
+  // A leading multiplier is often said as its own word: "2 n" as well as "2n". The space
+  // has to go in BEFORE the digits become words, or "4n over 3" becomes "fourn over three".
+  const spaced = tidy(spelled.replace(/^(\d)n/, '$1 n'));
+
+  for (const base of [spelled, spaced]) {
+    forms.add(base);
+    // Each distinct digit may arrive as a digit or as a word, in any combination, because
+    // speech recognition picks either and neither is wrong.
+    const digits = [...new Set(base.match(/\d/g) ?? [])];
+    for (let mask = 0; mask < 1 << digits.length; mask += 1) {
+      let variant = base;
+      digits.forEach((d, i) => {
+        if (mask & (1 << i)) variant = variant.split(d).join(WORD_FOR_DIGIT[d] ?? d);
+      });
+      forms.add(tidy(variant));
+    }
+  }
+  return [...forms].filter((f) => f && !RUN_ON.test(f));
+}
+
+/** Every arrangement in a redundancy table, with the ways it can be said. */
+function optionsFrom(table: Record<string, unknown>): Record<string, readonly string[]> {
+  const out: Record<string, readonly string[]> = {};
+  for (const key of Object.keys(table)) out[key] = spokenFormsFor(key);
+  return out;
+}
+
 export const SETTABLE: readonly Settable[] = Object.freeze([
+  /*
+   * Cooling delivery capacity and the two redundancy arrangements.
+   *
+   * Added because an evaluation run could not set any of them: a brief asking for 4N/3 and
+   * a 70% air path produced a case with neither, silently, because the grammar had nine
+   * fields and none of these were among them. The capacities are percentages like any
+   * other; the redundancies are the first fields whose value is not a number.
+   */
+  {
+    /*
+     * The technology, as an option. Hybrid is what the interview writes with a split; this
+     * is how it is changed afterwards, or chosen outright. The forms for hybrid include the
+     * ways people say "both", and longest-match keeps "dlc and air" from reading as "dlc".
+     */
+    phrases: ['cooling technology', 'cooling type', 'cooling topology', 'cooling tech'],
+    section: 'technical',
+    key: 'coolingType',
+    unit: 'option',
+    name: 'the cooling technology',
+    options: {
+      none: ['none', 'air only', 'all air', 'no liquid loop', 'air cooled only', 'air cooling only'],
+      'liquid-dlc': ['direct to chip', 'direct liquid', 'liquid dlc', 'dlc only', 'dlc', 'd l c'],
+      immersion: ['single phase immersion', 'immersion'],
+      hybrid: [
+        'hybrid',
+        'dlc and air',
+        'dlc plus air',
+        'direct to chip and air',
+        'direct liquid and air',
+        'liquid and air',
+        'air and liquid',
+        'air and dlc',
+        'mixed',
+      ],
+    },
+    optionLabel: {
+      none: 'none, all heat to air',
+      'liquid-dlc': 'direct-to-chip liquid',
+      immersion: 'single-phase immersion',
+      hybrid: 'hybrid, DLC plus air',
+    },
+  },
+  {
+    // "liquid cooled capacity" is longer than the existing "liquid cooled load", so
+    // longest-match keeps the two apart.
+    phrases: [
+      'liquid cooling capacity',
+      'liquid cooled capacity',
+      'liquid capacity',
+      'liquid path capacity',
+    ],
+    section: 'technical',
+    key: 'liquidCapacityPct',
+    unit: 'percent',
+    name: 'the liquid cooling capacity',
+  },
+  {
+    phrases: [
+      'air cooling capacity',
+      'air cooled capacity',
+      'air capacity',
+      'air path capacity',
+    ],
+    section: 'technical',
+    key: 'airCapacityPct',
+    unit: 'percent',
+    name: 'the air cooling capacity',
+  },
+  {
+    phrases: ['electrical redundancy', 'electrical topology', 'power redundancy', 'on the electrical side', 'electrical side'],
+    section: 'technical',
+    key: 'electricalRedundancy',
+    unit: 'option',
+    name: 'the electrical redundancy',
+    options: optionsFrom(ELECTRICAL_REDUNDANCY),
+  },
+  {
+    phrases: ['mechanical redundancy', 'cooling redundancy', 'mechanical topology', 'on the mechanical side', 'mechanical side', 'on the cooling side'],
+    section: 'technical',
+    key: 'mechanicalRedundancy',
+    unit: 'option',
+    name: 'the mechanical redundancy',
+    options: optionsFrom(MECHANICAL_REDUNDANCY),
+  },
+  /*
+   * The electrical side. Every one of these was unsettable by voice: "set the UPS
+   * efficiency to ninety-seven percent" was handed to a panel, and "use two N on the
+   * electrical side" with it. They are the parameters an electrical engineer actually
+   * carries into the room, so they are in the grammar.
+   */
+  {
+    phrases: ['ups efficiency', 'u p s efficiency', 'ups'],
+    section: 'technical',
+    key: 'upsEfficiencyPct',
+    unit: 'percent',
+    name: 'the UPS efficiency',
+  },
+  {
+    phrases: ['switchgear loss', 'switchgear and distribution loss', 'distribution loss', 'switchgear'],
+    section: 'technical',
+    key: 'switchgearLossPct',
+    unit: 'percent',
+    name: 'the switchgear and distribution loss',
+  },
+  {
+    phrases: ['design pue', 'target pue', 'pue'],
+    section: 'technical',
+    key: 'pue',
+    unit: 'plain',
+    name: 'the design PUE',
+  },
+  {
+    phrases: ['design ambient', 'design dry bulb', 'design day', 'ambient temperature', 'design temperature'],
+    section: 'technical',
+    key: 'designDryBulbC',
+    unit: 'plain',
+    name: 'the design ambient dry-bulb',
+  },
+  {
+    // "direct to chip racks" is how the first live goal said it; the racks are the field.
+    phrases: ['dlc rack density', 'liquid rack density', 'liquid rack power', 'dlc rack power', 'kilowatts per liquid rack', 'direct to chip racks', 'direct to chip rack', 'dlc racks'],
+    section: 'technical',
+    key: 'dlcRackKw',
+    unit: 'kw',
+    name: 'the liquid rack power',
+  },
+  {
+    phrases: ['air rack density', 'air rack power', 'kilowatts per air rack', 'air cooled racks', 'air racks'],
+    section: 'technical',
+    key: 'airRackKw',
+    unit: 'kw',
+    name: 'the air rack power',
+  },
+  {
+    phrases: ['fan wall unit', 'fan wall duty', 'fan wall'],
+    section: 'technical',
+    key: 'fanWallUnitKw',
+    unit: 'kw',
+    name: 'the fan wall unit duty',
+  },
+  {
+    phrases: ['electrical room crah', 'crah duty', 'crah'],
+    section: 'technical',
+    key: 'electricalRoomCrahKw',
+    unit: 'kw',
+    name: 'the electrical room CRAH duty',
+  },
   {
     phrases: ['liquid cooled load', 'liquid load', 'dlc load', 'direct liquid load'],
     section: 'technical',
@@ -304,11 +597,35 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     name: 'the model horizon',
   },
   {
-    phrases: ['gearing', 'leverage'],
+    /*
+     * "Gearing" stays as a phrase because it is what a lender says, and it was the only
+     * phrase — so somebody who does not use the word had no way to set the field by
+     * voice at all. The plain alternatives are listed first because longest-match wins
+     * and "debt share" should not be read as "debt" plus noise.
+     */
+    phrases: [
+      'share funded by debt',
+      'debt percentage',
+      'debt share',
+      'how much debt',
+      'loan to cost',
+      'gearing',
+      'leverage',
+    ],
     section: 'finance',
     key: 'gearingPct',
+    /*
+     * Read back in words rather than as the term.
+     *
+     * The read-back is the only thing standing between a misheard number and a repriced
+     * case, so it has to be understood by whoever is listening. "The gearing to 65
+     * percent" is precise and tells somebody who does not know the word nothing at all;
+     * "the share funded by debt to 65 percent" tells them what they just agreed to. The
+     * stage labels, the workbook and the checks all still say Gearing, which is the term
+     * a lender expects to read.
+     */
     unit: 'percent',
-    name: 'the gearing',
+    name: 'the share of the cost funded by debt',
   },
   {
     phrases: ['interest rate', 'coupon', 'cost of debt'],
@@ -332,6 +649,41 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     name: 'the tax rate',
   },
   {
+    phrases: ['stabilised occupancy', 'stabilized occupancy', 'target occupancy', 'occupancy'],
+    section: 'commercial',
+    key: 'targetOccupancyPct',
+    unit: 'percent',
+    name: 'the stabilised occupancy',
+  },
+  {
+    phrases: ['lease term', 'contract term', 'term of the lease'],
+    section: 'commercial',
+    key: 'leaseTermYears',
+    unit: 'years',
+    name: 'the lease term',
+  },
+  {
+    phrases: ['it utilisation', 'it utilization', 'average utilisation', 'average utilization', 'utilisation', 'utilization'],
+    section: 'technical',
+    key: 'itUtilisationPct',
+    unit: 'percent',
+    name: 'the average IT utilisation',
+  },
+  {
+    phrases: ['exit year', 'year of exit', 'sale year', 'exit'],
+    section: 'finance',
+    key: 'exitYear',
+    unit: 'years',
+    name: 'the exit year',
+  },
+  {
+    phrases: ['exit ebitda multiple', 'exit multiple', 'ebitda multiple', 'sale multiple'],
+    section: 'finance',
+    key: 'exitEbitdaMultiple',
+    unit: 'plain',
+    name: 'the exit EBITDA multiple',
+  },
+  {
     phrases: ['colocation price', 'colo price', 'price per kilowatt', 'rental rate'],
     section: 'commercial',
     key: 'priceUsdPerKwMonth',
@@ -349,6 +701,16 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
 
 export type Heard =
   | { kind: 'question'; metric: MetricQuery; said: string }
+  /** Asking what a term means. Answered from the lexicon, no model needed. */
+  | { kind: 'explain'; explanation: Explanation; said: string }
+  /** Asking to be taken somewhere: the projects page or a stage. */
+  | { kind: 'navigate'; target: NavigateTarget; said: string }
+  /** Asking what Rodge can do. */
+  | { kind: 'help'; said: string }
+  /** Asking what an input currently holds: "what is the UPS efficiency". Read off the case, never computed. */
+  | { kind: 'current'; field: Settable; said: string }
+  /** "Carry on": back to the open interview question after an aside or a move. */
+  | { kind: 'resume'; said: string }
   /** "Build me a model" — start the guided interview. */
   | { kind: 'build'; said: string }
   | { kind: 'instruction'; change: Change; said: string }
@@ -386,11 +748,25 @@ const SCALES: Record<string, number> = { hundred: 100, thousand: 1_000, million:
 export function parseSpokenNumber(said: string): number | null {
   const text = said.toLowerCase().replace(/,/g, '');
 
+  /*
+   * "Six and a half" is six point five, not six. The fraction is read first and added to
+   * whatever the rest parses to, in digits or in words; a measured run wrote "six and a
+   * half" percent as an interest rate of six, which is the kind of quiet error a lender
+   * finds before the author does.
+   */
+  const fraction = text.match(/\band (?:a |one )?(half|quarter|three quarters)\b/);
+  const extra = fraction ? { half: 0.5, quarter: 0.25, 'three quarters': 0.75 }[fraction[1]]! : 0;
+  const body = fraction ? text.slice(0, fraction.index) : text;
+
   // Digits win when present: they are unambiguous and they are what most recognisers emit.
-  const digits = text.match(/\d+(?:\.\d+)?/);
+  const digits = body.match(/\d+(?:\.\d+)?/);
   if (digits) {
     const value = Number(digits[0]);
-    return Number.isFinite(value) ? value : null;
+    return Number.isFinite(value) ? value + extra : null;
+  }
+  if (fraction) {
+    const whole = wordsToNumber(body);
+    return whole === null ? (body.trim() === '' ? extra : null) : whole + extra;
   }
 
   // "one point three" and friends.
@@ -421,6 +797,13 @@ function wordsToNumber(said: string): number | null {
       current += UNITS[word];
       saw = true;
     } else if (word in TENS) {
+      /*
+       * A unit straight into a tens word is the spoken hundred: "one ninety" is 190 and
+       * "two fifty" is 250. It is not a sum. Summing it wrote a colocation price of one
+       * hundred and ninety dollars as ninety-one, in the only turn of the interview where a
+       * misread figure is applied without a yes.
+       */
+      if (saw && current >= 1 && current <= 9) current *= 100;
       current += TENS[word];
       saw = true;
     } else if (word in SCALES) {
@@ -460,6 +843,8 @@ const CONFIRM = /^(yes|yeah|yep|confirm|confirmed|do it|go ahead|apply|correct|t
 const CANCEL = /^(no|nope|cancel|stop|forget it|never mind|nevermind|discard)\b/;
 const ASKS_UNKNOWN = /(what|which).*(unknown|missing|not known)|what('s| is) unknown/;
 const SETS = /\b(set|make|change|use|populate|put|let'?s? (?:use|make)|update)\b/;
+const ASKS_CURRENT = /\b(what(?:'s| is| are)|how much is|how high is|tell me|read me|read back)\b/;
+const RESUMES = /^\s*(carry on|continue|go on|where were we|next question|back to the questions|ask me again|what was the question)\b/;
 /*
  * Asking to be taken through it.
  *
@@ -490,6 +875,19 @@ export function interpret(said: string): Heard {
   if (CONFIRM.test(text)) return { kind: 'confirm', said };
   if (CANCEL.test(text)) return { kind: 'cancel', said };
   if (ASKS_UNKNOWN.test(text)) return { kind: 'unknowns', said };
+  if (asksHelp(text)) return { kind: 'help', said };
+  if (RESUMES.test(text)) return { kind: 'resume', said };
+  // Before the setting grammar, because going somewhere is the clearer intent of a
+  // sentence that names a stage and a verb.
+  const target = navigationIn(text);
+  if (target) return { kind: 'navigate', target, said };
+  /*
+   * A term asked about is explained, from the lexicon, before anything tries to read a
+   * figure out of the sentence. "What is PUE" with no figure in it used to fall through
+   * to the hand-off. "What is the PUE", with "the", is the figure and stays a question.
+   */
+  const explanation = explainTerm(text);
+  if (explanation && !/\bwhat(?:'s| is| are) the\b/.test(text)) return { kind: 'explain', explanation, said };
 
   if (SETS.test(text)) {
     const region = matchRegion(text);
@@ -519,6 +917,16 @@ export function interpret(said: string): Heard {
 
   const metric = longest(METRICS, (m) => m.phrases, text);
   if (metric) return { kind: 'question', metric, said };
+
+  /*
+   * An input asked for by name: "what is the UPS efficiency", "what's the gearing". The
+   * metric registry answers results; this answers the case as entered, through the same
+   * field registry the setting grammar uses, so every settable is also askable.
+   */
+  if (ASKS_CURRENT.test(text)) {
+    const field = longest(SETTABLE, (s) => s.phrases, text);
+    if (field) return { kind: 'current', field, said };
+  }
 
   return { kind: 'handoff', said };
 }
@@ -563,9 +971,60 @@ function matchRegion(text: string): RegionKey | null {
  * confirmed in the same words as one dictated at a form.
  */
 export function changeFor(field: Settable, said: string): Change | null {
+  /*
+   * An arrangement, matched before any attempt to read a number.
+   *
+   * Order matters for the same reason the interview's decline guard comes first: "2N+1"
+   * contains digits, and reading it as a number would store 21 in a field whose values are
+   * "N", "2N" and "2(N+1)". Longest form first, so "2n+1" is never read as "2n".
+   */
+  if (field.options) {
+    const text = said.toLowerCase();
+    let best: string | null = null;
+    let bestLength = 0;
+    for (const [stored, forms] of Object.entries(field.options)) {
+      for (const form of forms) {
+        // Bounded, so the bare "n" arrangement does not match the n in "and" or "min".
+        const bounded = new RegExp(`(^|[^a-z0-9])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`);
+        if (bounded.test(text) && form.length > bestLength) {
+          best = stored;
+          bestLength = form.length;
+        }
+      }
+    }
+    if (!best) return null;
+    return {
+      section: field.section,
+      key: field.key,
+      value: best,
+      spoken: `${field.name} to ${field.optionLabel?.[best] ?? best}`,
+    };
+  }
+
   const value = parseSpokenNumber(said);
   if (value === null) return null;
   const stored = storedValue(field, value, said);
+  return {
+    section: field.section,
+    key: field.key,
+    value: stored,
+    spoken: `${field.name} to ${describe(field, stored)}`,
+  };
+}
+
+/**
+ * A change from a value already in the field's stored unit.
+ *
+ * `changeFor` parses a spoken phrase and scales it by the unit words inside it. The
+ * language layer in `api/_lib/agent/converse.ts` has already done that part and hands back
+ * a plain number, so there is nothing left to parse — but the read-back still has to be
+ * composed the same way, through the same `describe`, or a figure recovered by the model
+ * would be spoken in a different voice from one the parser read.
+ *
+ * Returns null on anything not finite, so a NaN cannot become a change.
+ */
+export function changeForStored(field: Settable, stored: number): Change | null {
+  if (!Number.isFinite(stored)) return null;
   return {
     section: field.section,
     key: field.key,
@@ -640,9 +1099,38 @@ export function answerFor(
   inputs?: ModelInputs,
 ): Spoken {
   if (inputs && isBlank(inputs)) {
+    const loadKw = Math.max(0, inputs.technical.dlcLoadKw) + Math.max(0, inputs.technical.airLoadKw);
+    /*
+     * A case with a load but no horizon is not empty, and saying so mid-interview — the
+     * load is the third answer, the horizon the sixth — told the person the figure they
+     * had just given was not there. The load itself is answerable; everything else waits
+     * on the horizon, and the line says which.
+     */
+    if (loadKw > 0 && metric.key !== 'itLoad') {
+      return {
+        ok: true,
+        text: 'The load is in, but the model horizon is not set yet, so nothing has been run. Give me the number of years and I will have figures.',
+      };
+    }
+    if (loadKw <= 0) {
+      return {
+        ok: true,
+        text: 'This case is empty — nothing has been entered yet, so there is no figure to report. Tell me the load to start, or enter it on the Architecture stage.',
+      };
+    }
+  }
+
+  /*
+   * A hall at zero occupancy earns nothing, and every money figure struck on nothing is
+   * a confident wrong answer: the cover ratio of a case built by the interview read as
+   * minus a third, and Rodge said so as though it were a measurement. The absence is
+   * named instead, with the field that would settle it.
+   * After the empty-case guard, so an empty case is still called empty, once.
+   */
+  if (inputs && EARNS.has(metric.key) && !(inputs.commercial.targetOccupancyPct > 0)) {
     return {
       ok: true,
-      text: 'This case is empty — nothing has been entered yet, so there is no figure to report. Tell me the load to start, or enter it on the Architecture stage.',
+      text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is nought, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
     };
   }
 
@@ -754,13 +1242,130 @@ export const emptySession = (): Session => ({
 });
 
 export interface Reply {
+  /** Where the person asked to go, when they did. The app moves; the grammar only says so. */
+  navigate?: NavigateTarget | null;
   session: Session;
   /** What to speak, or nothing. */
   say: string | null;
-  /** A change to apply now, having been confirmed. */
-  apply: Change | null;
+  /**
+   * Changes to apply now, having been confirmed.
+   *
+   * A list rather than one change because a single answer can settle more than one field:
+   * the interview's split question turns "seventy percent" into both halves of the load.
+   * They are applied in order, through the same `patch` a form field uses, which is a
+   * functional update — so the second cannot overwrite the first.
+   */
+  apply: readonly Change[] | null;
   /** An utterance to hand to the agent, because this file could not answer it. */
   handoff: string | null;
+}
+
+/* ------------------------------------------------------- the language layer's answer */
+
+/**
+ * What the language layer in `api/_lib/agent/converse.ts` came back with.
+ *
+ * Declared here rather than in `client.ts` so that deciding what to DO with it is a pure
+ * function in this file, testable with no network, no hook and no browser — which is the
+ * same reason `respond` lives here. `client.ts` imports this type; the dependency does not
+ * run the other way.
+ */
+export type ConverseOutcome =
+  | { kind: 'value'; key: string; value: number }
+  | { kind: 'answer'; text: string }
+  /** A meaning in prose, gated on the server to carry no digit. */
+  | { kind: 'explain'; text: string }
+  | { kind: 'unclear'; why: string };
+
+/** What the caller should do about it. */
+export type HandoffAction =
+  /** Say this. `pending` is a change held for confirmation, never applied. */
+  | { kind: 'say'; text: string; pending: Change | null }
+  /** Nothing to say and nowhere to send it. Kept for the type; no longer produced. */
+  | { kind: 'panel' };
+
+/**
+ * Decide what one conversational turn is worth, before any of it is said.
+ *
+ * Pure, and separate from the hook, because this is where the hybrid's judgement lives and
+ * a judgement wired into a `useCallback` can only be tested through a browser. The hook is
+ * left as the part that cannot be tested any other way: a promise and two setState calls.
+ *
+ * `fallbackSay` is the reworded question `respond` already composed. It is what gets said
+ * when the model had nothing usable — including when there is no model at all, which
+ * arrives here as `unclear` and is why a deployment without a key behaves exactly as it
+ * did before any of this existed.
+ */
+export function actOnConverse(
+  outcome: ConverseOutcome,
+  fallbackSay: string | null,
+): HandoffAction {
+  if (outcome.kind === 'answer') {
+    // Already rendered through `renderStatement` on the server, so every figure in it
+    // resolved against the engine's own result and no digit reached it as prose.
+    return { kind: 'say', text: outcome.text, pending: null };
+  }
+
+  if (outcome.kind === 'explain') {
+    // Gated on the server to carry no digit; checked again here, because a figure said
+    // out loud cannot be unsaid and the gate is cheap.
+    if (/\d/.test(outcome.text) || !outcome.text.trim()) {
+      return fallbackSay ? { kind: 'say', text: fallbackSay, pending: null } : { kind: 'say', text: helpLine(), pending: null };
+    }
+    return { kind: 'say', text: outcome.text, pending: null };
+  }
+
+  if (outcome.kind === 'value') {
+    const field = settableByKey(outcome.key);
+    const change = field ? changeForStored(field, outcome.value) : null;
+    /*
+     * HELD, not applied.
+     *
+     * The interview writes a parsed answer straight into the case, because the parser is
+     * deterministic and its read-back is exact. A figure reconstructed from a sentence the
+     * parser could not read is a weaker claim and is treated as one: it costs a "yes", the
+     * same confirmation every dictated change to a live case already goes through.
+     *
+     * A key naming no real field falls through to the fallback rather than being trusted.
+     */
+    if (change) {
+      return {
+        kind: 'say',
+        text: `I think you mean ${change.spoken}. Say yes and I will set it.`,
+        pending: change,
+      };
+    }
+  }
+
+  if (fallbackSay) return { kind: 'say', text: fallbackSay, pending: null };
+  /*
+   * Said, not handed to the panel. The panel's agent needs the same key the language
+   * layer does, so on a deployment without one "I have put it in the panel for you" sent
+   * the person to a second dead end — and on one with it, a sentence the model itself
+   * found unreadable will not read better there. What helps is the list of things that
+   * can be heard. The caller swaps in the shorter line when this one was just said.
+   */
+  return { kind: 'say', text: helpLine(), pending: null };
+}
+
+/**
+ * What Rodge says before asking again, and it changes with each miss.
+ *
+ * A fixed "I did not catch a figure in that" in front of a fixed question is a loop with
+ * no information in it: nothing about the second attempt tells the person that the second
+ * attempt is happening, so they repeat themselves and so does Rodge. Admitting it is the
+ * thing that makes the reword land.
+ */
+function missNote(attempts: number): string {
+  if (attempts <= 1) return 'Sorry — I missed that.';
+  if (attempts === 2) return 'Still not getting it, and that is on me.';
+  return 'I am clearly not hearing this one.';
+}
+
+/** Sentence case for a read-back fragment that was written to sit mid-sentence. */
+function capitalise(text: string): string {
+  const trimmed = text.replace(/^the /, 'The ');
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 /**
@@ -807,6 +1412,31 @@ export function respond(
   if (session.interview.active && heard.kind !== 'build') {
     const step = currentStep(session.interview);
     if (step) {
+      /*
+       * A dictated change in the middle of the interview is a change, not an answer: it
+       * is read back and held for a yes, exactly as outside the interview, and the open
+       * question waits. "Yes" and "no" with a change pending answer the change; "no"
+       * with nothing pending is the stop word it always was.
+       */
+      if (heard.kind === 'instruction') {
+        const say = `${capitalise(heard.change.spoken)} — yes or no?`;
+        return {
+          session: { pending: heard.change, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: session.interview },
+          say,
+          apply: null,
+          handoff: null,
+        };
+      }
+      if (heard.kind === 'confirm' && session.pending) {
+        const change = session.pending;
+        const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
+        const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}. ${again}`);
+        return { ...out, apply: [change] };
+      }
+      if (heard.kind === 'cancel' && session.pending) {
+        const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
+        return reply(withYou(heard.said), `Dropped. Nothing was changed. ${again}`);
+      }
       if (heard.kind === 'cancel') {
         const out = reply(
           withYou(heard.said),
@@ -815,22 +1445,172 @@ export function respond(
         return { ...out, session: { ...out.session, interview: abandonInterview(session.interview) } };
       }
 
-      const outcome = interviewAnswerFor(step, heard.said, (key, said) => {
-        const field = settableByKey(key);
-        return field ? changeFor(field, said) : null;
-      });
+      /*
+       * A question in the middle of the interview is a question, not an answer.
+       *
+       * Every sentence used to be read as the answer to the open step, so "what does N plus
+       * one mean" was parsed for a load and became a one-megawatt hall. Now anything the
+       * grammar reads as a question, an explanation, a navigation or a request for help is
+       * handled as that, the step is asked again at the end, and the miss count does not
+       * move — the person did not miss, they asked. A question-shaped sentence the grammar
+       * cannot read is offered to the language layer with the step still open, and the
+       * fallback says it could not be answered rather than pretending it was a bad answer.
+       */
+      if (heard.kind === 'resume') {
+        return reply(withYou(heard.said), `Where we were: ${askFor(step, { inputs: inputs ?? null, state: session.interview })}`);
+      }
+      const aside = heard.kind === 'question' || heard.kind === 'explain' || heard.kind === 'navigate' || heard.kind === 'help' || heard.kind === 'unknowns' || heard.kind === 'current';
+      if (aside || (QUESTION_LIKE.test(heard.said) && heard.kind === 'handoff')) {
+        const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
+        if (heard.kind === 'navigate') {
+          const out = reply(withYou(heard.said), `${navigationLine(heard.target)} I will keep the questions where they are; say "carry on" when you are back.`);
+          return { ...out, navigate: heard.target };
+        }
+        const answered = aside ? asideLine(heard, results, inputs) : null;
+        if (answered) return reply(withYou(heard.said), `${answered} ${again}`);
+        return { ...reply(withYou(heard.said), `I cannot answer that one myself. ${again}`), handoff: heard.said };
+      }
+
+      const ctx = {
+        inputs: inputs ?? null,
+        state: session.interview,
+        // The rate the deployment will use, so a split Rodge writes covers its own heats.
+        // Hybrid's rate, because the split step writes hybrid; the platform still wins.
+        capturePct: inputs ? captureRate('hybrid', inputs.technical.platformId) : undefined,
+        // The seed the cost basis would strike for that hybrid hall, through the same
+        // function the stage and the reseed action use, so Rodge cannot seed a different
+        // figure from the one the screen would show.
+        // The rest of the case, from the brief those three answers make, as quiet
+        // changes through the same per-field writer a form uses. The populator's own
+        // `inputs` is not applied wholesale: that would be a second write path.
+        populate: inputs
+          ? (dlcKw: number, airKw: number) => {
+              const total = dlcKw + airKw;
+              if (!(total > 0)) return null;
+              const result = populateProject({
+                projectName: inputs.technical.projectName?.trim() || `${REGIONS[inputs.technical.region].label} ${(total / 1000).toFixed(0)} MW`,
+                region: inputs.technical.region,
+                itLoadMw: total / 1000,
+                liquidSharePct: (dlcKw / total) * 100,
+                platformId: inputs.technical.platformId || undefined,
+              });
+              /*
+               * Every figure the populator wrote, not only the ones it lists.
+               *
+               * It lists twenty-nine fields with a basis each and writes forty-odd more into
+               * the case with none — occupancy, utilisation, the exit year and multiple, the
+               * escalations, the operating lines, the loop temperatures. The New project page
+               * applies the whole case; this path applied the list, so a hall built by voice
+               * had no occupancy, no exit and no escalation, and Rodge quoted a negative cover
+               * on it. Both paths now write the same case. A listed field carries the
+               * populator's basis; an unlisted one is recorded as the estimate it is, with
+               * the gap named, so the grid shows it rather than hiding it.
+               */
+              const changes: Change[] = [];
+              const at = new Date().toISOString();
+              const listed = new Map(result.fields.map((f) => [f.path, f]));
+              const blank = blankInputs(inputs.technical.region);
+              for (const section of FIELD_SECTIONS) {
+                const written = result.inputs[section] as unknown as Record<string, unknown>;
+                const empty = blank[section] as unknown as Record<string, unknown>;
+                for (const key of Object.keys(written)) {
+                  const path = `${section}.${key}`;
+                  // The region is the interview's own first answer and carries the climate
+                  // through its own write path; writing it here would be a second one.
+                  if (path === 'technical.region') continue;
+                  const value = written[key];
+                  if (typeof value !== 'number' && typeof value !== 'string') continue;
+                  const f = listed.get(path);
+                  if (!f && value === empty[key]) continue;
+                  // Floating noise off the populator's arithmetic (56.00000000000001) is not a figure.
+                  const clean = typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value;
+                  const origin: LedgerEntry = f
+                    ? populateEntry(f, at)
+                    : { basis: 'estimated', source: 'Populator default for the region; no per-field basis recorded. The New project page writes the same figure.', agent: 'populate', at };
+                  changes.push({ section, key, value: clean, spoken: f?.label ?? key, quiet: true, origin });
+                }
+              }
+              return { changes, written: changes.length, estimates: changes.filter((c) => c.origin?.basis === 'estimated').length };
+            }
+          : undefined,
+        documentsLine: () => (inputs ? spokenDocumentList(inputs) : null),
+        seedMechanicalRate: inputs
+          ? (dlcKw: number, airKw: number) => {
+              const total = dlcKw + airKw;
+              if (!(total > 0)) return null;
+              const capture = captureRate('hybrid', inputs.technical.platformId) / 100;
+              const profile = hybridProfile((dlcKw * capture) / total, dlcKw / total);
+              return derivedCostBasis(
+                inputs.technical.region,
+                profile,
+                inputs.technical.electricalRedundancy,
+                inputs.technical.mechanicalRedundancy,
+              ).mechanicalUsdPerMw;
+            }
+          : undefined,
+      };
+      const outcome = interviewAnswerFor(
+        step,
+        heard.said,
+        (key, said) => {
+          const field = settableByKey(key);
+          return field ? changeFor(field, said) : null;
+        },
+        parseSpokenNumber,
+        ctx,
+      );
 
       if (outcome.kind === 'unclear') {
         /*
          * Asked again, not stored. The step is NOT recorded, so nothing moves on and
          * nothing is written — a zero here is a number nobody chose, which is the defect
          * this repository has paid for more than once.
+         *
+         * What IS recorded is the failed attempt, so the question comes back reworded and
+         * then with a way out of it. Asking the identical sentence a third time is how
+         * this interview used to stall: nothing in the loop ever changed, so nothing the
+         * person did could change it either.
          */
+        const tried = noteAttempt(session.interview);
+        // A reason, when the answer was read and cannot stand, replaces the miss note:
+        // "that leaves four megawatts on neither path" is more use than "I did not catch that".
         const out = reply(
           withYou(heard.said),
-          `I did not catch a figure in that. ${step.ask}`,
+          `${outcome.why ?? missNote(tried.attempts)} ${askFor(step, { ...ctx, state: tried })}`,
         );
-        return { ...out, session: { ...out.session, interview: session.interview } };
+        return {
+          ...out,
+          session: { ...out.session, interview: tried },
+          /*
+           * Offered to the language layer, with the reworded question kept in `say` as the
+           * fallback.
+           *
+           * This file stays a parser: it has decided it cannot read the answer, and that
+           * decision stands. What the handoff adds is one attempt at understanding the
+           * sentence anyway — "about eight and a half cents", or a question asked instead
+           * of an answer — before the reword is spoken. The caller speaks whichever it
+           * gets, so a deployment with no key behaves exactly as it did.
+           */
+          handoff: heard.said,
+        };
+      }
+
+      /*
+       * A captured figure does not move the interview's answered list on its own terms —
+       * it is answered, but nothing is written to the model. The total IT load is the only
+       * one of these: the engine stores the two halves and derives the total, so there is
+       * no field for it, and the next question needs it.
+       */
+      if (outcome.kind === 'capture') {
+        const held = captureValue(session.interview, outcome.key, outcome.value);
+        const moved = recordAnswer(held, step.id);
+        const next = currentStep(moved);
+        const lead = `${capitalise(outcome.spoken)}.`;
+        const say = next
+          ? `${lead} ${askFor(next, { ...ctx, state: moved })}`
+          : `${lead} ${closingLine(inputs ?? null)}`;
+        const out = reply(withYou(heard.said), say);
+        return { ...out, session: { ...out.session, interview: moved }, apply: null };
       }
 
       const moved = recordAnswer(session.interview, step.id);
@@ -838,9 +1618,17 @@ export function respond(
       const lead =
         outcome.kind === 'skip'
           ? 'Leaving that one unset.'
-          : `${outcome.change.spoken.replace(/^the /, 'The ')}.`;
-      const say = next ? `${lead} ${next.ask}` : `${lead} ${closingLine(inputs ?? ({} as ModelInputs))}`;
-      const out = reply(withYou(heard.said), say);
+          : outcome.kind === 'accept'
+            ? `Keeping ${outcome.spoken}.`
+            : `${capitalise(
+                outcome.changes
+                  .filter((c) => !c.quiet)
+                  .map((c) => c.spoken)
+                  .join(' and '),
+              )}.`;
+      const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
+      const tail = next ? askFor(next, { ...ctx, state: moved }) : `${closingLine(inputs ?? null)}${stopsLine(inputs ?? null)}`;
+      const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);
       return {
         ...out,
         session: { ...out.session, interview: moved },
@@ -850,13 +1638,17 @@ export function respond(
          *
          * A dictated change to a live case is read back and held, because a misheard
          * number would overwrite something somebody meant. In an interview there is
-         * nothing yet to overwrite, and confirming all ten answers would double a ten
-         * question interview into twenty turns of "yes". What replaces the confirmation
-         * is that every answer is read back in the same breath as the next question — the
+         * nothing yet to overwrite, and confirming every answer would double the
+         * interview into twice as many turns of "yes". What replaces the confirmation is
+         * that every answer is read back in the same breath as the next question — the
          * `lead` above — and lands in a visible field. A wrong figure is heard
          * immediately and corrected by saying so.
+         *
+         * A list rather than one change, because the split writes both halves of the load
+         * at once. They are applied in order through the same `patch`, which is a
+         * functional update, so the second cannot clobber the first.
          */
-        apply: outcome.kind === 'change' ? outcome.change : null,
+        apply: outcome.kind === 'change' ? outcome.changes : null,
       };
     }
   }
@@ -868,9 +1660,16 @@ export function respond(
     case 'build': {
       const started = beginInterview();
       const first = currentStep(started);
+      const opening = first ? askFor(first, { inputs: inputs ?? null, state: started }) : '';
+      /*
+       * Who is talking and what will happen, before the first question. "Right, let's
+       * build it" arrived with no sense of what was being built or how long it would take,
+       * which is what "confusing how he starts" was. Every count is in words.
+       */
       const say =
-        `Right — I will take you through it. ${INTERVIEW.length} questions, and you can say ` +
-        `"skip" to any of them or "stop" to take over yourself. ${first?.ask ?? ''}`.trim();
+        `I'm Rodge. I'll ask you ${countInWords(INTERVIEW.length)} things — where it is, how big, how it is cooled, ` +
+        `the electrical side, then the money — and fill the rest of the case from the references, labelled as estimates. ` +
+        `Answer in plain words; say "skip" to pass a question, "stop" to take over yourself, or ask me anything on the way. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }
@@ -881,7 +1680,7 @@ export function respond(
       }
       const change = session.pending;
       const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}.`);
-      return { ...out, apply: change };
+      return { ...out, apply: [change] };
     }
 
     case 'cancel': {
@@ -900,7 +1699,12 @@ export function respond(
        * "sixteen" — a silent apply would reprice a case on a mishearing with nothing on
        * screen to catch it.
        */
-      const say = `I heard: set ${heard.change.spoken}. Say yes to apply it, or no to drop it.`;
+      /*
+       * Asked, not announced. "I heard: set X. Say yes to apply it, or no to drop it" is a
+       * form reading itself out; a person checking a figure says the figure and asks. The
+       * yes/no is still named, because that is the grammar the confirmation listens for.
+       */
+      const say = `${capitalise(heard.change.spoken)} — yes or no?`;
       return {
         session: {
           pending: heard.change,
@@ -927,6 +1731,36 @@ export function respond(
       };
     }
 
+    case 'explain': {
+      const say = explanationLine(heard.explanation);
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
+    }
+
+    case 'navigate': {
+      const say = navigationLine(heard.target);
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null, navigate: heard.target };
+    }
+
+    case 'current': {
+      const say = currentLine(heard.field, inputs);
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
+    }
+
+    case 'resume': {
+      const say = 'There is no question open. Say "build me a model" to start one, or ask me anything.';
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
+    }
+
+    case 'help': {
+      const say = helpLine();
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null };
+    }
+
     case 'unknowns': {
       const names = unknownsIn(results, METRICS, inputs);
       const say = names.length
@@ -947,6 +1781,11 @@ export function respond(
     }
   }
 }
+
+/** The figures that are revenue, or struck on it. Meaningless at zero occupancy. */
+// Not the net present value or the margin: on a case with neither cost nor revenue each is a
+// real nought, and the registry's rule that a legitimate zero is never called unknown holds.
+const EARNS = new Set(['minDscr', 'equityIrr', 'projectIrr', 'revenue', 'ebitda', 'payback', 'moic']);
 
 /** A metric key as it is said out loud. */
 function readable(key: string): string {
@@ -1002,4 +1841,87 @@ export function voiceMarkView(
     default:
       return null;
   }
+}
+
+
+/** An aside inside the interview: a figure, a meaning, the unknowns, or what Rodge can do. */
+function asideLine(heard: Heard, results: ModelResults, inputs?: ModelInputs): string | null {
+  switch (heard.kind) {
+    case 'question':
+      return answerFor(heard.metric, results, inputs).text;
+    case 'explain':
+      return explanationLine(heard.explanation);
+    case 'help':
+      return helpLine();
+    case 'current':
+      return currentLine(heard.field, inputs);
+    case 'unknowns': {
+      const names = unknownsIn(results, METRICS, inputs);
+      return names.length ? `These are unknown on this case: ${names.map(readable).join(', ')}.` : 'Every headline figure on this case is known.';
+    }
+    default:
+      return null;
+  }
+}
+
+/** What Rodge says as the app moves. */
+function navigationLine(target: NavigateTarget): string {
+  if (target === 'landing') return 'Taking you back to the projects page. The case is kept as a draft.';
+  const stage = STAGES.find((s) => s.key === target);
+  return `Opening ${stage ? stage.label : target}.`;
+}
+
+/** A small count in words, so the opening carries no digit. */
+function countInWords(n: number): string {
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  return words[n] ?? String(n);
+}
+
+/**
+ * The line to speak for a sentence nobody could read, given what Rodge said last.
+ *
+ * Never the same sentence twice in a row: the first miss gets the list of what can be
+ * heard, the next the short line pointing at the stage. That bound is what turns "an
+ * endless loop of no-answer" into two turns and a way out.
+ */
+export function unreadableLine(previous: string | null): string {
+  const help = helpLine();
+  return previous === help || previous === stillNotLine() ? stillNotLine() : help;
+}
+
+/** What an input holds now, read off the case. No inputs means it is not known here. */
+function currentLine(field: Settable, inputs?: ModelInputs): string {
+  if (!inputs) return `I cannot see the case from here, so I cannot read ${field.name} back.`;
+  const value = (inputs[field.section] as unknown as Record<string, unknown>)[field.key];
+  // A nullable input left empty is not set, which is not a figure of nought.
+  if (value === null || value === undefined) return `${capitalise(field.name)} is not set yet.`;
+  if (typeof value === 'number') {
+    if (!(value > 0) && field.unit !== 'plain') return `${capitalise(field.name)} is not set yet.`;
+    return `${capitalise(field.name)} is ${describe(field, value)}.`;
+  }
+  if (typeof value === 'string') {
+    const label = field.optionLabel?.[value] ?? value;
+    return value ? `${capitalise(field.name)} is ${label}.` : `${capitalise(field.name)} is not set yet.`;
+  }
+  return `${capitalise(field.name)} is not something I can read back.`;
+}
+
+/**
+ * What still stops the case when the questions run out, read off the advice engine.
+ *
+ * The closing line used to claim the case was on the stages and leave it there, while
+ * two stop-level findings — occupancy and utilisation at nought — sat on the Assumptions
+ * stage unsaid. Said here, by field, so the person leaves the interview knowing what is
+ * missing rather than finding a negative cover ratio.
+ */
+function stopsLine(inputs: ModelInputs | null): string {
+  if (!inputs) return '';
+  // The stops, and the one check that turns a finished case into an empty building: a
+  // lease that expires before the horizon with no exit set.
+  const stops = adviseInputs(inputs).filter((a) => a.level === 'stop' || (a.level === 'check' && (a.key === 'leaseTermYears' || a.key === 'exitYear')));
+  if (stops.length === 0) return '';
+  // First letter down, the rest as written: "average IT utilisation", not "average it utilisation".
+  const names = stops.map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1));
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return ` One thing still stops it: ${list} — ${stops.length === 1 ? 'it is' : 'they are'} flagged on the stages, and you can give ${stops.length === 1 ? 'it' : 'them'} to me now.`.replace('One thing still stops it', stops.length === 1 ? 'One thing still stops it' : `${countInWords(stops.length).charAt(0).toUpperCase()}${countInWords(stops.length).slice(1)} things still stop it`);
 }

@@ -115,7 +115,7 @@ describe('region table', () => {
           for (const m of Object.keys(MECHANICAL_REDUNDANCY) as Array<
             keyof typeof MECHANICAL_REDUNDANCY
           >) {
-            const basis = derivedCostBasis(key, cooling, e, m);
+            const basis = derivedCostBasis(key, COOLING[cooling], e, m);
             const where = `${String(key)}/${String(cooling)}/${String(e)}/${String(m)}`;
             expect.soft(basis.electricalUsdPerMw, where).toBeGreaterThan(0);
             expect.soft(basis.mechanicalUsdPerMw, where).toBeGreaterThan(0);

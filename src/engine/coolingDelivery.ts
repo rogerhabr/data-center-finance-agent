@@ -1,3 +1,4 @@
+import type { DeploymentResult } from './deployment';
 import type { TechnicalInputs } from './types';
 
 /**
@@ -63,9 +64,20 @@ export interface CoolingDelivery {
   airShortOfDeployed: boolean;
 }
 
-export function solveCoolingDelivery(t: TechnicalInputs): CoolingDelivery {
-  const deployedLiquidKw = Math.max(0, t.dlcLoadKw);
-  const deployedAirKw = Math.max(0, t.airLoadKw);
+export function solveCoolingDelivery(
+  t: TechnicalInputs,
+  deployment: DeploymentResult,
+): CoolingDelivery {
+  /*
+   * The HEATS, not the loads.
+   *
+   * These two fields were always documented as the heat the deployed racks produce, and
+   * they were being handed `t.dlcLoadKw` and `t.airLoadKw` — which are the loads those
+   * racks draw. On any hall with liquid in it the air plant was therefore sized against
+   * the air racks alone, with the liquid racks' own residual missing from it.
+   */
+  const deployedLiquidKw = Math.max(0, deployment.liquidHeatKw);
+  const deployedAirKw = Math.max(0, deployment.airHeatKw);
   const totalItCoolingKw = deployedLiquidKw + deployedAirKw;
 
   const liquidCapacityPct = Math.max(0, t.liquidCapacityPct);
@@ -168,10 +180,18 @@ export function mechanicalCapacityFactor(
    * by every call site that did not know it existed.
    */
   deliverySharePct: number,
+  /**
+   * Installed delivery as a ratio of the delivery the heats need, in cost terms. Defaults
+   * to `1 + overlap`, one blended price for every point — the calibration every fixed
+   * technology is priced at. A hybrid passes the per-path ratio from
+   * `coolingProfile.ts`, because its surplus air handlers do not cost what surplus CDUs
+   * cost. Never below 1: a shortfall is not a saving.
+   */
+  deliveryRatio: number = 1 + delivery.overlapPct / 100,
 ): number {
   if (delivery.totalItCoolingKw <= 0) return 1;
   // Clamped to a share. Outside 0-100 it is not a share of anything, and a negative one
   // would make an overlap reduce the cost of the plant it buys.
   const share = Math.min(100, Math.max(0, deliverySharePct)) / 100;
-  return 1 + (share * delivery.overlapPct) / 100;
+  return 1 + share * (Math.max(1, deliveryRatio) - 1);
 }

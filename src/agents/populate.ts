@@ -8,7 +8,11 @@ import {
   withDerivedInputs,
 } from '../engine/defaults';
 import { designDayC } from '../engine/climate';
+import { ledgerFromFields } from '../engine/ledger';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
+import { HYBRID_LABEL, hybridProfile } from '../engine/coolingProfile';
+import type { CoolingProfile } from '../engine/reference';
+import { captureRate, heatSplit } from '../engine/deployment';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
 import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference';
 import { buildCapex, runModel } from '../engine/model';
@@ -16,7 +20,7 @@ import { sizeDebt } from '../engine/debtSizing';
 import { standardBoq } from '../procurement/boq';
 import { deriveArchitecture } from '../engine/architecture';
 import { TEMPLATE_WINDOW_MONTHS } from '../pmo/baseline';
-import type { Basis } from '../engine/provenance';
+import { provenanceFor, type Basis } from '../engine/provenance';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
@@ -146,7 +150,27 @@ const money = (v: number) =>
 const BASIS_ORDER: Record<Basis, number> = { estimated: 0, derived: 1, published: 2 };
 
 
-export function populateProject(brief: ProjectBrief): PopulateResult {
+
+/*
+ * The basis a region-table figure actually carries, read from the provenance register.
+ *
+ * The populator used to write `basis: 'published'` for the tariff and the tax rate on
+ * its own authority, while the register says both are estimates — the regulator sites
+ * being unreachable from where this was built. A populated field claiming a basis the
+ * register does not is the unfalsifiable citation the rules forbid, and it was found by
+ * writing the document registry against these fields. The register is the one place a
+ * basis is decided; this reads it.
+ */
+const REGION_KEY_LIST = Object.keys(REGIONS);
+function regionBasis(region: RegionKey, field: string): Basis {
+  return provenanceFor(`regions.${region}.${field}`, REGION_KEY_LIST)?.basis ?? 'estimated';
+}
+
+/**
+ * @param writtenAt When the case was written, for the ledger. Defaults to now; a caller
+ *   that needs two runs to reproduce byte for byte passes the same time to both.
+ */
+export function populateProject(brief: ProjectBrief, writtenAt: string = new Date().toISOString()): PopulateResult {
   const region = REGIONS[brief.region];
   const fields: PopulatedField[] = [];
   const assumptions: string[] = [];
@@ -169,7 +193,10 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
   // `CoolingKey` describes the *liquid* topology, and `none` is an all-air hall
   // rather than a hall with no cooling. A brief with no liquid share is the
   // second, and reading the key as "no cooling" would zero the mechanical plant.
-  const cooling: CoolingKey = liquidShare > 0 ? 'liquid-dlc' : 'none';
+  // A mixed share selects hybrid, the technology whose cost factor, floor and WUE
+  // are weighted by that share rather than taken from the liquid profile wholesale.
+  const cooling: CoolingKey = liquidShare <= 0 ? 'none' : liquidShare >= 100 ? 'liquid-dlc' : 'hybrid';
+  const coolingLabel = cooling === 'hybrid' ? HYBRID_LABEL : COOLING[cooling].label;
 
   add({
     path: 'technical.itLoadMw',
@@ -181,9 +208,9 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
   add({
     path: 'technical.coolingType',
     label: 'Cooling topology',
-    value: COOLING[cooling].label,
+    value: coolingLabel,
     basis: 'derived',
-    source: `${liquidShare}% of the load on a liquid loop, from the brief, selects ${COOLING[cooling].label}`,
+    source: `${liquidShare}% of the load on a liquid loop, from the brief, selects ${coolingLabel}`,
   });
   add({
     path: 'technical.electricalRedundancy',
@@ -229,9 +256,29 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
    * its load, which is the configuration with no assumption in it, and the question
    * below says what would change it.
    */
+  /*
+   * The deployed HEAT split, which is what these percentages are shares of.
+   *
+   * Writing the load split built the air path to the air racks alone and left the liquid
+   * racks' own residual — their power supplies, memory and network — with nowhere to go,
+   * so the agent produced cases that failed the engine's own capacity check.
+   */
   const totalCoolingKw = dlcLoadKw + airLoadKw;
-  const liquidCapacityPct = totalCoolingKw > 0 ? (dlcLoadKw / totalCoolingKw) * 100 : 0;
-  const airCapacityPct = totalCoolingKw > 0 ? (airLoadKw / totalCoolingKw) * 100 : 0;
+  const deployedHeat = heatSplit(dlcLoadKw, airLoadKw, captureRate(cooling, brief.platformId ?? ''));
+  const liquidCapacityPct =
+    totalCoolingKw > 0 ? (deployedHeat.liquidHeatKw / totalCoolingKw) * 100 : 0;
+  const airCapacityPct =
+    totalCoolingKw > 0 ? (deployedHeat.airHeatKw / totalCoolingKw) * 100 : 0;
+  // The profile the rest of the case is struck on. Resolved here, after the loads, for the
+  // same reason the engine resolves it after the deployment: a hybrid's figures are a
+  // function of the split.
+  const profile: CoolingProfile =
+    cooling === 'hybrid'
+      ? hybridProfile(
+          totalCoolingKw > 0 ? deployedHeat.liquidHeatKw / totalCoolingKw : 0,
+          totalCoolingKw > 0 ? dlcLoadKw / totalCoolingKw : 0,
+        )
+      : COOLING[cooling];
   add({
     path: 'technical.liquidCapacityPct',
     label: 'Liquid cooling capacity',
@@ -274,14 +321,14 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
   } else {
     // Half the topology's ceiling: a design at the ceiling has no headroom, and
     // one well below it is not the topology's use case.
-    dlcRackKw = Math.round(COOLING[cooling].maxRackDensityKw / 2);
+    dlcRackKw = Math.round(profile.maxRackDensityKw / 2);
     airRackKw = AIR_RACK_KW;
     add({
       path: 'technical.dlcRackKw',
       label: 'Liquid rack power',
       value: `${dlcRackKw} kW/rack`,
       basis: 'estimated',
-      source: `Half of ${COOLING[cooling].label}'s ${COOLING[cooling].maxRackDensityKw} kW/rack ceiling — no platform was named`,
+      source: `Half of ${profile.label}'s ${profile.maxRackDensityKw} kW/rack ceiling — no platform was named`,
       check:
         'Name a platform in the brief and this becomes a vendor figure. Until then it is the weakest ' +
         'number in the case, and it sizes the hall.',
@@ -324,7 +371,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
    * energy basis is then set to `loops`, so the model derives PUE from the
    * hydraulics rather than believing this number at all.
    */
-  const pue = Math.max(COOLING[cooling].pueFloor, region.puePlausible[0]);
+  const pue = Math.max(profile.pueFloor, region.puePlausible[0]);
   add({
     path: 'technical.pue',
     label: 'Design PUE',
@@ -332,7 +379,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     basis: 'derived',
     source:
       `The lower end of ${region.label}'s ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)} ` +
-      `climate band, held at ${COOLING[cooling].label}'s ${COOLING[cooling].pueFloor.toFixed(2)} physical floor`,
+      `climate band, held at ${profile.label}'s ${profile.pueFloor.toFixed(2)} physical floor`,
     check:
       'The energy basis is set to derive PUE from the loop temperatures and the site climate, so this ' +
       'is a starting point the model then replaces with its own figure.',
@@ -372,7 +419,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
 
   // ----------------------------------------------------------------- build
   const blank = blankInputs(brief.region);
-  const costBasis = derivedCostBasis(brief.region, cooling, redundancy.electrical, redundancy.mechanical);
+  const costBasis = derivedCostBasis(brief.region, profile, redundancy.electrical, redundancy.mechanical);
   const landUsd = Math.round(region.landUsdPerMw * itLoadMw);
 
   const inputs: ModelInputs = withDerivedInputs({
@@ -425,7 +472,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
       // overlap at nothing, so a case the agent wrote would understate the capex of the
       // first overlap anyone entered on it. The agent's job is a complete case with every
       // estimate labelled, and this is labelled below.
-      mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      mechanicalDeliverySharePct: costBasis.mechanicalDeliverySharePct,
     },
     energy: {
       ...blank.energy,
@@ -598,7 +645,7 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
         key === 'electricalUsdPerMw'
           ? `Base rate scaled by ${redundancy.electrical} redundancy`
           : key === 'mechanicalUsdPerMw'
-            ? `Base rate scaled by ${COOLING[cooling].label} and ${redundancy.mechanical} redundancy`
+            ? `Base rate scaled by ${profile.label} and ${redundancy.mechanical} redundancy`
             : 'Base rate, before the regional index',
       check: 'Replace with the BOQ or the contractor’s rates as soon as there is one.',
     });
@@ -617,8 +664,9 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     path: 'finance.taxRatePct',
     label: 'Corporate tax rate',
     value: `${region.taxRatePct.toFixed(1)}%`,
-    basis: 'published',
-    source: `${region.country} statutory rate, per the worldwide tax summaries`,
+    basis: regionBasis(brief.region, 'taxRatePct'),
+    source: `${region.country} reference rate — an estimate until the statutory rate or an advisor's memo is provided`,
+    check: 'Confirm the statutory rate and any relief that applies to this vehicle with the tax advisor.',
   });
   // Reported after the sizing, below, because the figure is not known until then.
 
@@ -644,14 +692,15 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     path: 'energy.tariffUsdPerKwh',
     label: 'Power tariff',
     value: `$${region.tariffUsdPerKwh.toFixed(4)}/kWh`,
-    basis: 'published',
-    source: `${region.label} published utility tariff schedule`,
+    basis: regionBasis(brief.region, 'tariffUsdPerKwh'),
+    source: `${region.label} reference tariff — an estimate until the utility's schedule is provided`,
+    check: 'Replace with the rate from the utility\'s published tariff schedule for this connection class.',
   });
   add({
     path: 'energy.gridIntensityKgPerKwh',
     label: 'Grid carbon intensity',
     value: `${region.gridIntensityKgPerKwh.toFixed(3)} kg/kWh`,
-    basis: 'published',
+    basis: regionBasis(brief.region, 'gridIntensityKgPerKwh'),
     source: 'Ember electricity data, wired in live',
   });
 
@@ -750,5 +799,8 @@ export function populateProject(brief: ProjectBrief): PopulateResult {
     `${tally.estimated} estimated. ${questions.length} question${questions.length === 1 ? '' : 's'} ` +
     'left for you, because they are commercial judgement rather than derivable.';
 
-  return { inputs, fields, assumptions, questions, tally, summary };
+  // The case carries its own record of where each field came from, so the bases shown
+  // afterwards are the ones written rather than ones recomputed from a brief.
+  const ledger = ledgerFromFields(fields, writtenAt);
+  return { inputs: { ...inputs, ledger }, fields, assumptions, questions, tally, summary };
 }

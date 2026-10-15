@@ -100,6 +100,62 @@ if ((await corner.count()) === 0) {
   const motion = await moves(page, '.rodgeMark.is-corner .rodgeMarkPetals ellipse');
   if (!motion.moved) fail('the corner mark does not move');
 
+  /*
+   * It must not sit on top of "Sign out".
+   *
+   * The corner mark is `position: fixed`, so it is laid out against the viewport and
+   * cannot see `.authBar` — an ordinary in-flow element that AuthGate renders above the
+   * app when somebody is signed in. At a bare `top: 12px` the 38px mark covered 34x9px of
+   * the Sign out button and took the click.
+   *
+   * `audit:layout` cannot catch this and did not: the preview build is never signed in, so
+   * the bar is not in the DOM and there is nothing to overlap. It reported zero findings
+   * before the fix and zero after, which is the shape of a detector that is not watching.
+   * So the bar is synthesised here, exactly as AuthBar renders it, and its height published
+   * the same way — which is also what exercises the `calc(12px + var(--authbar-h))` the fix
+   * depends on. Checked at three widths because the bar grows a line when the email wraps.
+   */
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(150);
+    const clash = await page.evaluate(() => {
+      const bar = document.createElement('div');
+      bar.className = 'authBar';
+      bar.innerHTML =
+        '<span>A Person · person@example.com</span><button type="button">Sign out</button>';
+      document.body.insertBefore(bar, document.body.firstChild);
+      document.documentElement.style.setProperty(
+        '--authbar-h',
+        `${Math.round(bar.getBoundingClientRect().height)}px`,
+      );
+      const mark = document.querySelector('.rodgeMark.is-corner');
+      const button = bar.querySelector('button');
+      const m = mark?.getBoundingClientRect();
+      const s = button.getBoundingClientRect();
+      const result = {
+        barHeight: Math.round(s.height && bar.getBoundingClientRect().height),
+        markTop: m ? Math.round(m.top) : null,
+        overlap: m ? Math.max(0, Math.min(m.bottom, s.bottom) - Math.max(m.top, s.top)) : null,
+        // The measurement that matters: does a click at the button's centre reach it?
+        takesTheClick:
+          document.elementFromPoint((s.left + s.right) / 2, (s.top + s.bottom) / 2) !== button,
+      };
+      bar.remove();
+      document.documentElement.style.removeProperty('--authbar-h');
+      return result;
+    });
+    if (clash.overlap > 0) {
+      fail(
+        `at ${width}px the corner mark overlaps the Sign out button by ${clash.overlap}px ` +
+          `vertically (mark top ${clash.markTop}, bar ${clash.barHeight}px)`,
+      );
+    }
+    if (clash.takesTheClick) {
+      fail(`at ${width}px something other than the button is on top of Sign out`);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   // The corner mark is the way to reach Rodge, so it has to be operable.
   const tag = await corner.evaluate((el) => el.tagName.toLowerCase());
   if (tag !== 'button') fail(`the corner mark is a <${tag}>, so it cannot be clicked or tabbed to`);

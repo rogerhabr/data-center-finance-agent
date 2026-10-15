@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AI_PLATFORMS } from '../engine/platforms';
 import { REGIONS, TIER_LABELS } from '../engine/reference';
 import { populateProject, type ProjectBrief } from '../agents/populate';
+import { DocumentsChecklist } from './DocumentsChecklist';
+import type { Patch } from './types';
 import type { ModelInputs, RegionKey } from '../engine/types';
 
 interface Props {
@@ -10,6 +12,8 @@ interface Props {
   onPopulate: (inputs: ModelInputs) => void;
   /** Where to send the user once they accept. */
   onDone: () => void;
+  /** The same single-field writer every stage uses; the documents checklist writes through it. */
+  patch: Patch;
 }
 
 /**
@@ -80,7 +84,7 @@ const BASIS_COPY: Record<string, { label: string; blurb: string }> = {
   estimated: { label: 'Estimated', blurb: 'Nobody publishes this. Replace it.' },
 };
 
-export function PopulateStage({ inputs, onPopulate, onDone }: Props) {
+export function PopulateStage({ inputs, onPopulate, onDone, patch }: Props) {
   const [brief, setBrief] = useState<ProjectBrief>(() => ({
     projectName: inputs.technical.projectName || '',
     region: inputs.technical.region,
@@ -273,7 +277,7 @@ export function PopulateStage({ inputs, onPopulate, onDone }: Props) {
                   baseline programme are seeded from it.
                 </p>
                 <button type="button" onClick={onDone}>
-                  Go to Architecture
+                  Go to the Case grid
                 </button>
               </div>
             ) : null}
@@ -318,6 +322,8 @@ export function PopulateStage({ inputs, onPopulate, onDone }: Props) {
                 ))}
               </tbody>
             </table>
+
+            <DocumentsChecklist inputs={inputs} patch={patch} />
 
             {preview.assumptions.length > 0 ? (
               <details className="agentFindings" open>

@@ -124,7 +124,7 @@ export const BOQ_RATE_STALE_MONTHS = 12;
  *
  * This is the link the BOQ exists to make. A quantity the architecture already derives
  * should not be typed again: the fan wall count, the CDU count, the installed cooling
- * tonnage and the UPS and generator capacities are all settled on 02 Architecture, and a
+ * tonnage and the UPS and generator capacities are all settled on 03 Architecture, and a
  * BOQ that asked for them again would be a second copy of each — free to disagree with
  * the plant the model says is being built.
  *
@@ -213,7 +213,7 @@ export const BOQ_TEMPLATE: BoqLineTemplate[] = [
     description: 'UPS',
     unit: 'MW',
     quantityFrom: 'upsCapacityMw',
-    note: 'At the critical load after electrical redundancy. Its efficiency drives the UPS room cooling on 02 Architecture, so the two are already linked.',
+    note: 'At the critical load after electrical redundancy. Its efficiency drives the UPS room cooling on 03 Architecture, so the two are already linked.',
   },
   { id: 'elec.battery', discipline: 'electrical', description: 'Battery', unit: 'MW', quantityFrom: 'upsCapacityMw', note: 'Sized with the UPS it backs. Autonomy is a commercial decision the rate carries, not a quantity.' },
   { id: 'elec.battery-bcb', discipline: 'electrical', description: 'Battery circuit breakers', unit: 'lot', quantityFrom: 'manual' },
@@ -254,7 +254,7 @@ export const BOQ_TEMPLATE: BoqLineTemplate[] = [
     description: 'Fan walls, data hall',
     unit: 'nos',
     quantityFrom: 'fanWallUnits',
-    note: 'Count from the air delivery capacity and the unit duty on 02 Architecture. The source bills price these by unit type at distinct duties, so the rate here is a weighted average across the types a hall carries.',
+    note: 'Count from the air delivery capacity and the unit duty on 03 Architecture. The source bills price these by unit type at distinct duties, so the rate here is a weighted average across the types a hall carries.',
   },
   {
     id: 'mech.crah',
@@ -270,7 +270,7 @@ export const BOQ_TEMPLATE: BoqLineTemplate[] = [
     description: 'Coolant distribution units',
     unit: 'nos',
     quantityFrom: 'cduUnits',
-    note: 'Count from the liquid delivery capacity and the unit duty on 02 Architecture, after mechanical redundancy.',
+    note: 'Count from the liquid delivery capacity and the unit duty on 03 Architecture, after mechanical redundancy.',
   },
   {
     id: 'mech.cpm',
@@ -358,7 +358,7 @@ export const BOQ_TEMPLATE: BoqLineTemplate[] = [
     description: 'Contingency',
     unit: 'pct',
     quantityFrom: 'manual',
-    note: 'A percentage of the priced position rather than a lump. Entered here so a BOQ-driven case carries its own contingency instead of inheriting the one on 03 Cost basis, which belongs to the rate-per-MW route.',
+    note: 'A percentage of the priced position rather than a lump. Entered here so a BOQ-driven case carries its own contingency instead of inheriting the one on 04 Cost basis, which belongs to the rate-per-MW route.',
   },
 ];
 

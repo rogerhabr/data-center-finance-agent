@@ -11,11 +11,13 @@ import {
   type RunMode,
 } from '../_lib/agent/runStore.js';
 import { anthropicCall } from '../_lib/agent/anthropic.js';
+import { converse, type OutstandingQuestion } from '../_lib/agent/converse.js';
 import { loadSession, saveMessages, saveScenario } from '../_lib/agent/session.js';
 import { makeStepper } from '../_lib/agent/stepper.js';
 import { step } from '../_lib/agent/runStore.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
+import { extract, type ExtractDocument, type ExtractField } from '../_lib/agent/extract.js';
 
 /**
  * The agent's durable surface: create a run, read it, steer it, decide a gate,
@@ -41,6 +43,53 @@ import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
  */
 const MAX_GOAL = 2_000;
 const MAX_STEER = 2_000;
+const MAX_SAID = 1_000;
+/** Enough for the whole metric registry, bounded so a caller cannot send a prompt. */
+const MAX_CITABLE = 64;
+
+/** The outstanding interview question, or null. Validated rather than trusted. */
+function parseQuestion(raw: unknown): OutstandingQuestion | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const q = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const id = str(q.id);
+  const ask = str(q.ask);
+  const unit = str(q.unit);
+  const name = str(q.name);
+  return id && ask && unit && name ? { id, ask, unit, name } : null;
+}
+
+/** The largest document accepted, base64 characters: under the route's body ceiling with room for the fields. */
+const MAX_DOCUMENT_BASE64 = 1_800_000; // ~1.35 MB of PDF, under MAX_BODY_BYTES with the fields beside it
+const MAX_FIELDS = 40;
+
+function parseDocument(raw: unknown): ExtractDocument | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const name = typeof d.name === 'string' ? d.name.trim().slice(0, 200) : '';
+  const mediaType = (['application/pdf', 'text/plain', 'image/png', 'image/jpeg', 'image/webp'] as const).find((m) => m === d.mediaType) ?? null;
+  const base64 = typeof d.base64 === 'string' ? d.base64.replace(/\s+/g, '') : '';
+  if (!name || !mediaType || !base64) return null;
+  if (base64.length > MAX_DOCUMENT_BASE64) throw new AuthError(413, 'That document is too large to read here; split it or send the pages that matter.');
+  return { name, mediaType, base64 };
+}
+
+function parseFields(raw: unknown): ExtractField[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExtractField[] = [];
+  for (const item of raw.slice(0, MAX_FIELDS)) {
+    if (!item || typeof item !== 'object') continue;
+    const f = item as Record<string, unknown>;
+    if (typeof f.path !== 'string' || !/^[a-z]+\.[A-Za-z0-9]+$/.test(f.path)) continue;
+    out.push({
+      path: f.path,
+      label: typeof f.label === 'string' ? f.label.slice(0, 120) : f.path,
+      unit: typeof f.unit === 'string' ? f.unit.slice(0, 40) : '',
+      hint: typeof f.hint === 'string' ? f.hint.slice(0, 300) : '',
+    });
+  }
+  return out;
+}
 
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const principal = await authenticate(req.headers.authorization);
@@ -84,6 +133,74 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       return;
     }
     methodNotAllowed(res, ['GET', 'POST']);
+    return;
+  }
+
+  /*
+   * One conversational turn, with no run behind it.
+   *
+   * Placed above the run id requirement because it has none: this is the turn Rodge's own
+   * parser could not take, it holds no state, and it writes nothing. It is here rather
+   * than in a route of its own because this project sits on the twelve-function ceiling,
+   * which is the same reason the connectors share one route.
+   *
+   * Absent a key it is a 501 and says so, which the browser treats as "answer with the
+   * reworded question instead". A deployment with no model degrades to the deterministic
+   * parser rather than to silence.
+   */
+  if (action === 'converse') {
+    if (req.method !== 'POST') {
+      methodNotAllowed(res, ['POST']);
+      return;
+    }
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+    const body = readJsonBody(req);
+    const said = typeof body.said === 'string' ? body.said.trim() : '';
+    if (!said) throw new AuthError(400, 'Nothing was said.');
+    if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
+
+    const result = await converse(
+      { call: anthropicCall(key) },
+      {
+        said,
+        question: parseQuestion(body.question),
+        citable: Array.isArray(body.citable) ? (body.citable as never[]).slice(0, MAX_CITABLE) : [],
+        // The engine result arrives from the browser, which is where the case lives. It is
+        // the caller's own model and it is never stored here.
+        recorded: [{ id: 'model', tool: 'run_model', result: body.results }],
+      },
+    );
+    json(res, 200, { result });
+    return;
+  }
+
+  /*
+   * Reading a provided document. The document arrives from the browser as base64 and is
+   * forwarded to the model with the fields it should settle; nothing is stored here and
+   * nothing is written to the case here — the browser shows each finding with its quote
+   * and page and the person applies it. Absent a key it is a 501, like converse.
+   */
+  if (action === 'extract') {
+    if (req.method !== 'POST') {
+      methodNotAllowed(res, ['POST']);
+      return;
+    }
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+    const body = readJsonBody(req);
+    const document = parseDocument(body.document);
+    if (!document) throw new AuthError(400, 'A document with a name, a media type and base64 content is required.');
+    const fields = parseFields(body.fields);
+    if (fields.length === 0) throw new AuthError(400, 'At least one field to look for is required.');
+    const result = await extract({ call: anthropicCall(key) }, { document, fields });
+    json(res, 200, { result });
     return;
   }
 

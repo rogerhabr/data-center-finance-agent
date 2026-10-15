@@ -1,6 +1,8 @@
 import { changedFields } from '../autosave';
 import { SECTION_STAGE, type Advice } from '../engine/advice';
 import { blankInputs, withDerivedInputs } from '../engine/defaults';
+import { FIELD_SECTIONS } from '../engine/ledger';
+import { buildCaseGrid } from '../grid/model';
 import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
 import { STAGES, type Stage } from '../state';
 
@@ -75,6 +77,8 @@ export interface Cockpit {
 const DECIDES: Record<Stage, string> = {
   populate:
     'Four answers here fill the eighty-odd fields the next three stages would otherwise ask for one at a time, each arriving with its basis attached.',
+  grid:
+    'The whole case at once — every input with its basis, its source, the document that would settle it and who wrote it — so the figures that will not survive a reviewer are found here rather than in the room.',
   architecture:
     'How much compute is being built, how it is cooled, and how much plant that needs. Every cost downstream is sized off this page.',
   cost: 'What a megawatt costs to build here, as a rate per MW — the honest instrument before there are drawings to measure.',
@@ -105,6 +109,7 @@ const DECIDES: Record<Stage, string> = {
  * reader would not guess, like the procurement dates being derived from the programme.
  */
 const NEEDS: Partial<Record<Stage, string>> = {
+  grid: 'A populated or opened case. On an empty case every row is unrecorded, which is correct and uninformative.',
   boq: 'Quantities come from the architecture, so the bill measures whatever is on stage 02. Rates are yours.',
   procurement:
     'Order-by dates are worked backwards from the programme on stage 06. Without a programme every package looks orderable today.',
@@ -186,6 +191,16 @@ function metricsFor(stage: Stage, inputs: ModelInputs, results: ModelResults, ch
           'Derived from the liquid and air totals, never typed directly.',
         ),
       ];
+
+    case 'grid': {
+      const grid = buildCaseGrid(inputs);
+      const recorded = grid.rows.length - grid.tally.unrecorded;
+      return [
+        known('Fields with a recorded source', recorded, 'count', `Of ${grid.rows.length} inputs on the case. The rest have no record of where they came from.`),
+        known('Published', grid.tally.published, 'count', 'Read from a source, with the quote or the citation beside the figure.'),
+        known('Estimates', grid.tally.estimated, 'count', 'Labelled, and the number to drive down — each names the document that would replace it.'),
+      ];
+    }
 
     case 'architecture':
       return [
@@ -384,7 +399,9 @@ function metricsFor(stage: Stage, inputs: ModelInputs, results: ModelResults, ch
  * that it is not.
  */
 export function touchedOn(stage: Stage, inputs: ModelInputs): Cockpit['touched'] {
-  const sections = SECTIONS_FOR[stage] ?? [];
+  // The grid is the whole case, so its count is the whole case's: the ledger it owns in
+  // the section map records writes rather than being one.
+  const sections = stage === 'grid' ? [...FIELD_SECTIONS] : SECTIONS_FOR[stage] ?? [];
   const blank = withDerivedInputs(blankInputs());
   const moved = changedFields(blank, inputs).filter((c) => sections.includes(c.path.split('.')[0]));
   const total = sections.reduce((n, section) => {

@@ -1,6 +1,7 @@
 import type { ClimateProfile, WeatherStation } from './climate';
 import type {
   CoolingKey,
+  StaticCoolingKey,
   ElectricalRedundancyKey,
   MechanicalRedundancyKey,
   RegionKey,
@@ -116,18 +117,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.28, 1.55],
     waterUsdPerMwYear: 40_000,
     climate: {
-      heating996C: 11.5,
-      heating99C: 12.9,
-      meanC: 27.6,
-      cooling2C: 42.5,
-      cooling1C: 43.7,
-      cooling04C: 45.2,
+      heating996C: 12.2,
+      heating99C: 13.9,
+      meanC: 28.5,
+      cooling2C: 42.8,
+      cooling1C: 44.0,
+      cooling04C: 45.0,
     },
     station: {
-      name: 'ABU DHABI INTL',
+      name: 'ABU DHABI INTL / ZAYED INTL',
       wmo: '412170',
-      elevationM: 27,
-      edition: '2025',
+      elevationM: 26.8,
+      edition: '1995-2024',
     },
   },
   dubai: {
@@ -143,18 +144,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.28, 1.55],
     waterUsdPerMwYear: 42_000,
     climate: {
-      heating996C: 12.4,
-      heating99C: 13.8,
-      meanC: 27.5,
-      cooling2C: 41.5,
-      cooling1C: 42.7,
-      cooling04C: 44.4,
+      heating996C: 14.0,
+      heating99C: 15.0,
+      meanC: 29.0,
+      cooling2C: 41.0,
+      cooling1C: 42.0,
+      cooling04C: 43.6,
     },
     station: {
       name: 'DUBAI INTL',
       wmo: '411940',
-      elevationM: 10,
-      edition: '2025',
+      elevationM: 10.4,
+      edition: '1995-2024',
     },
   },
   riyadh: {
@@ -173,17 +174,17 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     waterUsdPerMwYear: 46_000,
     climate: {
       heating996C: 5.0,
-      heating99C: 6.6,
-      meanC: 26.0,
-      cooling2C: 42.5,
-      cooling1C: 43.6,
+      heating99C: 6.7,
+      meanC: 26.6,
+      cooling2C: 43.1,
+      cooling1C: 44.0,
       cooling04C: 45.0,
     },
     station: {
-      name: 'RIYADH KING KHALED INTL',
+      name: 'KING KHALED INTL',
       wmo: '404370',
-      elevationM: 625,
-      edition: '2025',
+      elevationM: 624.5,
+      edition: '1995-2024',
     },
   },
   jeddah: {
@@ -201,18 +202,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.32, 1.58],
     waterUsdPerMwYear: 44_000,
     climate: {
-      heating996C: 15.5,
-      heating99C: 16.8,
-      meanC: 28.5,
-      cooling2C: 40.0,
-      cooling1C: 41.0,
-      cooling04C: 42.5,
+      heating996C: 16.4,
+      heating99C: 18.0,
+      meanC: 29.1,
+      cooling2C: 39.0,
+      cooling1C: 40.0,
+      cooling04C: 41.0,
     },
     station: {
-      name: 'JEDDAH KING ABDULAZIZ INTL',
+      name: 'KING ABDULAZIZ INTL',
       wmo: '410240',
-      elevationM: 15,
-      edition: '2025',
+      elevationM: 14.6,
+      edition: '1995-2024',
     },
   },
   dammam: {
@@ -230,18 +231,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.58],
     waterUsdPerMwYear: 44_000,
     climate: {
-      heating996C: 7.5,
-      heating99C: 9.0,
-      meanC: 26.8,
-      cooling2C: 44.0,
-      cooling1C: 45.2,
-      cooling04C: 46.5,
+      heating996C: 7.0,
+      heating99C: 8.5,
+      meanC: 27.3,
+      cooling2C: 45.0,
+      cooling1C: 46.0,
+      cooling04C: 47.0,
     },
     station: {
-      name: 'DAMMAM KING FAHD INTL',
+      name: 'DAMMAM (KING FAHD INT. AIRPORT)',
       wmo: '404150',
-      elevationM: 12,
-      edition: '2025',
+      elevationM: 12.0,
+      edition: '2004-2024',
     },
   },
   doha: {
@@ -257,18 +258,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.56],
     waterUsdPerMwYear: 48_000,
     climate: {
-      heating996C: 11.0,
-      heating99C: 12.5,
-      meanC: 27.5,
-      cooling2C: 42.5,
-      cooling1C: 43.5,
+      heating996C: 12.9,
+      heating99C: 14.0,
+      meanC: 28.6,
+      cooling2C: 42.0,
+      cooling1C: 43.0,
       cooling04C: 45.0,
     },
     station: {
       name: 'DOHA INTL',
       wmo: '411700',
-      elevationM: 11,
-      edition: '2025',
+      elevationM: 10.7,
+      edition: '1996-2024',
     },
   },
   'kuwait-city': {
@@ -286,18 +287,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.32, 1.6],
     waterUsdPerMwYear: 50_000,
     climate: {
-      heating996C: 4.0,
-      heating99C: 5.6,
-      meanC: 26.5,
-      cooling2C: 45.5,
-      cooling1C: 46.6,
+      heating996C: 4.3,
+      heating99C: 6.0,
+      meanC: 27.3,
+      cooling2C: 46.1,
+      cooling1C: 47.0,
       cooling04C: 48.0,
     },
     station: {
       name: 'KUWAIT INTL',
       wmo: '405820',
-      elevationM: 63,
-      edition: '2025',
+      elevationM: 62.8,
+      edition: '1995-2024',
     },
   },
   manama: {
@@ -315,18 +316,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.56],
     waterUsdPerMwYear: 46_000,
     climate: {
-      heating996C: 11.5,
-      heating99C: 12.8,
-      meanC: 26.8,
-      cooling2C: 39.5,
-      cooling1C: 40.5,
-      cooling04C: 41.8,
+      heating996C: 13.0,
+      heating99C: 14.0,
+      meanC: 27.6,
+      cooling2C: 39.0,
+      cooling1C: 40.1,
+      cooling04C: 42.0,
     },
     station: {
       name: 'BAHRAIN INTL',
       wmo: '411500',
-      elevationM: 2,
-      edition: '2025',
+      elevationM: 1.8,
+      edition: '1995-2024',
     },
   },
   muscat: {
@@ -342,18 +343,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.55],
     waterUsdPerMwYear: 42_000,
     climate: {
-      heating996C: 15.0,
-      heating99C: 16.3,
+      heating996C: 15.3,
+      heating99C: 16.4,
       meanC: 28.5,
-      cooling2C: 42.0,
-      cooling1C: 43.0,
-      cooling04C: 44.5,
+      cooling2C: 40.0,
+      cooling1C: 41.0,
+      cooling04C: 42.5,
     },
     station: {
-      name: 'MUSCAT INTL',
+      name: 'SEEB INTL / MUSCAT INTL',
       wmo: '412560',
-      elevationM: 8,
-      edition: '2025',
+      elevationM: 14.6,
+      edition: '1996-2024',
     },
   },
   salalah: {
@@ -371,18 +372,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.25, 1.48],
     waterUsdPerMwYear: 38_000,
     climate: {
-      heating996C: 17.0,
-      heating99C: 18.2,
-      meanC: 26.5,
-      cooling2C: 33.5,
-      cooling1C: 34.5,
-      cooling04C: 35.8,
+      heating996C: 18.0,
+      heating99C: 19.0,
+      meanC: 26.6,
+      cooling2C: 32.0,
+      cooling1C: 33.0,
+      cooling04C: 34.0,
     },
     station: {
       name: 'SALALAH',
       wmo: '413160',
-      elevationM: 22,
-      edition: '2025',
+      elevationM: 22.3,
+      edition: '1995-2024',
     },
   },
   lagos: {
@@ -402,16 +403,16 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     climate: {
       heating996C: 21.0,
       heating99C: 22.0,
-      meanC: 27.0,
-      cooling2C: 32.5,
-      cooling1C: 33.2,
-      cooling04C: 34.0,
+      meanC: 27.4,
+      cooling2C: 34.0,
+      cooling1C: 34.5,
+      cooling04C: 35.0,
     },
     station: {
-      name: 'LAGOS IKEJA',
+      name: 'MURTALA MUHAMMED',
       wmo: '652010',
-      elevationM: 41,
-      edition: '2025',
+      elevationM: 41.1,
+      edition: '2009-2024',
     },
   },
   abuja: {
@@ -429,18 +430,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 32_000,
     climate: {
-      heating996C: 15.5,
-      heating99C: 16.8,
-      meanC: 26.5,
-      cooling2C: 36.5,
-      cooling1C: 37.5,
-      cooling04C: 38.5,
+      heating996C: 18.0,
+      heating99C: 19.0,
+      meanC: 27.5,
+      cooling2C: 37.0,
+      cooling1C: 37.0,
+      cooling04C: 38.0,
     },
     station: {
-      name: 'ABUJA',
-      wmo: '651251',
-      elevationM: 332,
-      edition: '2025',
+      name: 'NNAMDI AZIKIWE INTL',
+      wmo: '651125',
+      elevationM: 342.3,
+      edition: '2023-2024',
     },
   },
   casablanca: {
@@ -458,18 +459,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 34_000,
     climate: {
-      heating996C: 5.5,
-      heating99C: 6.8,
-      meanC: 18.0,
-      cooling2C: 30.0,
-      cooling1C: 32.0,
-      cooling04C: 34.5,
+      heating996C: 3.0,
+      heating99C: 4.0,
+      meanC: 18.1,
+      cooling2C: 32.0,
+      cooling1C: 34.0,
+      cooling04C: 37.0,
     },
     station: {
-      name: 'CASABLANCA NOUASSEUR',
+      name: 'MOHAMMED V',
       wmo: '601560',
-      elevationM: 200,
-      edition: '2025',
+      elevationM: 199.9,
+      edition: '2000-2024',
     },
   },
   rabat: {
@@ -485,18 +486,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 33_000,
     climate: {
-      heating996C: 4.5,
-      heating99C: 5.8,
-      meanC: 17.8,
-      cooling2C: 32.0,
-      cooling1C: 34.0,
-      cooling04C: 36.5,
+      heating996C: 4.0,
+      heating99C: 5.6,
+      meanC: 17.6,
+      cooling2C: 28.0,
+      cooling1C: 30.0,
+      cooling04C: 33.0,
     },
     station: {
-      name: 'SALE',
+      name: 'RABAT SALE INTL',
       wmo: '601350',
-      elevationM: 84,
-      edition: '2025',
+      elevationM: 84.1,
+      edition: '2000-2024',
     },
   },
   'kuala-lumpur': {
@@ -512,18 +513,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.52],
     waterUsdPerMwYear: 24_000,
     climate: {
-      heating996C: 22.5,
-      heating99C: 23.2,
-      meanC: 27.2,
-      cooling2C: 33.5,
+      heating996C: 23.0,
+      heating99C: 23.0,
+      meanC: 27.7,
+      cooling2C: 33.0,
       cooling1C: 34.0,
-      cooling04C: 34.8,
+      cooling04C: 34.0,
     },
     station: {
       name: 'KUALA LUMPUR INTL',
       wmo: '486500',
-      elevationM: 21,
-      edition: '2025',
+      elevationM: 21.0,
+      edition: '2005-2024',
     },
   },
   'johor-bahru': {
@@ -541,18 +542,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.52],
     waterUsdPerMwYear: 26_000,
     climate: {
-      heating996C: 22.5,
-      heating99C: 23.0,
-      meanC: 27.0,
+      heating996C: 22.0,
+      heating99C: 22.0,
+      meanC: 26.8,
       cooling2C: 33.0,
       cooling1C: 33.6,
-      cooling04C: 34.4,
+      cooling04C: 34.0,
     },
     station: {
-      name: 'SULTAN ISMAIL',
+      name: 'SULTAN ISMAIL / SENAI INTL',
       wmo: '486790',
-      elevationM: 41,
-      edition: '2025',
+      elevationM: 41.1,
+      edition: '2001-2024',
     },
   },
   singapore: {
@@ -570,18 +571,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.3, 1.5],
     waterUsdPerMwYear: 55_000,
     climate: {
-      heating996C: 23.0,
-      heating99C: 23.6,
-      meanC: 27.6,
-      cooling2C: 32.5,
+      heating996C: 23.4,
+      heating99C: 24.0,
+      meanC: 27.9,
+      cooling2C: 32.2,
       cooling1C: 33.0,
-      cooling04C: 33.8,
+      cooling04C: 33.1,
     },
     station: {
       name: 'SINGAPORE CHANGI INTL',
       wmo: '486980',
-      elevationM: 7,
-      edition: '2025',
+      elevationM: 6.7,
+      edition: '1995-2024',
     },
   },
   mumbai: {
@@ -597,18 +598,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.35, 1.6],
     waterUsdPerMwYear: 36_000,
     climate: {
-      heating996C: 16.5,
-      heating99C: 18.0,
-      meanC: 27.5,
-      cooling2C: 34.5,
-      cooling1C: 35.5,
-      cooling04C: 36.8,
+      heating996C: 17.8,
+      heating99C: 19.0,
+      meanC: 28.3,
+      cooling2C: 34.4,
+      cooling1C: 35.0,
+      cooling04C: 36.0,
     },
     station: {
-      name: 'MUMBAI SHIVAJI INTL',
+      name: 'CHHATRAPATI SHIVAJI MAHARAJ INTL',
       wmo: '430030',
-      elevationM: 11,
-      edition: '2025',
+      elevationM: 11.3,
+      edition: '2016-2024',
     },
   },
   dublin: {
@@ -624,18 +625,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.14, 1.3],
     waterUsdPerMwYear: 18_000,
     climate: {
-      heating996C: -3.0,
-      heating99C: -1.8,
+      heating996C: -2.7,
+      heating99C: -1.3,
       meanC: 9.8,
-      cooling2C: 20.0,
-      cooling1C: 21.5,
-      cooling04C: 23.5,
+      cooling2C: 19.6,
+      cooling1C: 20.7,
+      cooling04C: 22.2,
     },
     station: {
-      name: 'DUBLIN AP',
+      name: 'DUBLIN',
       wmo: '039690',
-      elevationM: 74,
-      edition: '2025',
+      elevationM: 73.8,
+      edition: '1995-2024',
     },
   },
   frankfurt: {
@@ -651,18 +652,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.16, 1.34],
     waterUsdPerMwYear: 22_000,
     climate: {
-      heating996C: -9.5,
-      heating99C: -7.0,
-      meanC: 10.5,
+      heating996C: -8.0,
+      heating99C: -5.1,
+      meanC: 11.3,
       cooling2C: 28.0,
       cooling1C: 30.0,
       cooling04C: 32.0,
     },
     station: {
-      name: 'FRANKFURT/MAIN',
+      name: 'FRANKFURT MAIN',
       wmo: '106370',
-      elevationM: 100,
-      edition: '2025',
+      elevationM: 110.9,
+      edition: '1995-2024',
     },
   },
   'northern-virginia': {
@@ -680,18 +681,18 @@ export const REGIONS: Record<RegionKey, RegionProfile> = {
     puePlausible: [1.2, 1.42],
     waterUsdPerMwYear: 28_000,
     climate: {
-      heating996C: -11.5,
-      heating99C: -9.0,
-      meanC: 12.8,
-      cooling2C: 31.5,
+      heating996C: -10.6,
+      heating99C: -7.8,
+      meanC: 13.5,
+      cooling2C: 31.7,
       cooling1C: 32.8,
-      cooling04C: 34.5,
+      cooling04C: 33.9,
     },
     station: {
-      name: 'WASHINGTON DULLES',
+      name: 'WASHINGTON DULLES INTERNATIONAL AP',
       wmo: '724030',
-      elevationM: 90,
-      edition: '2025',
+      elevationM: 89.5,
+      edition: '1995-2024',
     },
   },
 };
@@ -723,8 +724,13 @@ export interface CoolingProfile {
   /**
    * Share of IT heat this topology captures in liquid, %. Zero for air. Never
    * 100 even for immersion, because switch gear and some ancillaries stay on air.
+   *
+   * The same KIND of quantity as `AiPlatform.heatToLiquidPct` — a capture rate — at the
+   * coarser grain of a cooling topology rather than a named platform. Distinct from
+   * `DeploymentResult.liquidHeatSharePct`, which is an outcome of what was deployed
+   * rather than a property of the kit.
    */
-  defaultLiquidFractionPct: number;
+  defaultHeatToLiquidPct: number;
   /** Typical TCS supply/return to the cold plates, degC. Zero when there is no liquid loop. */
   typicalTcs: [number, number];
   /** Typical FWS supply/return on the liquid side, degC. */
@@ -736,7 +742,7 @@ export interface CoolingProfile {
 /**
  * What this field is called everywhere it is named: the stage, its advice, the help
  * lexicon and the resolution steps. One definition because four copies diverge — the
- * stage numbering carried four and said "07 Financing" for a stage that had moved to 08.
+ * stage numbering carried four and said "09 Financing" for a stage that had moved to 08.
  *
  * It is "technology", not "type", and deliberately not "air or liquid". The field does
  * not set the air/liquid split: that is derived from the DLC and air load totals in
@@ -746,7 +752,19 @@ export interface CoolingProfile {
  */
 export const COOLING_FIELD_LABEL = 'Cooling technology';
 
-export const COOLING: Record<CoolingKey, CoolingProfile> = {
+/**
+ * The fixed profile that supplies a technology's LIQUID path.
+ *
+ * Identity for the three static technologies. For `hybrid` it is direct-to-chip: the
+ * ceiling, the capture rate and the loop temperatures of a hybrid hall are the liquid
+ * path's, and only the hall-level scalars are weighted — that weighting happens in
+ * `coolingProfile.ts`, not here, so this stays a lookup with no arithmetic in it.
+ */
+export function liquidPathKey(cooling: CoolingKey): StaticCoolingKey {
+  return cooling === 'hybrid' ? 'liquid-dlc' : cooling;
+}
+
+export const COOLING: Record<StaticCoolingKey, CoolingProfile> = {
   none: {
     key: 'none',
     // Not "air only": every option here leaves a real air load behind, so "air" does not
@@ -757,7 +775,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.15,
     mechanicalCostFactor: 0.95,
     pueFloor: 1.25,
-    defaultLiquidFractionPct: 0,
+    defaultHeatToLiquidPct: 0,
     typicalTcs: [0, 0],
     typicalFwsLiquid: [0, 0],
     typicalFwsAir: [14, 20],
@@ -770,7 +788,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.3,
     mechanicalCostFactor: 1.35,
     pueFloor: 1.1,
-    defaultLiquidFractionPct: 80,
+    defaultHeatToLiquidPct: 80,
     typicalTcs: [35, 45],
     typicalFwsLiquid: [30, 40],
     typicalFwsAir: [14, 20],
@@ -783,7 +801,7 @@ export const COOLING: Record<CoolingKey, CoolingProfile> = {
     wueLitresPerKwh: 0.05,
     mechanicalCostFactor: 1.6,
     pueFloor: 1.03,
-    defaultLiquidFractionPct: 95,
+    defaultHeatToLiquidPct: 95,
     typicalTcs: [40, 50],
     typicalFwsLiquid: [35, 45],
     typicalFwsAir: [16, 22],

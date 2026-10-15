@@ -2,11 +2,13 @@ import { derivedCostBasis } from './defaults';
 import { designDayC } from './climate';
 import { BASIS_LABEL, provenanceFor } from './provenance';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from './platforms';
-import { COOLING, REFERENCE_CHECKED_ON, REGIONS } from './reference';
+import { REFERENCE_CHECKED_ON, REGIONS } from './reference';
 
 /** Region keys, for provenance lookups. */
 const REGION_KEYS = Object.keys(REGIONS);
 import type { ModelInputs } from './types';
+import { coolingProfileFor } from './coolingProfile';
+import { resolveDeployment } from './deployment';
 
 /**
  * Every entered value, against what the reference data says it should be.
@@ -148,8 +150,8 @@ const AT_TOLERANCE_PCT = 1;
 export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
   const t = inputs.technical;
   const r = REGIONS[t.region];
-  const basis = derivedCostBasis(t.region, t.coolingType, t.electricalRedundancy, t.mechanicalRedundancy);
-  const cooling = COOLING[t.coolingType];
+  const cooling = coolingProfileFor(t, resolveDeployment(t));
+  const basis = derivedCostBasis(t.region, cooling, t.electricalRedundancy, t.mechanicalRedundancy);
   const out: Benchmark[] = [];
 
   /**

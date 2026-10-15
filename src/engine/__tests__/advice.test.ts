@@ -47,10 +47,48 @@ describe('advice never recommends a value that breaks the model', () => {
     expect(cooling?.message).toMatch(/no heat to water|liquid technology/i);
   });
 
-  it('says nothing about cooling once a liquid technology is chosen', () => {
+  it('stops shouting about cooling once a liquid technology is chosen', () => {
+    // The fixture carries 1,000 kW of air racks, so the hybrid pricing check applies —
+    // a "check", never the "stop" an absent liquid loop earns.
     const i = architecture('liquid-dlc', 9_000, 230);
-    expect(on(i, 'coolingType')).toBeUndefined();
+    expect(on(i, 'coolingType')?.level).toBe('check');
     expect(on(i, 'dlcRackKw')).toBeUndefined();
+  });
+
+  /*
+   * The hybrid pricing check. Air racks under a fixed liquid technology are priced at
+   * that technology's whole-hall figures; the advice quotes both figures so the choice
+   * is visible, and it is a check because pricing conservatively is a legitimate choice.
+   */
+  it('offers hybrid, with both figures, when air racks sit under a fixed liquid technology', () => {
+    const a = on(architecture('liquid-dlc', 9_000, 230), 'coolingType');
+    expect(a?.level).toBe('check');
+    expect(a?.recommended).toBeUndefined();
+    expect(a?.message).toMatch(/1\.0 MW of air-cooled racks/);
+    expect(a?.message).toContain(`factor ${COOLING['liquid-dlc'].mechanicalCostFactor.toFixed(2)}`);
+    expect(a?.message).toMatch(/Hybrid weights them/);
+    // The weighted figure quoted is strictly between the two paths, not either of them.
+    const quoted = Number(a?.message.match(/factor (\d\.\d{3})/)?.[1]);
+    expect(quoted).toBeGreaterThan(COOLING.none.mechanicalCostFactor);
+    expect(quoted).toBeLessThan(COOLING['liquid-dlc'].mechanicalCostFactor);
+  });
+
+  it('is silent about the technology on a hybrid hall carrying both loads', () => {
+    expect(on(architecture('hybrid', 9_000, 230), 'coolingType')).toBeUndefined();
+  });
+
+  it('says a hybrid with no liquid racks is really the air profile', () => {
+    const a = on(architecture('hybrid', 0, 0), 'coolingType');
+    expect(a?.level).toBe('check');
+    expect(a?.message).toMatch(/all-air/);
+  });
+
+  it('keeps the density warning when the hybrid check also applies', () => {
+    // Found by mutation: the first cut put the hybrid check in the density chain and a
+    // hall with both conditions lost its density warning.
+    const i = architecture('liquid-dlc', 9_000, 400);
+    expect(on(i, 'coolingType')?.level).toBe('check');
+    expect(on(i, 'dlcRackKw')?.level).toBe('check');
   });
 
   it('still flags a density above a real liquid envelope', () => {
@@ -64,6 +102,12 @@ describe('advice never recommends a value that breaks the model', () => {
     expect(on(architecture('none', 0, 0), 'coolingType')).toBeUndefined();
   });
 
+  /*
+   * The reference case is 40 MW of liquid racks and 10 MW of air racks and is now a
+   * hybrid hall, priced at that split. While it was direct-to-chip it carried the hybrid
+   * pricing check — its own advice engine telling it the air fifth was mispriced — and
+   * moving the default was the decision that cleared it, not silencing the check.
+   */
   it('raises nothing at all on the reference case', () => {
     expect(adviseInputs(defaultInputs('dammam'))).toHaveLength(0);
   });
@@ -177,5 +221,120 @@ describe('a percentage field holding an amount', () => {
       (a) => a.section === 'opex' || a.key === 'regionalCostIndex',
     );
     expect(quiet).toEqual([]);
+  });
+});
+
+/*
+ * The capacity warnings are struck against HEAT, not against the rack draws.
+ *
+ * These exist because a mutation went unnoticed: reverting the air-capacity comparison to
+ * `t.airLoadKw` left the whole suite green. Nothing tested the one threshold that decides
+ * whether a hall is told its air path is short, which is precisely the warning that stayed
+ * silent while the reference case carried 8 MW of air plant it did not have.
+ */
+describe('cooling capacity advice is measured against the heat each path rejects', () => {
+  /** A hall whose air capacity covers its air RACKS exactly, and not the air heat. */
+  const coversRacksOnly = (): ModelInputs => {
+    const i = defaultInputs('dubai');
+    i.technical = {
+      ...i.technical,
+      coolingType: 'liquid-dlc',
+      platformId: '',
+      dlcLoadKw: 40_000,
+      airLoadKw: 10_000,
+      dlcRackKw: 140,
+      airRackKw: 12,
+      // 80% covers the 40,000 kW of liquid racks; 20% covers the 10,000 kW of air racks.
+      // At this topology's 80% capture the loop only takes 32,000 and the air plant has
+      // to reject 18,000, so the air path is short by 8,000 kW and the liquid path has
+      // 8,000 kW spare.
+      liquidCapacityPct: 80,
+      airCapacityPct: 20,
+    };
+    return i;
+  };
+
+  it('warns that the air path is short of the heat, not of the racks', () => {
+    const advice = adviseInputs(coversRacksOnly());
+    const air = advice.find((a) => a.key === 'airCapacityPct');
+    expect(air, 'no advice on the air path at all').toBeDefined();
+    // The figure quoted is the duty, which includes every liquid rack's residual.
+    expect(air!.message).toContain('18,000');
+    expect(air!.message).toMatch(/still breathes|residual/i);
+    // And it recommends a share that would actually cover it.
+    expect(air!.recommended).toBe(36);
+  });
+
+  it('does not warn about the liquid path, which has room to spare', () => {
+    // The same case: 80% of the hall against 32,000 kW of liquid heat is generous. A
+    // comparison against the 40,000 kW of liquid racks would have called this short, which
+    // is the mirror image of the defect.
+    const advice = adviseInputs(coversRacksOnly());
+    expect(advice.find((a) => a.key === 'liquidCapacityPct')).toBeUndefined();
+  });
+
+  it('is silent once each path covers the heat it rejects', () => {
+    const i = coversRacksOnly();
+    i.technical = { ...i.technical, liquidCapacityPct: 64, airCapacityPct: 36 };
+    const advice = adviseInputs(i);
+    expect(advice.find((a) => a.key === 'airCapacityPct')).toBeUndefined();
+    expect(advice.find((a) => a.key === 'liquidCapacityPct')).toBeUndefined();
+  });
+});
+
+
+/*
+ * The coverage stop sits on the path that is short. Roger's screenshot: liquid at 70%,
+ * air at 20%, liquid already covering its heat exactly (4,550 kW installed, 4,550
+ * deployed) — and the stop sat on the liquid field recommending 70, the value it held.
+ */
+describe('the cooling coverage stop names the short path', () => {
+  const hall = (liquidPct: number, airPct: number): ModelInputs => {
+    const i = defaultInputs('abu-dhabi');
+    // 5,000 kW of liquid racks at 80% capture: 4,000 kW to liquid, 1,000 kW residual to air.
+    i.technical = { ...i.technical, coolingType: 'hybrid', dlcLoadKw: 5_000, airLoadKw: 0, liquidCapacityPct: liquidPct, airCapacityPct: airPct };
+    return i;
+  };
+  const stops = (i: ModelInputs) => adviseInputs(i).filter((a) => a.level === 'stop' && /CapacityPct$/.test(a.key));
+
+  it('puts the stop on the air path when liquid already covers its heat, and never recommends the value held', () => {
+    const i = hall(80, 10);
+    const s = stops(i);
+    expect(s).toHaveLength(1);
+    expect(s[0].key).toBe('airCapacityPct');
+    expect(s[0].recommended).toBe(20);
+    expect(s[0].message).toMatch(/air path is the one built short/);
+    // Nothing on the liquid field: it is right already.
+    expect(on(i, 'liquidCapacityPct')).toBeUndefined();
+    expect(s[0].recommended).not.toBe(i.technical.airCapacityPct);
+  });
+
+  it('puts the stop on the liquid path when that is the short one', () => {
+    const i = hall(60, 20);
+    const s = stops(i);
+    expect(s).toHaveLength(1);
+    expect(s[0].key).toBe('liquidCapacityPct');
+    expect(s[0].recommended).toBe(80);
+    expect(on(i, 'airCapacityPct')).toBeUndefined();
+  });
+
+  it('with both short, stops on the larger shortfall and checks the other', () => {
+    const i = hall(50, 15); // liquid 30 short, air 5 short
+    const s = stops(i);
+    expect(s[0].key).toBe('liquidCapacityPct');
+    expect(on(i, 'airCapacityPct')?.level).toBe('check');
+    const j = hall(78, 5); // liquid 2 short, air 15 short
+    expect(stops(j)[0].key).toBe('airCapacityPct');
+    expect(on(j, 'liquidCapacityPct')?.level).toBe('check');
+  });
+
+  it('does not tell the short path twice', () => {
+    const all = adviseInputs(hall(80, 10)).filter((a) => a.key === 'airCapacityPct');
+    expect(all).toHaveLength(1);
+  });
+
+  it('raises nothing on a hall that covers both paths', () => {
+    expect(stops(hall(80, 20))).toHaveLength(0);
+    expect(stops(hall(90, 40))).toHaveLength(0);
   });
 });

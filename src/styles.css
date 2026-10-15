@@ -116,6 +116,39 @@
    * meaning.
    */
   --voice-armed: #d08bff;
+  /*
+   * Rodge has asked something and is waiting on you.
+   *
+   * This state was `--amber` #e8a84c, which is hue 35 and reads as orange. It was reported
+   * as "the orange still shows" after an earlier change moved only the SPEAKING state off
+   * orange to green — and the state got more visible in between, not less, because a fix
+   * to the mark stopped it reading "idle" while Rodge was in fact waiting on the person.
+   * Retiring one orange and leaving the one the user actually looks at is the kind of
+   * half-fix that reads as no fix at all.
+   *
+   * `--amber` itself stays. It means "warning, look at this" in about twenty places and
+   * removing it would take the app's warning semantics with it; this token is only for the
+   * three places Rodge says he is waiting.
+   *
+   * Basis: `derived`, by the same two measurements as the voice states above.
+   *
+   *   --voice-waiting #ff9ec4  9.88:1 on --ink, 9.24:1 on --panel
+   *                            distance 123 from the retired --amber, so it cannot be
+   *                            mistaken for the colour it replaces
+   *                            distance 103 from --text, so it still reads as a state
+   *                            rather than as body text where it is used as text
+   *                            distance 78 from --voice-armed, its nearest mark state
+   *
+   * THAT 78 IS THE WEAKEST MEASUREMENT IN THIS TOKEN and is recorded rather than buried.
+   * It is well clear of the 35 and 55 that were rejected for earlier candidates, and short
+   * of the 126 and 131 that were accepted. Two things carry the difference: the hues are
+   * from different families, warm pink against violet, which RGB distance understates; and
+   * armed means the microphone is open with nothing being recorded, which is a state the
+   * mark shows while Rodge is NOT mid-question. If the two are ever seen to be confused in
+   * use, this is the number to move, and a yellow is not the way to move it — every yellow
+   * measured sat 54 to 67 from --amber, close enough to be the same complaint again.
+   */
+  --voice-waiting: #ff9ec4;
 
   --field: #091522;
   --field-line: #29445c;
@@ -6259,7 +6292,7 @@ textarea::placeholder {
 }
 
 .rodgeTone.is-working { color: var(--cyan); }
-.rodgeTone.is-waiting-on-you { color: var(--amber); }
+.rodgeTone.is-waiting-on-you { color: var(--voice-waiting); }
 .rodgeTone.is-done { color: var(--mint); }
 .rodgeTone.is-failed { color: var(--fail-text); }
 
@@ -6439,7 +6472,7 @@ textarea::placeholder {
 .rodgePlanStep b { color: var(--text); font-weight: 500; }
 .rodgePlanStep span { color: var(--muted-2); text-transform: uppercase; font-size: 10px; }
 .rodgePlanStep.is-refused span { color: var(--amber); }
-.rodgePlanStep.is-waiting span { color: var(--amber); }
+.rodgePlanStep.is-waiting span { color: var(--voice-waiting); }
 
 .rodgeEmpty {
   margin: 0;
@@ -6674,7 +6707,7 @@ textarea::placeholder {
    a dead colour there says the product is asleep rather than ready. */
 .rodgeMark.is-idle { color: color-mix(in srgb, var(--cyan) 60%, var(--muted)); }
 .rodgeMark.is-working { color: var(--cyan); }
-.rodgeMark.is-waiting { color: var(--amber); }
+.rodgeMark.is-waiting { color: var(--voice-waiting); }
 .rodgeMark.is-settled { color: var(--mint); }
 .rodgeMark.is-stopped { color: var(--coral); }
 /* Voice. Red listening, green speaking — and the morph keeps running underneath, because
@@ -6751,9 +6784,22 @@ textarea::placeholder {
   color: var(--cyan);
 }
 
+/*
+ * The corner mark, clear of the sign-in bar.
+ *
+ * It is `fixed`, so it is laid out against the viewport and cannot see `.authBar`, which
+ * is an ordinary in-flow element above the app. At a bare `top: 12px` the two collided:
+ * measured in a browser at 1440x900, the 38px mark occupied y 12-50 and x 1386-1424 while
+ * "Sign out" sat at y 7-21 and x 1377-1420 — 34x9px of the mark painted straight over the
+ * button, which is why it could not be clicked.
+ *
+ * `--authbar-h` is published by the bar itself, from its own measured box, so this offset
+ * cannot drift from the thing it is clearing. The fallback of 0px is the no-auth case: a
+ * local dev run or the offline artifact renders no bar, and the mark should sit at the top.
+ */
 .rodgeMark.is-corner {
   position: fixed;
-  top: 12px;
+  top: calc(12px + var(--authbar-h, 0px));
   right: 16px;
   z-index: 40;
 }
@@ -7457,13 +7503,18 @@ textarea::placeholder {
 
 /* A change heard and not yet applied. The safeguard, on screen as well as in the ear. */
 /*
- * Amber, not the speaking colour.
+ * The waiting colour, not the speaking colour.
  *
  * This box used to take `--voice-speak`, which was orange and read correctly as something
  * outstanding. Now that speaking is green, borrowing it here would put a green border
  * around "waiting on you to confirm" — which reads as approved, the opposite of what the
- * box is for. It takes the same amber as the mark's waiting state, because it is the same
- * fact: Rodge needs a person.
+ * box is for. So it takes the same colour as the mark's waiting state, because it is the
+ * same fact: Rodge needs a person.
+ *
+ * That reasoning is why it moved again. It was `--amber`, following the mark; the mark's
+ * waiting state is now `--voice-waiting`, and a box that stayed amber would have been the
+ * most-seen orange left in the product — it is on screen every time a dictated change is
+ * held for confirmation, which during an interview is most of the time.
  */
 .voicePending {
   display: flex;
@@ -7471,7 +7522,7 @@ textarea::placeholder {
   gap: var(--s-2);
   padding: var(--s-4);
   background: var(--panel-2);
-  border: 1px solid var(--amber);
+  border: 1px solid var(--voice-waiting);
   border-radius: var(--r);
 }
 
@@ -7480,7 +7531,7 @@ textarea::placeholder {
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--amber);
+  color: var(--voice-waiting);
 }
 
 .voicePending > span {
@@ -7650,3 +7701,263 @@ textarea::placeholder {
   color: var(--label);
   opacity: 1;
 }
+
+/* ---------------------------------------------------------------- documents checklist */
+/*
+ * The documents a case rests on, on 01 New project. The mark field takes the same
+ * tokens as every other input: the browser default put muted text on a white box at
+ * 2.4:1, which the layout audit refused.
+ */
+.documentsChecklist .documentsStep { margin-top: var(--s-3); }
+.documentsChecklist h4 {
+  margin: var(--s-3) 0 var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--label);
+}
+.documentsChecklist li.is-ok { border-left-color: var(--mint); }
+.documentsMark {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.documentsMark input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  outline: none;
+  color-scheme: dark;
+}
+.documentsMark input::placeholder { color: var(--label); }
+.documentsMark input:focus {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15);
+}
+.documentsMark input[type="file"] {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: var(--s-1) 0;
+  font-size: var(--t-xs);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}
+.documentsNote { display: block; margin-top: var(--s-1); color: var(--label); }
+.documentsMismatch { color: var(--amber); }
+.documentsFindings button[disabled] { opacity: 0.5; cursor: not-allowed; }
+.documentsFindings { margin: var(--s-2) 0 0; padding-left: var(--s-3); }
+.documentsFindings li { margin-bottom: var(--s-2); border-left: 2px solid var(--mint); padding-left: var(--s-2); }
+.documentsFindings small { display: block; color: var(--label); }
+.documentsFindings button { margin-top: var(--s-1); }
+/*
+ * The file input has an intrinsic width the flex row cannot shrink below, and at phone
+ * width it pushed the whole brief grid 181 px past its parent — the audit's finding. The
+ * row wraps, every control is bounded by its row, and a long quote breaks rather than
+ * holds its line.
+ */
+.documentsChecklist, .documentsChecklist li { min-width: 0; overflow-wrap: anywhere; }
+.documentsMark { flex-wrap: wrap; }
+.documentsMark input, .documentsMark input[type="file"] { max-width: 100%; flex: 1 1 160px; }
+.documentsFindings li { min-width: 0; }
+
+/* ------------------------------------------------------------------ the case grid */
+/*
+ * The case as a table: every input down the page with what it stands on beside it. The
+ * table scrolls inside its own box at phone width rather than widening the page, like the
+ * provenance grid; the field column stays put while it does, because a value with no
+ * label is meaningless. Inputs in cells take the field tokens so they meet the contrast
+ * floor the layout audit measures.
+ */
+.caseGridBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: var(--s-4) 0 var(--s-3);
+}
+.caseGridFilters { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.caseGridFilter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.caseGridFilter em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.caseGridFilter.is-on { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15); }
+.caseGridFilter.is-published em { color: var(--mint); }
+.caseGridFilter.is-derived em { color: var(--cyan); }
+.caseGridFilter.is-estimated em { color: var(--amber); }
+.caseGridFilter.is-unrecorded em { color: var(--coral); }
+.caseGridFind { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; flex: 1 1 220px; max-width: 320px; }
+.caseGridFind span { font-size: var(--t-xs); color: var(--label); }
+.caseGridFind input,
+.caseGridTable td input,
+.caseGridTable td select,
+.caseGridStanding input,
+.caseGridStanding select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: var(--s-1) var(--s-2);
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  outline: none;
+  color-scheme: dark;
+}
+.caseGridFind input::placeholder,
+.caseGridStanding input::placeholder { color: var(--label); }
+.caseGridFind input:focus,
+.caseGridTable td input:focus,
+.caseGridTable td select:focus,
+.caseGridStanding input:focus,
+.caseGridStanding select:focus { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(83, 224, 182, 0.15); }
+.caseGridTable td input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
+.caseGridGap { color: var(--coral); font-size: var(--t-sm); }
+
+.caseGridScroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.caseGridTable { width: 100%; min-width: 880px; border-collapse: separate; border-spacing: 0; font-size: var(--t-sm); }
+.caseGridTable th,
+.caseGridTable td {
+  padding: var(--s-2) var(--s-2);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-soft);
+}
+.caseGridTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-2);
+  color: var(--label);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.caseGridTable th.num,
+.caseGridTable td.num { text-align: right; }
+.caseGridTable td.num { min-width: 140px; }
+.caseGridTable tbody th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  min-width: 180px;
+  max-width: 240px;
+  font-weight: 500;
+  color: var(--text);
+}
+.caseGridTable tbody th[scope="row"] b { display: block; font-size: var(--t-sm); font-weight: 600; }
+.caseGridTable tbody th[scope="row"] small { display: block; color: var(--muted); font-size: var(--t-xs); }
+.caseGridRow.is-published th[scope="row"] { border-left: 2px solid var(--mint); }
+.caseGridRow.is-derived th[scope="row"] { border-left: 2px solid var(--cyan); }
+.caseGridRow.is-estimated th[scope="row"] { border-left: 2px solid var(--amber); }
+.caseGridRow.is-unrecorded th[scope="row"] { border-left: 2px solid var(--coral); }
+.caseGridGroup th {
+  position: sticky;
+  top: 33px;
+  z-index: 1;
+  background: var(--panel-2);
+  color: var(--heading);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.caseGridGroup th em { font-style: normal; font-weight: 400; color: var(--muted); margin-left: var(--s-2); }
+/* A button, so it takes the panel behind it rather than the agent's button face, which
+   put mint on near-white at 1.6:1. */
+.caseGridBasis { cursor: pointer; font: inherit; background: var(--panel); }
+.basisChip.is-unrecorded { border-color: var(--coral); color: var(--coral); }
+.caseGridSource { max-width: 320px; }
+/* Wrapped in full. A clamp hid the end of a source behind overflow:hidden, which the
+   layout audit reports as text a reader cannot reach — and a source is the one thing on
+   this page a reader has to be able to read to the end. */
+.caseGridSource small { display: block; color: var(--muted); }
+.caseGridDoc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.caseGridDoc small { color: var(--muted); font-size: var(--t-xs); }
+.caseGridNone { color: var(--muted); }
+.caseGridFlag { display: inline-flex; align-items: center; gap: var(--s-2); justify-content: flex-end; }
+.caseGridEdit td { background: var(--panel-2); }
+.caseGridStanding { display: grid; gap: var(--s-3); max-width: 720px; }
+.caseGridStanding p { margin: 0; color: var(--text); }
+.caseGridStanding .field { display: flex; flex-direction: column; gap: var(--s-1); }
+.caseGridStanding .field > span { font-size: var(--t-xs); color: var(--label); }
+.caseGridStanding .field small { color: var(--amber); }
+.caseGridStandingActions { display: flex; gap: var(--s-2); }
+
+.caseGridStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.caseGridStrip li {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+}
+.caseGridStrip li span { display: block; font-size: var(--t-xs); color: var(--label); }
+.caseGridStrip li b { display: block; font-size: var(--t-md); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.caseGridMoves { max-width: 220px; }
+.caseGridMoves small { display: block; color: var(--muted); }
+
+/* The way back to the projects page, in the header on every stage. It used to exist only
+   as "Close model" at the foot of the last stage, which is not where anyone looks for it. */
+.brandHome {
+  display: inline-block;
+  margin-right: var(--s-3);
+  padding: var(--s-1) var(--s-2);
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.brandHome:hover,
+.brandHome:focus-visible { border-color: var(--mint); outline: none; }

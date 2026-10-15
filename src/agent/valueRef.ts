@@ -87,7 +87,29 @@ export interface LintFinding {
 }
 
 /**
- * Every digit in a text fragment is a finding.
+ * Numbers written as words, which the first live run showed the model reaching for the
+ * moment the digit lint refused it: "120" was rejected at one step and "year-ten exit"
+ * accepted three steps later. A quantity is a quantity however it is spelt.
+ *
+ * Left out on purpose, and the reason for each: "one" (a pronoun far more often than a
+ * count), "first" and "second" (idiom: a second look, the first stabilised year), and the
+ * fractions "half" and "quarter" (the same idiom problem, and they name a share rather than
+ * a figure). Everything from two upward, and every ordinal from third upward, is a figure
+ * the engine can supply as a reference.
+ */
+export const NUMBER_WORDS: readonly string[] = Object.freeze([
+  'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety',
+  'hundred', 'thousand', 'million', 'billion', 'dozen', 'double', 'triple',
+  'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
+  'eleventh', 'twelfth', 'twentieth', 'thirtieth', 'fortieth', 'fiftieth', 'hundredth',
+]);
+
+const NUMBER_WORD = new RegExp(`\\b(${NUMBER_WORDS.join('|')})\\b`, 'gi');
+
+/**
+ * Every digit in a text fragment is a finding, and so is every number written as a word.
  *
  * There is no allowance for years, counts, or "about 20" — all of those are quantities a
  * reader may act on, and all of them are available from the engine as references. A rule
@@ -98,9 +120,12 @@ export function lintFragments(fragments: readonly Fragment[]): LintFinding[] {
   fragments.forEach((fragment, index) => {
     if (!('text' in fragment)) return;
     const stripped = withoutAllowedTokens(fragment.text);
-    const digits = stripped.match(/\d+(?:[.,]\d+)*/g);
-    if (digits) {
-      findings.push({ index, text: fragment.text, offending: digits.join(', ') });
+    const offending = [
+      ...(stripped.match(/\d+(?:[.,]\d+)*/g) ?? []),
+      ...(stripped.match(NUMBER_WORD) ?? []),
+    ];
+    if (offending.length) {
+      findings.push({ index, text: fragment.text, offending: offending.join(', ') });
     }
   });
   return findings;
@@ -153,8 +178,30 @@ const FORMATTERS: Record<RefFormat, (v: number) => string> = {
  * zero or as a broken reference. A path that resolves to nothing at all is a failure,
  * because that means the agent referred to a figure that was never computed.
  */
+/**
+ * The recorded call a reference names.
+ *
+ * By id first. Then by tool name, meaning that tool's most recent result, and "latest" for
+ * the most recent call of any tool. The second and third forms exist because of what the
+ * first live run showed: in three of five runs the model wrote `run_model`, `latest` and a
+ * step number as the call, said plainly that it could not read the tool-use ids, and
+ * finished without the one figure it had been asked for. An id is a token the model has
+ * to copy out of its own earlier turn; a tool name is something it knows it called. Both
+ * resolve to a result the engine actually produced, which is the only property the gate
+ * needs.
+ */
+export function findCall(name: string, calls: readonly RecordedCall[]): RecordedCall | undefined {
+  const byId = calls.find((c) => c.id === name);
+  if (byId) return byId;
+  if (name === 'latest') return calls[calls.length - 1];
+  for (let i = calls.length - 1; i >= 0; i -= 1) {
+    if (calls[i].tool === name) return calls[i];
+  }
+  return undefined;
+}
+
 export function resolveRef(ref: ValueRef, calls: readonly RecordedCall[]): Resolution {
-  const call = calls.find((c) => c.id === ref.call);
+  const call = findCall(ref.call, calls);
   if (!call) {
     return { ok: false, reason: 'unknown_call', detail: `No recorded call ${ref.call}.` };
   }

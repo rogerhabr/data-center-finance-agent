@@ -75,9 +75,14 @@ export function designDayC(climate: ClimateProfile): number {
  * somebody who had gone and looked it up.
  *
  * `null` is a real and expected value: it means nobody has identified the station yet, and
- * `audit:climate` counts it. What is NOT allowed is a region claiming a `published`
- * climate basis while this is null, because that is the shape of an unfalsifiable
- * citation — six precise figures and nothing to check them against.
+ * `audit:climate` counts it. It is zero today — every region names the station its design
+ * conditions were computed from, which is now a load-bearing claim rather than a label,
+ * because the figures are derived from that station's own hourly observations.
+ *
+ * What is NOT allowed is a `.climate` provenance entry claiming `published`, whatever this
+ * field says. Identifying the station does not source ASHRAE's condition, and six precise
+ * figures attributed to a publication nobody here has opened is the unfalsifiable citation
+ * the rules forbid. `audit:climate` check 3 refuses it outright.
  *
  * Elevation is in here because it is not decoration. Design conditions are
  * station-specific partly through altitude: air density falls with it, so the same
@@ -85,7 +90,13 @@ export function designDayC(climate: ClimateProfile): number {
  * substitute for one on a plateau forty kilometres inland.
  */
 export interface WeatherStation {
-  /** The station as the handbook names it, e.g. 'Dubai International'. */
+  /**
+   * The station as its source names it, e.g. 'DUBAI INTL'.
+   *
+   * These are copied verbatim from NOAA's isd-history.csv, upper case and abbreviations
+   * intact, because that is the string a reviewer will search that file for. Tidying them
+   * into title case would make them prettier and no longer findable.
+   */
   name: string;
   /**
    * WMO station number, as a string.
@@ -98,17 +109,33 @@ export interface WeatherStation {
   /** Station elevation above sea level, metres. */
   elevationM: number;
   /**
-   * Which edition of the design conditions these came from, e.g. '2021'.
+   * Which body of observations the design conditions were computed from.
    *
-   * ASHRAE reissues them, and the editions differ — a Gulf station can move by more than a
-   * degree between 2009 and 2021. A figure without its edition cannot be reproduced.
+   * For an ASHRAE figure this is the handbook edition, e.g. '2021' — ASHRAE reissues them
+   * and the editions differ, so a Gulf station can move by more than a degree between 2009
+   * and 2021. For the figures actually carried here it is the period of record pooled out
+   * of NOAA ISD-Lite, e.g. '1995-2024', which is the same thing in substance: the set of
+   * hours the percentiles were taken over. It differs per station, because the stations
+   * do not all have the same length of usable hourly record — Dammam's hourly data starts
+   * in 2004 and Nnamdi Azikiwe's usable years are 2023-2024.
+   *
+   * A figure without this cannot be reproduced, which is the only reason the field exists.
    */
   edition: string;
 }
 
 /**
- * ASHRAE annual design conditions for a station, degC. Each field is the dry-bulb
- * at a stated annual cumulative frequency.
+ * Annual design dry-bulb conditions for a station, degC. Each field is the dry-bulb at a
+ * stated annual cumulative frequency, on ASHRAE's percentile DEFINITIONS.
+ *
+ * The definitions are ASHRAE's. The figures are not: they are computed here from NOAA
+ * Integrated Surface Database hourly observations, because ASHRAE's own design values are
+ * licensed data this repository has no licence to carry. See the `climate` provenance
+ * entry for the derivation and `scripts/audit-climate.mjs` check 3 for the gate that stops
+ * anything in here claiming to be ASHRAE's published figures.
+ *
+ * They will not equal ASHRAE's. Different period of record, different QC, and ISD-Lite
+ * samples one observation near each hour mark rather than averaging the hour.
  */
 export interface ClimateProfile {
   /** Exceeded 99.6% of hours. Only 0.4% of the year is colder. */

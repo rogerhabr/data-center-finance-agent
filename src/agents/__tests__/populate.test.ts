@@ -7,9 +7,12 @@ import { COOLING, REGIONS, TIER_LABELS } from '../../engine/reference';
 import { buildBaseline } from '../../pmo/baseline';
 import { runProcurement } from '../../procurement/engine';
 import { buildTarps } from '../../procurement/tarps';
+import { provenanceFor } from '../../engine/provenance';
 import { populateProject, type ProjectBrief } from '../populate';
 import { gearingForCovenant } from '../../engine/debtSizing';
 import type { RegionKey } from '../../engine/types';
+import { coolingProfileFor } from '../../engine/coolingProfile';
+import { resolveDeployment } from '../../engine/deployment';
 
 /**
  * The populate agent, held to the standard that makes it safe rather than merely
@@ -163,7 +166,7 @@ describe('what it derives from the four things it is told', () => {
       for (const share of [80, 0]) {
         const { inputs } = populateProject(brief({ region: key, liquidSharePct: share }));
         const region = REGIONS[key];
-        const floor = COOLING[inputs.technical.coolingType].pueFloor;
+        const floor = coolingProfileFor(inputs.technical, resolveDeployment(inputs.technical)).pueFloor;
         checked += 1;
         // Never below the physical floor, whatever the climate allows.
         expect(inputs.technical.pue, `${key} at ${share}% liquid is below its topology floor`).toBeGreaterThanOrEqual(floor - 1e-9);
@@ -378,9 +381,14 @@ describe('awkward briefs', () => {
   });
 
   it('is deterministic, so a populated case reproduces', () => {
-    const a = populateProject(brief({ startDate: '2027-01-04' }));
-    const b = populateProject(brief({ startDate: '2027-01-04' }));
+    // At one written-at time, since the ledger stamps each entry with it.
+    const a = populateProject(brief({ startDate: '2027-01-04' }), '2026-10-14T00:00:00Z');
+    const b = populateProject(brief({ startDate: '2027-01-04' }), '2026-10-14T00:00:00Z');
     expect(JSON.stringify(a.inputs)).toBe(JSON.stringify(b.inputs));
+    // And the only thing two clocks change is the stamp.
+    const c = populateProject(brief({ startDate: '2027-01-04' }), '2026-10-15T00:00:00Z');
+    const strip = (x: typeof a) => JSON.stringify({ ...x.inputs, ledger: Object.fromEntries(Object.entries(x.inputs.ledger.entries).map(([k, e]) => [k, { ...e, at: '' }])) });
+    expect(strip(a)).toBe(strip(c));
     expect(JSON.stringify(a.fields)).toBe(JSON.stringify(b.fields));
   });
 });
@@ -574,5 +582,49 @@ describe('the debt sizing search', () => {
     // With a covenant of 1.3 the search must still find real gearing, which it
     // only can if null is read as clearing.
     expect(gearingForCovenant(inputs, 65)).toBeGreaterThan(0);
+  });
+});
+
+
+/*
+ * A mixed brief selects hybrid, the technology priced at the share it gives. The two
+ * ends stay as they were: no liquid share is an all-air hall, and all of it on liquid is
+ * direct-to-chip, which hybrid at 100% of racks reproduces exactly anyway.
+ */
+describe('the populator selects the technology from the liquid share', () => {
+  it('selects hybrid for a mixed share and the fixed profiles at the ends', () => {
+    expect(populateProject(brief({ liquidSharePct: 70 })).inputs.technical.coolingType).toBe('hybrid');
+    expect(populateProject(brief({ liquidSharePct: 100 })).inputs.technical.coolingType).toBe('liquid-dlc');
+    expect(populateProject(brief({ liquidSharePct: 0 })).inputs.technical.coolingType).toBe('none');
+  });
+
+  it('seeds the mechanical rate from the weighted factor on a mixed brief', () => {
+    const mixed = populateProject(brief({ liquidSharePct: 70 })).inputs;
+    const allLiquid = populateProject(brief({ liquidSharePct: 100 })).inputs;
+    // Same region, same tier: the only difference in the seed is the cooling factor, and
+    // a hall with air racks must come out cheaper on the mechanical line than one without.
+    expect(mixed.cost.mechanicalUsdPerMw!).toBeLessThan(allLiquid.cost.mechanicalUsdPerMw!);
+    expect(mixed.cost.mechanicalUsdPerMw!).toBeGreaterThan(populateProject(brief({ liquidSharePct: 0 })).inputs.cost.mechanicalUsdPerMw!);
+  });
+});
+
+
+/*
+ * A populated field's basis is read from the provenance register, never asserted. The
+ * populator used to write `published` for the tariff and the tax rate on its own
+ * authority while the register recorded both as estimates — found by writing the
+ * document registry against its output.
+ */
+describe('the populator takes each basis from the provenance register', () => {
+  it('labels the tariff and the tax rate as the register does, and says what would settle them', () => {
+    const { fields } = populateProject(brief({ region: 'dubai', liquidSharePct: 70 }));
+    const by = (path: string) => fields.find((f) => f.path === path)!;
+    expect(by('energy.tariffUsdPerKwh').basis).toBe(provenanceFor('regions.dubai.tariffUsdPerKwh', Object.keys(REGIONS))!.basis);
+    expect(by('finance.taxRatePct').basis).toBe(provenanceFor('regions.dubai.taxRatePct', Object.keys(REGIONS))!.basis);
+    expect(by('energy.gridIntensityKgPerKwh').basis).toBe(provenanceFor('regions.dubai.gridIntensityKgPerKwh', Object.keys(REGIONS))!.basis);
+    // And the register says what it says: neither of the first two is published today.
+    expect(by('energy.tariffUsdPerKwh').basis).toBe('estimated');
+    expect(by('energy.tariffUsdPerKwh').source).toMatch(/estimate until/i);
+    expect(by('finance.taxRatePct').source).toMatch(/estimate until/i);
   });
 });

@@ -1,5 +1,4 @@
 import {
-  COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
@@ -13,6 +12,7 @@ import { resolvePressureDrop, solveFlows, solveThermal } from './thermal';
 import { solveAirCooling } from './airCooling';
 import { solveCoolingDelivery } from './coolingDelivery';
 import type { Architecture, TechnicalInputs } from './types';
+import { coolingProfileFor } from './coolingProfile';
 
 /**
  * Refrigeration ton in kW.
@@ -34,19 +34,24 @@ export function deriveArchitecture(
   t: TechnicalInputs,
   gridIntensityKgPerKwh: number,
 ): Architecture {
-  const cooling = COOLING[t.coolingType];
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
-
-  // The delivery capacities the hall is built with, against the duty it needs. One
-  // solver owns the overlap arithmetic; everything below reads it.
-  const coolingDelivery = solveCoolingDelivery(t);
 
   const utilisation = t.itUtilisationPct / 100;
   const itEnergyMwh = t.itLoadMw * utilisation * HOURS_PER_YEAR;
   // Guard the two ratios that divide by a user-supplied number: an empty case,
   // or a typed zero, must not produce NaN and poison every panel downstream.
   const deployment = resolveDeployment(t);
+  // After the deployment: a hybrid's profile is weighted by the heat the deployed racks
+  // put on each path, which only the deployment knows.
+  const cooling = coolingProfileFor(t, deployment);
+
+  // The delivery capacities the hall is built with, against the duty it needs. One
+  // solver owns the overlap arithmetic; everything below reads it.
+  //
+  // After the deployment, not before: the duty it is measured against is the HEAT each
+  // plant carries, and only the deployment knows the capture rate that splits it.
+  const coolingDelivery = solveCoolingDelivery(t, deployment);
   // White space follows the rack count, since a 230 kW liquid rack and a 12 kW
   // network rack occupy very different floor area for the same load.
   const whiteSpaceSqm =
@@ -55,7 +60,7 @@ export function deriveArchitecture(
       : (t.itLoadMw * 1000) / cooling.kwPerSqm;
   const thermal = solveThermal({
     itLoadKw: deployment.totalItKw,
-    liquidFraction: deployment.liquidFractionPct / 100,
+    liquidHeatShare: deployment.liquidHeatSharePct / 100,
     tcsSupplyTempC: t.tcsSupplyTempC,
     tcsReturnTempC: t.tcsReturnTempC,
     fwsLiquidSupplyTempC: t.fwsLiquidSupplyTempC,
@@ -171,7 +176,7 @@ export function reviewArchitecture(
   t: TechnicalInputs,
   a: Architecture,
 ): ArchitectureReview {
-  const cooling = COOLING[t.coolingType];
+  const cooling = coolingProfileFor(t, a.deployment);
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];

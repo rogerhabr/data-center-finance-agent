@@ -15,6 +15,7 @@ import {
   MECHANICAL_REDUNDANCY,
   REGIONS,
   TIER_LABELS,
+  liquidPathKey,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
 import { FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
@@ -29,6 +30,14 @@ import type { SensitivityRequest } from '../engine/sensitivity';
 import { scenarioMatrix } from '../engine/scenarios';
 import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
+import {
+  HYBRID_LABEL,
+  HYBRID_LIQUID_DONOR,
+  REJECTION_COST_FACTOR,
+  coolingProfileFor,
+  pureDeliveryFactors,
+} from '../engine/coolingProfile';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
 
 const HEADER_ROW = 4;
 const INK = 'FF0F2135';
@@ -419,12 +428,24 @@ export function buildWorkbook(
     'Consumption tracks contracted capacity at the design PUE and IT utilisation.',
   );
   energy.section('CONSUMPTION');
-  const cooling = COOLING[inputs.technical.coolingType];
+  const cooling = coolingProfileFor(inputs.technical, results.architecture.deployment);
+  /*
+   * The WUE the engine watered the hall on, read from its result rather than resolved a
+   * second time. For `hybrid` the figure is computed from the deployment's heat split,
+   * so a second resolution here is a second copy of a derived number — identical today,
+   * free to drift the moment the architecture resolves it differently. The label is
+   * still the profile's, because the architecture result does not carry one.
+   *
+   * This cell is a typed value, not a formula, and so does not follow an edit to the
+   * rack loads on the Inputs sheet. Neither does anything else: the engine derives
+   * `itLoadMw` from those loads, but Inputs!B6 carries the derived figure as a value.
+   */
+  const wueUsed = results.architecture.wueLitresPerKwh;
   const rowWue = energy.scalar(
     'Water usage effectiveness',
     'L/kWh',
     null,
-    cooling.wueLitresPerKwh,
+    wueUsed,
     { fmt: FMT.num2, note: `Derived from cooling topology: ${cooling.label}` },
   );
   energy.blank();
@@ -527,7 +548,7 @@ export function buildWorkbook(
     'm3',
     (y) => `${yearCol(y)}${rowItMwh}*$C$${rowWue}`,
     // Same correction: water tracks IT energy, so it inherited the same error.
-    (y) => (P(y).energyMwh / results.effectivePue) * cooling.wueLitresPerKwh,
+    (y) => (P(y).energyMwh / results.effectivePue) * wueUsed,
     { fmt: FMT.num },
   );
 
@@ -642,9 +663,7 @@ export function buildWorkbook(
   const rowMech = capexSheet.scalar(
     'Mechanical plant',
     'USD',
-    `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}` +
-      // Both terms are percentages now, so the product carries two factors of 100.
-      `*(1+(${IN.mechanicalDeliveryShare}/100)*MAX(0,${IN.liquidCapacityPct}+${IN.airCapacityPct}-100)/100)`,
+    `${IN.mechanicalUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}*${mechanicalCapacityFactorFormula()}`,
     c.mechanical,
   );
   const rowFit = capexSheet.scalar('Fit-out and commissioning', 'USD', `${IN.fitOutUsdPerMw}*${IN.itLoadMw}*${IN.regionalCostIndex}`, c.fitOut);
@@ -1238,12 +1257,17 @@ export function buildWorkbook(
   // refinancing fee on the balance each time a mini-perm rolls. As typed values
   // these held construction-year equity still while gearing, rate and fees moved
   // around it (T3b: 132 failing probes).
+  //
+  // The fee base is the facility the engine commits, gearing x total funded cost
+  // (`debtFacility` in model.ts), not Debt!"Facility amount", which is what is drawn
+  // inside the horizon. They differ only when the build runs past the horizon, and
+  // there the sheet undercharged the fee by a constant every construction year.
   const codY = `Debt!$C$${rowCodYear}`;
   const rowFees = cash.series(
     'Financing fees',
     'USD',
     (y) =>
-      `IF(${y}<=${codY},MAX(0,Debt!$C$${rowFacility}-SUM(Debt!$C$${rowDraw}:${yearCol(y)}$${rowDraw}))*${pct(IN.commitmentFeePct)},0)` +
+      `IF(${y}<=${codY},MAX(0,${pct(IN.gearingPct)}*CAPEX!$C$${rowTotal}-SUM(Debt!$C$${rowDraw}:${yearCol(y)}$${rowDraw}))*${pct(IN.commitmentFeePct)},0)` +
       `+IF(AND(${IN.refinancingTenorYears}>0,${y}>${codY},${y}<=${codY}+${IN.debtTenorYears},` +
       `MOD(${y}-${codY},MAX(1,${IN.refinancingTenorYears}))=0,Debt!${yearCol(y)}${rowClosing}>0.01),` +
       `Debt!${yearCol(y)}${rowClosing}*${pct(IN.refinancingFeePct)},0)`,
@@ -1632,17 +1656,22 @@ export function buildWorkbook(
   // The same two series without the sale proceeds, so the workbook can state the
   // return with and without the terminal value the way a credit committee asks
   // for it. Both recalculate: change the exit year and all four move.
+  //
+  // Exit year 0 is "held to the horizon" (`buildFlows` keeps every period), so the
+  // truncation is guarded on an exit having been set, as the two rows above are.
+  // Without the guard an exit of 0 blanked every year and both no-TV IRRs
+  // recalculated to n/a beside a cached engine rate.
   const rowProjFlowNoTv = returns.series(
     'Project cash flow excluding exit',
     'USD',
-    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowProjectCf})`,
-    (y) => (y > exitYear ? '' : P(y).projectCashFlow),
+    (y) => `IF(AND($C$${rowExitYear}>=1,${y}>$C$${rowExitYear}),"",Cashflow!${yearCol(y)}${rowProjectCf})`,
+    (y) => (exitYear >= 1 && y > exitYear ? '' : P(y).projectCashFlow),
   );
   const rowEqFlowNoTv = returns.series(
     'Equity cash flow excluding exit',
     'USD',
-    (y) => `IF(${y}>$C$${rowExitYear},"",Cashflow!${yearCol(y)}${rowEquityCf})`,
-    (y) => (y > exitYear ? '' : P(y).equityCashFlow),
+    (y) => `IF(AND($C$${rowExitYear}>=1,${y}>$C$${rowExitYear}),"",Cashflow!${yearCol(y)}${rowEquityCf})`,
+    (y) => (exitYear >= 1 && y > exitYear ? '' : P(y).equityCashFlow),
   );
 
   const rowLevelisedCost = returns.series(
@@ -1682,10 +1711,21 @@ export function buildWorkbook(
    * reports n/a while the engine has a rate (T3b found it on four flexes). Then
    * try deep-negative guesses (-50%, -70%, -90%: LibreOffice would not converge
    * on a -66% root from -50%), then the default; n/a only if all of them fail.
+   *
+   * Every stage is held to the domain a rate lives in. On the lock-up case with the
+   * rate flexed a further 200bp, LibreOffice's Newton iteration walked from the stale
+   * guess to -188%, which is not a rate — one plus it is negative, and the "root" is an
+   * artefact of raising a negative base to integer powers — while the engine, which
+   * bisects inside (-95%, 1000%), reported -64.6%. A converged number is not an answer
+   * until it is inside the domain, so a stage that lands at or below -100% is treated
+   * as a failure and the chain moves to the next guess. The parity check against
+   * LibreOffice is what proves this, not a unit test of the formula string.
    */
+  const irrStage = (range: string, guess: string) =>
+    `IF(IRR(${range}${guess})>-1,IRR(${range}${guess})*100,NA())`;
   const irrChain = (range: string, rate: number | null | undefined) =>
-    `IFERROR(IRR(${range}${guessOf(rate)})*100,IFERROR(IRR(${range},-0.5)*100,` +
-    `IFERROR(IRR(${range},-0.7)*100,IFERROR(IRR(${range},-0.9)*100,IFERROR(IRR(${range})*100,"n/a")))))`;
+    `IFERROR(${irrStage(range, guessOf(rate))},IFERROR(${irrStage(range, ',-0.5')},` +
+    `IFERROR(${irrStage(range, ',-0.7')},IFERROR(${irrStage(range, ',-0.9')},IFERROR(${irrStage(range, '')},"n/a")))))`;
 
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
@@ -1777,7 +1817,14 @@ export function buildWorkbook(
   );
   // No debt service anywhere is "n/a", as the engine reports it: MIN over a row
   // of blanks is 0, which reads as a covenant breach on an unlevered case.
-  const dscrRange = `Cashflow!$C$${rowDscr}:$${last}$${rowDscr}`;
+  //
+  // Bounded at the exit year, as the engine's is: the years after a sale belong to the
+  // buyer, and a cover struck on the empty building after the leases ran out was the
+  // headline minimum on a case the financing criteria read as comfortably covered.
+  // OFFSET from the first year column, one row high and as many columns wide as the
+  // years held — the exit year when one is set, the whole horizon when none is.
+  const yearsHeld = `IF(${IN.exitYear}>=1,MIN(${IN.exitYear},${horizon}),${horizon})`;
+  const dscrRange = `OFFSET(Cashflow!$C$${rowDscr},0,0,1,${yearsHeld})`;
   const rowMetricMinDscr = returns.scalar(
     'Minimum DSCR',
     'x',
@@ -1806,7 +1853,10 @@ export function buildWorkbook(
      * eleven year-ends in deficit and a payback of 11.3 give 11 and 12. The note
      * says whole years, so whole years is what both sides now report.
      */
-    results.periods.filter((_, i) => cumulativeEquity(results, exitYear, i + 1) < 0).length,
+    // Over the years held, as the row is: past a set exit the row is "" and COUNTIF
+    // does not count it, while this counted every year to the horizon. The generator
+    // never drew an exit until v11, so no parity run could reach the disagreement.
+    results.periods.filter((_, i) => (exitYear < 1 || i + 1 <= exitYear) && cumulativeEquity(results, exitYear, i + 1) < 0).length,
     { fmt: FMT.num, note: 'Whole years with negative cumulative equity cash flow.' },
   );
   // First year cumulative equity turns non-negative, interpolated inside it, as
@@ -2207,6 +2257,151 @@ function cumulativeEquity(results: ModelResults, exitYear: number, year: number)
   return total;
 }
 
+/**
+ * `mechanicalCapacityFactor` (coolingDelivery.ts) with the ratio `deliveryRatioFor`
+ * (coolingProfile.ts) hands it, as one Excel expression.
+ *
+ *     factor = 1 + share × (max(1, ratio) − 1)              share clamped to 0-100%
+ *     fixed:   ratio − 1 = max(0, capL + capA − 100) / 100    capacities floored at 0
+ *     hybrid:  ratio − 1 = (max(0, capL·T − L)·fL + max(0, capA·T − A)·fA) / (L·fL + A·fA)
+ *
+ * T = L + A, the deployed heats. The hybrid line is the engine's share form multiplied
+ * through by T, which is algebraically the same and avoids a division by T that a zero
+ * hall would turn into #DIV/0!. Each guard is the engine's: a hall with no heat is 1, a
+ * hybrid whose need is not positive is 1, and nothing goes below 1.
+ *
+ * The branch is on the technology label in Inputs!B11 against `HYBRID_LABEL`, so the
+ * technology has one cell rather than a label and a key that could disagree. Both
+ * branches reference only Inputs cells, so neither can create a circular reference.
+ */
+export function mechanicalCapacityFactorFormula(): string {
+  const L = `MAX(0,${IN.deployedLiquidHeatKw})`;
+  const A = `MAX(0,${IN.deployedAirHeatKw})`;
+  const T = `(${L}+${A})`;
+  const capL = `MAX(0,${IN.liquidCapacityPct})`;
+  const capA = `MAX(0,${IN.airCapacityPct})`;
+  const fL = IN.liquidDeliveryCostFactor;
+  const fA = IN.airDeliveryCostFactor;
+  const need = `(${L}*${fL}+${A}*${fA})`;
+  const hybridExcess =
+    `IF(${need}<=0,0,(MAX(0,${capL}/100*${T}-${L})*${fL}+MAX(0,${capA}/100*${T}-${A})*${fA})/${need})`;
+  const fixedExcess = `MAX(0,${capL}+${capA}-100)/100`;
+  const share = `MIN(100,MAX(0,${IN.mechanicalDeliveryShare}))/100`;
+  return (
+    `(1+${share}*IF(${T}<=0,0,` +
+    `MAX(0,IF(${IN.coolingType}="${HYBRID_LABEL}",${hybridExcess},${fixedExcess}))))`
+  );
+}
+
+/** Bare `B127` from `Inputs!$B$127`, for formulas written on the Inputs sheet itself. */
+function local(address: string): string {
+  return address.replace(/^Inputs!/, '');
+}
+
+/**
+ * Inputs rows 127-135: what a hybrid's per-path delivery ratio is struck on.
+ *
+ * The heats are typed values, as the IT load in B6 is: the engine derives both from the
+ * rack loads and the capture rate, and the workbook does not re-derive the deployment.
+ * The two pure-path delivery factors are formulas over the reference constants they are
+ * decomposed from (coolingProfile.ts, `deliveryCostFactor` and `pureDeliveryFactors`):
+ *
+ *     del(f) = (f − (1 − d₀)·f_rej) / d₀
+ *     fA     = del(f_air hall)
+ *     fL     = (del(f_DLC hall) − (1 − c)·fA) / c      c = DLC capture at calibration
+ *
+ * so the 2.0 and 0.889 a reviewer sees can be taken apart, and a BOQ that prices
+ * delivery and rejection separately has one place to go in.
+ */
+function deliveryRatioRows(inputs: ModelInputs, results: ModelResults): InputRowSpec[] {
+  const d = results.architecture.deployment;
+  const donor = COOLING[liquidPathKey(HYBRID_LIQUID_DONOR)];
+  const factors = pureDeliveryFactors();
+  const d0 = `${local(IN.calibrationDeliverySharePct)}/100`;
+  const rej = local(IN.rejectionCostFactor);
+  const del = (hall: string) => `(${hall}-(1-${d0})*${rej})/(${d0})`;
+  const fA = local(IN.airDeliveryCostFactor);
+  const c = `${local(IN.liquidDonorCapturePct)}/100`;
+  const used = inputs.technical.coolingType === 'hybrid' ? 'Read by the mechanical plant line because this case is hybrid.' : 'Not read by this case: it is a fixed technology, whose overlap is priced at one blended rate.';
+  return [
+    {
+      row: 127,
+      label: 'Deployed heat to liquid',
+      value: d.liquidHeatKw,
+      unit: 'kW',
+      fmt: FMT.num,
+      note: `DERIVED by the engine from the DLC rack load and the capture rate, carried as a value as the IT load is. The heat the liquid path has to deliver. ${used}`,
+    },
+    {
+      row: 128,
+      label: 'Deployed heat to air',
+      value: d.airHeatKw,
+      unit: 'kW',
+      fmt: FMT.num,
+      note: 'DERIVED by the engine: the air racks plus the residual every liquid rack still rejects to air.',
+    },
+    {
+      row: 129,
+      label: 'Heat rejection cost factor',
+      value: REJECTION_COST_FACTOR,
+      unit: 'x',
+      fmt: FMT.num2,
+      note: 'ESTIMATED anchor. Rejection is taken as the same cost per kW for every technology, because the heat leaving the building is the IT load whichever loop brought it; the whole premium of a liquid technology then sits in delivery. Warmer liquid return water probably makes liquid rejection cheaper, so a BOQ that prices rejection separately replaces this.',
+    },
+    {
+      row: 130,
+      label: 'Air hall mechanical cost factor',
+      value: COOLING.none.mechanicalCostFactor,
+      unit: 'x',
+      fmt: FMT.num2,
+      note: 'Reference hall-level factor for an all-air hall, carried with the basis declared in the engine provenance register.',
+    },
+    {
+      row: 131,
+      label: `${donor.label} mechanical cost factor`,
+      value: donor.mechanicalCostFactor,
+      unit: 'x',
+      fmt: FMT.num2,
+      note: 'Reference hall-level factor for the liquid path a hybrid borrows, stated at that technology\'s own capture rate (next row).',
+    },
+    {
+      row: 132,
+      label: `${donor.label} heat to liquid at calibration`,
+      value: donor.defaultHeatToLiquidPct,
+      unit: '%',
+      fmt: FMT.pct1,
+      note: 'The capture rate the factor above is stated at, which is what lets the pure liquid path be deconvolved from it.',
+    },
+    {
+      row: 133,
+      label: 'Calibration delivery share',
+      value: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      unit: '% of mech',
+      fmt: FMT.pct1,
+      note: 'ESTIMATED. The delivery share the hall-level factors are decomposed at. Not the share the overlap is charged at (row 122): that one follows per technology from this decomposition.',
+    },
+    {
+      row: 134,
+      label: 'Air path delivery cost factor',
+      value: { formula: del(local(IN.airHallMechanicalCostFactor)), result: factors.air },
+      unit: 'x',
+      fmt: '0.0000',
+      note: 'DERIVED: (air hall factor − (1 − d0) × rejection factor) / d0. Prices a hybrid\'s surplus air handlers.',
+    },
+    {
+      row: 135,
+      label: 'Liquid path delivery cost factor',
+      value: {
+        formula: `(${del(local(IN.liquidDonorMechanicalCostFactor))}-(1-${c})*${fA})/(${c})`,
+        result: factors.liquid,
+      },
+      unit: 'x',
+      fmt: '0.0000',
+      note: 'DERIVED: the liquid technology\'s delivery factor with its air residual removed at its calibration capture. Prices a hybrid\'s surplus CDUs and cold-plate loops.',
+    },
+  ];
+}
+
 interface InputRowSpec {
   row: number;
   label: string;
@@ -2516,10 +2711,10 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     {
       row: 11,
       label: 'Cooling topology',
-      value: COOLING[t.coolingType].label,
+      value: coolingProfileFor(t, results.architecture.deployment).label,
       unit: 'text',
       fmt: FMT.text,
-      note: `Ceiling ${COOLING[t.coolingType].maxRackDensityKw} kW/rack; PUE floor ${COOLING[t.coolingType].pueFloor.toFixed(2)}`,
+      note: `Ceiling ${coolingProfileFor(t, results.architecture.deployment).maxRackDensityKw} kW/rack; PUE floor ${coolingProfileFor(t, results.architecture.deployment).pueFloor.toFixed(2)}`,
     },
     { row: 12, label: 'Average IT utilisation', value: t.itUtilisationPct, unit: '%', fmt: FMT.pct1 },
     { row: 13, label: 'Delivery phases', value: t.phases, unit: 'count', fmt: FMT.num },
@@ -2918,8 +3113,9 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       value: c.mechanicalDeliverySharePct,
       unit: '% of mech',
       fmt: FMT.num2,
-      note: 'ESTIMATED. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — and so the only part a capacity overlap scales. The rest is heat rejection and the primary side, struck on the IT load. This is a judgement about how a package divides, not a published figure, and it is the number the whole capex impact of an overlap turns on. Replace it from a mechanical BOQ where delivery and rejection are priced separately.',
+      note: 'ESTIMATED. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — and so the only part a capacity overlap scales. The rest is heat rejection and the primary side, struck on the IT load. This is a judgement about how a package divides, not a published figure, and it is the number the whole capex impact of an overlap turns on. Replace it from a mechanical BOQ where delivery and rejection are priced separately. Seeded per technology from the hall cost factor (rows 129-133): about 42% for an air hall, 59% for direct-to-chip, 66% for immersion.',
     },
+    ...deliveryRatioRows(inputs, results),
     {
       row: 99,
       label: 'Target yield on cost',

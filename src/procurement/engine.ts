@@ -478,7 +478,7 @@ function portfolioAlerts(
         headline: `${d.label} is tracking ${(over * 100).toFixed(0)}% above its cost assumption`,
         detail:
           `Packages forecast ${money(d.forecast)} against ${money(d.assumption)} in the case. ` +
-          'Either the rate on 02 Cost basis is wrong or the scope is.',
+          'Either the rate on 04 Cost basis is wrong or the scope is.',
       });
     }
   }

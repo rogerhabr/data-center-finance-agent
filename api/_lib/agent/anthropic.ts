@@ -26,11 +26,16 @@ export function anthropicCall(apiKey: string): ModelCall {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: AGENT_MODEL,
+        model: req.model ?? AGENT_MODEL,
         max_tokens: MAX_TOKENS,
         system: req.system,
         messages: req.messages,
-        tools: req.tools,
+        // Structured output when asked for: the API enforces the schema, so a reply is
+        // either the agreed shape or an error, never prose that looks like it.
+        ...(req.outputFormat ? { output_config: { format: req.outputFormat } } : {}),
+        // Omitted entirely when the caller wants none, rather than sent as an empty
+        // list: a request carrying `tools: []` reads as "there are tools and none apply".
+        ...(req.tools ? { tools: req.tools } : {}),
       }),
     });
 

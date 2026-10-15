@@ -2,7 +2,6 @@ import { DateField, NumberField, SelectField, TextField, FormSection } from '../
 import { designDayC } from '../engine/climate';
 import { reviewArchitecture } from '../engine/architecture';
 import {
-  COOLING,
   COOLING_FIELD_LABEL,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
@@ -28,6 +27,7 @@ import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
 import { HydraulicsRubric } from '../components/HydraulicsRubric';
 import { coolingTechnologyNote, kwOrUnknown } from './coolingNotes';
 import type { Patch } from './types';
+import { COOLING_OPTIONS, coolingProfileFor } from '../engine/coolingProfile';
 
 interface Props {
   inputs: ModelInputs;
@@ -60,7 +60,7 @@ export function ArchitectureStage({
   onTargetTierChange,
   advice, gaps, editOn }: Props) {
   const t = inputs.technical;
-  const cooling = COOLING[t.coolingType];
+  const cooling = coolingProfileFor(t, architecture.deployment);
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
@@ -137,7 +137,7 @@ export function ArchitectureStage({
           ]}
           note={
             platform
-              ? `${platform.acceleratorsPerRack} accelerators · ${platform.liquidFractionPct}% to liquid · ${platform.supportKwPerRack} kW support per rack · ${platform.status}`
+              ? `${platform.acceleratorsPerRack} accelerators · ${platform.heatToLiquidPct}% to liquid · ${platform.supportKwPerRack} kW support per rack · ${platform.status}`
               : `Reference checked ${PLATFORMS_CHECKED_ON}`
           }
           onChange={(value) => onPlatformChange(value)}
@@ -193,7 +193,7 @@ export function ArchitectureStage({
         <div className="engField loopImplied">
           <span>Liquid share of heat</span>
           <div>
-            <b>{deployment.liquidFractionPct.toFixed(0)}%</b>
+            <b>{deployment.liquidHeatSharePct.toFixed(0)}%</b>
           </div>
           <span className="fieldNote">
             {deployment.totalRacks.toLocaleString()} racks · avg{' '}
@@ -418,7 +418,7 @@ export function ArchitectureStage({
         <SelectField<CoolingKey>
           label={COOLING_FIELD_LABEL}
           value={t.coolingType}
-          options={Object.values(COOLING).map((c) => ({ value: c.key, label: c.label }))}
+          options={[...COOLING_OPTIONS]}
           note={coolingTechnologyNote(cooling, deployment)}
           advice={adviceFor(advice, 'technical', 'coolingType')}
           onChange={(value) => patch('technical', 'coolingType', value)}

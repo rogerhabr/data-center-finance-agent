@@ -1,4 +1,9 @@
 import type { RunEntryView, RunView } from './runView';
+import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech';
+import type { ConverseOutcome } from './voice';
+import type { ExtractOutcome } from './extraction';
+
+export type { ConverseOutcome };
 
 /**
  * Talking to Rodge.
@@ -26,7 +31,22 @@ export class RodgeUnavailable extends Error {
   }
 }
 
+export interface ConverseRequest {
+  said: string;
+  question: { id: string; ask: string; unit: string; name: string } | null;
+  citable: ReadonlyArray<{ path: string; label: string; format?: string }>;
+  /** The computed case. It is the caller's own model and the server stores none of it. */
+  results: unknown;
+}
+
+export interface ExtractRequest {
+  document: { name: string; mediaType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp'; base64: string };
+  fields: ReadonlyArray<{ path: string; label: string; unit: string; hint: string }>;
+}
+
 export interface RodgeClient {
+  converse(request: ConverseRequest): Promise<ConverseOutcome>;
+  extract(request: ExtractRequest): Promise<ExtractOutcome>;
   create(goal: string, mode: RunView['mode']): Promise<RunView>;
   read(runId: string, afterSeq?: number): Promise<RunAndEntries>;
   step(runId: string): Promise<RunAndEntries>;
@@ -35,19 +55,36 @@ export interface RodgeClient {
   cancel(runId: string): Promise<RunView>;
 }
 
-async function call(path: string, init?: RequestInit): Promise<unknown> {
+/*
+ * Every call carries a deadline.
+ *
+ * Without one, a function that is slow to start or never returns left Rodge in
+ * "thinking" for as long as the platform allowed — sixty seconds on Vercel — with
+ * nothing said and no way to tell a slow answer from a dead one. A deadline turns that
+ * into the same situation as an unreachable server, which the caller already handles by
+ * saying what the parser was going to say.
+ */
+async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CALL_TIMEOUT_MS): Promise<unknown> {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
+      signal: controller.signal,
       headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
     });
   } catch (error) {
+    clearTimeout(deadline);
+    if (controller.signal.aborted) {
+      throw new RodgeUnavailable(`The server did not answer within ${Math.round(timeoutMs / 1000)} seconds.`, false);
+    }
     throw new RodgeUnavailable(
       `Could not reach the server: ${error instanceof Error ? error.message : 'network error'}`,
       false,
     );
   }
+  clearTimeout(deadline);
 
   if (response.status === 501) {
     // The deployment has no model configured. Distinct from a failure, and the panel
@@ -68,6 +105,20 @@ async function call(path: string, init?: RequestInit): Promise<unknown> {
 }
 
 export const httpClient: RodgeClient = {
+  async converse(request) {
+    const body = (await call(
+      '/api/agent/converse',
+      { method: 'POST', body: JSON.stringify(request) },
+      // A spoken turn cannot wait a minute. The parser's fallback is ready the whole time.
+      CONVERSE_TIMEOUT_MS,
+    )) as { result: ConverseOutcome };
+    return body.result;
+  },
+  async extract(request) {
+    // Reading a document is a long call; it gets the run deadline, not the spoken one.
+    const body = (await call('/api/agent/extract', { method: 'POST', body: JSON.stringify(request) })) as { result: ExtractOutcome };
+    return body.result;
+  },
   async create(goal, mode) {
     const body = (await call('/api/agent/runs', {
       method: 'POST',

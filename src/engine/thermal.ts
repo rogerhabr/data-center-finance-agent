@@ -428,8 +428,15 @@ export function effectiveCop(
 export interface CoolingSplitInput {
   /** Critical IT load, kW. */
   itLoadKw: number;
-  /** Share of IT heat captured by the liquid loop, 0 to 1. */
-  liquidFraction: number;
+  /**
+   * Share of IT heat captured by the liquid loop, 0 to 1.
+   *
+   * The FACILITY-wide share — `DeploymentResult.liquidHeatSharePct / 100` — not a
+   * platform's or a topology's capture rate. The two differ by the air-cooled support
+   * load, and using a capture rate here would understate the air plant and therefore
+   * the PUE.
+   */
+  liquidHeatShare: number;
   tcsSupplyTempC: number;
   tcsReturnTempC: number;
   fwsLiquidSupplyTempC: number;
@@ -510,9 +517,9 @@ export interface ThermalResult {
 }
 
 export function solveThermal(input: CoolingSplitInput): ThermalResult {
-  const liquidFraction = Math.max(0, Math.min(1, input.liquidFraction));
-  const liquidHeatKw = input.itLoadKw * liquidFraction;
-  const airHeatKw = input.itLoadKw * (1 - liquidFraction);
+  const liquidHeatShare = Math.max(0, Math.min(1, input.liquidHeatShare));
+  const liquidHeatKw = input.itLoadKw * liquidHeatShare;
+  const airHeatKw = input.itLoadKw * (1 - liquidHeatShare);
 
   const tcs = solveLoop({
     heatKw: liquidHeatKw,
@@ -592,8 +599,8 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
 
   // PUE = 1 + everything drawn that is not IT, per unit of IT.
   const liquidTerm =
-    liquidFraction * (1 / liquidEffectiveCop + liquidPumpFraction);
-  const airTerm = (1 - liquidFraction) * (1 / airEffectiveCop + AIR_FAN_FRACTION);
+    liquidHeatShare * (1 / liquidEffectiveCop + liquidPumpFraction);
+  const airTerm = (1 - liquidHeatShare) * (1 / airEffectiveCop + AIR_FAN_FRACTION);
   const indicativePue =
     1 + ELECTRICAL_LOSS_FRACTION + AUXILIARY_FRACTION + liquidTerm + airTerm;
 
@@ -609,17 +616,17 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     1 +
     ELECTRICAL_LOSS_FRACTION +
     AUXILIARY_FRACTION +
-    liquidFraction * (1 / liquidMechanicalCop + liquidPumpFraction) +
-    (1 - liquidFraction) * (1 / airMechanicalCop + AIR_FAN_FRACTION);
+    liquidHeatShare * (1 / liquidMechanicalCop + liquidPumpFraction) +
+    (1 - liquidHeatShare) * (1 / airMechanicalCop + AIR_FAN_FRACTION);
 
   // Compressor work on its own, both ways. The COP terms are the compressors;
   // the pump and fan fractions beside them in the PUE build are not, and neither
   // are the electrical and auxiliary constants. Isolating them is what lets the
   // saving be quoted as a share of the thing that actually changed.
   const compressorTerm =
-    liquidFraction / liquidEffectiveCop + (1 - liquidFraction) / airEffectiveCop;
+    liquidHeatShare / liquidEffectiveCop + (1 - liquidHeatShare) / airEffectiveCop;
   const compressorTermNoEconomiser =
-    liquidFraction / liquidMechanicalCop + (1 - liquidFraction) / airMechanicalCop;
+    liquidHeatShare / liquidMechanicalCop + (1 - liquidHeatShare) / airMechanicalCop;
 
   return {
     liquidHeatKw,

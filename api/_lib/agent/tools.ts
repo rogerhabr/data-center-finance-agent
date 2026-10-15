@@ -1,5 +1,5 @@
 import { runChecks } from '../../../src/engine/checks.js';
-import { defaultInputs } from '../../../src/engine/defaults.js';
+import { DERIVED_INPUTS, defaultInputs } from '../../../src/engine/defaults.js';
 import { runModel } from '../../../src/engine/model.js';
 import { REGIONS } from '../../../src/engine/reference.js';
 import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
@@ -51,7 +51,7 @@ export const TOOL_SCHEMAS = [
   {
     name: 'set_inputs',
     description:
-      'Change one or more inputs on the scratch scenario. Supply a section (technical, cost, commercial, energy, opex, finance, criteria) and the fields to set. Never sets a provenance basis.',
+      'Change one or more inputs on the scratch scenario. Supply a section (technical, cost, commercial, energy, opex, finance, criteria) and the fields to set. Never sets a provenance basis. In autonomous mode only fields the goal names may be changed; a call touching any other field is parked for the owner, so keep named and unnamed fields in separate calls.',
     input_schema: {
       type: 'object',
       properties: {
@@ -65,7 +65,7 @@ export const TOOL_SCHEMAS = [
   {
     name: 'run_model',
     description:
-      'Run the finance engine on the current scenario and return the full results. This is the only source of a computed figure.',
+      'Run the finance engine on the current scenario and return the full results. This is the only source of a computed figure. The headline figures are top-level keys of the result, spelt exactly as returned: equityIrrWithTvPct, equityIrrNoTvPct, projectIrrWithTvPct, projectNpv, minDscr, minDscrStabilised, avgDscr, equityMoic, stabilisedEbitda, levelisedCostUsdPerKwMonth. Per-year figures are under periods, capex under capex, the plant under architecture.',
     input_schema: { type: 'object', properties: {}, required: [] },
   },
   {
@@ -87,7 +87,7 @@ export const TOOL_SCHEMAS = [
   {
     name: 'finish',
     description:
-      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no digits, or {"ref": {"call": "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|ratio|number|integer|mw|kw|years", "unit": "optional"}}. Every figure must be a ref to a run_model or run_checks result. A statement containing a digit in text, or a ref that does not resolve, is rejected and the run continues.',
+      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues.',
     input_schema: {
       type: 'object',
       properties: { fragments: { type: 'array' }, headline: { type: 'string' } },
@@ -105,6 +105,43 @@ const SECTIONS = new Set([
   'finance',
   'criteria',
 ]);
+
+/**
+ * Why a set_inputs call cannot be applied as written, or null when it can.
+ *
+ * Checked before the call is authorised, because an unknown section, an unknown field or
+ * a derived field is not a change to ask anybody about: it is a malformed call, and the
+ * useful answer is what was wrong with it, not that the goal does not name it.
+ */
+export function invalidSetInputs(scenario: ModelInputs, args: Record<string, unknown>): Record<string, unknown> | null {
+  const section = typeof args.section === 'string' ? args.section : '';
+  if (!SECTIONS.has(section)) {
+    return { error: `Unknown section "${section}". Use one of ${[...SECTIONS].join(', ')}.` };
+  }
+  const values = args.values;
+  if (!values || typeof values !== 'object' || Array.isArray(values)) {
+    return { error: 'values must be an object of field: value.' };
+  }
+  // Via unknown: the sections are specific interfaces with no index signature, and
+  // widening them is what lets an agent address a field by name. The unknown-key guard
+  // below is what keeps that from being a hole.
+  const current = scenario[section as keyof ModelInputs] as unknown as Record<string, unknown>;
+  // A derived field exists on the section, so the unknown-key guard would let it through,
+  // and the engine would then overwrite it unseen. Refused by name, with the fields that
+  // actually move it.
+  const derived = Object.keys(values).find((k) => DERIVED_INPUTS[`${section}.${k}`]);
+  if (derived) {
+    return { error: `${section}.${derived} cannot be set: ${DERIVED_INPUTS[`${section}.${derived}`]}` };
+  }
+  const unknownKeys = Object.keys(values).filter((k) => !(k in current));
+  if (unknownKeys.length) {
+    // Refused rather than merged. An unknown key would sit in the scenario doing nothing
+    // while the agent believed it had changed something, which is the quiet kind of
+    // wrong this project exists to avoid.
+    return { error: `No such field on ${section}: ${unknownKeys.join(', ')}.`, available: Object.keys(current) };
+  }
+  return null;
+}
 
 /**
  * Apply a tool call.
@@ -140,37 +177,11 @@ export function applyTool(
     }
 
     case 'set_inputs': {
-      const section = typeof args.section === 'string' ? args.section : '';
-      if (!SECTIONS.has(section)) {
-        return {
-          ok: false,
-          result: { error: `Unknown section "${section}". Use one of ${[...SECTIONS].join(', ')}.` },
-        };
-      }
-      const values = args.values;
-      if (!values || typeof values !== 'object' || Array.isArray(values)) {
-        return { ok: false, result: { error: 'values must be an object of field: value.' } };
-      }
-      // Via unknown: the sections are specific interfaces with no index signature, and
-      // widening them is what lets an agent address a field by name. The unknown-key
-      // guard below is what keeps that from being a hole.
-      const current = ctx.scenario[section as keyof ModelInputs] as unknown as Record<
-        string,
-        unknown
-      >;
-      const unknownKeys = Object.keys(values).filter((k) => !(k in current));
-      if (unknownKeys.length) {
-        // Refused rather than merged. An unknown key would sit in the scenario doing
-        // nothing while the agent believed it had changed something, which is the quiet
-        // kind of wrong this project exists to avoid.
-        return {
-          ok: false,
-          result: {
-            error: `No such field on ${section}: ${unknownKeys.join(', ')}.`,
-            available: Object.keys(current),
-          },
-        };
-      }
+      const invalid = invalidSetInputs(ctx.scenario, args);
+      if (invalid) return { ok: false, result: invalid };
+      const section = args.section as string;
+      const values = args.values as Record<string, unknown>;
+      const current = ctx.scenario[section as keyof ModelInputs] as unknown as Record<string, unknown>;
       const before: Record<string, unknown> = {};
       for (const key of Object.keys(values)) before[key] = current[key];
       Object.assign(current, values);

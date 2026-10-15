@@ -1,0 +1,577 @@
+# SESSION_STATE.md
+*Last updated: 2026-10-14 by Claude*
+
+Branch `claude/project-data-center-finance-hav8la` · commit `b153173` · no PR opened.
+
+Scope of this session: source the ASHRAE climatic design conditions for all 21 regions in
+`src/engine/reference.ts`, replacing estimated values with published ones.
+
+Outcome: the stated task was **not possible as specified** — on two independent grounds, one
+of which no amount of network access would have fixed. The work was redirected, with
+sign-off, to a route that is defensible and reproducible. Details below, because the reason
+matters more than the result.
+
+---
+
+## Milestones
+
+### Completed this session
+
+- **Proved the network is still closed, with a control.** `ashrae-meteo.info`,
+  `climate.onebuilding.org` *and* `example.com` all return `curl: (56) CONNECT tunnel
+  failed, response 403`. The control failing identically is what establishes it is the
+  allowlist, not those two hosts. The proxy's own log names it:
+  `gateway answered 403 to CONNECT (policy denial)`. GitHub and the package registries in
+  `no_proxy` are the only things reachable.
+- **Established the licensing blocker, which is independent of the network.** ASHRAE's
+  climatic design *values* are licensed commercial data. `ashrae-meteo.info` is a free query
+  interface to them, not a licence to redistribute them — reading a figure on screen and
+  committing 126 of them into a repository are different acts. Opening the allowlist would
+  have produced the numbers on screen and left this unresolved. Roger confirmed no Handbook
+  licence is held.
+- **Found a route that is both reachable and redistributable.** NOAA's own domains are
+  blocked (`ncei.noaa.gov` → 403) but the **AWS Open Data mirror of the Integrated Surface
+  Database is open** (`noaa-isd-pds.s3.amazonaws.com` → 200). US Government work, public
+  domain. It carries **hourly** dry-bulb — the resolution the percentiles actually require —
+  not daily summaries. Also reachable and worth remembering: `pypi.org`,
+  `files.pythonhosted.org`, `raw.githubusercontent.com`.
+- **The 21 WMO numbers already in the repo are ISD USAF station ids.** 20 of 21 resolved
+  directly against `isd-history.csv`, which turned the job into a lookup.
+- **Derived all 21 climate blocks.** Every ISD-Lite station-year 1995–2024, hourly dry-bulb
+  pooled across years, a station-year admitted only at ≥80% valid-hour completeness,
+  observations deduplicated on `(year, month, day, hour)` because the archive's own
+  `NOTICE-ISD-MERGE-ISSUE.TXT` admits repeated and unsorted hours from 2005 on.
+  ASHRAE's percentile *definitions*, nearest-rank, no interpolation — so every figure is an
+  observed hourly temperature, not an interpolated one.
+- **Proved the percentile functions before trusting them.** Hand-checked against a synthetic
+  1,000-hour ramp where the answer is countable; an off-by-one in the warm-tail index was
+  confirmed to change the result. A percentile function that cannot fail its own test is not
+  evidence.
+- **Cross-checked all 21 stations against a second independent source** (NOAA
+  `isd-history.csv` vs the klimaat/StationFinder ASHRAE 2025 mirror). 18 elevations agreed
+  within 0.5 m — the strongest available evidence the mirror copied faithfully. Three
+  disagreed and now carry NOAA's figure, since the conditions are computed at NOAA's
+  station: **Muscat 8 → 14.6 m, Frankfurt 100 → 110.9 m, Abuja 332 → 342.3 m.** Elevations
+  are no longer round, which is the point.
+- **Restated `audit:climate` check 3 honestly rather than deleting it.** It still refuses a
+  `published` claim on a `.climate` entry outright — now as an invariant rather than a
+  countdown whose premise could be quietly satisfied — and newly *allows* `derived`, but
+  only against a reachable dataset url, a method stating period / QC rule / percentile
+  convention, and a source that does not pin the values on ASHRAE. Three new selftest
+  breaks cover those three conditions. **10 of 10 breaks caught.**
+- **Mutation-tested the change itself.** A deliberate 19 °C corruption of Rabat's cooling
+  block (kept internally ordered, so the audit's cold-to-hot check cannot see it) fails
+  **4 test files**. So this data *is* guarded — by the test suite, not by `audit:climate`.
+- **Caught `docs/sdlc/fuzz-latest.json` holding the `--mutate` run's 94 deliberate
+  failures** and re-ran clean rather than commit a knowingly false record.
+- **Committed the pipeline under `scripts/climate/`** with 23 offline tests, a derivation
+  manifest, and a drift guard pinning `reference.ts` to it. The TypeScript port reproduces
+  the original Python's 126 values, stations and periods exactly.
+- **Found and fixed a vacuous assertion in my own new test**, by mutation-testing it. The
+  test "drops the missing sentinel instead of averaging it in" asserted against the Kuwait
+  2024 fixture, which contains **no** `-9999` rows at all (8,372 rows, 8,372 valid) — so
+  replacing the sentinel guard with a constant that never matches left all 22 tests green.
+  It now tests against synthetic bytes that actually contain a sentinel, and a second test
+  pins the fixture as sentinel-free so the reasoning stays visible. This is the third time
+  this failure mode has appeared in this repository; the mutation run is what caught it,
+  not review.
+- **Corrected a figure I had written without checking it.** The provenance method text said
+  "Thirteen regions pool a full 1995-2024". The derivation manifest says **eleven**. Fixed,
+  and `climate:verify` now prints the count so the claim is checkable rather than asserted.
+
+### What moved, numerically
+
+| Region | `cooling04C` was → now | Δ |
+|---|---|---|
+| **Rabat** | 36.5 → **33.0** | **−3.5** (`cooling2C` −4.0) |
+| **Casablanca** | 34.5 → **37.0** | **+2.5** |
+| Muscat | 44.5 → 42.5 | −2.0 |
+| Salalah | 35.8 → 34.0 | −1.8 |
+| Lagos | 34.0 → 35.0 | +1.0 |
+| Kuwait | 48.0 → 48.0 | 0.0 |
+
+Rabat is the headline: the repository already suspected that station of overstating free
+cooling, and it was right by 3.5 °C. Casablanca moves the other way, and the pair now sits
+the correct way round — inland Mohammed V hotter than coastal Salé, where previously Rabat
+was implausibly the hotter of the two.
+
+**Kuwait moved 0.8 °C at most. Its estimates were good, and that is also a measurement** —
+not every exercise produces a correction, and claiming one here would have been dishonest.
+
+### Provenance movement
+
+| | Before | After |
+|---|---|---|
+| total | 245 | **245** |
+| published | 42 | **42** |
+| derived | 4 | **25** |
+| estimated | 199 | **178** |
+| verified | 44 | **64** |
+
+First time this column has moved in the honest direction by *closing* a gap rather than
+recording one. The 21 station entries added earlier recorded a gap; these 21 close it.
+
+### Verification run (all green)
+
+```
+npm run typecheck            clean (now covering scripts/climate)
+npx vitest run               2124 tests / 101 files passed
+npm run climate:verify       passed — reference.ts matches the derivation manifest
+mutation set on isd.ts       7 of 7 breaks caught (off-by-one, QC floor, sentinel x2,
+                             tenths/degrees, leap year, dedupe key)
+npm run audit:climate        5 checks passed
+SELFTEST=1 audit:climate     10 / 10 breaks caught
+npm run audit:provenance     passed, 178 labelled estimates
+npm run audit:palette        passed, 124 literals against ceiling 124
+npm run audit:layout         passed, 0 findings, 0 app errors
+SELFTEST=1 audit:layout      fired: clipped-x, clipped-y, truncated, escapes-parent, invisible-text
+npm run audit:landing        passed, 0 findings
+SELFTEST=1 audit:landing     fired: escapes-parent, clipped-x
+npm run build                clean
+npm run fuzz                 0 failing / 91,481 scored
+npm run fuzz -- --mutate     94 cases caught — harness can still fail
+```
+
+`audit:layout` and `audit:landing` need a server on `:4202`; they do **not** start one.
+`npm run build && npx vite preview --port 4202 --strictPort` first, or they fail with a
+navigation timeout that looks like a code fault and is not.
+
+### Pending / in progress
+
+- **G3 Rodge-as-Max** — not started: skills over grid ops; comps across the 21 regions; exports with citations. G2 shipped (see above); its open edges: workbook ledger columns, the bulk write paths (`reseedFromReference`, `changeRegion`, `changePlatform`, `seedLoops`, `applyAxis`, version restore) not recording.
+- **Live extraction run** once `ANTHROPIC_API_KEY` is in the environment: one real tariff PDF through the checklist, the finding's quote checked against the page by hand.
+
+---
+
+
+### Coverage stop on the short path (2026-10-14)
+- Roger's screenshot: liquid 70 %, air 20 %, "Use 70" — the stop sat on the liquid field and recommended the value it already held, so it could not be cleared. `src/engine/advice.ts` now computes the shortfall per path from the deployed heat shares, puts the stop on the short path (air here: deployed air share incl. residual = 30 %), names it in the message, and the per-path `check` no longer repeats on the field carrying the stop. Five tests in `advice.test.ts` (80/10 → air, 20; 60/20 → liquid, 80; both short → larger; no double-tell; covered → none); mutations A1 (always liquid), A2 (always liquid share), A3 (told twice) each caught.
+- Gates: typecheck, 2332 tests (one failure in a first run that shared the CPU with the fuzz campaign — name not captured — passed on the clean rerun), provenance 206 est., palette 124/124, layout (SELFTEST 169) and landing (SELFTEST 12), build. Fuzz: mutate caught, clean 91,685 scored, 0 failing, bound 1 in 30,561.
+
+
+### G2 — the case ledger and the Case grid (2026-10-14)
+- **Ledger** (`src/engine/ledger.ts`, `ModelInputs.ledger`): one entry per written field — basis, source, agent (populate / extract / rodge / hand / reference), time, and for a reading the document, page and quote. Every write path records: the populator from its field list (`populateProject(brief, writtenAt)` is deterministic at one stamp), `writeField` behind the app's `patch` (hand edit = estimate, "no source stated"; an unchanged write records nothing; non-figure sections record nothing), Rodge's changes (`Change.origin`, populate entries for the quiet ones, "dictated" otherwise), the checklist's Apply (`extractEntry`, published with quote/page). No entry = **unrecorded**, a state, never an estimate. The ledger is skipped by `changedFields` and `inputCount`. Hydrate and `withDerivedInputs` backfill an empty ledger on legacy cases.
+- **Grid model** (`src/grid/model.ts`, `labels.ts`): 118 rows (every field of the seven figure sections, each named or the test fails), documented fields first under their lifecycle step, the rest by section; value, state, standing, document status, option tables, cell kind. IT load reads derived whatever the ledger says.
+- **Moves** (`src/grid/moves.ts`): what each field moves, measured — one engine run per field with the value nudged (+1 for a whole number, +1 % otherwise, next choice, toggled flag), 14 probes (capex, per MW, facility load, PUE, WUE, UPS installed, cooling installed, racks, EBITDA, equity/project IRR, NPV, min DSCR, levelised cost). Not measured, with the reason: region, platform (own write paths), IT load (derived), text, start date. Whole case ≈ 0.4 s on the deferred inputs. First run found the 1 % nudge on construction months rounded away by `withDerivedInputs` — hence the integer rule.
+- **Stage** `grid` second on the rail ("02 Case grid"); the other eleven renumbered, and 214 hard-coded "NN Label" references renumbered from the rail table by script (`renumber.mjs` in the scratchpad), historical comments left as quoted. Cockpit copy and metrics, guide step, lexicon group (5 terms), `SECTION_STAGE.ledger = 'grid'`, `touchedOn('grid')` counts the whole case by design. Strip of the 14 probes at the top recomputes per edit; Moves column per row; filters by state; find; basis/source editor that refuses published/derived with an empty source.
+- **Proof**: `scripts/verify-grid.mjs` (18 checks; SELFTEST 4 breaks caught; wired in CI on port 4313). Mutations: ledger 9 (M2–M8, W1–W3) and moves 5 (N1–N5) all caught; hydrate's own fallback is shadowed by `withDerivedInputs` and only the type keeps it. Gates: typecheck, 2355 tests, provenance 206, palette 124/124, layout clean (chip on the agent's button face at 1.6:1 and a clamped source were found and fixed), landing, build.
+- **Not done**: the workbook's Inputs sheet does not carry the ledger (rows are label/value with no path; parity-agent territory). The ledger is not written by `reseedFromReference`, `changeRegion`, `changePlatform`, `seedLoops`, `applyAxis` or a version restore — those go through `setInputs`, so fields they move keep their prior entry (stale) or stay unrecorded. G3 (Rodge as Max: skills over grid operations, comps across regions, exports with citations) not started.
+
+
+### R2 — Rodge, measured against Roger's five observations (2026-10-14, loop iteration 1)
+- **Measured first** (`probe_rodge.ts` in the scratchpad: realistic spoken phrasings through `respond`, no model reachable, as the deployment runs without a key). Found: "what does N plus one mean" mid-interview was read as a 1 MW hall; "one ninety" wrote a 91-dollar price; "six and a half" wrote 6; UPS efficiency, switchgear loss, PUE, rack powers, design day unsettable and unaskable by voice ("use 2N on the electrical side" → panel); "what is the total IT load" → panel; "what is PUE" → treated as a missed answer; no way back to the landing page by voice, and only a "Close model" button at the foot of the last stage by mouse; every unreadable sentence outside the interview → "I have put it in the panel for you", a panel that needs the same absent key — the loop of no-answer.
+- **Fixed**: questions inside the interview are answered (figure, meaning, current value, unknowns, help) and the step re-asked with no miss counted; a question-shaped sentence the grammar cannot read goes to the language layer with the step still open. `parseSpokenNumber`: unit-then-tens is the spoken hundred (190, 250), "and a half/quarter/three quarters" added. New `src/agent/explain.ts`: lexicon-backed explanations (literal term match, then aliases), `navigationIn` (landing / any stage by rail label), `helpLine`/`stillNotLine`, `QUESTION_LIKE`. New Heard kinds `explain`, `navigate`, `help`, `current` (any SETTABLE read back off the case). SETTABLE gains UPS efficiency, switchgear loss, design PUE, design dry-bulb, both rack powers, fan wall and CRAH duties, "on the electrical/mechanical side" phrases; METRICS gains `itLoad`. `actOnConverse` never hands off to the panel: the help line, alternated with the short line (`unreadableLine`) so no sentence is said twice running; the hook says once per session that the deployment has no model when the 501 arrives. Interview: two offer steps after the split (electrical redundancy held for the tier; UPS efficiency and switchgear loss as estimates) — "keep" keeps, an arrangement or figure replaces; `acceptedLine` generalises the tariff accept. Opening names Rodge, the twelve things and the exits, no digit. Closing reads the case back (load, split, both arrangements). `answerFor`'s empty-case guard no longer calls a case with a load but no horizon empty. App: `← Projects` header button and `leave()`, voice navigation via `onNavigate`.
+- **Proof**: `understanding.test.ts` (17 tests driving whole conversations), coverage test now measures three routes (asked, split, populator); 2373 tests; `verify:voice` 54 checks clean on the built app (3b now expects the help line); layout and landing audits clean; palette unchanged.
+- **Second half of the tick**: the language-model contract widened — shape 4 `explain` (prose, no digit, ≤700 chars, gated server-side and again in `actOnConverse`), the system prompt grounded in the lexicon (`glossary()`), the outstanding question sent for the total-load and split steps too (they have no settable, so the model was told nothing during the two questions it was most reached from), the open question re-asked after a model answer mid-interview. `carry on`/`continue`/`where were we` re-asks the open step. `Conversation.model` ('unknown' | 'absent' | 'present') and a console note naming `ANTHROPIC_API_KEY` when the 501 arrives. Harness check for the spoken close now measures after the reply finishes (its self-test break was masked once unreadable sentences drew a spoken reply).
+- **Browser end-to-end of "Build it with Rodge"** (`drive_entry.mjs` in the scratchpad, typed box, messy transcript): the panel opens with the new opening in under a second, every messy answer lands, asides are answered and the step re-asked, the grid opens by voice, the landing page returns by voice. It also found the worst thing of the day: the interview-built hall had occupancy, lease term and utilisation at nought — never asked, and the populator rightly will not invent them — so revenue was nought and Rodge quoted a minimum DSCR of −0.33× as though it were a measurement. Fixed three ways: the interview asks all three after the price (fifteen questions now; landing copy and opening updated), money figures (DSCR, IRRs, revenue, EBITDA, payback, MOIC — not NPV or margin, which the suite holds as real noughts on a costless case) are said to be unknown at zero occupancy with the field named, and the closing line names every stop-level finding still open ("Two things still stop it: average IT utilisation and stabilised occupancy"). Settables added: occupancy, lease term, utilisation.
+- **Two more found by the entry drive, both deeper than Rodge**: (1) the voice path applied only the populator's 29 listed fields while the New project page applies its whole case — 43 more figures (occupancy 95, utilisation 80, exit year 10 and multiple 18, escalations, operating lines, loop temperatures) never reached a voice-built hall. `ctx.populate` now writes every figure-section field that differs from the blank, listed ones with their basis, unlisted ones recorded as `estimated` with "no per-field basis recorded" so the grid shows the gap; a parity test holds the voice-built case equal to the page-built one. Occupancy and utilisation became offers. A dictated change mid-interview is now a change (read back, yes/no), not an answer; "no" with a change pending drops the change rather than the interview. (2) The engine's headline `minDscr` and `minDscrStabilised` were struck over every period including the years after the exit, while `runFinancing` bounds its cover at the project end — a 10 MW hall sold in year 10 with leases to year 12 read −1.31× on the headline and 1.5× on the criteria. `model.ts` now strikes both over the held years (exit if set, else horizon); the workbook's Returns MIN and the Covenants tested-years row are bounded the same way. Test `coverHeldYears.test.ts`; mutation (bound removed) caught; fuzz and parity run on it.
+- **The fuzz generator never drew an exit** (every v10 case: exitYear 0, leaseTermYears 0): three million cases and the whole exit path — terminal value, truncated flows, held-years cover — was outside the campaign and outside the workbook parity run, which draws the same seeds. The first parity run after the cover change compared 32,578 cells on nine cases and proved nothing, because none of them had an exit. Generator v11 draws the exit year (half the cases), the terminal value basis and value, the multiple, the exit tax and the lease term. Parity on the four seeds where the bound changes the headline then found a pre-existing break: Returns "Years to cumulative equity breakeven" cached a count over the whole horizon while the row is blank past the exit; bounded to the held years. Fallout fixed: the lease-term sensitivity note now excuses the minimum DSCR past the exit (it is held-years bounded) and its test flipped; guided resolutions added for `pe-development-spread` and `pe-wale-at-exit`, which no v10 case ever failed; the debt-sizing witness range widened to 160 seeds since half the cases now sell.
+- **Not done / honest limits**: the language-model path (`api/_lib/agent/converse.ts`) is widened but untestable live here — no `ANTHROPIC_API_KEY` in this sandbox or the deployment; Rodge stays parser-first for figures by design (no invented numbers) and the model remains the fallback for sentences the grammar refuses. "Carry on" after a mid-interview navigation is not a command yet (the interview simply stays open). The Rodge panel does not yet show a "no model configured" badge; the spoken note covers it once per session.
+
+## Technical Debt
+
+| Item | Detail | Remedy |
+|---|---|---|
+| **Abuja rests on 2 years** | Only 2023–2024 clear the 80% floor at 651125 Nnamdi Azikiwe (14,555 h; the 0.4% tail on ~58 h). Carries its own `REGION_OVERRIDES['regions.abuja.climate']` entry saying so, `verified: false`. Used rather than withheld **only because stress-tested**: at floors 0.60 / 0.40 / 0.20 / 0 — up to 20 years, 72,313 h, all 24 hours of day represented — `heating996C`, `heating99C` and `cooling04C` do not move at all. | A licensed Handbook 2025 entry, or re-run once the station accumulates complete years. |
+| **Short records at two more stations** | Mumbai 9 years (2016–2024), Lagos 13 (2009–2024, mean completeness 0.878). Floor is not load-bearing for cooling at either, but it moves **Mumbai's heating tail by 1.6 °C** — the one place the QC choice shows. | More years, or accept and state the period. Each station's period is in its `station.edition`. |
+| **ASHRAE's city→station keying unverified** | Whether ASHRAE keys each city to the station assumed here is still unchecked. This is the one claim in the change resting on the StationFinder mirror alone. | `ashrae-meteo.info` (blocked) or a Handbook licence. |
+| **`meanC` carries a small sampling bias** | ISD-Lite takes one observation near each hour mark, not an average over the hour. Stated in the provenance entry and the `ClimateProfile` docstring rather than hidden. | Full ISD (not Lite) hourly averaging, if it ever matters enough. |
+| **ISD merge defect not fully characterised** | The archive admits unsorted / non-merged output 2005–present. Mitigated by deduplicating on `(y,m,d,h)`; the *unsorted* aspect is not separately verified as harmless, though pooling-then-sorting should make ordering irrelevant. | Reason it through or test explicitly if a figure is ever challenged. |
+| **`audit:climate` cannot detect a plausible-but-wrong value** | Demonstrated: a 19 °C Rabat corruption that preserves cold-to-hot ordering passes the audit. Only the test suite caught it. The audit checks *shape*, not *magnitude*. | Known and arguably correct division of labour — but do not mistake a green `audit:climate` for validated data. |
+| **Fuzz bound is 1 in 30,561, not 1 in 1,000,000** | 0 failing in 91,685 scored bounds the rate at 3.27e-5 at 95% (rule of three). The target is 1e-6. Demonstrating it needs ~3,272,073 scored cases, ~25 min per 1M on 4 cores. The engine hash moved **four times** this pass (each `src/engine` edit, including a label string), resetting the campaign each time. | `npm run fuzz -- --n 3279370` on a **frozen** engine. Note the known blocker: the container is reclaimed every 20–40 min and a self-bound trigger queues a notification without waking an idle session, so it cannot run unattended here. Checkpointing is sound and resumes; what is missing is something to restart it. |
+| **205 labelled estimates remain** | Up from 178 by the 27 `COOLING` scalars that had no entry at all — a gap written down, not new uncertainty. | `npm run audit:provenance` lists the sources; the nine cooling fields each name a vendor or survey route. |
+| **`mechanicalCostFactor` is one number for rejection + delivery** | The liquid premium sits mostly in delivery (CDUs, manifolds), so weighting the whole factor by heat share treats rejection the same way. No published package split exists. | A mechanical BOQ with delivery and rejection priced separately, per technology; then a per-package factor. |
+| **The hybrid premise is itself an estimate** | That a profile's scalars are stated at its own default capture (DLC's 1.35 at 80 %) is recorded on the provenance entries, not sourced. The deconvolution is exact *given* it. | Same BOQ. |
+| **Workbook: editing rack loads does nothing** | `Inputs!B6` (IT load) is a typed value though the engine derives it from the loads, so flexing B10/B74 in Excel moves neither WUE nor capex. Predates hybrid; hybrid's WUE now also depends on the loads. | Make B6 a formula — a layout decision not taken. |
+| **Workbook recalculation is LibreOffice, not Excel** | Parity was proven by LibreOffice 24.2.7 recalculation. Excel's own engine was not run. | Open the generated file in Excel once before it leaves the room. |
+| **Seed 23 levered XIRR** | Equity recovers 0.6 M of 110.8 M; the engine reports −99.87 % while its annual IRR is null, and XIRR does not converge, so the sheet shows n/a. Formula left alone. | `model-auditor`: should the engine report a rate on such a series at all? |
+| **`SESSION_STATE.md` lives in the repo, not OneDrive** | The documented path `mnt/OneDrive - Gulfdatahubfzco/session_memory/` does not exist in this cloud container. | Copy to OneDrive from a Cowork session, or `git rm SESSION_STATE.md` if it should not be tracked here. |
+| **`climate:rederive` is not in CI** | The end-to-end check needs ~48 MB from S3 and several minutes, so CI runs only the offline `climate:verify` drift guard. A change in the upstream dataset would therefore not be noticed automatically. | Run `--fetch && --rederive` by hand before any case that leaves the room, or add a weekly unconditional job on the pattern the flex-parity gate already uses. |
+| **One fixture, one station-year** | The parser is proved against real NOAA bytes for Kuwait 2024 only. Other stations' quirks — the 3-hourly synoptic era, the merge defect's unsorted rows — are covered by synthetic cases, not real ones. | Add a second fixture from a sparse early year (Lagos 1997 is 0.2% complete) if the parser is ever changed. |
+
+---
+
+## Rodge usability pass — 2026-10-13, second half
+
+Seven reported problems, all seven addressed. Commits `3645af2` (corner mark and
+colour), `4eafe28` (interview), `990ffbe` (language layer).
+
+| Reported | Root cause | Fix |
+|---|---|---|
+| Icon overlaps "Sign out" | `.rodgeMark.is-corner` is `position: fixed`, so it cannot see `.authBar`; measured 34×9px over the button, which took the click | The bar publishes its own measured height as `--authbar-h`; the mark's top consumes it. Guarded in `verify-rodge-mark` at three widths |
+| Orange still shows | An earlier fix moved only the *speaking* state off orange. `--amber` #e8a84c (hue 35) remained on four Rodge waiting surfaces, and the state got *more* visible after the "idle" fix | New `--voice-waiting` #ff9ec4 on all four. `--amber` kept for warnings app-wide |
+| Capacity question order | Asked liquid and air as two independent absolutes — the person did the arithmetic and nothing reconciled them | Total → liquid share → both halves derived, summing back by construction |
+| Voice too computerish | Announcer register, over-explaining; region question was 103 chars | 29 chars; "And tax?" is 8. Examples moved into the rewords |
+| Stalling | `unclear` re-asked the identical sentence forever — nothing in the loop changed | Per-step reword, a miss admitted, an exit offered by the third attempt |
+| Could not understand answers | Deterministic parser, no generative path | Hybrid: parser keeps every figure it can read; the language layer gets only the turns it refused |
+| Could not answer questions | Same; `onHandoff` only opened a panel | Model answers in Fragments; `renderStatement` rejects any digit in prose or unresolved ref |
+
+**The safety case for letting a model near the figures** is mechanical, not
+prompt-based: the model cannot write a number at all, only cite one, and a
+citation must resolve against the engine's own result or the whole statement is
+discarded. A value it *recovers* from an unparseable sentence is held for
+confirmation, never applied — the one trust gradient in the design.
+
+## The dlcLoadKw semantic fix — 2026-10-13, third pass
+
+The duplicate name was the symptom. Renaming the three `liquidFractionPct` quantities made
+the real defect legible, and fixing it reached further than the estimate given at the time.
+
+**What `dlcLoadKw` now means: the LOAD the liquid racks draw**, which is what every label
+on it always said — `types.ts`, `advice.ts`, the workbook row, the Architecture stage. The
+cooling chain had been consuming it as a HEAT. The user filled a field labelled *load* and
+the engine spent it as *heat*, and that gap is the liquid racks' air residual: power
+supplies, memory and network in a direct-to-chip rack still breathe.
+
+| What moved | Before | After |
+|---|---|---|
+| Rack count, platform-sized GB200 @ 20 MW | 142 | **167** (the platform's own count) |
+| Reference case air duty | 10,000 kW provisioned | **18,000 kW** actually rejected |
+| Reference case default split | 80/20 (the LOAD split) | **64/36** (the HEAT split) |
+| Hand-entered 21/9 MW heat share | 70% | **56%** |
+| …its PUE on the loops basis | 1.2519 | **1.2776** (+0.0257) |
+| Platform-sized PUE and heats | — | **unchanged** |
+
+The platform-sized case is a pure rack-count fix with no thermal consequence. The
+hand-entered case moves PUE, and it moves it the conservative way: the old model assumed a
+liquid rack sent 100% of its heat to water.
+
+**The reference case was carrying 8 MW of air plant it needed and did not have.** That is
+the finding worth remembering. `cooling-capacity-vs-deployed` could not see it while the
+air duty was measured as the air racks alone. `dscr-covenant` failing at 1.11× on that case
+is pre-existing and was NOT caused by this change — checked by stashing.
+
+### Where the ripple went
+
+One definition now, `heatSplit(dlcLoadKw, airLoadKw, capturePct)` in `deployment.ts`, used
+by five callers that each had the arithmetic written out: the deployment, the input
+reconstruction in `defaults.ts`, the agent populator, the fuzz generator and the
+saved-model migration in `state.ts`. **Four of the five were building the air path short.**
+`captureRate(coolingType, platformId)` is likewise one rule with two entry points — seeding
+the populator from the topology while the deployment read the platform left every populated
+case 260 kW short on its liquid path, which the engine's own check caught.
+
+`GENERATOR_VERSION` 8 → 9, because the generator now seeds capacity from the heat split.
+Unlike the last bump this one moves each seed's case.
+
+### The casualty: a lost regression witness
+
+`debtSizing.test.ts` pinned the rounding-repair regression to generator seed 1,089,098 by a
+margin of **half a millionth** — cover 1.3070686 against a covenant of 1.3070741. More air
+plant moved the cover curve and the trap is gone; cover at 2.6% is now 1.3094867.
+
+Searched for a replacement three ways, with denominators, because a search that found
+nothing over nothing is not a search:
+
+- mutation diff, seeds 1–2,500, **1,931 covenant-bound cases, zero disagreements**
+- non-monotonicity across a tenth, seeds 1–1,500, **725 covenant-bound, zero**
+- the trap itself, seeds 1–4,000, **none**
+
+Consistent with its origin: a 3.2M-case campaign found it. **So that regression is now held
+by its contract alone, and the contract cannot see the defect** — reverting `sizeDebt` to
+`Math.floor(lo * 10) / 10` passes the suite. That is a real hole, written into the test
+rather than a commit message. Remedy is the campaign, not a cleverer unit test.
+
+---
+
+### Found while working, not fixed
+
+- **`liquidFractionPct` means two different things.** In `platforms.ts` it is a
+  thermal capture rate (85–90% of a rack's heat to water); in `deployment.ts` it
+  is a rack-population share (`dlc/total`). Only the second reaches the
+  arithmetic — the first is printed on the architecture stage and consumed by
+  nothing. So 20 MW of GB200 at `airLoadKw: 0` builds **no air plant for the
+  ~3 MW of residual** those racks really make. The convention appears to be that
+  the user puts that residual in `airLoadKw` themselves, which is nowhere stated.
+  Rodge now says the convention out loud; the duplicate name is untouched because
+  the agreed scope was interview-only. **This is a §1 "two numbers for one
+  quantity" defect and it will bite someone.**
+- **`audit:layout` cannot see an overlap with the auth bar** — the preview build
+  is never signed in, so the bar is not in the DOM. It reported zero findings
+  before and after the fix.
+
+### Mutation runs this half
+
+| Set | Result |
+|---|---|
+| `isd.ts` (climate pipeline) | 7 of 7 caught — and found a vacuous assertion in its own new test |
+| interview + voice routing | 6 of 6 caught |
+| language layer guards | 7 of 7 caught |
+
+---
+
+## First live run of Rodge and the extractor, and seven fixes from it — 2026-10-15
+
+### Getting the key into a session (five sessions, one answer)
+- `ANTHROPIC_API_KEY` is **withheld** by the cloud platform: the environment dialog says so
+  ("won't be used to authenticate requests") and a fresh session counted 0 with it saved.
+- Network secrets never attach to `api.anthropic.com` (documented). The variables box is the
+  route, under any other name. Saved as `RODGE_API_KEY`; the three live scripts read
+  `ANTHROPIC_API_KEY`, `RODGE_ANTHROPIC_KEY` or `RODGE_API_KEY`, in that order.
+- Sessions spawned with `create_session` read the box at creation; an idle VM re-reads it on
+  restore. Runs 2 to 5 counted the wrong name or ran before the save. Measurements and the
+  chain of reasoning are in `docs/corpus-samples/live-run-status.md`.
+- `scripts/live-run.sh` is the one-command stage 2: key probe, one authenticated request,
+  extraction, five Rodge goals, raw output pushed. It prints names, lengths and status codes
+  only. The organisation had no credit on first use; the API's own 400 said so.
+- **The key value appeared in two screenshots in the session. Rotate it.**
+
+### What the live run showed (`docs/corpus-samples/dewa-live-run.md`, `rodge-live-run.md`)
+- Extraction: 1 of 2 fields, quote and value correct against the image, unit reported as AED.
+  Apply would have written 0.38 into a USD field (3.67×). Fixed: unit guard on Apply.
+- Rodge: the gate held in every run; no uncited digit reached a conclusion. The loop had
+  three transcript/ref defects (refs by id only, prose-only turn as prefill, over-cap
+  tool_use unanswered), the lint missed number words ("year-ten"), the tool result was cut
+  before the headline scalars, and `technical.itLoadMw` was accepted then overwritten so a
+  "30 MW" case was 50 MW. All fixed with tests; 13 mutations, all caught.
+- After the fixes every cited figure reproduces exactly from the inputs the transcript
+  prints (`scripts/rodge-live.mjs` now prints set_inputs args).
+
+### Decided and done: confined autonomy (4cebeea)
+- Autonomous set_inputs may touch only what the goal or a steer names (`src/agent/named.ts`:
+  spoken phrase, region-seeded set measured from defaults, the two loads, project name).
+  Anything else parks with the reason. A malformed call is refused before permission is
+  considered. Three live runs stayed inside the goal and said what they would change.
+
+### Open: product decisions, not defects
+- The liquid/air split ratio is the model's choice when a goal states a load; disclosed,
+  not owned. Park the loads unless the goal states the split?
+- Number-word lint leaves "one", "first", "second", "half", "quarter" alone; reason in source.
+- Extraction records one slab of four with no reason the others were passed over.
+
+## Rodge hardened, the greenfield spine, and the extraction layer — 2026-10-14, later
+
+Commits `e5a396e` (Stage R), `f5699a8` (G0), and this one (G1), pushed. Roger's answers to
+the revamp questions: rows follow the greenfield lifecycle; placeholders for documents
+with prompts for values; the first Rodge run mostly autonomous; "you have to solve" the
+model key; the path with most accuracy and fluidity; network to be widened; and Rodge
+himself to be tested for humanness and hangs.
+
+| Stage | What | Proof |
+|---|---|---|
+| R | Server deadline (8 s spoken), recogniser restart backoff + cap, synthesis watchdog, sentence-chunked speech, a chosen voice, the silent hand-off spoken (a stall reproducible on the committed build), confirmation asked not announced | `verify-voice.mjs` resilience section: 54 checks; five fixes reverted each fail their own check; two helper mutations |
+| G0 | `documents` section on the case; registry of 15 documents × the fields they settle, in lifecycle order; checklist on 01 New project; Rodge's split runs the populator (three answers → full labelled case) and names the documents; populator's basis read from provenance (it had asserted `published` for an estimated tariff and tax rate) | registry tested against the populator's actual estimates; 5 mutations; layout refused the browser-default inputs at 2.4:1 |
+| G1 | `extract` action on the agent route: a PDF/text document + the fields it should settle → per-field `{found, value, unit, quote, page}` under a structured-output schema, through the injected `ModelCall`; the gate refuses any value whose digits are not in the quote, any PDF finding without a page, any unasked path; unreported = not found; bad shape = unclear. Checklist upload → findings with quote and page → Apply per finding (confirm) → status `confirmed`. `EXTRACT_MODEL = claude-opus-5-5`. Document cap 1.8 MB base64 under the 2 MB body ceiling | 9 scripted-model tests, 5 mutations caught; hints tested for completeness and for carrying no figure; layout audit caught the file inputs escaping the grid at 390 px |
+
+**Not verified:** the live extraction path — no `ANTHROPIC_API_KEY` in this environment (told
+Roger where to add it; never in chat). Everything above is against a scripted model. The
+network allowlist still denies `www.hebbia.com` and `patents.google.com` (connection
+refused).
+
+---
+
+## Reseed, default move, rejection/delivery split, and the revamp question — 2026-10-14
+
+Commits `b235370` (reference case → hybrid; Rodge's split reseeds the mechanical rate,
+quietly, said once) and `6e8c80a` (mechanical cost factor split into rejection and
+delivery), pushed. Roger's calls: quiet reseed · move the default · split the packages
+with a common rejection factor of 1.0 (scope (a): per-path pricing for hybrid only, fixed
+technologies keep their blended calibration) · everything stays user-overridable.
+
+| Decision | Numbers (10 MW Abu Dhabi, 7,000/3,000 kW) |
+|---|---|
+| Rodge reseeds with the split | mech capex 32.60 → 29.70 MUSD; min DSCR 1.390 → 1.434 |
+| Reference case hybrid | factor 1.270; seed 2,921,000 vs 3,105,000 USD/MW; its own advice `check` cleared |
+| Decomposition | f_del 0.889 / 1.778 / 2.333; delivery share 42 / 59 / 66 % per technology; pure liquid delivery 2.0 |
+| 70/70 delivery on the brief | per-path ratio 1.338 vs blended 1.40; mech 31.69 MUSD; DSCR 1.404 |
+
+Finding exposed by the split: the single 45 % delivery share charged a DLC hall's overlap
+at 45 % of a rate that is 59 % delivery — now seeded per technology.
+
+Proof: 8 engine + 3 stage + 1 workbook mutations caught; suite 2,287; fuzz clean on the
+final hash (91,685 scored, bound 1 in 30,561); LibreOffice recalculation 1e-15 on seven
+cases, 60-seed sweep 156,238 cells / 0 mismatches. `fuzz-latest.json` guarded by a
+conditional commit both times (mutate first, clean last).
+
+### The revamp request (Hebbia Matrix / Max) — research done, design NOT started
+
+Report at `scratchpad/reports/Hebbia Matrix and Max architecture.md` (sent to Roger).
+Four research agents, ~60 searches; every one blocked (403 CONNECT) from hebbia.com,
+Google Patents, USPTO and ~20 hosts, so the report rests on search-surfaced text.
+
+Stance given to Roger: Matrix's verified mechanism is row = source, column = prompt,
+cell = LLM output with citation (granted patents); Max is skills over a corpus with no
+public evidence it composes a grid. A literal rebuild would put an LLM-authored number
+in every cell, which CLAUDE.md §1 and `valueRef` forbid. Proposed instead: three layers
+around the engine — corpus + extraction agents (cells `extracted` with quote/page,
+`not-found` never 0), a grid of cases × fields with basis chips and a DAG runner, Rodge
+as the Max layer (skills over grid ops). Awaiting Roger on: rows = what first; which real
+documents; which extraction model/key; scope; widening the network allowlist.
+
+---
+
+## Hybrid cooling and voice-settable redundancy — 2026-10-13, fourth pass
+
+Commits `1e837d7` → `651a47c` → `5172ddc` → `54c790a` → `7e040ae`, all on
+`claude/project-data-center-finance-hav8la`, pushed.
+
+### What was asked, and the decisions Roger made
+
+- Make redundancy and the cooling capacities settable by voice.
+- Add a hybrid (DLC + air) cooling technology that "reads from the entered percentage for each".
+- Roger's calls when the two readings were put to him: **deconvolved** weighting (not naive);
+  a **`hybrid` option key** (overruling my "derived state" proposal); **no** air→DLC
+  migration modelling; delivery capacities **70/70**; the delivery share stays the 45%
+  estimate.
+
+### What landed
+
+| Commit | Change | Proof |
+|---|---|---|
+| `1e837d7` | Four fields join the dictation registry: liquid/air capacity (%), electrical/mechanical redundancy (option). Spoken forms are generated from the arrangement keys. | 12 mutations caught; the interview coverage invariant restated as a **measurement** (which fields the split writes is observed by driving the step, not listed). |
+| `651a47c` | 27 `COOLING` scalars registered in provenance (they had none; the audit tallied what it was handed). `audit:provenance` now enumerates tables; `SELFTEST=1` removes an entry and expects failure. Estimates 178 → **205**, honest direction. | 3 mutations caught. |
+| `5172ddc` | `hybrid` technology. `COOLING` typed on the static keys so the compiler found all 14 consumers; everything resolves through `coolingProfileFor(t, deployment)`. Scalars deconvolved from DLC's 80%-capture statement then mixed at the deployed heat share; collapses to DLC exactly at h = 0.8. Fuzz gen v10, invariant A9. | 7 mutations caught; fuzz 91,685 scored, 0 failing, bound 1 in 30,561; `--mutate` fires. |
+| `54c790a` | Stage note, advice (a `check` when air racks sit under a fixed liquid technology, quoting both figures), Rodge's split writes `hybrid` quietly and says so once, `coolingType` by voice ("dlc and air" → hybrid), brief populator selects hybrid for a mixed share. | 7 mutations caught; layout audit found and I fixed a 140 px overflow from the long label. |
+| `7e040ae` | Workbook parity for hybrid holds (LibreOffice recalculation, 2,725 cells, 0 mismatches). Two **pre-existing** breaks fixed: commitment fee on drawn debt not the committed facility; "excluding exit" rows blank at exit year 0. | 3 mutations caught; parity sweep seeds 1–60: 156,094 cells, 0 mismatches (was 915). |
+
+### The numbers, 10 MW Abu Dhabi, 70/30 racks, 80% capture → 56% heat on liquid
+
+| Scalar | Whole-hall DLC (before) | Naive 56/44 | **Deconvolved (shipped)** |
+|---|---|---|---|
+| mechanical cost factor | 1.350 | 1.174 | **1.230** |
+| PUE floor | 1.100 | 1.166 | **1.145** |
+| WUE L/kWh | 0.300 | 0.234 | **0.255** |
+
+Naive overstated the capex saving two to one. Formula: `s_L = (s_hall − (1−c)·s_A)/c`,
+`s = h·s_L + (1−h)·s_A`, in `src/engine/coolingProfile.ts`.
+
+### Found on the way, fixed
+
+- `interview.ts` read a missing capture rate as `?? 0`: wrote 0 % liquid / 100 % air
+  capacity for a hall just put 70 % on liquid, and *said it had sized the plant*. Unknown
+  now writes nothing and the note says so. The test harness had never supplied the rate.
+- `WORD_FOR_DIGIT` lacked `'1'`, so "two n plus one" stored **2N** — a silent downgrade.
+- My own hybrid advice was first placed in the density `else-if` chain, and a hall with
+  both conditions lost its density warning. Found by mutation, moved to its own block.
+- `fuzz-latest.json` was holding the `--mutate` run's failures **twice** this pass; both
+  caught before commit by a conditional in the commit command. Run mutate first, clean last.
+
+### Verification run (all green at `7e040ae`)
+
+typecheck · vitest 2,253 (serial) · audit:provenance (205 est.) · audit:palette (124) ·
+audit:layout 0 + SELFTEST 169 · audit:landing 0 + SELFTEST 12 · verify-rodge-mark ·
+build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sweep 0/156,094.
+
+---
+
+## Decision Log
+
+| Decision | Rationale | Date |
+|---|---|---|
+| Stop and report rather than work around the 403 | The task specified it, and `example.com` failing as control proved the allowlist, not the hosts. Search-result summaries were explicitly ruled out and are not figures. | 2026-10-13 |
+| Raise the licensing blocker **before** proposing a workaround | Opening the allowlist would not have resolved it. Finding out after the setting change would have wasted Roger's action and produced an unusable commit. | 2026-10-13 |
+| NOAA ISD-Lite via AWS Open Data as the source | Public domain so redistributable; hourly so the percentiles are definable; reachable where NOAA's own domains are not. | 2026-10-13 |
+| `basis: 'derived'`, never `'published'` | ASHRAE's values remain unread and licensed. Calling a computed figure `published` is the unfalsifiable citation the rules forbid; calling it `estimated` would understate real work. Both errors are misleading. | 2026-10-13 |
+| Period of record 1995–2024, **per-station actual** | Longest sample and best tail resolution; shorter automatically where the record is. Non-uniform windows are recorded per station in `station.edition` rather than papered over. | 2026-10-13 |
+| QC floor 80% of valid hours | Correctly rejects genuinely sparse data (Lagos 1995–98 is 0.2–4.5% complete with only 4–9 distinct hours of day) rather than coarse sampling. Measured as **not load-bearing** for cooling at any station. | 2026-10-13 |
+| Abuja → station **651125** Nnamdi Azikiwe Intl | ASHRAE's `651251` resolves to nothing in ISD. The alternative `651250` ABUJA clears the floor in **no** year of 24 (30,268 obs total, best year 3,300). 651125 is the airport actually serving the city and the correct site for a data centre load. Deliberate, documented departure from the ASHRAE list. | 2026-10-13 |
+| Elevations taken from NOAA, not the ASHRAE mirror | The design conditions are computed from NOAA's observations at NOAA's station, so the elevation must be that station's. Resolves the 3 disagreements in the direction of the source the numbers come from. | 2026-10-13 |
+| Station `name` kept verbatim and upper-case | It is the string a reviewer searches `isd-history.csv` for. Title-casing would make it prettier and no longer findable. | 2026-10-13 |
+| Repurpose `station.edition` to the period of record | Its docstring always said "which edition of the design conditions these came from" — i.e. the body of observations. The period of record is exactly that, and differs per station. | 2026-10-13 |
+| Restate `audit:climate` check 3, don't delete it | Half its premise became false (figures *are* now computed) and half is permanent (ASHRAE still unread). Collapsing the two caused the original defect; separating them is the fix. | 2026-10-13 |
+| Hybrid: parser for numbers, model for the rest | A model between a person and a stored financial quantity is the sentinel defect with a new door. The parser is deterministic and its read-back exact, so it keeps every figure it can read; the model gets only the turns it refused. | 2026-10-13 |
+| A model may quote figures, by reference only | Roger's call ("quote the model"). Made safe by mechanism not prompt: `renderStatement` discards any statement with a digit in prose or an unresolved ref, so the model can point at a figure and never author one. | 2026-10-13 |
+| A model-recovered value is held, not applied | A figure reconstructed from a sentence the parser could not read is a weaker claim than a parsed one. Costs one "yes", which every dictated change to a live case already costs. | 2026-10-13 |
+| Rodge offers the regional tariff, labelled an estimate | Stops making the user look one up. Not offered as a published rate: that column is all `basis: 'estimated'` and the regulator sites are blocked, so announcing it as a DEWA rate would be the unfalsifiable citation the rules forbid. | 2026-10-13 |
+| Interview-only for the DLC/air overlap | Roger's call. Rodge states the convention rather than the engine deriving the residual, which would be an engine change and move existing cases' numbers. | 2026-10-13 |
+| Orange retired only on Rodge's waiting states | Roger's call. `--amber` carries "warning, look at this" in ~20 places; retiring it app-wide would take the warning semantics with it. | 2026-10-13 |
+| `--voice-waiting` #ff9ec4 despite 78 from `--voice-armed` | Measured: 9.88:1 and 9.24:1 contrast, 123 from the retired amber, 103 from body text. 78 is the weakest number and is written into the token rather than buried — clear of the 35 and 55 rejected before, short of the 126 and 131 accepted. Every yellow sat 54–67 from amber, i.e. the same complaint again. | 2026-10-13 |
+| Deconvolve before weighting the hybrid scalars | Roger's call, with the proof: DLC's 1.35 is a hall at 80 % capture with a fifth of an air hall inside it; naive weighting dilutes that twice and overstated the capex saving 2:1 (1.174 vs 1.230). Collapse at h = c is the test. | 2026-10-13 |
+| `hybrid` is an option key, not a derived state | Roger's call, overruling my proposal. Made safe by the advice: a fixed liquid technology with air racks gets a `check` quoting both figures, so the toggle is visible rather than a trap. | 2026-10-13 |
+| `COOLING` typed on the static keys | "Delete the duplicate and let the compiler find the call sites" — the type refuses a hybrid index, so all 14 consumers were found by `tsc`, not by grep. | 2026-10-13 |
+| The mechanical rate stays a seeded input | Existing rule: a technology change never rewrites a cost line unseen; the factor reaches capex through the reseed, and a test pins both halves. The Rodge consequence is OQ 5. | 2026-10-13 |
+| Rodge's split writes `hybrid` at every share | Hybrid is the only technology priced at the split just written; at 0 % it is the air profile, at 100 % it is DLC's figures exactly, so there is no share at which it is wrong. Quiet, said once. | 2026-10-13 |
+| No air→DLC migration modelling | Roger's call. The model prices every year at the maturity split; delivery overlap (70/70) is carried as stranded-by-design capacity, which `coolingDelivery.ts` already states. | 2026-10-13 |
+| Unknown capture rate writes no capacity | `?? 0` was a measurement of zero standing in for a missing one, and the note claimed a sizing that had not happened. | 2026-10-13 |
+| Verbless utterances stay handoffs | "cooling technology dlc" without set/make/use is a handoff by the grammar's standing rule for every field; the test cases were corrected, not the gate. | 2026-10-13 |
+| Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
+
+---
+
+## Open Questions
+
+1. **Is a 2-year period of record acceptable for Abuja in a lender-facing case?** The figures
+   are stable across every QC floor, but "design day from two years" invites a challenge in
+   the room. The counter is the sensitivity table in the override entry. Roger's call.
+2. **Worth pursuing a Handbook licence or vendor selection data** (Trane TOPSS, Daikin,
+   Carrier) to reconcile against ASHRAE? That is the only route to figures a reviewer can
+   look up in the handbook. Everything here is defensible but it is *ours*, not ASHRAE's.
+3. **Widen the network allowlist anyway?** It would settle the city→station keying question
+   even though it cannot settle the licensing one. Hosts: `ashrae-meteo.info`,
+   `climate.onebuilding.org`.
+4. **Should the multi-million-case fuzz campaign get a restart mechanism?** It is a release
+   gate that currently cannot complete in this environment. That is a tooling gap, not a
+   model gap.
+5. **Should Rodge reseed the mechanical rate when its split sets hybrid?** Nothing was
+   entered by a person in that path, so a quiet reseed overrides no one — but it is an
+   exception to "never rewrite a cost line unseen". On the 10 MW brief: 32.60 MUSD now;
+   reseeded hybrid gives 2,829,000 USD/MW × 10 × 0.94 × overlap uplift.
+6. **Should the reference case's default technology become hybrid?** It is 40 MW liquid /
+   10 MW air racks priced at DLC's whole-hall figures and now carries the hybrid `check`.
+   Moving it changes every default case's seed (factor 1.270 at its 64 % heat share).
+7. **Does Roger have the Abu Dhabi mechanical BOQ** with delivery and rejection priced
+   separately? It settles the 45 % delivery share *and* the per-package cost factor, which
+   is the weakest point of the hybrid weighting.
+
+---
+
+## Next Session Primer
+
+Start from `docs/corpus-samples/live-run-status.md` (how the key reaches a session; the
+name is `RODGE_API_KEY`) and `rodge-live-run.md` (what the real model does and the three
+product questions at the end). Everything through `bfe5499` is green: typecheck, 2,433
+tests, provenance (206 estimates), palette (124), layout and landing with self-tests,
+build. `bash scripts/live-run.sh` re-runs the live stage from a session that holds the key;
+it spends real money, under a dollar per full run. Rotate the key before anything else.
+
+### Earlier primer
+**Latest (2026-10-14):** the three hybrid decisions are built and pushed (`6e8c80a`). The
+open thread is the Matrix/Max revamp: read the report in the scratchpad (or re-run the
+research once the allowlist includes hebbia.com), then Roger's answers to rows / documents
+/ model / scope / network. Design the corpus + extraction layer first; never an
+LLM-authored number in a cell.
+
+**Earlier pass (hybrid cooling):** load `src/engine/coolingProfile.ts` first — its header
+is the whole derivation. `COOLING` is static-keyed; never index it with `t.coolingType`,
+resolve through `coolingProfileFor(t, deployment)`. Rodge now writes `hybrid` with every
+split, and the four voice fields (capacities, redundancies) plus `coolingType` are option
+or percent fields in `SETTABLE`. Open: OQ 5–7 above. The parity agent's LibreOffice
+recalculation is the proof the workbook agrees; Excel itself has not been opened.
+
+**Earlier in the day:** The 21 climate blocks are now `derived` from NOAA ISD-Lite hourly observations, not
+estimated and not ASHRAE's — load `src/engine/provenance.ts` (the `climate` field entry in
+`REGION_FIELDS`, plus `REGION_OVERRIDES['regions.abuja.climate']`) to get the full
+derivation in one read. **Do not relabel any of them `published`**; `audit:climate` check 3
+refuses it as an invariant and three selftest breaks guard the conditions on `derived`.
+
+**The pipeline is committed and runnable** under `scripts/climate/` — it is no longer a
+description that can decay:
+
+```
+npm run climate:verify      offline; reference.ts vs derived.json, fails on any drift
+npm run climate:rederive    recompute from cache, report what moved (needs --fetch first)
+npx tsx scripts/climate/derive-climate.ts --fetch     ~630 files, ~48 MB, resumable
+```
+
+`scripts/climate/isd.ts` is the library (parser, QC floor, percentiles, station table),
+`derived.json` the manifest of what was derived and from what, and
+`__tests__/isd.test.ts` holds both to it in 23 offline tests. The raw observations are
+deliberately **not** committed — `.isd-cache/` is gitignored; one real station-year is kept
+as a fixture.
+
+The TypeScript port was written against the original Python and **reproduces all 126 values
+plus every station and period exactly** — two independent implementations of the same
+method on the same data, which is the strongest check available here given there is no
+authority to compare against.
+
+Watch out for:
+
+- `audit:layout` / `audit:landing` need a `:4202` server started by hand. They do not start
+  one, and the failure reads like a code fault.
+- `fuzz --mutate` overwrites `fuzz-latest.json` with its deliberate failures. Always re-run
+  clean before committing.
+- A green `audit:climate` does **not** mean the climate data is right. It checks shape, not
+  magnitude. `npm run climate:verify` and the test suite are what catch a wrong value.
+- `derive-climate.ts` guards `main()` behind a direct-invocation check. Without it, the test
+  importing `compare` ran the CLI and would have called `process.exit` on a finding, taking
+  the runner down and reporting something other than a test failure.

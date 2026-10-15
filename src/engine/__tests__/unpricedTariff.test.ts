@@ -670,13 +670,13 @@ describe('the workbook, for the rates and the price', () => {
     for (const label of ['Shell and civil', 'Electrical plant', 'Mechanical plant', 'Fit-out']) {
       expect(cover, label).toContain(label);
     }
-    expect(cover).toMatch(/03 Cost basis/);
+    expect(cover).toMatch(/04 Cost basis/);
   });
 
   it('lists an absent contract price on the Cover banner', () => {
     const cover = sheetText(noPriceBook, 'Cover');
     expect(cover).toMatch(/NOT FULLY PRICED/i);
     expect(cover).toContain('Contract price');
-    expect(cover).toMatch(/05 Assumptions/);
+    expect(cover).toMatch(/06 Assumptions/);
   });
 });

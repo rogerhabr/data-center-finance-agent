@@ -30,7 +30,7 @@ export const GUIDE: GuideSection[] = [
     ],
   },
   {
-    heading: 'The twelve stages, in order',
+    heading: 'The thirteen stages, in order',
     steps: [
       {
         title: '01 New project — let the model fill it in',
@@ -38,57 +38,62 @@ export const GUIDE: GuideSection[] = [
           'Four decisions — region, load, cooling split and target tier — and the populate agent writes roughly eighty fields from them: the architecture, a cost basis from regional benchmarks, the commercial terms, the energy and operating build-up, a first programme and a first procurement schedule. Every field it writes carries its basis and a note on what would settle it, so you can see which figures are benchmarks standing in for a priced position. Skip this stage and fill the fields yourself if you have a real brief.',
       },
       {
-        title: '02 Architecture — what you are building',
+        title: '02 Case grid — the whole case, and what each figure stands on',
+        detail:
+          'Every input on the case down one page, in the order a greenfield project decides them, with its basis, its source, the document that would settle it and who wrote it beside the value. The populator, a form, Rodge and the document reader each record what they write, so a figure typed over an estimate reads as a hand edit with no source rather than as the estimate it replaced. Edit a value here and it is written through the same path as a form; state a source and the basis is yours to raise — but a basis above an estimate with no source is refused. A field with no record is shown as unrecorded, which is a state and not a guess.',
+      },
+      {
+        title: '03 Architecture — what you are building',
         detail:
           'The DLC and air-cooled loads in kW, rack densities, redundancy on each discipline, PUE, site ambient and the loop temperatures. Critical IT load is the sum of the two loads and is never typed. Set the model horizon here too — with it at zero the model stays blank. Selecting a platform fills the load split from a published rack specification. Liquid and air cooling capacity are separate from the loads and are entered here too, and the Air cooling rubric carries the fan walls for the hall and the CRAHs for the electrical rooms: see "Air cooling is two systems, not one" and "Cooling capacity is not the load split" below.',
       },
       {
-        title: '03 Cost basis — what it costs',
+        title: '04 Cost basis — what it costs',
         detail:
           'Four direct costs in USD per MW, then indirects as percentages. The build-up multiplies your rates by the IT load from 02 and states the multiplier at the top, so a total is always traceable back to a rate. Capitalised interest and the arrangement fee are solved in closed form rather than iterated, because the funded cost depends on the debt and the debt depends on the funded cost.',
       },
       {
-        title: '04 Bill of quantities — what it costs, measured',
+        title: '05 Bill of quantities — what it costs, measured',
         detail:
-          'The other instrument for direct cost, beside the four rates per MW on 03. Forty-odd line items in four disciplines — electrical, mechanical, systems, and indirects and contingencies — normalised from priced bills for real projects. Quantities come from 02 Architecture wherever the architecture settles them: the fan wall count, the CRAH count, the CDU count, the installed cooling tonnage, the UPS and generator capacities. Those are marked derived and are not typed twice, because a bill that asked for them again could disagree with the plant the model says is being built. Everything else is typed. Every rate carries its own basis — allowance, benchmark, measured, quoted or awarded — with the vendor, project or QS reference beside it and the date it was struck, because a quotation nobody can produce is an allowance and a rate from the last cycle is not the price. The bill is reported at its weakest priced line rather than its strongest, and the share of priced value a counterparty has committed to is struck on value rather than line count. Every rate starts empty, an empty rate makes its line unpriced rather than free, and the bill cannot drive the cost until every line is priced — a part-priced bill divided by the load understates the cost per MW by exactly what is missing. Until then the case stays on its rates and 10 Review says so.',
+          'The other instrument for direct cost, beside the four rates per MW on 03. Forty-odd line items in four disciplines — electrical, mechanical, systems, and indirects and contingencies — normalised from priced bills for real projects. Quantities come from 03 Architecture wherever the architecture settles them: the fan wall count, the CRAH count, the CDU count, the installed cooling tonnage, the UPS and generator capacities. Those are marked derived and are not typed twice, because a bill that asked for them again could disagree with the plant the model says is being built. Everything else is typed. Every rate carries its own basis — allowance, benchmark, measured, quoted or awarded — with the vendor, project or QS reference beside it and the date it was struck, because a quotation nobody can produce is an allowance and a rate from the last cycle is not the price. The bill is reported at its weakest priced line rather than its strongest, and the share of priced value a counterparty has committed to is struck on value rather than line count. Every rate starts empty, an empty rate makes its line unpriced rather than free, and the bill cannot drive the cost until every line is priced — a part-priced bill divided by the load understates the cost per MW by exactly what is missing. Until then the case stays on its rates and 11 Review says so.',
       },
       {
-        title: '05 Assumptions — what it earns, what it costs to run, how it is funded',
+        title: '06 Assumptions — what it earns, what it costs to run, how it is funded',
         detail:
           'Commercial terms, energy and operating cost, then financing and returns: debt/equity, interest, tenor, fees, tax, depreciation, the discount rate and the exit. This is the stage people miss: with occupancy at zero the case earns nothing however high the price. Lease term 0 is a real answer — a rolling book with no expiry — and is not a missing input.',
       },
       {
-        title: '06 Programme — when it lands',
+        title: '07 Programme — when it lands',
         detail:
           'A Primavera P6 baseline, built for you to argue with rather than from scratch. Seventeen activities on a critical path method network with real relationships and lags, calibrated so the programme’s commercial operation dates match the ones the cash flow already uses. Export it as an XER and open it in P6; import your contractor’s programme and the model reads that instead. Float, the driving path and any negative float against a must-finish-by date are reported.',
       },
       {
-        title: '07 Procurement — what has to be bought, and by when',
+        title: '08 Procurement — what has to be bought, and by when',
         detail:
           'Two halves. The commercial side is packages, budgets, quotes and awards. The tracking side is TARPS — a tracking and reporting procurement schedule — which works backwards from each package’s install date through shipment, factory acceptance, manufacture, award, evaluation and tender to the day the requisition has to be raised. A package whose requisition date has already passed is reported with the float it has lost.',
       },
       {
-        title: '08 Financing — what a lender will test it against',
+        title: '09 Financing — what a lender will test it against',
         detail:
           'The lender’s view of the structure you entered on 04. The cover series year by year, the funded position, and the covenant package a credit committee judges it against: DSCR, the distribution lock-up, interest cover, loan life and project life cover, leverage, gearing, reserve tail, debt life and the return floors. Each threshold is yours to edit. Where the structure breaches one, the page offers both remedies rather than picking for you — resize the debt to what the cash flow carries, or move the covenant to what the structure achieves.',
       },
       {
-        title: '09 Sensitivity — what breaks it',
+        title: '10 Sensitivity — what breaks it',
         detail:
           'Pick a metric and two inputs to vary. Axis values follow the model until you type your own; clear a box to hand it back to auto. The break-even solver answers "what price clears 15%?" directly, and the downside pack reports how far each assumption can move before a covenant binds.',
       },
       {
-        title: '10 Review — does it stand up',
+        title: '11 Review — does it stand up',
         detail:
           'Every return measure, the cash flow profile, and the engineering and credit checks. A check that fails names the value it tested, so the verdict traces back to an input.',
       },
       {
-        title: '11 Expert panel — five specialists argue about it',
+        title: '12 Expert panel — five specialists argue about it',
         detail:
           'Electrical, mechanical, private equity, delivery and procurement each read the same case from their own discipline, and disagree where the case is inconsistent. Each names what it needs from the others, so a contested figure — a PUE the two engineers compute differently — is shown as a disagreement with what the gap costs, rather than silently resolved. Where a discipline can name a remedy, it offers it.',
       },
       {
-        title: '12 Excel model — take it away',
+        title: '13 Excel model — take it away',
         detail:
           'Linked sheets. Change a cell on Inputs and every schedule recalculates, because the workbook carries formulas rather than pasted values. The workbook is held to the same answers as the engine by a parity harness that recalculates it and compares every cell.',
       },
@@ -97,13 +102,13 @@ export const GUIDE: GuideSection[] = [
   {
     heading: 'Air cooling is two systems, not one',
     body: [
-      'The Air cooling rubric on 02 Architecture covers both of them, because they are cooled by different plant against different loads and only one of them is IT load.',
+      'The Air cooling rubric on 03 Architecture covers both of them, because they are cooled by different plant against different loads and only one of them is IT load.',
       'The data hall is cooled by fan wall arrays, sized to the air delivery capacity you entered rather than to the air load the racks make today. Those are the same figure on a hall built to its load and they are not on a hall built for a liquid ramp, which is the point of entering capacity separately. On a hall with no liquid cooling at all, air is the whole of the cooling: the air share reads 100%, the rubric says so, and the air capacity has to reach 100% on its own because there is no second path to make up a shortfall.',
       'The electrical rooms are cooled by their own CRAHs against the UPS and switchgear losses. That heat is not IT load. It is produced by the electrical topology whatever the racks are cooled by, so a hall with every rack on direct-to-chip still has UPS rooms to cool — and the model carried no electrical room cooling load at all until this rubric existed, which meant that heat was being produced and rejected by nothing.',
       'UPS loss is struck as IT × (1/efficiency − 1), the loss as a share of throughput rather than of input. The other form understates the heat by a factor of the efficiency itself, which is about 4% on a 96% unit — the difference between sizing the UPS room right and sizing it short. Switchgear loss is struck on the facility load, not the IT load, because the switchgear carries the mechanical plant too: a worse PUE means more switchgear loss at the same IT load.',
       'Whether that heat reaches the chillers is yours to set. On the central chilled water plant it joins the rejection duty, so the duty is the IT load plus the losses; on dedicated DX it is rejected outside the chiller duty and the duty is the IT load alone. Either way the rooms are cooled. What does not change is that the delivery overlap never enters the rejection duty at all — the overlap buys delivery plant, and what has to be rejected is what the building makes.',
       'Both unit duties are entered because they set the equipment counts directly, and a count nobody can change is a count nobody can correct. Both defaults are labelled estimates: a fan wall selection at your own air temperatures and a CRAH selection at the electrical room condition are what settle them.',
-      'One limitation worth knowing: the fan wall and CRAH counts are reported, and they drive the rejection duty, but they do not drive the capex. Mechanical cost is still a rate per MW, so buying more fan walls does not itself move the cost line — only a cooling capacity overlap does, through the delivery share on 03 Cost basis. A count that looks expensive is telling you about the plant, not about the budget.',
+      'One limitation worth knowing: the fan wall and CRAH counts are reported, and they drive the rejection duty, but they do not drive the capex. Mechanical cost is still a rate per MW, so buying more fan walls does not itself move the cost line — only a cooling capacity overlap does, through the delivery share on 04 Cost basis. A count that looks expensive is telling you about the plant, not about the budget.',
     ],
   },
   {
@@ -145,7 +150,7 @@ export const GUIDE: GuideSection[] = [
   {
     heading: 'What a lender will test, and how the model reads it',
     points: [
-      'Debt is sized to the cover ratio, not chosen. You enter a gearing on 05 Assumptions; where the cover test will not carry it, 08 Financing says so and offers the figure the cash flow does support. A case the populate agent wrote is already sized, and the note beside the gearing names which of the two tests bound it.',
+      'Debt is sized to the cover ratio, not chosen. You enter a gearing on 06 Assumptions; where the cover test will not carry it, 09 Financing says so and offers the figure the cash flow does support. A case the populate agent wrote is already sized, and the note beside the gearing names which of the two tests bound it.',
       'A covenant the model could not evaluate is reported as untested, not as cleared. A case whose horizon ends before the debt amortises has no stabilised cover to measure, and saying nothing would let it read as compliant.',
       'A case sized to its covenant sits on it: the cushion to that covenant is nil by construction, which is what sizing means rather than a defect. The cushion that carries information is the one to the lock-up, and headroom above it is bought by gearing below what cover supports.',
       'Cover, leverage, reserve tail, debt life, gearing and the return floors are each judged against a threshold you can edit. A threshold of zero switches that test off and is reported as not applicable rather than as a pass.',
@@ -155,7 +160,7 @@ export const GUIDE: GuideSection[] = [
   {
     heading: 'When a number looks wrong',
     points: [
-      'A total ten times your rate: check the IT load on 02 Architecture. The cost build-up names the multiplier it used.',
+      'A total ten times your rate: check the IT load on 03 Architecture. The cost build-up names the multiplier it used.',
       'A whole sensitivity grid reading n/a: the page says why. Usually stabilised occupancy is zero, or the lease expires long before the horizon with no exit set.',
       'Rows in the sensitivity grid that barely move on lease term: check the unexpired term at the exit, not the term you entered. What a buyer pays for is the lease they inherit, so a term running well past the exit adds value only through the years still to run at the sale — real, but a fraction of the movement the terms inside the exit year show, because those pull the sale forward as well.',
       'Rows in the sensitivity grid that are exactly identical on lease term: expected on three of the six metrics, and the page now says which and why beside the grid. The two IRRs "without TV" exclude the sale, which is the only thing a lease longer than the holding period changes, so every term past the exit year is genuinely the same case. Development yield carries no exit and no financing at all, so it is flat on every row including the short ones. Minimum DSCR and the three measures carrying terminal value do respond. If a column is constant and no note explains it, that is a defect worth reporting.',

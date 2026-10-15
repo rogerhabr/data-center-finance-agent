@@ -15,7 +15,12 @@ import {
   unknownsIn,
   voiceMarkView,
   type Session,
+  actOnConverse,
+  changeFor,
+  settableByKey,
+  unreadableLine,
 } from '../voice';
+import { helpLine } from '../explain';
 import { markStateOf } from '../mark';
 import { detectSupport } from '../useVoice';
 
@@ -116,7 +121,8 @@ describe('understanding what was said', () => {
     // "gearing" is a settable field and not a metric, so the question form hands off
     // rather than inventing an answer — which is the honest outcome for a field this
     // grammar cannot read off the results.
-    expect(asked.kind).toBe('handoff');
+    // Asking for the field by name now reads the case back rather than handing off.
+    expect(asked.kind).toBe('current');
     if (told.kind === 'instruction') {
       expect(told.change.section).toBe('finance');
       expect(told.change.key).toBe('gearingPct');
@@ -220,7 +226,14 @@ describe('understanding what was said', () => {
 
   it('can reach every settable field by its own first phrase', () => {
     for (const field of SETTABLE) {
-      const heard = interpret(`set the ${field.phrases[0]} to twelve`);
+      /*
+       * A value this field could actually take. Every field held a number until the two
+       * redundancies arrived, and "twelve" is not an arrangement — so a field whose value
+       * is an option has to be offered one of its own, or this test would be asserting
+       * that the grammar accepts a nonsense value rather than that the phrase is reachable.
+       */
+      const sample = field.options ? Object.values(field.options)[0][0] : 'twelve';
+      const heard = interpret(`set the ${field.phrases[0]} to ${sample}`);
       expect(heard.kind, field.key).toBe('instruction');
       if (heard.kind === 'instruction') expect(heard.change.key, field.phrases[0]).toBe(field.key);
     }
@@ -394,6 +407,7 @@ describe('a figure Rodge says out loud is an engine figure', () => {
         'capex',
         'capexPerMw',
         'facilityLoad',
+        'itLoad',
         'payback',
         'pue',
         'racks',
@@ -486,17 +500,22 @@ describe('an instruction is read back before it is applied', () => {
     // The whole safeguard in one assertion.
     expect(reply.apply).toBeNull();
     expect(reply.session.pending).not.toBeNull();
-    expect(reply.say).toMatch(/I heard/);
+    // Asked like a person: the figure, then the question. Not "I heard: set …".
+    expect(reply.say).toMatch(/yes or no\?$/);
+    expect(reply.say).not.toMatch(/I heard/);
     expect(reply.say).toMatch(/sixty five|65/i);
-    expect(reply.say).toMatch(/say yes/i);
+    expect(reply.say).toMatch(/yes or no/i);
   });
 
   it('applies it on a confirmation, once', () => {
     const heard = say(emptySession(), 'set the gearing to sixty five percent');
     const confirmed = say(heard.session, 'yes');
     expect(confirmed.apply).not.toBeNull();
-    expect(confirmed.apply?.key).toBe('gearingPct');
-    expect(confirmed.apply?.value).toBe(65);
+    // `apply` is a list: one answer can settle more than one field, which the
+    // interview's split question does. A confirmation still settles exactly one.
+    expect(confirmed.apply).toHaveLength(1);
+    expect(confirmed.apply?.[0].key).toBe('gearingPct');
+    expect(confirmed.apply?.[0].value).toBe(65);
     // And the pending change is cleared, so a second "yes" cannot apply it again.
     expect(confirmed.session.pending).toBeNull();
     expect(say(confirmed.session, 'yes').apply).toBeNull();
@@ -529,14 +548,14 @@ describe('an instruction is read back before it is applied', () => {
     expect(asked.session.pending).not.toBeNull();
     expect(asked.session.pending?.value).toBe(70);
     const confirmed = say(asked.session, 'yes');
-    expect(confirmed.apply?.value).toBe(70);
+    expect(confirmed.apply?.[0].value).toBe(70);
   });
 
   it('replaces one pending change with the next rather than queueing them', () => {
     const first = say(emptySession(), 'set the gearing to sixty percent');
     const second = say(first.session, 'set the gearing to seventy percent');
     expect(second.session.pending?.value).toBe(70);
-    expect(say(second.session, 'yes').apply?.value).toBe(70);
+    expect(say(second.session, 'yes').apply?.[0].value).toBe(70);
   });
 
   it('reads the value back with its units, which is what makes a mishearing audible', () => {
@@ -643,5 +662,300 @@ describe('what the browser can do, reported honestly', () => {
 
     const neither = detectSupport({} as never);
     expect(neither.note).toMatch(/neither/i);
+  });
+});
+
+/*
+ * What a conversational turn is worth, before any of it is said.
+ *
+ * `actOnConverse` is the hybrid's judgement: the parser has refused a sentence, the
+ * language layer has had one attempt at it, and this decides whether what came back is
+ * worth speaking. It is a pure function precisely so this can be tested — the same
+ * decision wired into the hook's promise could only be exercised through a browser.
+ */
+describe('acting on what the language layer said', () => {
+  const FALLBACK = 'Sorry — I missed that. How much IT capacity, all in?';
+
+  it('speaks an answer, and holds nothing', () => {
+    const action = actOnConverse(
+      { kind: 'answer', text: 'The cover bottoms out at 1.42×, which is thin.' },
+      FALLBACK,
+    );
+    expect(action).toEqual({
+      kind: 'say',
+      text: 'The cover bottoms out at 1.42×, which is thin.',
+      pending: null,
+    });
+  });
+
+  /*
+   * A figure the model recovered is HELD, not applied — the one trust gradient in the
+   * hybrid. The interview writes a PARSED answer straight into the case because the
+   * parser is deterministic; a value reconstructed from a sentence it could not read
+   * costs one "yes".
+   */
+  it('holds a recovered figure for confirmation rather than applying it', () => {
+    const action = actOnConverse({ kind: 'value', key: 'gearingPct', value: 65 }, FALLBACK);
+    expect(action.kind).toBe('say');
+    if (action.kind !== 'say') return;
+    expect(action.pending).not.toBeNull();
+    expect(action.pending!.key).toBe('gearingPct');
+    expect(action.pending!.value).toBe(65);
+    // Read back with its unit, and asking rather than announcing.
+    expect(action.text).toContain('65 percent');
+    expect(action.text).toMatch(/say yes/i);
+  });
+
+  it('reads a recovered figure back in the same voice the parser uses', () => {
+    const viaModel = actOnConverse({ kind: 'value', key: 'dlcLoadKw', value: 30_000 }, FALLBACK);
+    const viaParser = changeFor(settableByKey('dlcLoadKw')!, '30 megawatts');
+    expect(viaModel.kind).toBe('say');
+    if (viaModel.kind !== 'say') return;
+    // The same `spoken` string either way: one `describe`, one voice.
+    expect(viaModel.pending!.spoken).toBe(viaParser!.spoken);
+  });
+
+  it('speaks a model explanation, and refuses one with a digit in it', () => {
+    const said = actOnConverse({ kind: 'explain', text: 'The cover ratio is cash available against debt service.' }, FALLBACK);
+    expect(said).toEqual({ kind: 'say', text: 'The cover ratio is cash available against debt service.', pending: null });
+    const leaked = actOnConverse({ kind: 'explain', text: 'Lenders want 1.3 times.' }, FALLBACK);
+    expect(leaked).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+
+  it('falls back to the reworded question when nothing usable came back', () => {
+    const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, FALLBACK);
+    expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+
+  /*
+   * A deployment with no key gets a 501, which arrives here as `unclear`. This is the
+   * assertion that the hybrid degrades to the parser rather than to silence.
+   */
+  it('degrades to the parser when there is no model at all', () => {
+    const action = actOnConverse({ kind: 'unclear', why: 'no model configured' }, FALLBACK);
+    expect(action.kind).toBe('say');
+    if (action.kind === 'say') expect(action.text).toBe(FALLBACK);
+  });
+
+  it('says what it can hear when the parser had nothing to say either, instead of handing off to a panel that needs the same key', () => {
+    const action = actOnConverse({ kind: 'unclear', why: 'nope' }, null);
+    expect(action.kind).toBe('say');
+    if (action.kind === 'say') {
+      expect(action.text).toBe(helpLine());
+      expect(action.pending).toBeNull();
+    }
+    // And the same line is never said twice running.
+    expect(unreadableLine(helpLine())).not.toBe(helpLine());
+    expect(unreadableLine(null)).toBe(helpLine());
+    expect(unreadableLine(unreadableLine(helpLine()))).toBe(unreadableLine(helpLine()));
+  });
+
+  /*
+   * A key naming no real field is not trusted into a change. The server already checks the
+   * key against the outstanding question; this is the second gate, on the side that owns
+   * the registry, because a field id is the one thing the model could get wrong in a way
+   * that still looks well-formed.
+   */
+  it('refuses a recovered value for a field that does not exist', () => {
+    const action = actOnConverse(
+      { kind: 'value', key: 'notAFieldAtAll', value: 42 },
+      FALLBACK,
+    );
+    expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+
+  it('refuses a recovered value that is not finite', () => {
+    const action = actOnConverse(
+      { kind: 'value', key: 'gearingPct', value: Number.NaN },
+      FALLBACK,
+    );
+    expect(action).toEqual({ kind: 'say', text: FALLBACK, pending: null });
+  });
+});
+
+/*
+ * The four fields an evaluation run could not set by voice.
+ *
+ * The capacities are percentages like any other field, so the interesting ones are the two
+ * redundancies: the first settable fields whose value is not a number. Their spoken forms
+ * are generated from the arrangement keys, and a generator is exactly the kind of thing
+ * that looks right on the two cases you check by hand and is wrong on the rest — the first
+ * cut dropped "plus one" from every arrangement in both tables, so saying "two n plus one"
+ * stored 2N. These tests enumerate the tables rather than sampling them.
+ */
+describe('redundancy and cooling capacity by voice', () => {
+  const REDUNDANCY_FIELDS = ['electricalRedundancy', 'mechanicalRedundancy'] as const;
+
+  for (const key of REDUNDANCY_FIELDS) {
+    const field = settableByKey(key)!;
+
+    it(`${key}: every generated form round-trips to its own arrangement`, () => {
+      const forms = field.options!;
+      expect(Object.keys(forms).length).toBeGreaterThan(3);
+      for (const [arrangement, spoken] of Object.entries(forms)) {
+        expect(spoken.length).toBeGreaterThan(0);
+        for (const form of spoken) {
+          const change = changeFor(field, `set the ${field.phrases[0]} to ${form}`);
+          expect(change, `"${form}" was heard as nothing`).not.toBeNull();
+          expect(change!.value, `"${form}" should mean ${arrangement}`).toBe(arrangement);
+        }
+      }
+    });
+
+    it(`${key}: no spoken form is claimed by two arrangements`, () => {
+      const seen = new Map<string, string>();
+      for (const [arrangement, spoken] of Object.entries(field.options!)) {
+        for (const form of spoken) {
+          const prior = seen.get(form);
+          expect(prior, `"${form}" means both ${prior} and ${arrangement}`).toBeUndefined();
+          seen.set(form, arrangement);
+        }
+      }
+    });
+
+    /*
+     * The actual defect, stated as a property: a digit in an arrangement must be sayable as
+     * a word. Without it "2N+1" generated "two n plus 1" but never "two n plus one", and
+     * nobody says "plus 1" out loud. Reverting WORD_FOR_DIGIT to the three multipliers it
+     * held fails this on N+1, N+2, 2N+1 and 2(N+1).
+     */
+    it(`${key}: every digit in an arrangement has a spoken-word form`, () => {
+      const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+      for (const [arrangement, spoken] of Object.entries(field.options!)) {
+        for (const digit of new Set(arrangement.match(/\d/g) ?? [])) {
+          const word = WORDS[Number(digit)];
+          expect(
+            spoken.some((f) => f.includes(word)),
+            `${arrangement} has no form saying "${digit}" as "${word}"`,
+          ).toBe(true);
+        }
+      }
+    });
+
+    it(`${key}: generates no form with a number-word running into a letter`, () => {
+      for (const spoken of Object.values(field.options!)) {
+        for (const form of spoken) {
+          expect(form, 'nobody says this').not.toMatch(
+            /(zero|one|two|three|four|five|six|seven|eight|nine)[a-z]/,
+          );
+        }
+      }
+    });
+  }
+
+  it('hears the arrangements the way they are actually said out loud', () => {
+    const el = settableByKey('electricalRedundancy')!;
+    const spoken: Record<string, string> = {
+      'use 4N/3 electrical redundancy': '4N/3',
+      'set the electrical redundancy to four n over three': '4N/3',
+      'make the electrical redundancy two n plus one': '2N+1',
+      'electrical redundancy twice n plus one': '2(N+1)',
+      'electrical redundancy of n plus one': 'N+1',
+      'set the power redundancy to two n': '2N',
+    };
+    for (const [said, want] of Object.entries(spoken)) {
+      expect(changeFor(el, said)?.value, said).toBe(want);
+    }
+  });
+
+  /*
+   * An arrangement is not a number. "2N+1" read as a number stores 21, which is in range
+   * for nothing and would be accepted by a field expecting a string.
+   */
+  it('never reads an arrangement as a number', () => {
+    const el = settableByKey('electricalRedundancy')!;
+    for (const said of ['2N+1', '4N/3', '3N/2', '2(N+1)']) {
+      const change = changeFor(el, `set the electrical redundancy to ${said}`);
+      expect(typeof change?.value).toBe('string');
+    }
+  });
+
+  it('says nothing rather than guessing when no arrangement was named', () => {
+    const el = settableByKey('electricalRedundancy')!;
+    expect(changeFor(el, 'set the electrical redundancy to whatever you think')).toBeNull();
+    // A bare number is not an arrangement either.
+    expect(changeFor(el, 'set the electrical redundancy to 70 percent')).toBeNull();
+  });
+
+  it('sets each cooling path capacity, and keeps capacity apart from load', () => {
+    const air = settableByKey('airCapacityPct')!;
+    const liquid = settableByKey('liquidCapacityPct')!;
+    expect(changeFor(air, 'set the air cooled capacity to 70 percent')?.value).toBe(70);
+    expect(changeFor(liquid, 'set the liquid cooling capacity to 80 percent')?.value).toBe(80);
+
+    // The utterance picks the capacity field, not the load field whose phrase it contains.
+    const heardCapacity = interpret('set the air cooled capacity to 70 percent');
+    expect(heardCapacity.kind).toBe('instruction');
+    if (heardCapacity.kind === 'instruction') {
+      expect(heardCapacity.change.key).toBe('airCapacityPct');
+      expect(heardCapacity.change.value).toBe(70);
+    }
+    const heardLoad = interpret('set the air cooled load to 4 megawatts');
+    expect(heardLoad.kind).toBe('instruction');
+    if (heardLoad.kind === 'instruction') expect(heardLoad.change.key).toBe('airLoadKw');
+  });
+
+  it('reads a capacity back as a percentage so a mishearing is audible', () => {
+    const change = changeFor(settableByKey('airCapacityPct')!, 'air capacity 70 percent');
+    expect(change!.spoken).toContain('70');
+    expect(change!.spoken).toMatch(/percent/);
+  });
+
+  it('reads an arrangement back as the arrangement, not as a number', () => {
+    const change = changeFor(settableByKey('mechanicalRedundancy')!, 'cooling redundancy three n over two');
+    expect(change!.spoken).toContain('3N/2');
+  });
+});
+
+
+/*
+ * The cooling technology by voice. The interview writes hybrid with a split; this is how
+ * it is changed afterwards or chosen outright. The forms for hybrid include the ways
+ * people say "both", and the test that matters is that "dlc and air" is heard as hybrid
+ * and not as the "dlc" inside it.
+ */
+describe('the cooling technology by voice', () => {
+  const field = settableByKey('coolingType')!;
+
+  it('hears each technology, longest form first', () => {
+    const cases: Record<string, string> = {
+      'set the cooling technology to hybrid': 'hybrid',
+      'set the cooling technology to dlc and air': 'hybrid',
+      // Every instruction carries a verb: that is the grammar's gate for all fields, and
+      // a verbless "cooling technology dlc" is a handoff by design, not a miss.
+      'use direct to chip and air for the cooling technology': 'hybrid',
+      'make the cooling type air and liquid': 'hybrid',
+      'set the cooling technology to dlc': 'liquid-dlc',
+      'change the cooling technology to direct to chip': 'liquid-dlc',
+      'set the cooling topology to immersion': 'immersion',
+      'set the cooling technology to air only': 'none',
+      'set the cooling technology to none': 'none',
+    };
+    for (const [said, want] of Object.entries(cases)) {
+      const heard = interpret(said);
+      expect(heard.kind, said).toBe('instruction');
+      if (heard.kind === 'instruction') {
+        expect(heard.change.key, said).toBe('coolingType');
+        expect(heard.change.value, said).toBe(want);
+      }
+    }
+  });
+
+  it('reads the choice back as words, not as the stored key', () => {
+    const change = changeFor(field, 'set the cooling technology to dlc and air');
+    expect(change?.spoken).toContain('hybrid, DLC plus air');
+    expect(change?.spoken).not.toContain('liquid-dlc');
+    expect(changeFor(field, 'cooling technology dlc')?.spoken).toContain('direct-to-chip liquid');
+  });
+
+  it('never reads a technology as a number', () => {
+    expect(changeFor(field, 'set the cooling technology to 2')).toBeNull();
+  });
+
+  it('every stored option is a real cooling key with a label', () => {
+    for (const key of Object.keys(field.options!)) {
+      expect(['none', 'liquid-dlc', 'immersion', 'hybrid']).toContain(key);
+      expect(field.optionLabel?.[key], key).toBeTruthy();
+    }
   });
 });

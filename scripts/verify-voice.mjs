@@ -61,6 +61,17 @@ function stubSpeech() {
       window.__recognition = this;
     }
     start() {
+      window.__startCount = (window.__startCount ?? 0) + 1;
+      /*
+       * A recogniser that cannot run: Chromium fires `onerror` with `network` and then
+       * `onend`, at once, every time it is started. Switched on by a test to prove the
+       * session machine backs off and gives up rather than spinning.
+       */
+      if (window.__failStart) {
+        this.onerror?.({ error: 'network' });
+        this.onend?.();
+        return;
+      }
       window.__micOpen = true;
       this.onstart?.();
     }
@@ -600,6 +611,15 @@ async function drive(page) {
   await page.waitForTimeout(300);
   await page.evaluate(() => window.__say('stop listening'));
   await page.waitForTimeout(400);
+  /*
+   * Measured after any reply has finished, not during it. The microphone comes down
+   * while Rodge speaks, so a swallowed close that reached the grammar and drew a spoken
+   * reply looked closed for as long as the reply lasted — the self-test's break for this
+   * check went unnoticed the moment the grammar started answering unreadable sentences
+   * out loud. A real close stays closed once the speaking stops.
+   */
+  await page.evaluate(() => window.__finishSpeaking?.());
+  await page.waitForTimeout(400);
   check(
     'saying "stop listening" closes the microphone',
     await page.evaluate(() => window.__micOpen === false),
@@ -646,6 +666,196 @@ async function drive(page) {
   check('the corner mark is still there after the panel closes', cornerExists, 'no corner mark');
 }
 
+/**
+ * The ways Rodge used to hang, each forced and each timed.
+ *
+ * Roger's report was "slow, stalls while looking for an answer, enters a loop". None of
+ * those is visible to a unit test: they live in what the browser does when a server does
+ * not answer, when synthesis never says it has finished, and when a recogniser cannot
+ * start. So each is injected here and the recovery measured against the constants in
+ * `speech.ts`, on a fresh page so one failure cannot mask another.
+ */
+async function driveResilience(context) {
+  // ----------------------------------------- 1. a server that never answers
+  {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    // The model route hangs forever. The parser's fallback must be spoken by the deadline.
+    await page.route('**/api/agent/converse', () => new Promise(() => {}));
+    await openRodge(page);
+    await page.getByRole('button', { name: /talk to rodge/i }).click();
+    await page.waitForTimeout(200);
+    /*
+     * Inside the interview, because that is where a spoken fallback exists: outside it a
+     * sentence the grammar cannot read hands off to the panel and says nothing, by design.
+     * Rodge asks for the IT load; the answer is unreadable; the model never comes back;
+     * the reworded question must be spoken by the deadline regardless.
+     */
+    await page.evaluate(() => window.__say('build me a model'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('Abu Dhabi'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    const before = await page.evaluate(() => window.__spoken.length);
+    const t0 = Date.now();
+    await page.evaluate(() => window.__say('oh it is whatever the usual is for a place like that'));
+    let spokenAt = null;
+    for (let i = 0; i < 120; i += 1) {
+      await page.waitForTimeout(100);
+      if ((await page.evaluate(() => window.__spoken.length)) > before) {
+        spokenAt = Date.now() - t0;
+        break;
+      }
+    }
+    check(
+      'a model that never answers does not park Rodge in silence: the fallback is spoken by the deadline',
+      spokenAt !== null && spokenAt < 8_000 + 1_500,
+      spokenAt === null ? 'nothing was spoken within 12 s' : `fallback took ${spokenAt} ms`,
+    );
+    check(
+      'and it is the parser\'s own reworded question, not an invented answer',
+      /(megawatt|kilowatt|critical load|capacity)/i.test(await page.evaluate(() => window.__spoken.at(-1) ?? '')),
+      `spoken: ${await page.evaluate(() => window.__spoken.at(-1))}`,
+    );
+    await page.close();
+  }
+
+  // ----------------------------------------- 2. a recogniser that cannot start
+  {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    await openRodge(page);
+    await page.evaluate(() => {
+      window.__failStart = true;
+      window.__startCount = 0;
+    });
+    await page.getByRole('button', { name: /talk to rodge/i }).click();
+    // Backoff for six attempts sums to under eight seconds; wait past it.
+    await page.waitForTimeout(9_000);
+    const starts = await page.evaluate(() => window.__startCount);
+    check(
+      'a recogniser that errors on every start is retried with backoff and then given up, not spun',
+      starts >= 2 && starts <= 8,
+      `${starts} starts in 9 s (a tight loop would be hundreds; a single try would be 1)`,
+    );
+    const problem = (await page.locator('.voiceProblem, [role="alert"]').count())
+      ? await page.locator('.voiceProblem, [role="alert"]').first().innerText()
+      : await page.locator('.voiceConsole').innerText();
+    check(
+      'and the person is told why the microphone closed',
+      /stopped .* times|closed|check the connection/i.test(problem),
+      `console reads: ${problem.slice(0, 160)}`,
+    );
+    await page.close();
+  }
+
+  // ----------------------------------------- 3. synthesis that never reports its end
+  {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    await openRodge(page);
+    await page.getByRole('button', { name: /talk to rodge/i }).click();
+    await page.waitForTimeout(200);
+    // A short reply: the watchdog should fire within the margin plus a couple of seconds.
+    await page.evaluate(() => window.__say('set the gearing to sixty five percent'));
+    await page.waitForTimeout(300);
+    const speaking = await page.evaluate(() => window.__micOpen === false && window.__spoken.length > 0);
+    check('the microphone comes down while Rodge speaks', speaking, 'mic still open or nothing spoken');
+    // Never call __finishSpeaking: the stub's utterance never ends, as Chromium's sometimes does not.
+    let reopenedAt = null;
+    const t0 = Date.now();
+    for (let i = 0; i < 120; i += 1) {
+      await page.waitForTimeout(100);
+      if (await page.evaluate(() => window.__micOpen === true)) {
+        reopenedAt = Date.now() - t0;
+        break;
+      }
+    }
+    check(
+      'synthesis that never reports its end does not leave the microphone suspended: the watchdog reopens it',
+      // The reply is fourteen words: 14/150 min at rate 0.95 plus the 2 s margin is ~7.9 s.
+      reopenedAt !== null && reopenedAt < 10_000,
+      reopenedAt === null ? 'mic never reopened in 12 s' : `reopened after ${reopenedAt} ms`,
+    );
+    await page.close();
+  }
+
+  // ----------------------------------------- 3b. a hand-off is said, not suffered in silence
+  {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    await openRodge(page);
+    await page.getByRole('button', { name: /talk to rodge/i }).click();
+    await page.waitForTimeout(200);
+    const before = await page.evaluate(() => window.__spoken.length);
+    // Outside the interview, unreadable by the grammar: the panel's, and he should say so.
+    await page.evaluate(() => window.__say('what do you reckon about the whole thing then'));
+    let said = null;
+    for (let i = 0; i < 100; i += 1) {
+      await page.waitForTimeout(100);
+      if ((await page.evaluate(() => window.__spoken.length)) > before) {
+        // The whole reply, not its last chunk: a long line reaches synthesis in pieces.
+        await page.waitForTimeout(300);
+        said = await page.evaluate((n) => window.__spoken.slice(n).join(' '), before);
+        break;
+      }
+    }
+    check(
+      'a sentence nobody can read gets the list of what can be heard, out loud, not a panel',
+      said !== null && /I can set a field|Still not reading/i.test(said),
+      said === null ? 'nothing spoken within 10 s' : `spoken: ${said}`,
+    );
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.waitForTimeout(300);
+    check(
+      'and the mark is back to listening afterwards, not stuck on thinking',
+      (await page.locator('.voiceConsole .rodgeMark.is-listening').count()) > 0,
+      `mark classes: ${await page.evaluate(() => document.querySelector('.voiceConsole .rodgeMark')?.className)}`,
+    );
+    await page.close();
+  }
+
+  // ----------------------------------------- 4. a long reply is chunked, and a quick turn is quick
+  {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    await openRodge(page);
+    await page.getByRole('button', { name: /talk to rodge/i }).click();
+    await page.waitForTimeout(200);
+    await page.evaluate(() => { window.__spoken.length = 0; });
+    const t0 = Date.now();
+    await page.evaluate(() => window.__say('build me a model'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('Abu Dhabi'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('ten megawatts'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('seventy percent'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('the rest'));
+    await page.waitForTimeout(300);
+    const elapsed = Date.now() - t0;
+    const spoken = await page.evaluate(() => window.__spoken.slice());
+    const longest = Math.max(...spoken.map((t) => t.length), 0);
+    check(
+      'a five-sentence reply reaches synthesis in chunks a voice can finish',
+      spoken.length >= 6 && longest <= 180,
+      `${spoken.length} utterances, longest ${longest} chars`,
+    );
+    check(
+      'five parser-handled turns take well under a second each',
+      elapsed < 5 * 700,
+      `five turns took ${elapsed} ms including the harness waits`,
+    );
+    await page.close();
+  }
+}
+
 async function run() {
   const browser = await launchChromium();
   const context = await browser.newContext();
@@ -654,16 +864,17 @@ async function run() {
   page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
   try {
     await drive(page);
+    await driveResilience(context);
   } finally {
     await browser.close();
   }
 
   console.log(`\nchecked ${checked.length} behaviours`);
-  // 32 to 44 with the session checks. A short run is not a clean run: the harness dying
-  // part way through used to look exactly like a pass, because every check it had reached
-  // had reported ok.
-  if (checked.length < 44) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 44`);
+  // 32 to 44 with the session checks, 44 to 50 with the resilience checks. A short run is
+  // not a clean run: the harness dying part way through used to look exactly like a pass,
+  // because every check it had reached had reported ok.
+  if (checked.length < 52) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 52`);
     process.exit(1);
   }
   if (findings.length) {

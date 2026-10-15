@@ -9,7 +9,6 @@ import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
-  COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
@@ -17,6 +16,7 @@ import {
   overallTierLevel,
 } from './reference';
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
+import { coolingProfileFor } from './coolingProfile';
 
 const money = (v: number) => `$${(v / 1_000_000).toFixed(1)}M`;
 // A number that has gone wrong by orders of magnitude is unreadable in millions,
@@ -43,7 +43,7 @@ const pct = (v: number | null) => (v === null ? 'no IRR' : `${v.toFixed(1)}%`);
  */
 export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResult[] {
   const { technical: t, cost: c, commercial: k, finance: f } = inputs;
-  const cooling = COOLING[t.coolingType];
+  const cooling = coolingProfileFor(t, results.architecture.deployment);
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
@@ -159,15 +159,17 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
     id: 'liquid-fraction-vs-topology',
     label: 'Liquid heat capture matches the topology',
     status:
-      (hasLiquid && cooling.defaultLiquidFractionPct === 0) ||
-      (!hasLiquid && cooling.defaultLiquidFractionPct > 0 && d.totalItKw > 0)
+      (hasLiquid && cooling.defaultHeatToLiquidPct === 0) ||
+      (!hasLiquid && cooling.defaultHeatToLiquidPct > 0 && d.totalItKw > 0)
         ? 'fail'
         : 'pass',
-    value: `${d.liquidFractionPct.toFixed(0)}% liquid · ${(d.dlcLoadKw / 1000).toFixed(1)} MW liquid, ${(d.airLoadKw / 1000).toFixed(1)} MW air`,
+    // The heats, which is what the share is a share of. Reporting the rack draws beside a
+    // heat share invited the reader to divide one by the other and get a different number.
+    value: `${d.liquidHeatSharePct.toFixed(0)}% liquid · ${(d.liquidHeatKw / 1000).toFixed(1)} MW to water, ${(d.airHeatKw / 1000).toFixed(1)} MW to air`,
     detail:
-      hasLiquid && cooling.defaultLiquidFractionPct === 0
+      hasLiquid && cooling.defaultHeatToLiquidPct === 0
         ? `${cooling.label} has no liquid loop, so heat cannot be captured to water.`
-        : !hasLiquid && cooling.defaultLiquidFractionPct > 0
+        : !hasLiquid && cooling.defaultHeatToLiquidPct > 0
           ? `${cooling.label} is selected but no load sits on liquid racks.`
           : 'Split follows the DLC and air load totals.',
   });
@@ -288,7 +290,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       value: `${fw.totalUnits} units · ${fw.unitsPerSideInstalled} per side`,
       detail: fw.holdsOneDown
         ? `${AIR_DESIGN.containment}. ${fw.unitsPerSideRequired} required per side plus one spare at ${fw.unitSensibleKw} kW each, against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW of deployed air load per side.`
-        : `One unit down leaves ${Math.round(fw.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 02 Architecture.`,
+        : `One unit down leaves ${Math.round(fw.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(fw.loadPerSideKw).toLocaleString()} kW per side. Air delivery capacity is built below the air load the racks already make — raise Air cooling capacity on 03 Architecture.`,
     });
   }
 
@@ -318,7 +320,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       label: 'Electrical room CRAHs cover the UPS and switchgear losses',
       status: 'fail',
       value: 'unknown — the electrical room load cannot be worked out',
-      detail: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set, so the heat the electrical rooms reject is unknown rather than zero. Enter ${missing.length > 1 ? 'them' : 'it'} on 02 Architecture. This heat is produced whatever the racks are cooled by, and it used to be reported as 990,000 kW on a 10 MW hall because an unset efficiency was read as a 1%-efficient UPS.`,
+      detail: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set, so the heat the electrical rooms reject is unknown rather than zero. Enter ${missing.length > 1 ? 'them' : 'it'} on 03 Architecture. This heat is produced whatever the racks are cooled by, and it used to be reported as 990,000 kW on a 10 MW hall because an unset efficiency was read as a 1%-efficient UPS.`,
     });
   } else if (air.electricalRoomHeatKw > 0 && erc !== null) {
     checks.push({
@@ -328,7 +330,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       value: `${erc.totalUnits} CRAH · ${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of loss`,
       detail:
         erc.totalUnits <= 0
-          ? `${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss has no cooling against it, because the electrical room CRAH duty is not set. Enter it on 02 Architecture — this heat is produced whatever the racks are cooled by.`
+          ? `${Math.round(air.electricalRoomHeatKw).toLocaleString()} kW of UPS and switchgear loss has no cooling against it, because the electrical room CRAH duty is not set. Enter it on 03 Architecture — this heat is produced whatever the racks are cooled by.`
           : erc.holdsOneDown
             ? `UPS loss ${Math.round(air.upsLossKw ?? 0).toLocaleString()} kW at ${t.upsEfficiencyPct}% efficiency plus ${Math.round(air.switchgearLossKw ?? 0).toLocaleString()} kW of switchgear and distribution loss, carried by ${erc.unitsPerSideRequired} CRAH plus one spare at ${erc.unitSensibleKw} kW. Rejected ${air.electricalRoomsOnCentralPlant ? 'by the central plant, so it is in the chiller duty' : 'by dedicated DX, so it is outside the chiller duty'}.`
             : `One CRAH down leaves ${Math.round(erc.capacityPerSideOneDownKw).toLocaleString()} kW against ${Math.round(erc.loadPerSideKw).toLocaleString()} kW of electrical room load.`,
@@ -485,7 +487,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         status: 'fail',
         value: 'unknown — the rejection duty cannot be worked out',
         detail:
-          'The electrical rooms sit on the central plant but their heat is unknown, because the UPS efficiency or the switchgear loss is not set. The rejection duty is therefore unknown rather than zero, and the chiller plant cannot be sized or priced until it is entered on 02 Architecture.',
+          'The electrical rooms sit on the central plant but their heat is unknown, because the UPS efficiency or the switchgear loss is not set. The rejection duty is therefore unknown rather than zero, and the chiller plant cannot be sized or priced until it is entered on 03 Architecture.',
       });
     } else {
       // A tenth of a percent, to absorb the ton conversion rather than any real gap.

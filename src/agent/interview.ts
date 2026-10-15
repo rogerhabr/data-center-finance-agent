@@ -5,37 +5,98 @@ import type { Change } from './voice';
 /**
  * Building a case from nothing, one question at a time.
  *
- * The product's normal path is twelve stages of forms, which is the right shape for
+ * The product's normal path is thirteen stages of forms, which is the right shape for
  * somebody who knows what they are building. It is the wrong shape for somebody who has
  * just arrived and wants a number: they do not know which of eighty fields matter, and the
  * empty model cannot tell them because every field looks equally blank.
  *
- * So Rodge can ask instead. Ten questions, in the order a project is actually decided —
- * where, how big, for how long, at what rate, on what power, on what debt — and at the end
- * there is a case that prices.
+ * So Rodge can ask instead — in the order a project is actually decided, and in the order
+ * each quantity depends on the last.
  *
  * **One definition per field, and no second copy of the field registry.** A step carries a
- * question and the stored key of the field it fills, and nothing else: no units, no
- * sections, no read-back wording. Resolving that key to a field, converting the spoken
- * number and composing the read-back are all `voice.ts`'s job, through the same
- * `changeFor` the dictated path uses — so a number given in an interview is stored and
- * read back identically to one dictated at a form.
+ * question and the stored key of the field it fills. Resolving that key to a field,
+ * converting the spoken number and composing the read-back are all `voice.ts`'s job,
+ * through the same `changeFor` the dictated path uses — so a number given in an interview
+ * is stored and read back identically to one dictated at a form.
  *
  * That split is also what keeps the two modules acyclic. An earlier version imported the
  * field registry here to build the script at module load, which made `voice.ts` and this
  * file import each other the moment the session needed to carry an interview. The
- * conversion is injected instead.
+ * conversion and the number parser are both injected instead, which is why `ParseNumber`
+ * exists rather than an import of `parseSpokenNumber`.
  *
  * **It is pure.** The whole interview can be driven in a test with no microphone and no
  * browser, which is the only way the Web Speech API half of this product can be proven at
  * all.
  */
 
+/** What a step needs to know about the case to word its question. */
+export interface AskContext {
+  inputs: ModelInputs | null;
+  state: InterviewState;
+  /**
+   * The capture rate the case will be struck at, %.
+   *
+   * Injected like everything else here, so this module still does not import the engine's
+   * cooling tables. The split step needs it to set capacities that cover the heats rather
+   * than the rack draws — the two differ by the liquid racks' air residual.
+   */
+  capturePct?: number;
+  /**
+   * The mechanical rate the cost basis would seed for a hybrid hall at these two loads,
+   * USD/MW, or null when it cannot be derived. Injected for the same reason as the
+   * capture rate: the split step writes the technology as hybrid, and the rate the case
+   * was opened with was seeded for a different hall. Nothing was entered by a person in
+   * this path, so reseeding overrides no one — and it is said once in the note, like the
+   * capacities, rather than written in silence.
+   */
+  seedMechanicalRate?: (dlcLoadKw: number, airLoadKw: number) => number | null;
+  /**
+   * The rest of the case, from the brief the first three answers make.
+   *
+   * Region, total load and split are the populator's brief; everything else it writes is
+   * a labelled estimate or a derivation from them. Injected, like the seeder, so this
+   * module still imports no engine table: the caller runs the populator and hands back
+   * the fields as quiet changes, and the split step applies them before its own, so the
+   * figures the person actually said are the ones that stand. Returns the number of
+   * fields written alongside the changes, for the note.
+   */
+  populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number } | null;
+  /** What Rodge says about the documents still to provide, or null when none. Injected. */
+  documentsLine?: () => string | null;
+}
+
 export interface InterviewStep {
-  /** Stable id, and the stored key of the field it fills. */
+  /** Stable id. For a `field` step it is also the stored key the answer fills. */
   id: string;
-  /** What Rodge asks, out loud. */
-  ask: string;
+  /**
+   * What Rodge asks. A function when the wording depends on what is already known — the
+   * split quotes the total back, and the tariff names the market and the figure it is
+   * about to use.
+   */
+  ask: string | ((ctx: AskContext) => string);
+  /**
+   * A second wording, for when the first one did not land.
+   *
+   * Repeating a question verbatim is the single most common way this interview stalled:
+   * the parser returned "unclear", the same sentence came back, and the person said the
+   * same thing again. A rephrase that adds the units or an example is what breaks that
+   * loop, and it is per-step because the useful hint differs by question.
+   */
+  retry?: string | ((ctx: AskContext) => string);
+  /**
+   * What the step does with an answer.
+   *
+   *   'field'    fills the one stored field named by `id`. The default.
+   *   'capture'  holds a figure in interview state for a later step, writing nothing to
+   *              the model. The total IT load is this: it is the number a person actually
+   *              knows, and no field stores it — the engine holds the two halves and
+   *              derives the total from them.
+   *   'split'    reads a captured figure and writes several fields at once.
+   *   'offer'    Rodge already has a figure and says which one it will use. An answer
+   *              overrides it; accepting leaves it alone.
+   */
+  kind?: 'field' | 'capture' | 'split' | 'offer';
 }
 
 /**
@@ -47,41 +108,233 @@ export interface InterviewStep {
 export type Convert = (key: string, said: string) => Change | null;
 
 /**
+ * Reads a number out of a spoken phrase, words included.
+ *
+ * Also injected, and for the same reason: `parseSpokenNumber` lives in `voice.ts` and
+ * importing it here would restore the cycle the note above describes.
+ */
+export type ParseNumber = (said: string) => number | null;
+
+/**
  * The questions, in the order a project is decided rather than the order the stages run.
  *
  * Region first because it moves the cost index, the tariff, the grid intensity, the tax
  * rate and the climate at once — answering it later would mean re-deriving everything
- * already given. Load next because every quantity downstream is sized off it. Money last,
- * because a rate and a gearing mean nothing until there is something to apply them to.
+ * already given.
+ *
+ * THEN THE TOTAL, THEN THE SPLIT, which is the change this order exists for. It used to
+ * ask for the liquid load and the air load as two independent absolutes, which is not how
+ * anybody holds a project in their head: you know you are building thirty megawatts and
+ * then you decide how much of it is liquid. Asking for the halves made the person do the
+ * arithmetic, gave nothing to reconcile the two against, and left no moment at which the
+ * overlap between them could be raised at all.
+ *
+ * Money last, because a rate and a gearing mean nothing until there is something to apply
+ * them to.
  */
 const QUESTIONS: readonly InterviewStep[] = Object.freeze([
-  { id: 'region', ask: 'Which market is this in? I know Dubai, Riyadh, Frankfurt, Dublin, Singapore and sixteen others.',
+  {
+    id: 'region',
+    ask: 'Where is this one going?',
+    retry:
+      'I need a city I know — Dubai, Riyadh, Doha, Frankfurt, Dublin, Singapore, Mumbai, ' +
+      'Northern Virginia, and thirteen more. Which is closest?',
   },
-  { id: 'dlcLoadKw', ask: 'How much direct liquid cooled IT load? You can say it in megawatts or kilowatts.',
+  {
+    id: 'totalItLoadKw',
+    kind: 'capture',
+    ask: 'How much IT capacity, all in?',
+    retry: 'Just the total critical load — say it in megawatts or kilowatts, whichever you think in.',
   },
-  { id: 'airLoadKw', ask: 'And how much air cooled load?' },
-  { id: 'horizonYears', ask: 'Over how many years should the model run?' },
-  { id: 'priceUsdPerKwMonth', ask: 'What colocation rate are you assuming, in dollars per kilowatt per month?' },
-  { id: 'tariffUsdPerKwh', ask: 'What is the power tariff, in dollars per kilowatt hour?' },
-  { id: 'gearingPct', ask: 'What gearing — debt as a percentage of funded cost?' },
-  { id: 'interestRatePct', ask: 'At what interest rate?' },
-  { id: 'debtTenorYears', ask: 'Over what debt tenor, in years?' },
-  { id: 'taxRatePct', ask: 'And the corporate tax rate?' },
+  /*
+   * Then the two cooling methods, each as a share of that total, in the order the owner set
+   * them out: direct-to-chip first, air second. Air means the racks that need air to be
+   * cooled, not the air plant; the engine adds the liquid racks' own residual to the air
+   * side itself. The two shares normally sum to the total. Air stated beyond the air racks
+   * is read as spare air delivery for a ramp, bought as fan walls and nothing else: the
+   * chillers are struck on the IT heat and never see it. Air stated short of the air racks
+   * leaves load on neither path, and is asked again rather than written.
+   */
+  {
+    id: 'dlcSharePct',
+    kind: 'capture',
+    ask: (ctx) => {
+      const total = capturedTotal(ctx.state);
+      const size = total ? ` of the ${formatLoad(total)}` : '';
+      return `How much${size} is direct-to-chip? A percentage, or the load itself.`;
+    },
+    retry:
+      'The liquid-cooled racks, as a share of the total — "seventy percent", or "twenty one megawatts", or "none" if every rack is on air.',
+  },
+  {
+    id: 'airSharePct',
+    kind: 'split',
+    ask: (ctx) => {
+      const total = capturedTotal(ctx.state);
+      const dlc = capturedShare(ctx.state, 'dlcSharePct');
+      const size = total ? ` of the ${formatLoad(total)}` : '';
+      const rest = dlc !== null ? ` The rest is ${spokenPct(100 - dlc)} percent; say more than that if you want spare air delivery for a ramp.` : '';
+      return `And how much${size} is air-cooled?${rest}`;
+    },
+    retry:
+      'The air-cooled racks, as a share of the total — "thirty percent", or "the rest", or a load in megawatts.',
+  },
+  /*
+   * The electrical side, offered rather than asked cold.
+   *
+   * The populator writes a redundancy for the tier and the reference UPS and switchgear
+   * figures, and said nothing about any of them; the person building a hall by voice was
+   * never told what electrical case they had, and could not change it without a form.
+   * Each is an offer: the figure Rodge holds is said with its basis, "keep" leaves it, a
+   * figure or an arrangement replaces it.
+   */
+  {
+    id: 'electricalRedundancy',
+    kind: 'offer',
+    ask: (ctx) => {
+      const held = ctx.inputs?.technical.electricalRedundancy;
+      return held
+        ? `On the electrical side I have ${held}, which is what the tier needs. Keep it, or give me another arrangement — two N, two N plus one, four N over three.`
+        : 'What is the electrical redundancy — N plus one, two N, four N over three?';
+    },
+    retry: 'The electrical arrangement, by name: N plus one, two N, two N plus one, four N over three. Or "keep".',
+  },
+  {
+    id: 'upsEfficiencyPct',
+    kind: 'offer',
+    ask: (ctx) => {
+      const ups = ctx.inputs?.technical.upsEfficiencyPct;
+      const loss = ctx.inputs?.technical.switchgearLossPct;
+      return ups && ups > 0
+        ? `For losses I will use ${spokenPct(ups)} percent UPS efficiency${loss && loss > 0 ? ` and ${spokenPct(loss)} percent switchgear and distribution loss` : ''}, our estimates. Keep them, or give me the UPS efficiency.`
+        : 'What UPS efficiency should I use, as a percentage?';
+    },
+    retry: 'The UPS efficiency at design load, as a percentage — or "keep" for the estimate.',
+  },
+  {
+    id: 'horizonYears',
+    ask: 'How many years should I run it out to?',
+    retry: 'A number of years for the model to cover — ten, fifteen, twenty.',
+  },
+  {
+    id: 'priceUsdPerKwMonth',
+    ask: 'What are you getting for it, per kilowatt per month?',
+    retry: 'The colocation rate, in dollars per kilowatt per month.',
+  },
+  /*
+   * The three answers without which the case earns nothing.
+   *
+   * Driving the interview end to end in a browser built a ten-megawatt hall whose cover
+   * ratio Rodge then quoted as minus a third, because occupancy, utilisation and the lease
+   * term were never asked and the populator, rightly, will not invent them. A price with
+   * no occupancy is revenue of nought, and a figure quoted off that is a confident wrong
+   * answer. They are the person's decisions, so they are asked plainly.
+   */
+  {
+    id: 'targetOccupancyPct',
+    kind: 'offer',
+    ask: (ctx) => {
+      const held = ctx.inputs?.commercial.targetOccupancyPct;
+      return held && held > 0
+        ? `For occupancy I have ${spokenPct(held)} percent once it has leased up, our estimate. Keep it, or give me yours.`
+        : 'How full will it be once it has leased up? A percentage of the capacity.';
+    },
+    retry: 'The stabilised occupancy, as a share of the hall — ninety, a hundred. Or "keep".',
+  },
+  {
+    id: 'leaseTermYears',
+    ask: 'How long are the leases, in years? Nought if it is a rolling book with no expiry.',
+    retry: 'The contract term in years; nought is a real answer and means no expiry.',
+  },
+  {
+    id: 'itUtilisationPct',
+    kind: 'offer',
+    ask: (ctx) => {
+      const held = ctx.inputs?.technical.itUtilisationPct;
+      return held && held > 0
+        ? `For the energy bill I have the racks running at ${spokenPct(held)} percent of their rated load on average, our estimate. Keep it, or give me yours.`
+        : 'How hard do the racks run on average, as a share of their rated load? It sets the energy bill.';
+    },
+    retry: 'Average IT utilisation, as a percentage of the connected load. Or "keep".',
+  },
+  {
+    id: 'tariffUsdPerKwh',
+    kind: 'offer',
+    ask: (ctx) => {
+      const offer = tariffOffer(ctx.inputs);
+      if (!offer) return 'What is the power tariff, in dollars per kilowatt hour?';
+      return (
+        `Power in ${offer.region} — I will use ${offer.cents} cents a kilowatt hour. ` +
+        'That is our own estimate, not a rate I have read off the utility, so say a number ' +
+        'if you have a better one.'
+      );
+    },
+    retry: 'Dollars per kilowatt hour — or say "keep" and I will use the estimate.',
+  },
+  {
+    id: 'gearingPct',
+    /*
+     * The word "gearing" is gone from the question and kept in the reword.
+     *
+     * It is the right term and the wrong opening: somebody who knows it loses nothing by
+     * being asked plainly, and somebody who does not was being asked to supply a number
+     * for a word they would have to look up. The reword names it, so a person who DOES
+     * think in the term still meets it on the second pass.
+     */
+    ask: 'How much of the build will you fund with debt rather than your own cash? A percentage.',
+    retry:
+      'The share of the total cost coming from the loan — sixty, seventy. Lenders call it ' +
+      'gearing, or loan to cost.',
+  },
+  { id: 'interestRatePct', ask: 'At what rate?', retry: 'The interest rate, as a percentage.' },
+  { id: 'debtTenorYears', ask: 'Over how many years?', retry: 'The debt tenor, in years.' },
+  { id: 'taxRatePct', ask: 'And tax?', retry: 'The corporate tax rate, as a percentage.' },
 ]);
 
 /** The script: a question and the field it fills. Order is the order above. */
 export const INTERVIEW: readonly InterviewStep[] = QUESTIONS;
+
+/** Steps that fill a stored field directly, which is what the registry test checks. */
+export const FIELD_STEPS: readonly InterviewStep[] = QUESTIONS.filter(
+  (q) => (q.kind ?? 'field') === 'field' || q.kind === 'offer',
+);
 
 export interface InterviewState {
   /** True while Rodge is driving the questions. */
   active: boolean;
   /** Step ids already answered in this run, in the order they were answered. */
   answered: readonly string[];
+  /**
+   * Figures held for a later step rather than written to the model.
+   *
+   * Only the total IT load uses this today. It is kept because the split needs it and
+   * because quoting it back ("how much of the thirty megawatts") is what makes the next
+   * question answerable without the person re-stating what they just said.
+   */
+  captured: Readonly<Record<string, number>>;
+  /**
+   * Consecutive failures to read an answer to the CURRENT question.
+   *
+   * Reset on every step change. It exists so that the second attempt is worded
+   * differently and the third offers a way out, instead of the same sentence arriving
+   * forever — which is what "he is stalling a lot" actually was.
+   */
+  attempts: number;
 }
 
-export const idleInterview = (): InterviewState => ({ active: false, answered: [] });
+export const idleInterview = (): InterviewState => ({
+  active: false,
+  answered: [],
+  captured: {},
+  attempts: 0,
+});
 
-export const beginInterview = (): InterviewState => ({ active: true, answered: [] });
+export const beginInterview = (): InterviewState => ({
+  active: true,
+  answered: [],
+  captured: {},
+  attempts: 0,
+});
 
 /**
  * The question to ask now, or null when there are none left.
@@ -96,17 +349,47 @@ export function currentStep(state: InterviewState): InterviewStep | null {
   return INTERVIEW.find((step) => !state.answered.includes(step.id)) ?? null;
 }
 
+/** The wording to use now: the question, or its rephrase once the first one missed. */
+export function askFor(step: InterviewStep, ctx: AskContext): string {
+  const base = typeof step.ask === 'function' ? step.ask(ctx) : step.ask;
+  if (ctx.state.attempts < 1) return base;
+  const retry = typeof step.retry === 'function' ? step.retry(ctx) : step.retry;
+  const reworded = retry ?? base;
+  // By the third go, say plainly that it can be left — a question with no exit is a trap.
+  return ctx.state.attempts >= 2
+    ? `${reworded} Or say "skip" and I will leave it for you to set.`
+    : reworded;
+}
+
 /** How far through, for the screen. Both numbers, never a bare percentage. */
 export function interviewProgress(state: InterviewState): { done: number; total: number } {
   return { done: state.answered.length, total: INTERVIEW.length };
 }
 
-/** Mark a step answered and move on. */
+/** Mark a step answered and move on, clearing the attempt count for the next question. */
 export function recordAnswer(state: InterviewState, stepId: string): InterviewState {
   if (state.answered.includes(stepId)) return state;
   const answered = [...state.answered, stepId];
-  return { active: answered.length < INTERVIEW.length, answered };
+  return {
+    ...state,
+    answered,
+    attempts: 0,
+    active: answered.length < INTERVIEW.length,
+  };
 }
+
+/** Note that the current question was not understood, without storing anything. */
+export const noteAttempt = (state: InterviewState): InterviewState => ({
+  ...state,
+  attempts: state.attempts + 1,
+});
+
+/** Hold a figure for a later step. */
+export const captureValue = (
+  state: InterviewState,
+  key: string,
+  value: number,
+): InterviewState => ({ ...state, captured: { ...state.captured, [key]: value } });
 
 /** Stop asking, leaving whatever has been answered in place. */
 export const abandonInterview = (state: InterviewState): InterviewState => ({
@@ -127,22 +410,50 @@ export const abandonInterview = (state: InterviewState): InterviewState => ({
 const DECLINES =
   /\b(skip|pass|next|leave it|leave that|not sure|no idea|don'?t know|do not know|dunno|later|move on|whatever you think|you decide|unsure)\b/i;
 
+/**
+ * Accepting a figure Rodge offered, which is not the same as declining to give one.
+ *
+ * On an `offer` step the model already holds a number and Rodge has just said which one.
+ * "Keep" and "that is fine" accept it; they are an answer, not a refusal, and the
+ * difference matters because a refusal is remembered as never answered.
+ */
+const ACCEPTS = /\b(keep|keep it|that'?s fine|thats fine|fine|use that|go with that|ok|okay|yes|yep|sure|agreed)\b/i;
+
 export type AnswerOutcome =
-  /** A value was heard. */
-  | { kind: 'change'; change: Change }
+  /** One or more values were heard. `note` is said after the read-back when present. */
+  | { kind: 'change'; changes: readonly Change[]; note?: string }
+  /** A figure to hold for a later step. Nothing is written to the model. */
+  | { kind: 'capture'; key: string; value: number; spoken: string }
+  /** Rodge's own offered figure was accepted. Nothing to write; it is already there. */
+  | { kind: 'accept'; spoken: string }
   /** The user declined. Move on, and remember it was never answered. */
   | { kind: 'skip' }
-  /** Nothing usable. Ask again rather than storing anything. */
-  | { kind: 'unclear' };
+  /** Nothing usable. Ask again rather than storing anything. `why` is said first when the answer was read but cannot stand. */
+  | { kind: 'unclear'; why?: string };
 
 /**
  * Turn what was said into the change this step is waiting for.
  *
- * Three outcomes rather than two, because "I don't know" and "mmm" are different events
- * and treating them alike gets one of them wrong. A decline moves on with the field left
- * as it was; anything merely unusable is asked again. Neither ever stores a number.
+ * Five outcomes rather than two, because "I don't know", "keep that one", a total to hold
+ * and a split to write are different events and treating any two alike gets one of them
+ * wrong. A decline moves on with the field as it was; anything merely unusable is asked
+ * again, reworded. Neither ever stores a number.
  */
-export function answerFor(step: InterviewStep, said: string, convert: Convert): AnswerOutcome {
+export function answerFor(
+  step: InterviewStep,
+  said: string,
+  convert: Convert,
+  parseNumber: ParseNumber,
+  ctx: AskContext,
+): AnswerOutcome {
+  const kind = step.kind ?? 'field';
+
+  // An offer is accepted before it is declined, because "fine" and "ok" read as neither a
+  // number nor a refusal and would otherwise loop.
+  if (kind === 'offer' && ACCEPTS.test(said) && !DECLINES.test(said)) {
+    return { kind: 'accept', spoken: acceptedLine(step, ctx) };
+  }
+
   if (DECLINES.test(said)) return { kind: 'skip' };
 
   if (step.id === 'region') {
@@ -150,16 +461,399 @@ export function answerFor(step: InterviewStep, said: string, convert: Convert): 
     if (!key) return { kind: 'unclear' };
     return {
       kind: 'change',
-      change: {
-        section: 'technical',
-        key: 'region',
-        value: key,
-        spoken: `the region to ${REGIONS[key].label}`,
-      },
+      changes: [
+        {
+          section: 'technical',
+          key: 'region',
+          value: key,
+          spoken: `the region to ${REGIONS[key].label}`,
+        },
+      ],
     };
   }
+
+  if (kind === 'capture' && step.id === 'dlcSharePct') {
+    /*
+     * The direct-to-chip share, held for the air step. A percentage, or a load that is
+     * turned into one against the held total. With no total held, a load is held as a
+     * load and the air step takes a load too; a share of nothing is not a quantity.
+     */
+    const total = capturedTotal(ctx.state);
+    const asLoad = convert('dlcLoadKw', said);
+    const stated = /\b(kw|kilowatts?|mw|megawatts?)\b/i.test(said) && asLoad && typeof asLoad.value === 'number' && asLoad.value >= 0 ? asLoad.value : null;
+    if (total === null) {
+      if (stated === null) return { kind: 'unclear' };
+      return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on direct-to-chip` };
+    }
+    const share = stated !== null ? (stated / total) * 100 : parseShare(said, parseNumber);
+    if (share === null) return { kind: 'unclear' };
+    if (share > 100) {
+      return { kind: 'unclear', why: `${formatLoad(total * (share / 100))} on direct-to-chip is more than the ${formatLoad(total)} in total.` };
+    }
+    return {
+      kind: 'capture',
+      key: step.id,
+      value: Number(share.toFixed(1)),
+      spoken: `${spokenPct(Number(share.toFixed(1)))} percent on direct-to-chip, ${formatLoad(Math.round(total * (share / 100)))}`,
+    };
+  }
+
+  if (kind === 'capture') {
+    /*
+     * Parsed through the liquid load's own converter, not a second number parser.
+     *
+     * The total is a load in the same units as the halves — "thirty megawatts" has to
+     * become 30,000 — and `changeFor` already knows that conversion and is tested on it.
+     * Borrowing it and keeping only the number means there is one place that decides what
+     * a spoken load means, which is the rule this file is built around.
+     */
+    const parsed = convert('dlcLoadKw', said);
+    if (!parsed || typeof parsed.value !== 'number' || !(parsed.value > 0)) {
+      return { kind: 'unclear' };
+    }
+    return {
+      kind: 'capture',
+      key: step.id,
+      value: parsed.value,
+      spoken: `${formatLoad(parsed.value)} in total`,
+    };
+  }
+
+  if (kind === 'split') {
+    const total = capturedTotal(ctx.state);
+    const dlcShare = capturedShare(ctx.state, 'dlcSharePct');
+    const asLoad = convert('airLoadKw', said);
+    const statedLoad = /\b(kw|kilowatts?|mw|megawatts?)\b/i.test(said) && asLoad && typeof asLoad.value === 'number' && asLoad.value >= 0 ? asLoad.value : null;
+
+    let liquid: number;
+    let air: number;
+    let overlapKw = 0;
+    if (total === null) {
+      // No total to share. Both answers were loads, or nothing was held: write the two
+      // loads outright rather than invent a denominator.
+      const heldDlc = ctx.state.captured.dlcLoadKw;
+      if (statedLoad === null || typeof heldDlc !== 'number') return { kind: 'unclear' };
+      liquid = Math.round(heldDlc);
+      air = Math.round(statedLoad);
+    } else {
+      const d = dlcShare ?? 0;
+      const rest = /\b(the rest|the remainder|remainder|what'?s left|whatever is left|the balance)\b/i.test(said);
+      const share = rest ? 100 - d : statedLoad !== null ? (statedLoad / total) * 100 : parseShare(said, parseNumber);
+      if (share === null) return { kind: 'unclear' };
+      const gap = 100 - d - share;
+      if (gap > 0.5) {
+        return {
+          kind: 'unclear',
+          why: `${spokenPct(d)} percent on direct-to-chip and ${spokenPct(Number(share.toFixed(1)))} percent on air leaves ${formatLoad(Math.round(total * (gap / 100)))} on neither. Say the air share again, or "the rest".`,
+        };
+      }
+      liquid = Math.round(total * (d / 100));
+      air = Math.round(total) - liquid;
+      overlapKw = Math.round(total * (Math.max(0, -gap) / 100));
+    }
+    const dlc = convert('dlcLoadKw', `${liquid} kilowatts`);
+    const airChange = convert('airLoadKw', `${air} kilowatts`);
+    if (!dlc || !airChange) return { kind: 'unclear' };
+    const totalKw = liquid + air;
+    const share = totalKw > 0 ? (liquid / totalKw) * 100 : 0;
+
+    /*
+     * The cooling capacities, from the HEATS, with any overlap on the air side only.
+     *
+     * Liquid delivery covers the liquid heat exactly. Air delivery covers the air racks
+     * plus the liquid racks' own residual, plus whatever air the person stated beyond the
+     * air racks: that overlap is spare fan-wall capacity for a ramp, and `coolingDelivery`
+     * charges it as delivery plant and never as heat rejection. The chillers are struck
+     * on the IT heat, so a hall stated at 80% liquid and 40% air buys 20% of spare air
+     * handling and not one extra ton of chiller.
+     *
+     * No capture rate means the heat split is UNKNOWN, not zero. This read `?? 0`, which
+     * put the whole load on air and wrote 0/100 — a confident wrong answer, reachable
+     * whenever `respond` has no inputs yet. Unknown writes no capacity at all and the note
+     * stops claiming a sizing it did not do; the loads still land, and the capacities stay
+     * at whatever the case already holds for the Architecture stage to settle.
+     */
+    const capture = ctx.capturePct;
+    const liquidHeat = capture === undefined ? 0 : liquid * (capture / 100);
+    const residualKw = capture === undefined ? 0 : liquid - liquidHeat;
+    const airHeat = residualKw + air;
+    const totalHeat = liquidHeat + airHeat;
+    const capacity: Change[] =
+      capture !== undefined && totalHeat > 0
+        ? [
+            {
+              section: 'technical',
+              key: 'liquidCapacityPct',
+              value: Number(((liquidHeat / totalHeat) * 100).toFixed(1)),
+              spoken: 'the liquid cooling capacity',
+              quiet: true,
+            },
+            {
+              section: 'technical',
+              key: 'airCapacityPct',
+              value: Number((((airHeat + overlapKw) / totalHeat) * 100).toFixed(1)),
+              spoken: 'the air cooling capacity',
+              quiet: true,
+            },
+          ]
+        : [];
+
+    /*
+     * The technology that reads from the split. Hybrid prices, floors and waters the hall
+     * at the heat share these two loads imply, which is the only technology for which a
+     * split Rodge has just written is also what the hall is costed on; a fixed liquid
+     * technology would price the air racks at liquid figures. Quiet, like the capacities,
+     * because it is a consequence of the split rather than a figure the person gave — and
+     * stated once in the note so it is not a silent write either.
+     */
+    const technology: Change = {
+      section: 'technical',
+      key: 'coolingType',
+      value: 'hybrid',
+      spoken: 'the cooling technology',
+      quiet: true,
+    };
+
+    /*
+     * The mechanical rate, reseeded for the hybrid hall just described. Only when the
+     * capacities were also struck — both rest on knowing the capture rate — and only
+     * when the seeder was injected. Quiet, and the note quotes the figure once.
+     */
+    const seeded = capacity.length > 0 ? ctx.seedMechanicalRate?.(liquid, air) ?? null : null;
+    const rate: Change[] =
+      seeded !== null && Number.isFinite(seeded) && seeded > 0
+        ? [
+            {
+              section: 'cost',
+              key: 'mechanicalUsdPerMw',
+              value: seeded,
+              spoken: 'the mechanical plant rate',
+              quiet: true,
+            },
+          ]
+        : [];
+
+    /*
+     * The autonomous first run. With region, total and split known, the populator can
+     * write the rest of the case — rack powers, redundancy for the tier, the cost basis,
+     * the regional tariff and tax, the programme template — each labelled with its basis.
+     * Applied first, so the split's own figures and the seeded rate land on top of it.
+     */
+    const populated = capacity.length > 0 ? ctx.populate?.(liquid, air) ?? null : null;
+    const filled = populated?.changes ?? [];
+
+    return {
+      kind: 'change',
+      changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
+      note: splitNote(
+        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat },
+        seeded,
+        populated,
+        ctx.documentsLine?.() ?? null,
+      ),
+    };
+  }
+
   const change = convert(step.id, said);
-  return change ? { kind: 'change', change } : { kind: 'unclear' };
+  return change ? { kind: 'change', changes: [change] } : { kind: 'unclear' };
+}
+
+/** What was kept, by step, for the read-back. */
+function acceptedLine(step: InterviewStep, ctx: AskContext): string {
+  if (step.id === 'tariffUsdPerKwh') {
+    const offer = tariffOffer(ctx.inputs);
+    return offer ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate` : 'that one as it stands';
+  }
+  if (step.id === 'electricalRedundancy') {
+    const held = ctx.inputs?.technical.electricalRedundancy;
+    return held ? `${held} on the electrical side` : 'the electrical arrangement as it stands';
+  }
+  if (step.id === 'upsEfficiencyPct') {
+    const ups = ctx.inputs?.technical.upsEfficiencyPct;
+    return ups ? `the UPS efficiency at ${spokenPct(ups)} percent, our estimate` : 'the losses as they stand';
+  }
+  if (step.id === 'targetOccupancyPct') {
+    const held = ctx.inputs?.commercial.targetOccupancyPct;
+    return held ? `the occupancy at ${spokenPct(held)} percent, our estimate` : 'the occupancy as it stands';
+  }
+  if (step.id === 'itUtilisationPct') {
+    const held = ctx.inputs?.technical.itUtilisationPct;
+    return held ? `the utilisation at ${spokenPct(held)} percent, our estimate` : 'the utilisation as it stands';
+  }
+  return 'that one as it stands';
+}
+
+/** A percentage as it is said: whole when whole, one decimal otherwise. */
+function spokenPct(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+/**
+ * What Rodge says after writing the two shares: what the air side carries, what any
+ * overlap bought, and what the chillers are struck on.
+ *
+ * Air is the racks that need air; the liquid racks' own residual — power supplies, memory,
+ * network, the ten to fifteen percent direct-to-chip leaves on air — is added to the air
+ * side by the engine, and this says so, because a person who gave "twenty percent air" is
+ * owed the news that the fan walls are sized for more than that. An overlap is read back
+ * as the fan-wall capacity it is, and the rejection line is said every time there is a
+ * liquid side, because the invariant it states is the one a reviewer asks about first.
+ */
+function splitNote(
+  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number },
+  seededRate: number | null,
+  populated: { written: number; estimates: number } | null,
+  documentsLine: string | null,
+): string | undefined {
+  /*
+   * Said the way a person would say it: what was done, what it rests on, what would
+   * improve it, then the next question. Each sentence is one fact. The phrases the tests
+   * hold are kept word for word — "cooling technology to hybrid", "sized the cooling
+   * plant to cover the heats exactly", "left the cooling plant capacities", "reseeds to …
+   * million dollars a megawatt", "fan-wall capacity only", "chillers are struck on" —
+   * because they are what a listener checks the case against, not decoration.
+   */
+  const parts: string[] = [];
+  const residual =
+    split.share > 0 && split.residualKw > 0
+      ? ` The air side carries the air racks plus the ${formatLoad(Math.round(split.residualKw))} the liquid racks still reject to air.`
+      : '';
+  parts.push(
+    split.sized
+      ? `I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover the heats exactly.${residual}`
+      : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now.',
+  );
+  if (split.sized && split.overlapKw > 0) {
+    parts.push(
+      `The ${formatLoad(split.overlapKw)} of air you gave beyond the air racks is fan-wall capacity only, for a ramp.`,
+    );
+  }
+  if (split.sized && split.share > 0) {
+    parts.push(
+      `The chillers are struck on the ${formatLoad(Math.round(split.totalHeatKw))} of IT heat and the electrical rooms, never on the overlap.`,
+    );
+  }
+  if (seededRate !== null && Number.isFinite(seededRate) && seededRate > 0) {
+    parts.push(
+      `The mechanical plant rate reseeds to ${(seededRate / 1e6).toFixed(2)} million dollars a megawatt; you can change on the cost basis stage if you have a better figure.`,
+    );
+  }
+  if (populated) {
+    parts.push(
+      `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.`,
+    );
+    if (documentsLine) parts.push(documentsLine);
+  }
+  return parts.join(' ');
+}
+
+/** Small counts as words, for a spoken line; larger ones as "many". */
+function countWord(n: number): string {
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+    'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  if (n <= 20) return words[n];
+  const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  if (n < 100) return n % 10 === 0 ? tens[n / 10] : `${tens[Math.floor(n / 10)]}-${words[n % 10]}`;
+  return 'many';
+}
+
+/**
+ * A share of the total, from the several ways people say one.
+ *
+ * "Seventy percent", "70", "seventy thirty", "70/30", "all of it", "none" — all of these
+ * arrived in testing and only the first two parsed. A split said as two numbers is read as
+ * the liquid side first, which is the order the question asks them in.
+ */
+export function parseShare(said: string, parseNumber: ParseNumber): number | null {
+  const text = said.toLowerCase();
+
+  if (/\b(all of it|all liquid|everything|entirely liquid|all on liquid|hundred percent)\b/.test(text)) {
+    return 100;
+  }
+  if (/\b(none|no liquid|all air|nothing on liquid|air only)\b/.test(text)) return 0;
+  if (/\bhalf\b/.test(text)) return 50;
+
+  // A split given as two numbers: "70/30", "70 30", "70 to 30". Speech recognition
+  // transcribes spoken numbers as digits, so this is the form a dictated split arrives in.
+  const pair = text.match(/(\d{1,3})\s*(?:\/|-|\s+to\s+|\s+)\s*(\d{1,3})/);
+  if (pair) {
+    const a = Number(pair[1]);
+    const b = Number(pair[2]);
+    if (a >= 0 && b >= 0 && Math.abs(a + b - 100) <= 1) return clampShare(a);
+  }
+
+  const n = parseNumber(text);
+  if (n === null) return null;
+
+  /*
+   * A hundred that nobody said.
+   *
+   * `parseSpokenNumber` sums the number words it finds, so a split said in words —
+   * "seventy thirty" — comes back as 100, and 100 here means every rack is on liquid. That
+   * is the sentinel defect in its purest form: a figure nobody chose, written as though
+   * somebody had, and one that would silently build the air plant at zero.
+   *
+   * So a bare 100 is only taken when the words actually say so. "All of it" and "a hundred
+   * percent" are caught above; anything else reaching 100 by addition is refused, and the
+   * reword asks for a single percentage instead. The digit form is unaffected, which is
+   * what a dictated split is.
+   */
+  if (n === 100 && !/\b(100|hundred)\b/.test(text)) return null;
+
+  return clampShare(n);
+}
+
+function clampShare(n: number): number | null {
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  return n;
+}
+
+/** The total held by an earlier step, if one was given. */
+export function capturedTotal(state: InterviewState): number | null {
+  const v = state.captured.totalItLoadKw;
+  return typeof v === 'number' && v > 0 ? v : null;
+}
+
+/** A share held by an earlier step, in percent, if one was given. */
+export function capturedShare(state: InterviewState, key: string): number | null {
+  const v = state.captured[key];
+  return typeof v === 'number' && v >= 0 && v <= 100 ? v : null;
+}
+
+/** A load in the unit a person would say it in. */
+function formatLoad(kw: number): string {
+  return kw >= 1000
+    ? `${Number((kw / 1000).toFixed(kw % 1000 === 0 ? 0 : 1))} MW`
+    : `${Math.round(kw).toLocaleString()} kW`;
+}
+
+/**
+ * The tariff Rodge will use for the market already given, and what it rests on.
+ *
+ * This is the "pull it yourself" half of the interview: the region carries an all-in
+ * industrial tariff for all 21 markets, so there is no reason to make somebody look one up
+ * to get a first number out of the model.
+ *
+ * It is NOT a published rate and must never be offered as one. Every figure in that column
+ * is `basis: 'estimated'` and unverified in `provenance.ts`, the regulator and utility
+ * sites that would settle them are refused by this sandbox's egress policy, and a figure
+ * announced as a DEWA or SEC rate that nobody has read off DEWA or SEC is precisely the
+ * unfalsifiable-looking citation the repository's rules forbid. So the offer says whose
+ * estimate it is, in the same breath as the number.
+ *
+ * Returns null when no region is set yet, in which case the step asks outright.
+ */
+export function tariffOffer(
+  inputs: ModelInputs | null,
+): { region: string; usdPerKwh: number; cents: string } | null {
+  const key = inputs?.technical?.region;
+  const region = key ? REGIONS[key] : undefined;
+  if (!region) return null;
+  return {
+    region: region.label,
+    usdPerKwh: region.tariffUsdPerKwh,
+    cents: (region.tariffUsdPerKwh * 100).toFixed(1).replace(/\.0$/, ''),
+  };
 }
 
 /**
@@ -187,12 +881,37 @@ function matchRegionName(said: string): keyof typeof REGIONS | null {
  *
  * It names what it is about to do rather than claiming a result, because the model is
  * computed by the engine from what was just entered and this file has not seen it.
+ *
+ * `inputs` is optional because the caller has it as `ModelInputs | null` and used to pass
+ * `{} as ModelInputs` when it was null — a cast that reads as a value and throws on the
+ * first property access. Taking the null honestly is the fix.
  */
-export function closingLine(inputs: ModelInputs): string {
-  const region = REGIONS[inputs.technical.region]?.label ?? 'the region you gave me';
+export function closingLine(inputs: ModelInputs | null, documentsLine: string | null = null): string {
+  const key = inputs?.technical?.region;
+  const region = (key && REGIONS[key]?.label) || 'the market you gave me';
+  const t = inputs?.technical;
+  // The case, read back in one line: the load and its split, and the electrical side,
+  // so what was built is said rather than left for the header to show.
+  // The delivery overlap and the electrical rooms, read back from the case because they
+  // are the two things a reviewer asks about and neither is a figure the person said.
+  const overlapPct = t ? Math.max(0, t.liquidCapacityPct + t.airCapacityPct - 100) : 0;
+  const overlap =
+    t && t.itLoadMw > 0 && overlapPct > 0.05
+      ? ` Air delivery is built ${formatLoad(Math.round(t.itLoadMw * 1000 * (overlapPct / 100)))} beyond the air heat, as fan walls only; the chillers are struck on the full IT load.`
+      : '';
+  const rooms = t && t.itLoadMw > 0
+    ? t.electricalRoomsOnCentralPlant
+      ? ' The electrical rooms sit on CRAHs inside the chiller duty.'
+      : ' The electrical rooms sit on CRAHs with their own rejection.'
+    : '';
+  const load =
+    t && t.itLoadMw > 0
+      ? ` ${formatLoad(t.itLoadMw * 1000)} of IT, ${formatLoad(Math.max(0, t.dlcLoadKw))} on liquid and ${formatLoad(Math.max(0, t.airLoadKw))} on air, ${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical.${overlap}${rooms}`
+      : '';
   return (
-    `That is everything I need. I have built the case for ${region} — the figures are on the ` +
-    'stages now, and every one of them is yours rather than a default. Ask me for the capex, ' +
-    'the equity return or the cover whenever you want them.'
+    `That is me done. The case for ${region} is on the stages now:${load} The figures you gave me stand, ` +
+    'and the rest is filled from the references and labelled as estimates.' +
+    (documentsLine ? ` ${documentsLine}` : '') +
+    ' Ask me for the capex, the equity return or the cover whenever you want them.'
   );
 }

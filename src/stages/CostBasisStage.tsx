@@ -9,6 +9,8 @@ import { adviceFor, type Advice } from '../engine/advice';
 import { gapFor, type BenchmarkGap } from '../engine/benchmark';
 import type { FieldEdit } from '../collab';
 import type { Patch } from './types';
+import { coolingProfileFor } from '../engine/coolingProfile';
+import { mechanicalSplit } from './mechanicalSplit';
 
 interface Props {
   inputs: ModelInputs;
@@ -26,21 +28,40 @@ const line = (label: string, value: number, perMw: number) => ({ label, value, p
 export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }: Props) {
   const c = inputs.cost;
   // Read off the architecture rather than recomputed, so the figure quoted here and the
-  // one quoted on 02 Architecture cannot disagree.
+  // one quoted on 03 Architecture cannot disagree.
   const overlapPct = results.architecture.coolingDelivery.overlapPct;
   const mw = inputs.technical.itLoadMw;
   const capex = results.capex;
   const basis = derivedCostBasis(
     inputs.technical.region,
-    inputs.technical.coolingType,
+    coolingProfileFor(inputs.technical, results.architecture.deployment),
     inputs.technical.electricalRedundancy,
     inputs.technical.mechanicalRedundancy,
   );
+
+  /*
+   * The mechanical line split into the two packages a BOQ prices separately. From the
+   * same functions the engine uses: F = (1 − d) + d·ratio, where d is the delivery share
+   * and the ratio is how much delivery was installed against what the heats need — one
+   * blended price for a fixed technology, each path at its own price for a hybrid. So
+   * rejection is the (1 − d)/F slice of the line and delivery the rest, and the two add
+   * back to it exactly. Shown as sub-lines, not as separate inputs: the rate stays one
+   * figure the user owns, and the split is how the model reads it.
+   */
+  const { rejection, delivery: deliveryCost, upliftPct } = mechanicalSplit(inputs, results);
 
   const buildUp = [
     line('Shell and civil', capex.shell, capex.shell / mw),
     line('Electrical plant', capex.electrical, capex.electrical / mw),
     line('Mechanical plant', capex.mechanical, capex.mechanical / mw),
+    line('\u2003of which heat rejection', rejection, rejection / mw),
+    line(
+      upliftPct > 0
+        ? `\u2003of which cooling delivery, incl. ${upliftPct.toFixed(1)}% for capacity beyond the heats`
+        : '\u2003of which cooling delivery',
+      deliveryCost,
+      deliveryCost / mw,
+    ),
     line('Fit-out and commissioning', capex.fitOut, capex.fitOut / mw),
     line("Design, PM and owner's cost", capex.softCost, capex.softCost / mw),
     line('Contingency', capex.contingency, capex.contingency / mw),
@@ -120,7 +141,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
         {/*
           Beside the mechanical rate it divides, because that is the only place it means
           anything. It does nothing at all until a cooling capacity overlap is entered on
-          02 Architecture, and the note says so rather than leaving a field that appears
+          03 Architecture, and the note says so rather than leaving a field that appears
           to do nothing looking broken.
         */}
         <NumberField
@@ -131,9 +152,16 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
           min={0}
           max={100}
           note={
-            overlapPct > 0
-              ? `ESTIMATED unless taken from your BOQ. ${overlapPct.toFixed(0)} points of cooling capacity overlap raises mechanical plant by ${((c.mechanicalDeliverySharePct / 100) * overlapPct).toFixed(1)}%.`
-              : 'ESTIMATED unless taken from your BOQ. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — rather than heat rejection and the primary side. It only bites when the two cooling capacities on 02 Architecture total more than 100%.'
+            /*
+             * The seed is per technology now — 42% for an air hall, 59% for
+             * direct-to-chip, 66% for immersion, a hybrid's from its weighted factor —
+             * and the note says which, so an entered figure can be read against it. The
+             * uplift quoted is the one the engine charged, which for a hybrid prices each
+             * path's surplus at its own cost rather than every point at one price.
+             */
+            (upliftPct > 0
+              ? `ESTIMATED unless taken from your BOQ; seeded ${basis.mechanicalDeliverySharePct.toFixed(1)}% for this technology from its cost factor. ${overlapPct.toFixed(0)} points of cooling capacity overlap raises mechanical plant by ${upliftPct.toFixed(1)}%.`
+              : `ESTIMATED unless taken from your BOQ; seeded ${basis.mechanicalDeliverySharePct.toFixed(1)}% for this technology from its cost factor. The share of the mechanical rate that is cooling delivery — CDUs, CRAHs, secondary pumps, in-hall pipework — rather than heat rejection and the primary side. It only bites when a cooling capacity on 03 Architecture exceeds the heat on that path.`)
           }
           advice={adviceFor(advice, 'cost', 'mechanicalDeliverySharePct')}
             edit={editOn('cost', 'mechanicalDeliverySharePct')}
@@ -219,7 +247,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
               × <b>{num(c.regionalCostIndex, 2)}</b> regional index
             </>
           ) : null}
-          . The load comes from the DLC and air totals on <b>01 Architecture</b> — change it there,
+          . The load comes from the DLC and air totals on <b>03 Architecture</b> — change it there,
           not here.
         </p>
         <div className="capexTable">
@@ -248,7 +276,7 @@ export function CostBasisStage({ inputs, results, patch , advice, gaps, editOn }
               is set on Assumptions. Showing a value without saying where it is
               entered reads as a value that cannot be entered at all. */}
           <span>
-            Debt / equity at {inputs.finance.gearingPct}% debt · set on 03 Assumptions
+            Debt / equity at {inputs.finance.gearingPct}% debt · set on 06 Assumptions
           </span>
           <b>
             {usd(results.debtFunded)} / {usd(results.equityFunded)}

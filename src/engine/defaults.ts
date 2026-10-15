@@ -1,7 +1,9 @@
-import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from './reference';
+import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, liquidPathKey, type CoolingProfile } from './reference';
+import { emptyLedger } from './ledger';
 import { emptyBoq } from '../boq/engine';
 import { designDayC } from './climate';
-import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
+import { captureRateFor, topologyCaptureRate } from './deployment';
+import { deliveryCostSharePct, hybridProfile } from './coolingProfile';
 import { defaultCriteria } from './financing';
 import { typicalPressureDropKpa } from './thermal';
 import type {
@@ -71,7 +73,13 @@ export function pressureDefaults(
  */
 export function derivedCostBasis(
   region: RegionKey,
-  cooling: CoolingKey,
+  /*
+   * The resolved profile, not the key. A hybrid's cost factor depends on the entered
+   * loads, so the caller resolves it through `coolingProfileFor` and this stays a pure
+   * function of what it is handed — and a caller holding only a static key passes
+   * `COOLING[key]`.
+   */
+  cooling: CoolingProfile,
   electricalRedundancy: ElectricalRedundancyKey,
   mechanicalRedundancy: MechanicalRedundancyKey,
 ): Pick<
@@ -82,9 +90,10 @@ export function derivedCostBasis(
   | 'fitOutUsdPerMw'
   | 'regionalCostIndex'
   | 'landUsd'
+  | 'mechanicalDeliverySharePct'
 > {
   const r = REGIONS[region];
-  const c = COOLING[cooling];
+  const c = cooling;
   const e = ELECTRICAL_REDUNDANCY[electricalRedundancy];
   const m = MECHANICAL_REDUNDANCY[mechanicalRedundancy];
   return {
@@ -98,6 +107,10 @@ export function derivedCostBasis(
     fitOutUsdPerMw: round(BASE_DIRECT_COST_USD_PER_MW.fitOut),
     regionalCostIndex: r.costIndex,
     landUsd: 0,
+    // Per technology, from the same factor: 42% for an air hall, 59% for direct-to-chip,
+    // 66% for immersion, and a hybrid's from its weighted factor. One figure for all of
+    // them charged a DLC hall's overlap at 45% of a rate that is 59% delivery.
+    mechanicalDeliverySharePct: Number(deliveryCostSharePct(c.mechanicalCostFactor).toFixed(1)),
   };
 }
 
@@ -121,7 +134,7 @@ export function loopDefaults(cooling: CoolingKey): Pick<
   | 'fwsAirSupplyTempC'
   | 'fwsAirReturnTempC'
 > {
-  const c = COOLING[cooling];
+  const c = COOLING[liquidPathKey(cooling)];
   return {
     tcsSupplyTempC: c.typicalTcs[0],
     tcsReturnTempC: c.typicalTcs[1],
@@ -154,7 +167,24 @@ export function defaultProcurement(): ModelInputs['procurement'] {
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
-  const basis = derivedCostBasis(region, 'liquid-dlc', 'N+1', 'N+1');
+  /*
+   * The reference case is a hybrid hall: 40,000 kW of liquid racks and 10,000 kW
+   * of air racks, priced at the heat share those loads imply rather than at DLC's
+   * whole-hall figures. It was direct-to-chip, which priced the air fifth of the hall at
+   * the liquid cost factor and left the reference case carrying the advice engine's own
+   * hybrid check. The seed is struck on the same loads the technical block carries below,
+   * through the same capture rate the deployment will use, so the seed and the case
+   * cannot disagree about the split.
+   */
+  const referenceDlcKw = 40_000;
+  const referenceAirKw = 10_000;
+  const referenceTotalKw = referenceDlcKw + referenceAirKw;
+  const referenceCapture = topologyCaptureRate('hybrid') / 100;
+  const referenceProfile = hybridProfile(
+    (referenceDlcKw * referenceCapture) / referenceTotalKw,
+    referenceDlcKw / referenceTotalKw,
+  );
+  const basis = derivedCostBasis(region, referenceProfile, 'N+1', 'N+1');
   // Held before the return so the pre-sizing gearing can be the gearing covenant
   // itself rather than a second copy of it.
   const criteria = defaultCriteria();
@@ -165,9 +195,9 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       region,
       itLoadMw,
       // 50 MW as 80% liquid, matching the DLC topology's capture share.
-      dlcLoadKw: 40_000,
+      dlcLoadKw: referenceDlcKw,
       dlcRackKw: 200,
-      airLoadKw: 10_000,
+      airLoadKw: referenceAirKw,
       airRackKw: 12,
       /*
        * Delivery capacity matching the deployed split exactly, so there is no overlap
@@ -177,11 +207,24 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
        * a liquid ramp raises these, and the architecture stage says what the overlap
        * costs when it does.
        *
-       * 80/20 is the deployed split above (40,000 and 10,000 kW of 50,000), derived
-       * from it rather than typed, so the two cannot drift apart.
+       * 64/36 is the deployed HEAT split, which is what these percentages are shares
+       * of: of the 50,000 kW this case draws, the liquid loop carries 32,000 and the air
+       * plant has to reject 18,000.
+       *
+       * It was 80/20, which is the deployed LOAD split — 40,000 kW on liquid racks and
+       * 10,000 on air racks. Those two splits are not the same number, because a
+       * direct-to-chip rack's power supplies, memory and network still breathe: at this
+       * topology's 80% capture, 8,000 kW of the liquid racks' own draw leaves as air. So
+       * the reference case was built with 8 MW of air plant it needed and did not have,
+       * and `cooling-capacity-vs-deployed` could not see it while the air duty was being
+       * measured as the air racks alone.
+       *
+       * Still exact coverage with no overlap, which is the same philosophy as before —
+       * only the arithmetic is now the right arithmetic. A hall built for a liquid ramp
+       * raises these, and the architecture stage says what the overlap costs when it does.
        */
-      liquidCapacityPct: 80,
-      airCapacityPct: 20,
+      liquidCapacityPct: 64,
+      airCapacityPct: 36,
       // The air side's unit duties and the electrical losses that drive the electrical
       // room cooling. Labelled estimates from AIR_COOLING_DESIGN, each with a provenance
       // entry naming what would settle it.
@@ -196,11 +239,11 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       targetTierLevel: 3,
       electricalRedundancy: 'N+1',
       mechanicalRedundancy: 'N+1',
-      coolingType: 'liquid-dlc',
+      coolingType: 'hybrid',
       // The station's own 0.4% cooling dry-bulb, so a seeded case runs on the
       // published curve with no translation applied to it at all.
       designDryBulbC: designDayC(r.climate),
-      ...loopDefaults('liquid-dlc'),
+      ...loopDefaults('hybrid'),
       // Row-level CDUs run 300 to 700 kW; hall-level units reach 2.5 MW.
       ...pressureDefaults('typical', 1300),
       itUtilisationPct: 80,
@@ -219,7 +262,7 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       // The delivery share of the mechanical rate, which only a project's own bill of
       // quantities really answers. Labelled estimate, and it has no effect at all until
       // a cooling capacity overlap is entered on the architecture.
-      mechanicalDeliverySharePct: DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+      mechanicalDeliverySharePct: basis.mechanicalDeliverySharePct,
       // Rates per MW, which is the right instrument before there are drawings to
       // measure and stays available for ever. The BOQ stage is the other one.
       costBasis: 'rates' as const,
@@ -277,6 +320,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
     boq: emptyBoq(),
     criteria,
     programme: null,
+    documents: { provided: {} },
+    ledger: emptyLedger(),
     finance: {
       /*
        * The ceiling, not a position, and pending sizing.
@@ -405,7 +450,7 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       // to the reference cases and to what the populate agent writes, not to a blank
       // model: a new case carries no number a user did not enter, and 45 is a number
       // nobody entered. Zero means "not entered", and because it would otherwise let a
-      // cooling overlap be bought for nothing, the advice on 03 Cost basis asks for it as
+      // cooling overlap be bought for nothing, the advice on 04 Cost basis asks for it as
       // soon as an overlap exists.
       mechanicalDeliverySharePct: 0,
       costBasis: 'rates' as const,
@@ -463,6 +508,8 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
     boq: emptyBoq(),
     criteria: defaultCriteria(),
     programme: null,
+    documents: { provided: {} },
+    ledger: emptyLedger(),
     finance: {
       gearingPct: 0,
       interestRatePct: 0,
@@ -550,11 +597,37 @@ export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
   };
 }
 
+/**
+ * Inputs that `withDerivedInputs` overwrites on every run, so writing them is a no-op the
+ * writer cannot see. Every path that lets an agent or a document write a field must refuse
+ * these and say what to write instead: on the first live run Rodge set the IT load to
+ * thirty megawatts, was told the change had been made, and reported a fifty-megawatt case
+ * as "the requested IT load" with every figure in it correct for the wrong case.
+ */
+export const DERIVED_INPUTS: Readonly<Record<string, string>> = Object.freeze({
+  'technical.itLoadMw': 'Derived from technical.dlcLoadKw plus technical.airLoadKw and overwritten on every run; set those two instead.',
+});
+
 export function withDerivedInputs(inputs: ModelInputs): ModelInputs {
+  // A case saved before the documents section existed has none; it is present on every
+  // case from here on, empty rather than undefined, so nothing downstream guards for it.
+  if (!inputs.documents) inputs = { ...inputs, documents: { provided: {} } };
+  // Likewise the ledger: a case saved before it existed has no record of where its
+  // fields came from, which is an empty ledger, not an absent one.
+  if (!inputs.ledger) inputs = { ...inputs, ledger: emptyLedger() };
   const t = inputs.technical;
-  const liquidKw = Math.max(0, t.dlcLoadKw);
-  const airKw = Math.max(0, t.airLoadKw);
-  const itLoadMw = (liquidKw + airKw) / 1000;
+  const liquidLoadKw = Math.max(0, t.dlcLoadKw);
+  const airRackLoadKw = Math.max(0, t.airLoadKw);
+  const itLoadMw = (liquidLoadKw + airRackLoadKw) / 1000;
+  /*
+   * The reconstruction below counts delivery plant "off the heat it served", which is its
+   * own wording, so it needs the heats rather than the rack draws. They differ by the
+   * liquid racks' air residual, and reconstructing off the draws built the air path short
+   * of the duty it would actually see.
+   */
+  const capturePct = captureRateFor(t);
+  const liquidKw = liquidLoadKw * (capturePct / 100);
+  const airKw = liquidLoadKw - liquidKw + airRackLoadKw;
   const phases = Math.max(1, Math.round(t.phases));
   const constructionMonths = Math.max(0, Math.round(t.constructionMonths));
   const phaseSpacingMonths = Math.max(0, Math.round(t.phaseSpacingMonths));

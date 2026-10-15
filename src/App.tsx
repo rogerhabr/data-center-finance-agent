@@ -14,6 +14,7 @@ import { blankInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } fro
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
+import { rodgeEntry, writeField } from './engine/ledger';
 import { REGIONS } from './engine/reference';
 import type { ModelInputs, RegionKey } from './engine/types';
 import { ArchitectureStage } from './stages/ArchitectureStage';
@@ -22,6 +23,7 @@ import { CostBasisStage } from './stages/CostBasisStage';
 import { BoqStage } from './stages/BoqStage';
 import type { BoqBasis } from './boq/taxonomy';
 import { PopulateStage } from './stages/PopulateStage';
+import { CaseGridStage } from './grid/CaseGridStage';
 import { ProgrammeStage } from './stages/ProgrammeStage';
 import { ProcurementStage } from './stages/ProcurementStage';
 import { FinancingStage } from './stages/FinancingStage';
@@ -179,11 +181,10 @@ export default function App() {
     defaultSensitivityState(blankInputs()),
   );
 
-  const patch = useCallback<Patch>((section, key, value) => {
-    setInputs((current) => ({
-      ...current,
-      [section]: { ...current[section], [key]: value },
-    }));
+  // Through `writeField`, so the ledger records who wrote the figure and from what —
+  // a hand edit with no source when nobody says otherwise.
+  const patch = useCallback<Patch>((section, key, value, origin) => {
+    setInputs((current) => writeField(current, section, key, value, origin));
     setSaveNote(null);
   }, []);
 
@@ -443,13 +444,21 @@ export default function App() {
         changeRegion(change.value as RegionKey);
         return;
       }
-      patch(change.section as never, change.key as never, change.value as never);
+      // A quiet change from the populator carries the populator's basis; a figure the
+      // person dictated carries none, and the ledger says so.
+      patch(change.section as never, change.key as never, change.value as never, change.origin ?? rodgeEntry());
     },
     onHandoff: () => {
       // Deliberately nothing beyond opening the panel. The utterance is already in the
       // transcript, and answering it would need the agent — which cannot be reached
       // without a key. Inventing an answer here is the one thing that must not happen.
       setRodgeOpen(true);
+    },
+    // "Take me back to the projects" and "open the cost basis", by voice. The same two
+    // moves the header button and the rail make.
+    onNavigate: (target) => {
+      if (target === 'landing') leave();
+      else setStage(target);
     },
   });
 
@@ -473,6 +482,18 @@ export default function App() {
   // is not a reason to stop someone leaving Architecture.
   const stageAdvice = advice.filter((a) => SECTION_STAGE[a.section] === stage);
   const blocking = stageAdvice.filter((a) => a.level === 'stop');
+
+  /**
+   * Back to the projects page from anywhere.
+   *
+   * The only way out used to be a "Close model" button at the foot of the last stage,
+   * which is not where somebody looking for the way out looks. The draft autosaves, so
+   * leaving loses nothing; the list is refreshed so a case saved a moment ago is there.
+   */
+  const leave = () => {
+    refreshModels();
+    setEntered(false);
+  };
 
   const startNew = () => {
     const fresh = blankInputs();
@@ -725,6 +746,9 @@ export default function App() {
       />
       <header className="appHeader">
         <div>
+          <button type="button" className="brandHome" onClick={leave} title="Back to the projects page. The case is kept as a draft.">
+            ← Projects
+          </button>
           <span className="brand">data-center-finance-agent</span>
           <small>
             {inputs.technical.projectName || 'Unnamed campus'} ·{' '}
@@ -876,10 +900,14 @@ export default function App() {
         <StageBoundary stage={STAGE_COPY[stage].title} resetKey={stage}>
           {stage === 'populate' ? (
             <PopulateStage
+            patch={patch}
               inputs={inputs}
               onPopulate={(next) => setInputs(next)}
-              onDone={() => setStage('architecture')}
+              onDone={() => setStage('grid')}
             />
+          ) : null}
+          {stage === 'grid' ? (
+            <CaseGridStage inputs={inputs} results={results} patch={patch} onOpenDocuments={() => setStage('populate')} />
           ) : null}
           {stage === 'architecture' ? (
             <ArchitectureStage
@@ -1058,10 +1086,7 @@ export default function App() {
           <button
             type="button"
             className="outlineButton"
-            onClick={() => {
-              refreshModels();
-              setEntered(false);
-            }}
+            onClick={leave}
           >
             Close model
           </button>

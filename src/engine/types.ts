@@ -63,7 +63,15 @@ export type MechanicalRedundancyKey = 'N' | 'N+1' | 'N+2' | '3N/2' | '2N' | '2(N
  * design choice that does not change what this model computes, and the DLC and
  * air load split already says how much heat goes each way.
  */
-export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion';
+export type CoolingKey = 'none' | 'liquid-dlc' | 'immersion' | 'hybrid';
+
+/**
+ * The technologies with a fixed profile in `reference.COOLING`. `hybrid` is not one:
+ * its scalars are computed from the entered loads in `coolingProfile.ts`, and the
+ * static table is keyed on this subset so that indexing it with a hybrid key does not
+ * compile. The compiler finds every consumer, which is the point.
+ */
+export type StaticCoolingKey = Exclude<CoolingKey, 'hybrid'>;
 
 /** Shape of the construction drawdown across the build months. */
 export type CapexCurve = 'even' | 'sCurve';
@@ -115,11 +123,44 @@ export interface TechnicalInputs {
    * below rather than entered: you specify the kit, the load follows.
    */
   itLoadMw: number;
-  /** IT load on direct-to-chip liquid racks, kW. */
+  /**
+   * Heat rejected to the liquid loop, kW.
+   *
+   * This doc used to read "IT load on direct-to-chip liquid racks", which is a different
+   * quantity, and the difference is a live defect rather than a wording problem. What the
+   * field actually holds depends on how it was filled:
+   *
+   *   - `sizeFromPlatform` writes `rackLoadKw * heatToLiquidPct / 100` — the liquid HEAT,
+   *     with the rack's air residual moved into `airLoadKw` beside the support racks.
+   *   - A figure entered by hand, or by Rodge's interview, is whatever the person meant,
+   *     and most people mean the load ON those racks.
+   *
+   * KNOWN DISCREPANCY, measured, not yet resolved. `resolveDeployment` counts racks as
+   * `ceil(dlcLoadKw / dlcRackKw)`, and `dlcRackKw` is the rack's FULL power. Divide a
+   * liquid heat by a full rack power and the rack count comes out short by exactly the
+   * capture rate: a GB200 hall sized to 20 MW has 167 compute racks and the deployment
+   * counts 142, a 15% shortfall that carries into `whiteSpaceSqm` and therefore into
+   * floor area and cost. `averageRackKw` is overstated by the same error.
+   *
+   * The thermal path is NOT affected: `liquidHeatSharePct` wants a heat share and gets
+   * one, so the PUE split is right. It is the rack count and the white space that are
+   * wrong, and only on cases sized from a platform.
+   *
+   * Fixing it means choosing which quantity this field holds and deriving the other,
+   * which moves the rack count, the white space and the capex of every platform-sized
+   * case — so it is a decision for whoever owns the numbers, not a tidy-up.
+   */
   dlcLoadKw: number;
-  /** Density of those liquid racks, kW per rack. */
+  /** Density of those liquid racks, kW per rack — the rack's FULL power, not its liquid share. */
   dlcRackKw: number;
-  /** IT load on air-cooled racks: network, storage, management, kW. */
+  /**
+   * Heat rejected to air, kW.
+   *
+   * Network, storage and management racks, plus — when `sizeFromPlatform` filled it — the
+   * air residual of the liquid racks themselves. The two are summed here and cannot be
+   * told apart afterwards, which is why Rodge now says out loud which convention a split
+   * he wrote was using.
+   */
   airLoadKw: number;
   /** Density of those air racks, kW per rack. */
   airRackKw: number;
@@ -663,6 +704,62 @@ export interface ModelInputs {
    * than the one its author was reading.
    */
   programme: ProgrammeSnapshot | null;
+  /**
+   * Which of the documents a greenfield case rests on have been provided.
+   *
+   * The registry of documents — which settles which field — is `src/agent/documents.ts`;
+   * this is only what has happened to each on this case. A provided document is a
+   * document somebody has, not a figure anybody has read: extraction, when it exists,
+   * moves the status on and writes the field with a citation. Until then the fields it
+   * settles keep their labelled estimates.
+   */
+  documents: DocumentsSection;
+  /**
+   * Where each input on this case came from, field by field — the per-case record the
+   * reference register cannot keep. Every write path records into it; a field with no
+   * entry is unrecorded, which the grid shows as its own state.
+   */
+  ledger: LedgerSection;
+}
+
+export interface ProvidedDocument {
+  /** The file or reference as the person named it. */
+  name: string;
+  /** ISO timestamp of when it was marked provided. */
+  at: string;
+  /** Where extraction has got to. Absent means merely provided. */
+  status?: 'provided' | 'extracted' | 'confirmed';
+  note?: string;
+}
+
+export interface DocumentsSection {
+  /** Keyed by document kind id from the registry. */
+  provided: Record<string, ProvidedDocument>;
+}
+
+/** Who wrote a field on a case. */
+export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference';
+
+/**
+ * Where one input on a case came from. See `ledger.ts` for why a case needs this beside
+ * the reference register. Carries no figure: the value is on the input.
+ */
+export interface LedgerEntry {
+  basis: 'published' | 'derived' | 'estimated';
+  /** What it rests on, precisely enough to check: a publication, a derivation, a document and quote, or "entered by hand". */
+  source: string;
+  agent: LedgerAgent;
+  /** ISO time of the write. */
+  at: string;
+  /** The document kind id, when a document was read for it. */
+  document?: string;
+  page?: number;
+  quote?: string;
+}
+
+export interface LedgerSection {
+  /** Keyed by dotted path, e.g. `energy.tariffUsdPerKwh`. A path with no entry is unrecorded. */
+  entries: Record<string, LedgerEntry>;
 }
 
 export interface Architecture {

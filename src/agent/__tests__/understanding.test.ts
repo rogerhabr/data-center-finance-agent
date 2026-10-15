@@ -199,7 +199,15 @@ describe('the electrical side is offered, and the case is read back', () => {
 
   it('opens by saying who is talking, what will be asked and how to get out, with no digit', () => {
     const { said } = converse(['build me a model']);
-    expect(said[0]).toMatch(/^I'm Rodge\. I'll ask you sixteen things/);
+    expect(said[0]).toMatch(/^I'm Rodge, the engineering and financial analysis assistant on this platform\./);
+    // What the platform does, then what he will do, then the three words that steer him.
+    expect(said[0]).toMatch(/sizes a data centre from its IT load and cooling split/);
+    expect(said[0]).toMatch(/runs the project finance on one case/);
+    expect(said[0]).toMatch(/take you through sixteen questions/);
+    expect(said[0]).toMatch(/"skip" .* "go back" .* "stop"/);
+    // Roger's two words to avoid, and the opening stays spoken: under a minute at the rate.
+    expect(said[0]).not.toMatch(/\bthings\b|\bmoney\b/);
+    expect(said[0].split(/\s+/).length).toBeLessThan(120);
     expect(said[0]).toMatch(/skip/);
     expect(said[0]).toMatch(/stop/);
     expect(said[0]).toMatch(/Where is this one going\?$/);

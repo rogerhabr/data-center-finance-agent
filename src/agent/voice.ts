@@ -1962,10 +1962,19 @@ export function respond(
        * build it" arrived with no sense of what was being built or how long it would take,
        * which is what "confusing how he starts" was. Every count is in words.
        */
+      /*
+       * Professional, and says what the platform is for before what Rodge will do. The
+       * first version ("I'll ask you sixteen things … then the money") read as a quiz;
+       * Roger asked for the engineering and the financial analysis to be named as such.
+       * Still every count in words, and still under a minute spoken.
+       */
       const say =
-        `I'm Rodge. I'll ask you ${countInWords(INTERVIEW.length)} things — where it is, how big, how it is cooled, ` +
-        `the electrical side, then the money — and fill the rest of the case from the references, labelled as estimates. ` +
-        `Answer in plain words; say "skip" to pass a question, "go back" to change an answer, "stop" to take over yourself, or ask me anything on the way. ${opening}`.trim();
+        `I'm Rodge, the engineering and financial analysis assistant on this platform. ` +
+        `It sizes a data centre from its IT load and cooling split, builds the electrical and mechanical plant around it, ` +
+        `prices the capital and operating cost, and runs the project finance on one case. ` +
+        `I will take you through ${countInWords(INTERVIEW.length)} questions — the site, the IT capacity and its cooling, ` +
+        `the electrical arrangement, then the commercial terms and the financing — and fill the rest from the references, labelled as estimates. ` +
+        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over yourself. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }

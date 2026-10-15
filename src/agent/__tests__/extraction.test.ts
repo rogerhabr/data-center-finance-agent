@@ -82,7 +82,8 @@ describe('the unit guard', () => {
     expect(unitMismatch(finding('energy.tariffUsdPerKwh', unit))).toBeNull();
   });
 
-  it.each(['fils', 'AED fils', 'US cents per kWh', 'cents/kWh'])('refuses a fraction of a currency: %s', (unit) => {
+  // "USD cents" is the case that needs the subunit branch: its leading unit is the field's.
+  it.each(['fils', 'AED fils', 'US cents per kWh', 'cents/kWh', 'USD cents per kWh', '$ cents'])('refuses a fraction of a currency: %s', (unit) => {
     expect(unitMismatch(finding('energy.tariffUsdPerKwh', unit))).toMatch(/Convert|fraction/);
   });
 

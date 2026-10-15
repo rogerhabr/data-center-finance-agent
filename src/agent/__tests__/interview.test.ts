@@ -1262,7 +1262,7 @@ describe('going back to a question', () => {
   });
 
   it('a question with no dependants re-opens alone', () => {
-    const state = revisitStep(answeredThrough('taxRatePct'), 'debtTenorYears');
+    const state = revisitStep(answeredThrough('exitYear'), 'debtTenorYears');
     expect(state.answered).toHaveLength(INTERVIEW.length - 1);
     expect(currentStep(state)!.id).toBe('debtTenorYears');
   });
@@ -1310,14 +1310,14 @@ describe('going back to a question', () => {
   });
 
   it('re-opening a finished interview puts it into confirm mode; re-opening a running one does not', () => {
-    const finished = answeredThrough('taxRatePct');
+    const finished = answeredThrough('exitYear');
     expect(finished.active).toBe(false);
     const reopened = revisitStep(finished, 'gearingPct');
     expect(reopened.active).toBe(true);
     expect(reopened.confirm).toBe(true);
     expect(revisitStep(answeredThrough('gearingPct'), 'horizonYears').confirm).toBe(false);
     // Confirm mode survives the corrected answer and a second correction.
-    const again = revisitStep(recordAnswer(reopened, 'gearingPct'), 'taxRatePct');
+    const again = revisitStep(recordAnswer(reopened, 'gearingPct'), 'exitYear');
     expect(again.confirm).toBe(true);
   });
 

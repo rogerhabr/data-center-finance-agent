@@ -391,6 +391,34 @@ Two fixes:
   really ends when Chromium drops `onend` (the watchdog waits the whole reply's length
   first). Candidate if "cannot hear" persists after this.
 
+**Third report on the electrical question, the exit-year loop, and "I'm done" (same
+evening):** "Rodge is still stuck on the electrical arrangement; he is stuck on the exit
+year and enters a loop of platform help; he should be able to say I'm done, ask which
+section to open, and close the conversational page."
+- **Electrical:** no transcription this time ("he simply does not understand"), so the
+  grammar could not be widened further. Instead a route no recogniser can mangle: the
+  second wording offers the arrangements by number ("one for N plus one, two for two N,
+  three for two N plus one, four for four N over three, five for two times N plus one")
+  and a bare digit or number word is taken; "for n over 3" is never read as three because
+  only a bare number counts.
+- **Exit year:** the closing line said "one thing still stops it: the exit year, you can
+  give it to me now", but with the interview over there was no open question, so a year
+  went to the help text, and the help text came back for every try. The exit is now the
+  seventeenth question ("do you sell, and in which year of operation? … or hold"): a year
+  of operation is stored, "hold" stores nought, a calendar year (2035) or a words-sum past
+  fifty is refused with the reason. Landing and opening say seventeen.
+- **Finishing:** "I'm done", "that's all", "we're done", "nothing else", "finished",
+  "done" → `done`: Rodge asks which stage to open (the thirteen by name, or "none"),
+  opens the one named (with or without a verb) and the app closes the panel and the
+  microphone after the farewell is handed to synthesis. Mid-interview it keeps the
+  answers and ends the interview. Anything else is asked once more with "none" named, so
+  it cannot loop. The phrases moved out of `wake.ts` CLOSE, which used to shut the
+  microphone on them silently; the microphone commands ("stop listening", "stand down")
+  stay there.
+- Proof: agent suites 770; three unit mutations (done intent removed, numbered fallback
+  removed, calendar-year guard removed); harness checks for the finishing flow on the
+  fake-clock page.
+
 **The voice (same evening):** "the voice is ugly, the flow is mechanical; a deep female
 voice without metallic accents, and the flow should respect natural punctuation." The
 voice is the browser's (Web Speech synthesis); the levers are which voice, pitch, rate and

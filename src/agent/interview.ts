@@ -209,7 +209,13 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
         ? `On the electrical side I have ${held}, which is what the tier needs. Keep it, or give me another arrangement — two N, two N plus one, four N over three.`
         : 'What is the electrical redundancy — N plus one, two N, four N over three?';
     },
-    retry: 'The electrical arrangement, by name: N plus one, two N, two N plus one, four N over three. Or "keep".',
+    /*
+     * By number on the second go. Roger's "four N over three" reached the grammar as
+     * "for n over 3" and, on another day, as something it could not read at all; a
+     * digit is the one thing every recogniser transcribes the same way.
+     */
+    retry:
+      'By number, then: one for N plus one, two for two N, three for two N plus one, four for four N over three, five for two times N plus one. Or "keep".',
   },
   {
     id: 'upsEfficiencyPct',
@@ -301,7 +307,35 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   { id: 'interestRatePct', ask: 'At what rate?', retry: 'The interest rate, as a percentage.' },
   { id: 'debtTenorYears', ask: 'Over how many years?', retry: 'The debt tenor, in years.' },
   { id: 'taxRatePct', ask: 'And tax?', retry: 'The corporate tax rate, as a percentage.' },
+  /*
+   * The exit, last. It used to be left to the closing line — "one thing still stops it:
+   * the exit year, you can give it to me now" — and a year said then had no open question
+   * to land in, so it fell to the help text, and the help text came back for every
+   * attempt. Roger: "he enters into a loop of explanatory steps about the platform help."
+   * A question nobody can answer in the grammar is a trap; it is asked properly now.
+   */
+  {
+    id: 'exitYear',
+    ask: 'Last one: do you sell, and in which year of operation? Say the year — ten, fifteen — or "hold" to run to the end of the horizon.',
+    retry:
+      'The exit as a year of operation, counted from the first year of revenue — ten, fifteen — not a calendar year. Or "hold" for no sale.',
+  },
 ]);
+
+/** The arrangements by number, for when no recogniser form of the name gets through. */
+const NUMBERED_ARRANGEMENTS: Readonly<Record<number, string>> = Object.freeze({
+  1: 'N+1',
+  2: '2N',
+  3: '2N+1',
+  4: '4N/3',
+  5: '2(N+1)',
+  6: '3N/2',
+  7: 'N+2',
+  8: 'N',
+});
+
+/** "Hold", in the ways it is said: no sale within the horizon. */
+const HOLDS = /\b(hold|no exit|no sale|never|not selling|don'?t sell|do not sell|to the end|run it out|no)\b/i;
 
 /** The script: a question and the field it fills. Order is the order above. */
 export const INTERVIEW: readonly InterviewStep[] = QUESTIONS;
@@ -335,6 +369,7 @@ export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.fr
   interestRatePct: ['interest', 'interest rate', 'the rate', 'rate'],
   debtTenorYears: ['tenor', 'debt tenor', 'term of the loan', 'loan term'],
   taxRatePct: ['tax', 'tax rate', 'corporate tax'],
+  exitYear: ['exit', 'exit year', 'sale', 'sale year', 'when we sell', 'the hold'],
 });
 
 /** How each question is referred to when Rodge says he is going back to it. */
@@ -355,6 +390,7 @@ export const STEP_LABELS: Readonly<Record<string, string>> = Object.freeze({
   interestRatePct: 'the interest rate',
   debtTenorYears: 'the tenor',
   taxRatePct: 'the tax rate',
+  exitYear: 'the exit year',
 });
 
 /**
@@ -838,7 +874,34 @@ export function answerFor(
     };
   }
 
+  if (step.id === 'exitYear') {
+    if (HOLDS.test(said) && parseNumber(said) === null) {
+      return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: 0, spoken: 'the exit to a hold, no sale within the horizon' }] };
+    }
+    const n = parseNumber(said);
+    if (n === null) return { kind: 'unclear' };
+    // A calendar year is not a year of operation, and storing 2035 would exit in year 2035.
+    if (n >= 1900) {
+      return { kind: 'unclear', why: `${n} is a calendar year. I need the year of operation, counted from the first year of revenue — ten, fifteen.` };
+    }
+    // "Twenty thirty five" sums to fifty-five in the number parser: not a year anyone runs to.
+    if (n > 50) {
+      return { kind: 'unclear', why: `${n} is past any horizon I run. I need the year of operation, counted from the first year of revenue — ten, fifteen.` };
+    }
+    if (n < 0 || !Number.isInteger(n)) return { kind: 'unclear' };
+    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit to a hold, no sale within the horizon' : `the exit in year ${n} of operation` }] };
+  }
+
   const change = convert(step.id, said);
+  if (!change && step.id === 'electricalRedundancy') {
+    // A bare number, after the numbered reword. Only a bare one: "for n over 3" has a
+    // digit in it too, and reading that as number three would store the wrong arrangement.
+    const bare = said.trim().toLowerCase().replace(/^(?:number|option|say)\s+/, '').replace(/[.!]+$/, '');
+    const n = /^(\d|one|two|three|four|five|six|seven|eight)$/.test(bare) ? parseNumber(bare) : null;
+    const key = n !== null ? NUMBERED_ARRANGEMENTS[n] : undefined;
+    const numbered = key ? convert(step.id, key) : null;
+    if (numbered) return { kind: 'change', changes: [numbered] };
+  }
   return change ? { kind: 'change', changes: [change] } : { kind: 'unclear' };
 }
 

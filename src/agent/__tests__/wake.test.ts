@@ -224,13 +224,20 @@ describe('closing the microphone', () => {
       'stop the mic',
       'close the mic',
       'go to sleep',
-      "that's all",
-      'that is all',
       'dismissed',
-      "we're done",
-      'nothing else',
     ]) {
       expect(closesSession(said), said).toBe(true);
+    }
+  });
+
+  /*
+   * Finishing is not a microphone command. "That's all" and "we're done" used to shut the
+   * microphone here in silence; they now reach the grammar, which asks which stage to
+   * open and closes the panel behind him. Pinned, so nobody puts them back here.
+   */
+  it('leaves finishing to the grammar: "that\'s all" and "we\'re done" do not close the microphone here', () => {
+    for (const said of ["that's all", 'that is all', "we're done", 'nothing else', "I'm done"]) {
+      expect(closesSession(said), said).toBe(false);
     }
   });
 

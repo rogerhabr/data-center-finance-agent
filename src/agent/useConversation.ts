@@ -77,6 +77,8 @@ export interface ConversationDeps {
   onHandoff: (said: string) => void;
   /** The person asked to go somewhere: the projects page or a stage. The app moves. */
   onNavigate?: (target: NavigateTarget) => void;
+  /** The person said they are done and named where to go: the app closes the panel. */
+  onClose?: () => void;
   /**
    * One turn of language, for the sentence the parser refused.
    *
@@ -103,6 +105,7 @@ export function useConversation({
   apply,
   onHandoff,
   onNavigate,
+  onClose,
   converse = httpClient.converse,
 }: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
@@ -193,6 +196,17 @@ export function useConversation({
        */
       if (reply.apply) for (const change of reply.apply) apply(change);
       if (reply.navigate) onNavigate?.(reply.navigate);
+      /*
+       * Done: the microphone closes and the panel goes, after the farewell is handed to
+       * synthesis — `say` speaks whether or not a session is open, so the last line is
+       * still heard with the panel gone.
+       */
+      if (reply.close) {
+        if (reply.say) speak.current(reply.say);
+        closeMic.current();
+        onClose?.();
+        return;
+      }
 
       /*
        * The hybrid, and the reason it is arranged this way.
@@ -273,9 +287,10 @@ export function useConversation({
       // stay on "thinking" for it.
       settle.current();
     },
-    [results, inputs, apply, onHandoff, converse, rodgeSays],
+    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSays],
   );
 
+  const closeMic = useRef<() => void>(() => undefined);
   const voice = useVoice({
     onHeard: submit,
     // An open interview question, or a change waiting on a yes, is Rodge waiting on an answer.
@@ -283,6 +298,7 @@ export function useConversation({
   });
   speak.current = voice.say;
   settle.current = voice.settle;
+  closeMic.current = voice.stopListening;
 
   const confirmPending = useCallback(() => submit('yes'), [submit]);
   const dropPending = useCallback(() => submit('no'), [submit]);

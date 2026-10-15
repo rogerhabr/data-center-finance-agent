@@ -145,3 +145,21 @@ no value was printed or recorded.
 
 Stages 2 and 3 (live extraction, live Rodge) were not attempted: neither key name is present.
 `dewa-live-run.md` is unchanged and there is still no `rodge-live-run.md`.
+
+## Run 3b result — 2026-10-15T06:58Z (session started after the user saved all three lines)
+
+Fresh session on `claude/project-data-center-finance-hav8la` at `41bb0bf`. Names counted only;
+no value was printed or recorded.
+
+| Variable name | `printenv \| grep -c '^NAME='` |
+|---|---|
+| `RODGE_PROBE` | 0 |
+| `ANTHROPIC_API_KEY` | 0 |
+| `RODGE_ANTHROPIC_KEY` | 0 |
+
+| Outcome | Verdict |
+|---|---|
+| Probe 0 | **Saves do not persist.** This session was started after all three lines were saved in the environment's Environment variables box, and none of the three names reached it. Run 3 is reproduced, not explained away by timing. The withheld-name hypothesis remains untested, because the probe that would separate it never arrived. |
+
+Stages 2 and 3 (live extraction, live Rodge) were not attempted: neither key name is present.
+`dewa-live-run.md` is unchanged and there is still no `rodge-live-run.md`.

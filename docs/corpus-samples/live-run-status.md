@@ -163,3 +163,27 @@ no value was printed or recorded.
 
 Stages 2 and 3 (live extraction, live Rodge) were not attempted: neither key name is present.
 `dewa-live-run.md` is unchanged and there is still no `rodge-live-run.md`.
+
+## Run 4 result — 2026-10-15T07:03Z (box holds RODGE_ANTHROPIC_KEY only; the product's own notice says ANTHROPIC_API_KEY 'won't be used to authenticate requests')
+
+Fresh session on `claude/project-data-center-finance-hav8la` at `5b00abc`. Names counted and
+one byte length measured; no value was printed or recorded.
+
+| Measurement | Result |
+|---|---|
+| `printenv \| grep -c '^ANTHROPIC_API_KEY='` | 0 |
+| `printenv \| grep -c '^RODGE_ANTHROPIC_KEY='` | 0 |
+| `printenv RODGE_ANTHROPIC_KEY \| wc -c` | 0 bytes |
+| `curl … /v1/models -H "x-api-key: $RODGE_ANTHROPIC_KEY"` | HTTP 401 |
+
+| Outcome | Verdict |
+|---|---|
+| Count 0, 0 bytes | **RODGE_ANTHROPIC_KEY absent.** The box was saved with only this one name and it still did not reach a fresh session. The 401 is not evidence about the key: the variable is empty, so the probe sent an empty `x-api-key` header and the public API rejected it as it rejects any missing key. |
+
+Four fresh sessions (3, 3b, 4, and the earlier Run 2) have now reproduced the same result under
+three different box contents. Whatever is entered in the environment's Environment variables box
+is not reaching the container. The withheld-name hypothesis is still untested, and cannot be
+tested until some saved name arrives at all.
+
+Stages 2 and 3 (live extraction, live Rodge) were not attempted: the key is absent.
+`dewa-live-run.md` is unchanged and there is still no `rodge-live-run.md`.

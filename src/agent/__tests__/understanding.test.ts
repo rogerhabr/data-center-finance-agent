@@ -286,3 +286,116 @@ describe('what Rodge knows and where he can take you', () => {
     expect(helpLine()).not.toMatch(/\d/);
   });
 });
+
+/*
+ * Going back, as Roger asked for it: "I need to be able to let him go back to a question
+ * that he did not get the right answer for, or I gave a wrong answer."
+ *
+ * Driven as whole conversations, because what matters is what the case holds afterwards:
+ * which answers moved, which stood, and where the interview picked up.
+ */
+describe('going back to a question', () => {
+  /** The interview up to and including the gearing. */
+  const TO_GEARING = FULL.slice(0, 14);
+
+  it('re-opens the total, offers the old share, re-fills the case and resumes where it was', () => {
+    const { said, inputs } = converse([...TO_GEARING, 'go back to the total', 'forty megawatts', 'keep', 'the rest']);
+    expect(said[14]).toMatch(/^Going back to the total IT load\. How much IT capacity, all in\?/);
+    expect(said[15]).toMatch(/40 MW in total\. How much of the 40 MW is direct-to-chip now\? Last time it was 70 percent; say "keep"/);
+    expect(said[16]).toMatch(/^70 percent on direct-to-chip, 28 MW\. And how much of the 40 MW is air-cooled\?/);
+    expect(said[17]).toMatch(/Back to where we were: At what rate\?$/);
+    expect(inputs.technical.dlcLoadKw).toBe(28_000);
+    expect(inputs.technical.airLoadKw).toBe(12_000);
+    // The answers given as figures stand through the re-fill; the populator fills around them.
+    expect(inputs.finance.gearingPct).toBe(65);
+    expect(inputs.commercial.priceUsdPerKwMonth).toBe(190);
+    expect(inputs.commercial.targetOccupancyPct).toBe(90);
+    expect(inputs.technical.horizonYears).toBe(20);
+  });
+
+  it('a bare "go back" and "that is wrong" re-open the question answered last', () => {
+    const { said, inputs } = converse([...TO_GEARING, 'go back', 'sixty', 'that is wrong', 'seventy']);
+    expect(said[14]).toMatch(/^Going back to the gearing\./);
+    expect(said[16]).toMatch(/^Going back to the gearing\./);
+    expect(inputs.finance.gearingPct).toBe(70);
+    // As the recogniser writes it, with the apostrophe, and the other ways of saying so.
+    for (const said of ["that's wrong", 'I gave the wrong answer', 'wrong answer', 'I meant seventy', 'sorry, go back']) {
+      expect(converse([...TO_GEARING, said]).last, said).toMatch(/^Going back to the gearing\./);
+    }
+  });
+
+  it('"change", "fix" and "correct" need an object; alone they re-open nothing', () => {
+    for (const said of ['change', 'fix', 'correct', 'adjust']) {
+      const { last, session } = converse([...TO_GEARING, said]);
+      expect(last, said).not.toMatch(/Going back/);
+      expect(session.interview.answered, said).toContain('gearingPct');
+    }
+    // "No change" is the stop word it always was, not a request to re-open the gearing.
+    expect(converse([...TO_GEARING, 'no change']).last).toMatch(/^Stopped\./);
+  });
+
+  it('takes the corrected answer in the same breath', () => {
+    const { said, session } = converse([...TO_GEARING, 'change the total to forty megawatts']);
+    expect(said[14]).toMatch(/^Going back to the total IT load\. 40 MW in total\. How much of the 40 MW is direct-to-chip now\?/);
+    // The transcript carries what was said, not the fragment the step was handed.
+    expect(session.turns[session.turns.length - 2].text).toBe('change the total to forty megawatts');
+    expect(session.turns[session.turns.length - 1].text).toBe(said[14]);
+  });
+
+  it('asks which question when the one named is not one it has', () => {
+    const { last, inputs } = converse([...TO_GEARING, 'go back to the chillers']);
+    expect(last).toMatch(/^Which question\? I can go back to the region, the total IT load, .* or the tax rate\.$/);
+    expect(inputs.finance.gearingPct).toBe(65);
+  });
+
+  it('after the interview has finished, a corrected answer waits for a yes', () => {
+    const { said, inputs, session } = converse([...FULL, 'go back to the gearing', 'sixty', 'yes']);
+    expect(said[17]).toMatch(/^Going back to the gearing\./);
+    expect(said[18]).toBe('The share of the cost funded by debt to 60 percent — yes or no?');
+    expect(said[19]).toMatch(/^Done\. I have set the share of the cost funded by debt to 60 percent\. That is everything again/);
+    expect(inputs.finance.gearingPct).toBe(60);
+    expect(session.interview.active).toBe(false);
+    expect(session.pending).toBeNull();
+  });
+
+  it('and nothing is written until the yes, or at all on a no', () => {
+    const held = converse([...FULL, 'go back to the gearing', 'sixty']);
+    expect(held.inputs.finance.gearingPct).toBe(65);
+    expect(held.session.pending?.key).toBe('gearingPct');
+    const dropped = converse([...FULL, 'go back to the gearing', 'sixty', 'no']);
+    expect(dropped.inputs.finance.gearingPct).toBe(65);
+    expect(dropped.last).toMatch(/^Dropped\. Nothing was changed\. How much of the build will you fund with debt/);
+  });
+
+  it('a new region after the fill re-seeds the estimates that were kept, never a figure that was given', () => {
+    // The tariff was kept (Rodge's estimate); the tax rate was given. Both are regional.
+    const { said, inputs } = converse([...FULL, 'the region is wrong', 'Riyadh', 'yes']);
+    expect(said[17]).toMatch(/^Going back to the region\./);
+    expect(said[19]).toMatch(/now follow Riyadh, as estimates\. The figures you gave me stand\./);
+    expect(said[19]).toMatch(/electricity tariff/i);
+    expect(said[19]).not.toMatch(/\btax rate\b/);
+    expect(inputs.technical.region).toBe('riyadh');
+    expect(inputs.finance.taxRatePct).toBe(9);
+    expect(inputs.energy.tariffUsdPerKwh).toBe(populateProject({ projectName: 'x', region: 'riyadh', itLoadMw: 10, liquidSharePct: 70 }).inputs.energy.tariffUsdPerKwh);
+  });
+
+  it('a tariff given in cents is stored in dollars and read back in cents', () => {
+    const { said, inputs } = converse([...FULL.slice(0, 12), 'nine cents']);
+    expect(said[12]).toMatch(/^The power tariff to 9 cents a kilowatt hour\./);
+    expect(inputs.energy.tariffUsdPerKwh).toBe(0.09);
+    expect(converse([...FULL.slice(0, 12), 'nine']).inputs.energy.tariffUsdPerKwh).toBe(0.09);
+    expect(converse([...FULL.slice(0, 12), 'zero point zero seven']).inputs.energy.tariffUsdPerKwh).toBeCloseTo(0.07, 6);
+  });
+
+  it('has nothing to go back to before the first answer, and "correct" alone is not a request', () => {
+    expect(converse(['build me a model', 'go back']).last).toBe('Nothing to go back to yet. Where is this one going?');
+    const { last, inputs } = converse([...TO_GEARING, 'correct']);
+    expect(last).not.toMatch(/Going back/);
+    expect(inputs.finance.gearingPct).toBe(65);
+  });
+
+  it('is said in the opening and in the help', () => {
+    expect(converse(['build me a model']).last).toMatch(/"go back" to change an answer/);
+    expect(helpLine()).toMatch(/go back to the total/);
+  });
+});

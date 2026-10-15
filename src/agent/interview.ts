@@ -64,6 +64,13 @@ export interface AskContext {
   populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number } | null;
   /** What Rodge says about the documents still to provide, or null when none. Injected. */
   documentsLine?: () => string | null;
+  /**
+   * The regional estimates re-seeded for a region given again after the case was filled,
+   * as quiet changes, with a line saying what moved. Injected like the populator; null
+   * when there is nothing to re-seed. The interview decides WHEN (a region answered after
+   * the split), the caller decides WHAT (the seeded fields nobody gave a figure for).
+   */
+  reseedRegion?: (region: keyof typeof REGIONS) => { changes: Change[]; note: string } | null;
 }
 
 export interface InterviewStep {
@@ -161,6 +168,11 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
     ask: (ctx) => {
       const total = capturedTotal(ctx.state);
       const size = total ? ` of the ${formatLoad(total)}` : '';
+      // Re-asked after the total changed: the old share is offered, never assumed.
+      const before = capturedShare(ctx.state, 'dlcSharePct');
+      if (before !== null && !ctx.state.answered.includes('dlcSharePct')) {
+        return `How much${size} is direct-to-chip now? Last time it was ${spokenPct(before)} percent; say "keep" for the same share, or give me another.`;
+      }
       return `How much${size} is direct-to-chip? A percentage, or the load itself.`;
     },
     retry:
@@ -294,6 +306,94 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
 /** The script: a question and the field it fills. Order is the order above. */
 export const INTERVIEW: readonly InterviewStep[] = QUESTIONS;
 
+/**
+ * What each question is called when somebody asks to go back to it.
+ *
+ * "Go back to the total", "change the region", "the air share is wrong": the person names
+ * the question in their own words, and these are the words. Field steps also answer to
+ * the phrases the setting grammar knows for their field; the caller supplies those, so
+ * this list only has to carry what the grammar does not — the three capture steps, which
+ * fill no field, and the plain names people use for a section ("the money", "cooling").
+ *
+ * Longest match wins in `stepNamedIn`, so "interest rate" is the rate and not the price,
+ * and "electrical side" is the arrangement and not something else with "side" in it.
+ */
+export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  region: ['region', 'where', 'location', 'city', 'site', 'market', 'the first question', 'first question'],
+  totalItLoadKw: ['total', 'it load', 'it capacity', 'capacity', 'size', 'the load', 'load', 'megawatts', 'how big'],
+  dlcSharePct: ['dlc', 'direct to chip', 'direct-to-chip', 'liquid', 'liquid share', 'dlc share', 'split', 'cooling', 'cooling split'],
+  airSharePct: ['air', 'air share', 'air cooled', 'air-cooled', 'air side'],
+  electricalRedundancy: ['electrical', 'electrical side', 'electrical arrangement', 'arrangement', 'redundancy', 'topology'],
+  upsEfficiencyPct: ['ups', 'ups efficiency', 'losses', 'efficiency'],
+  horizonYears: ['horizon', 'model horizon', 'how many years', 'years to run'],
+  priceUsdPerKwMonth: ['price', 'pricing', 'revenue', 'colocation rate', 'per kilowatt per month', 'rent'],
+  targetOccupancyPct: ['occupancy', 'how full', 'lease up', 'lease-up'],
+  leaseTermYears: ['lease', 'lease term', 'leases', 'contract', 'contract term'],
+  itUtilisationPct: ['utilisation', 'utilization', 'how hard the racks run'],
+  tariffUsdPerKwh: ['tariff', 'power tariff', 'power price', 'energy cost', 'electricity', 'electricity price', 'power cost'],
+  gearingPct: ['gearing', 'debt', 'loan', 'funding', 'money', 'finance', 'financing', 'leverage', 'loan to cost'],
+  interestRatePct: ['interest', 'interest rate', 'the rate', 'rate'],
+  debtTenorYears: ['tenor', 'debt tenor', 'term of the loan', 'loan term'],
+  taxRatePct: ['tax', 'tax rate', 'corporate tax'],
+});
+
+/** How each question is referred to when Rodge says he is going back to it. */
+export const STEP_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  region: 'the region',
+  totalItLoadKw: 'the total IT load',
+  dlcSharePct: 'the direct-to-chip share',
+  airSharePct: 'the air share',
+  electricalRedundancy: 'the electrical side',
+  upsEfficiencyPct: 'the UPS efficiency',
+  horizonYears: 'the horizon',
+  priceUsdPerKwMonth: 'the price',
+  targetOccupancyPct: 'the occupancy',
+  leaseTermYears: 'the lease term',
+  itUtilisationPct: 'the utilisation',
+  tariffUsdPerKwh: 'the power tariff',
+  gearingPct: 'the gearing',
+  interestRatePct: 'the interest rate',
+  debtTenorYears: 'the tenor',
+  taxRatePct: 'the tax rate',
+});
+
+/**
+ * The question named in a sentence, or null.
+ *
+ * `extra` supplies further names per step — the setting grammar's phrases for a field
+ * step — so the two vocabularies count equally without this module importing the field
+ * registry. Hyphens are opened out so "direct-to-chip" reads as its spoken form.
+ */
+export function stepNamedIn(said: string, extra: (id: string) => readonly string[] = () => []): InterviewStep | null {
+  const text = said.toLowerCase().replace(/[-/]/g, ' ').replace(/\s+/g, ' ');
+  let best: InterviewStep | null = null;
+  let bestLength = 0;
+  for (const step of INTERVIEW) {
+    for (const raw of [...(STEP_NAMES[step.id] ?? []), ...extra(step.id)]) {
+      const name = raw.toLowerCase().replace(/[-/]/g, ' ');
+      const bounded = new RegExp(`(^|[^a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`);
+      if (name.length > bestLength && bounded.test(text)) {
+        best = step;
+        bestLength = name.length;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * The questions a corrected answer re-opens along with its own.
+ *
+ * The shares were chosen against the total: eighty percent of thirty megawatts is not a
+ * decision about forty, so a new total re-asks both shares, with the old share offered.
+ * The air share follows the direct-to-chip share for the same reason. Every other
+ * question stands alone — a new tenor changes nothing else that was asked.
+ */
+export const DEPENDANTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  totalItLoadKw: ['dlcSharePct', 'airSharePct'],
+  dlcSharePct: ['airSharePct'],
+});
+
 /** Steps that fill a stored field directly, which is what the registry test checks. */
 export const FIELD_STEPS: readonly InterviewStep[] = QUESTIONS.filter(
   (q) => (q.kind ?? 'field') === 'field' || q.kind === 'offer',
@@ -320,6 +420,34 @@ export interface InterviewState {
    * forever — which is what "he is stalling a lot" actually was.
    */
   attempts: number;
+  /**
+   * Answered steps where the person took Rodge's estimate rather than giving a figure.
+   *
+   * The difference matters when the region changes afterwards: a tariff somebody kept
+   * was Abu Dhabi's estimate, and keeping it for Riyadh would be nobody's decision. A
+   * figure somebody gave stands whatever the region does.
+   */
+  kept: readonly string[];
+  /**
+   * True once a question has been re-opened after the interview had finished.
+   *
+   * While the interview runs, an answer is applied as soon as it is read, because there
+   * is nothing yet to overwrite and the read-back is the check. After it has finished
+   * the case is live, and a correction is a dictated change like any other: read back
+   * and applied on a "yes".
+   */
+  confirm: boolean;
+  /** The corrected answer waiting on that "yes", in confirm mode. Nothing is written while it is set. */
+  held: HeldAnswer | null;
+}
+
+/** An interview answer read but not applied, waiting on confirmation. */
+export interface HeldAnswer {
+  stepId: string;
+  changes: readonly Change[];
+  /** The read-back, without its question mark. */
+  spoken: string;
+  note?: string;
 }
 
 export const idleInterview = (): InterviewState => ({
@@ -327,6 +455,9 @@ export const idleInterview = (): InterviewState => ({
   answered: [],
   captured: {},
   attempts: 0,
+  kept: [],
+  confirm: false,
+  held: null,
 });
 
 export const beginInterview = (): InterviewState => ({
@@ -334,6 +465,9 @@ export const beginInterview = (): InterviewState => ({
   answered: [],
   captured: {},
   attempts: 0,
+  kept: [],
+  confirm: false,
+  held: null,
 });
 
 /**
@@ -366,8 +500,11 @@ export function interviewProgress(state: InterviewState): { done: number; total:
   return { done: state.answered.length, total: INTERVIEW.length };
 }
 
-/** Mark a step answered and move on, clearing the attempt count for the next question. */
-export function recordAnswer(state: InterviewState, stepId: string): InterviewState {
+/**
+ * Mark a step answered and move on, clearing the attempt count for the next question.
+ * `accepted` records that the person took the offered estimate rather than giving a figure.
+ */
+export function recordAnswer(state: InterviewState, stepId: string, accepted = false): InterviewState {
   if (state.answered.includes(stepId)) return state;
   const answered = [...state.answered, stepId];
   return {
@@ -375,8 +512,45 @@ export function recordAnswer(state: InterviewState, stepId: string): InterviewSt
     answered,
     attempts: 0,
     active: answered.length < INTERVIEW.length,
+    kept: accepted ? [...state.kept, stepId] : state.kept,
+    held: null,
   };
 }
+
+/**
+ * Re-open a question so it can be answered again, together with the questions that
+ * depended on it.
+ *
+ * The step and its dependants leave the answered list, so `currentStep` returns to it,
+ * and once it is answered again the next unanswered step is the one the interview was
+ * on before — the order of the script does the resuming. Captured figures are kept: the
+ * old share is what the re-asked question offers. Re-opening a finished interview puts it
+ * into confirm mode, because by then the case is live.
+ */
+export function revisitStep(state: InterviewState, stepId: string): InterviewState {
+  const reopened = new Set([stepId, ...(DEPENDANTS[stepId] ?? [])]);
+  return {
+    ...state,
+    active: true,
+    answered: state.answered.filter((id) => !reopened.has(id)),
+    kept: state.kept.filter((id) => !reopened.has(id)),
+    attempts: 0,
+    confirm: state.confirm || !state.active,
+    held: null,
+  };
+}
+
+/** The question most recently answered, which is what a bare "go back" means. Null when none. */
+export function previousStep(state: InterviewState): InterviewStep | null {
+  const id = state.answered[state.answered.length - 1];
+  return id ? (INTERVIEW.find((s) => s.id === id) ?? null) : null;
+}
+
+/** Hold a corrected answer for a "yes". */
+export const holdAnswer = (state: InterviewState, held: HeldAnswer): InterviewState => ({ ...state, held });
+
+/** Drop a held answer; the question stays open. */
+export const dropHeld = (state: InterviewState): InterviewState => ({ ...state, held: null });
 
 /** Note that the current question was not understood, without storing anything. */
 export const noteAttempt = (state: InterviewState): InterviewState => ({
@@ -459,16 +633,13 @@ export function answerFor(
   if (step.id === 'region') {
     const key = matchRegionName(said);
     if (!key) return { kind: 'unclear' };
+    const region: Change = { section: 'technical', key: 'region', value: key, spoken: `the region to ${REGIONS[key].label}` };
+    // Given again after the split filled the case: the regional estimates follow it.
+    const reseeded = ctx.state.answered.includes('airSharePct') ? (ctx.reseedRegion?.(key) ?? null) : null;
     return {
       kind: 'change',
-      changes: [
-        {
-          section: 'technical',
-          key: 'region',
-          value: key,
-          spoken: `the region to ${REGIONS[key].label}`,
-        },
-      ],
+      changes: reseeded ? [region, ...reseeded.changes] : [region],
+      note: reseeded?.note,
     };
   }
 
@@ -481,6 +652,16 @@ export function answerFor(
     const total = capturedTotal(ctx.state);
     const asLoad = convert('dlcLoadKw', said);
     const stated = /\b(kw|kilowatts?|mw|megawatts?)\b/i.test(said) && asLoad && typeof asLoad.value === 'number' && asLoad.value >= 0 ? asLoad.value : null;
+    // "Keep" after a re-opened total: the share offered in the question, against the new total.
+    const before = capturedShare(ctx.state, 'dlcSharePct');
+    if (before !== null && total !== null && ACCEPTS.test(said) && !DECLINES.test(said) && stated === null && parseNumber(said) === null) {
+      return {
+        kind: 'capture',
+        key: step.id,
+        value: before,
+        spoken: `${spokenPct(before)} percent on direct-to-chip, ${formatLoad(Math.round(total * (before / 100)))}`,
+      };
+    }
     if (total === null) {
       if (stated === null) return { kind: 'unclear' };
       return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on direct-to-chip` };
@@ -537,7 +718,10 @@ export function answerFor(
       air = Math.round(statedLoad);
     } else {
       const d = dlcShare ?? 0;
-      const rest = /\b(the rest|the remainder|remainder|what'?s left|whatever is left|the balance)\b/i.test(said);
+      // "Keep" on a re-asked air share means the rest, which is what the question offers.
+      const rest =
+        /\b(the rest|the remainder|remainder|what'?s left|whatever is left|the balance)\b/i.test(said) ||
+        (ACCEPTS.test(said) && !DECLINES.test(said) && statedLoad === null && parseNumber(said) === null);
       const share = rest ? 100 - d : statedLoad !== null ? (statedLoad / total) * 100 : parseShare(said, parseNumber);
       if (share === null) return { kind: 'unclear' };
       const gap = 100 - d - share;

@@ -739,6 +739,40 @@ async function drive(page) {
       (await long.locator('.voiceTurn').count()) > beforeAnswer && /electrical redundancy to 2N/i.test(transcript),
       `transcript grew from ${beforeAnswer} to ${await long.locator('.voiceTurn').count()}; tail: "${transcript.slice(-160)}"`,
     );
+
+    /*
+     * --------------------------------------- 12. going back to a question, by voice
+     *
+     * Roger: "when there is a wrong entry I am not able to ask Rodge to correct it." The
+     * total is re-opened by name, the old share is offered, the corrected loads reach the
+     * case through the same write path a form uses, and the interview resumes where it was.
+     */
+    await long.evaluate(() => window.__finishSpeaking());
+    await long.waitForTimeout(200);
+    for (const said of ['go back to the total', 'forty megawatts', 'keep', 'the rest']) {
+      await long.evaluate((text) => window.__say(text), said);
+      await long.waitForTimeout(250);
+      await long.evaluate(() => window.__finishSpeaking());
+    }
+    // Past the autosave debounce, on the page's clock, so the draft holds the new loads.
+    await long.clock.runFor(3_000);
+    await long.waitForTimeout(200);
+    const backTranscript = await long.locator('.voiceTurns').innerText().catch(() => '');
+    check(
+      '"go back to the total" re-opens the total and offers the old share',
+      /Going back to the total IT load/.test(backTranscript) && /Last time it was 80 percent/.test(backTranscript),
+      `tail: "${backTranscript.slice(-240)}"`,
+    );
+    const loads = await long.evaluate(() => {
+      const raw = localStorage.getItem('dcfa.draft.v1');
+      const t = raw ? JSON.parse(raw)?.inputs?.technical : null;
+      return t ? [t.dlcLoadKw, t.airLoadKw] : null;
+    });
+    check(
+      'and the corrected total reaches the case through the same write path, resuming where it was',
+      loads?.[0] === 32_000 && loads?.[1] === 8_000 && /Back to where we were/.test(backTranscript),
+      `loads in the draft: ${JSON.stringify(loads)}; resumed: ${/Back to where we were/.test(backTranscript)}`,
+    );
     await long.close();
   }
 }
@@ -948,10 +982,11 @@ async function run() {
 
   console.log(`\nchecked ${checked.length} behaviours`);
   // 32 to 44 with the session checks, 44 to 50 with the resilience checks, 58 with the
-  // long-reply checks. A short run is not a clean run: the harness dying part way through
-  // used to look exactly like a pass, because every check it had reached had reported ok.
-  if (checked.length < 58) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 58`);
+  // long-reply checks, 60 with going back. A short run is not a clean run: the harness
+  // dying part way through used to look exactly like a pass, because every check it had
+  // reached had reported ok.
+  if (checked.length < 60) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 60`);
     process.exit(1);
   }
   if (findings.length) {
@@ -1197,6 +1232,20 @@ async function selftest() {
             }
           };
           synth.__wrapped = true;
+          clearInterval(install);
+        }, 40);
+      },
+    ],
+    [
+      'a request to go back is swallowed, so a wrong answer cannot be corrected',
+      '"go back to the total" re-opens the total and offers the old share',
+      () => {
+        // The request never reaches the grammar; "carry on" arrives in its place.
+        const install = setInterval(() => {
+          if (!window.__say || window.__sayWrapped) return;
+          const real = window.__say;
+          window.__say = (text) => real(/go back/i.test(text) ? 'carry on' : text);
+          window.__sayWrapped = true;
           clearInterval(install);
         }, 40);
       },

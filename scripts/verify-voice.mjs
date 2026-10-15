@@ -708,10 +708,19 @@ async function drive(page) {
     // Rodge is mid-reply. Thirty-five seconds pass on the page's clock with nothing said.
     await long.clock.runFor(35_000);
     await long.waitForTimeout(200);
+    /*
+     * Measured on the session, not on the idle-close notice: the first version read the
+     * notice alone, and the self-test break, which shuts the session by the button and
+     * so writes no notice, went through it unseen while tripping the two checks below.
+     */
+    const stillOpen = (await long.locator('.voiceTalk.is-live').count()) > 0;
+    const notice = await long.locator('.voiceConsole').innerText();
     check(
       'the microphone does not close itself while Rodge is still speaking',
-      !/closed itself/i.test(await long.locator('.voiceConsole').innerText()),
-      'the idle close fired during a reply, so the next question was asked into a closed microphone',
+      stillOpen && !/closed itself/i.test(notice),
+      stillOpen
+        ? 'the idle-close notice is on screen during a reply'
+        : 'the session closed during a reply, so the next question was asked into a closed microphone',
     );
     await long.evaluate(() => window.__finishSpeaking());
     await long.waitForTimeout(300);
@@ -1209,8 +1218,12 @@ async function selftest() {
     ],
   ];
 
+  // SELFTEST_ONLY=<substring of a break's name> re-runs one break while it is being worked on.
+  const only = process.env.SELFTEST_ONLY;
+  const chosen = only ? breaks.filter(([name]) => name.includes(only)) : breaks;
+  if (only) console.log(`SELFTEST_ONLY: ${chosen.length} of ${breaks.length} breaks`);
   let caught = 0;
-  for (const [name, expect, breakIt] of breaks) {
+  for (const [name, expect, breakIt] of chosen) {
     const browser = await launchChromium();
     const context = await browser.newContext();
     await context.addInitScript(stubSpeech);
@@ -1237,9 +1250,9 @@ async function selftest() {
     );
   }
 
-  console.log(`\nSELFTEST findings: ${caught}`);
-  if (caught < breaks.length) {
-    console.log(`${breaks.length - caught} break(s) went unnoticed`);
+  console.log(`\nSELFTEST findings: ${caught}${only ? ` of ${chosen.length} chosen` : ''}`);
+  if (caught < chosen.length) {
+    console.log(`${chosen.length - caught} break(s) went unnoticed`);
     process.exit(1);
   }
 }

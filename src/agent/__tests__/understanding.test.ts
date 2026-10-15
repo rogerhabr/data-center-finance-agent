@@ -23,8 +23,8 @@ import { interpret, parseSpokenNumber, respond, type Session } from '../voice';
 
 const fresh = (): Session => ({ pending: null, turns: [], interview: idleInterview() });
 
-/** A whole interview, answered the way a person would: fifteen answers to fifteen questions. */
-const FULL = ['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'ninety', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine'];
+/** A whole interview, answered the way a person would: seventeen answers to seventeen questions. */
+const FULL = ['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'ninety', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'ten'];
 
 /** Drive a whole conversation, applying what Rodge writes, as the app does. */
 function converse(lines: readonly string[], start: ModelInputs = withDerivedInputs(blankInputs())) {
@@ -168,7 +168,8 @@ describe('the electrical side is offered, and the case is read back', () => {
   it('names the lease-versus-exit trap at the close, and takes a dictated change mid-interview with a yes', () => {
     // Leases of five years against a twenty-year horizon, with the exit cleared by a
     // dictated change half-way through: the building sits empty from year seven.
-    const run = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'five', 'keep', 'set the exit year to zero', 'yes', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
+    // The exit is now asked as the last question; "hold" keeps the dictated nought.
+    const run = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'five', 'keep', 'set the exit year to zero', 'yes', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'hold']);
     expect(run.said[12]).toBe('The exit year to 0 years — yes or no?');
     expect(run.said[13]).toMatch(/^Done\. I have set the exit year to 0 years\. Power in Abu Dhabi/);
     expect(run.inputs.finance.exitYear).toBe(0);
@@ -205,7 +206,7 @@ describe('the electrical side is offered, and the case is read back', () => {
     // What the platform does, then what he will do, then the three words that steer him.
     expect(said[0]).toMatch(/sizes a data centre from its IT load and cooling split/);
     expect(said[0]).toMatch(/runs the project finance on one case/);
-    expect(said[0]).toMatch(/take you through sixteen questions/);
+    expect(said[0]).toMatch(/take you through seventeen questions/);
     expect(said[0]).toMatch(/"skip" .* "go back" .* "stop"/);
     // Roger's two words to avoid, and the opening stays spoken: under a minute at the rate.
     expect(said[0]).not.toMatch(/\bthings\b|\bmoney\b/);
@@ -214,7 +215,7 @@ describe('the electrical side is offered, and the case is read back', () => {
     expect(said[0]).toMatch(/stop/);
     expect(said[0]).toMatch(/Where is this one going\?$/);
     expect(said[0].replace(/Where is this one going\?$/, '')).not.toMatch(/\d/);
-    expect(INTERVIEW).toHaveLength(16);
+    expect(INTERVIEW).toHaveLength(17);
   });
 });
 
@@ -363,15 +364,15 @@ describe('going back to a question', () => {
 
   it('asks which question when the one named is not one it has', () => {
     const { last, inputs } = converse([...TO_GEARING, 'go back to the chillers']);
-    expect(last).toMatch(/^Which question\? I can go back to the region, the total IT load, .* or the tax rate\.$/);
+    expect(last).toMatch(/^Which question\? I can go back to the region, the total IT load, .* or the exit year\.$/);
     expect(inputs.finance.gearingPct).toBe(65);
   });
 
   it('after the interview has finished, a corrected answer waits for a yes', () => {
     const { said, inputs, session } = converse([...FULL, 'go back to the gearing', 'sixty', 'yes']);
-    expect(said[17]).toMatch(/^Going back to the gearing\./);
-    expect(said[18]).toBe('The share of the cost funded by debt to 60 percent — yes or no?');
-    expect(said[19]).toMatch(/^Done\. I have set the share of the cost funded by debt to 60 percent\. That is everything again/);
+    expect(said[18]).toMatch(/^Going back to the gearing\./);
+    expect(said[19]).toBe('The share of the cost funded by debt to 60 percent — yes or no?');
+    expect(said[20]).toMatch(/^Done\. I have set the share of the cost funded by debt to 60 percent\. That is everything again/);
     expect(inputs.finance.gearingPct).toBe(60);
     expect(session.interview.active).toBe(false);
     expect(session.pending).toBeNull();
@@ -389,10 +390,10 @@ describe('going back to a question', () => {
   it('a new region after the fill re-seeds the estimates that were kept, never a figure that was given', () => {
     // The tariff was kept (Rodge's estimate); the tax rate was given. Both are regional.
     const { said, inputs } = converse([...FULL, 'the region is wrong', 'Riyadh', 'yes']);
-    expect(said[17]).toMatch(/^Going back to the region\./);
-    expect(said[19]).toMatch(/now follow Riyadh, as estimates\. The figures you gave me stand\./);
-    expect(said[19]).toMatch(/electricity tariff/i);
-    expect(said[19]).not.toMatch(/\btax rate\b/);
+    expect(said[18]).toMatch(/^Going back to the region\./);
+    expect(said[20]).toMatch(/now follow Riyadh, as estimates\. The figures you gave me stand\./);
+    expect(said[20]).toMatch(/electricity tariff/i);
+    expect(said[20]).not.toMatch(/\btax rate\b/);
     expect(inputs.technical.region).toBe('riyadh');
     expect(inputs.finance.taxRatePct).toBe(9);
     expect(inputs.energy.tariffUsdPerKwh).toBe(populateProject({ projectName: 'x', region: 'riyadh', itLoadMw: 10, liquidSharePct: 70 }).inputs.energy.tariffUsdPerKwh);
@@ -458,5 +459,82 @@ describe('an arrangement as the recogniser writes it', () => {
   it('leaves the cooling technology alone, where "to" and "and" are words', () => {
     expect(converse(['set the cooling technology to direct to chip', 'yes']).inputs.technical.coolingType).toBe('liquid-dlc');
     expect(converse(['set the cooling technology to dlc and air', 'yes']).inputs.technical.coolingType).toBe('hybrid');
+  });
+});
+
+/*
+ * Finishing, the exit, and the arrangement by number. Roger: "he is stuck on
+ * understanding the answer of the exit year, and after that he enters into a loop of
+ * explanatory steps about the platform help. He should be able to say I'm done and ask
+ * which section the user would like to open, and close the conversational page."
+ */
+describe('finishing', () => {
+  const TO_TAX = FULL.slice(0, 17);
+
+  it('asks for the exit as the last question, and reads a year of operation or a hold', () => {
+    const { said, inputs } = converse(TO_TAX);
+    expect(said[16]).toMatch(/Last one: do you sell, and in which year of operation\?/);
+    expect(converse([...TO_TAX, 'ten']).inputs.finance.exitYear).toBe(10);
+    expect(converse([...TO_TAX, 'ten']).said[17]).toMatch(/^The exit in year 10 of operation\./);
+    expect(converse([...TO_TAX, 'hold']).inputs.finance.exitYear).toBe(0);
+    expect(converse([...TO_TAX, 'hold']).said[17]).toMatch(/^The exit to a hold, no sale within the horizon\./);
+    // Until it is answered the populator's estimate stands, as for every other field.
+    expect(inputs.finance.exitYear).toBe(10);
+  });
+
+  it('refuses a calendar year for the exit and says what it needs instead', () => {
+    const { said, inputs, session } = converse([...TO_TAX, '2035']);
+    expect(said[17]).toMatch(/^2035 is a calendar year\. I need the year of operation/);
+    expect(inputs.finance.exitYear).toBe(10);
+    // Said in words, the parser sums them to fifty-five; past any horizon, so refused too.
+    expect(converse([...TO_TAX, 'twenty thirty five']).said[17]).toMatch(/^55 is past any horizon I run\. I need the year of operation/);
+    expect(session.interview.active).toBe(true);
+  });
+
+  it('a year said after the interview is over is no longer a trap: the exit was asked', () => {
+    const { last } = converse(FULL);
+    expect(last).not.toMatch(/exit year/i);
+  });
+
+  it('"I\'m done" asks which stage to open, opens it on the answer, and closes the panel', () => {
+    const { said, navigated, session } = converse([...FULL, "I'm done", 'the architecture']);
+    expect(said[18]).toMatch(/^Which stage shall I open — New project, Case grid, Architecture, .* or Excel model\? Or say "none"/);
+    expect(said[19]).toMatch(/^Opening Architecture\./);
+    expect(navigated).toEqual(['architecture']);
+    expect(session.closing).toBe(false);
+  });
+
+  it('closes without going anywhere on "none", and asks once more on anything else', () => {
+    const none = converse([...FULL, "that's all", 'none']);
+    expect(none.last).toMatch(/^Closing\./);
+    expect(none.navigated).toEqual([]);
+    const other = converse([...FULL, "we're done", 'the weather']);
+    expect(other.last).toMatch(/^Which one\? .* Or say "none" and I will just close\.$/);
+    expect(other.session.closing).toBe(true);
+  });
+
+  it('mid-interview, "I\'m done" keeps what was given and ends the interview', () => {
+    const { said, inputs, session } = converse([...FULL.slice(0, 14), "I'm done", 'the financing']);
+    expect(said[14]).toMatch(/^I have kept what you gave me; the rest is yours to set on the stages\. Which stage shall I open/);
+    expect(inputs.finance.gearingPct).toBe(65);
+    expect(session.interview.active).toBe(false);
+    expect(said[15]).toMatch(/^Opening Financing\./);
+  });
+
+  it('does not read "done" inside an answer as finishing', () => {
+    expect(interpret('the design is done at eighty percent').kind).not.toBe('done');
+    expect(interpret('done').kind).toBe('done');
+    expect(interpret('okay, that is all for now').kind).toBe('done');
+  });
+
+  it('takes the electrical arrangement by number after a miss, and only as a bare number', () => {
+    const TO_ELECTRICAL = FULL.slice(0, 5);
+    const missed = converse([...TO_ELECTRICAL, 'blah']);
+    expect(missed.last).toMatch(/By number, then: one for N plus one, two for two N/);
+    expect(converse([...TO_ELECTRICAL, 'blah', 'four']).inputs.technical.electricalRedundancy).toBe('4N/3');
+    expect(converse([...TO_ELECTRICAL, '2']).inputs.technical.electricalRedundancy).toBe('2N');
+    expect(converse([...TO_ELECTRICAL, 'number three']).inputs.technical.electricalRedundancy).toBe('2N+1');
+    // Not a bare number: "for n over 3" carries a digit and is 4N/3, never number three.
+    expect(converse([...TO_ELECTRICAL, 'for n over 3']).inputs.technical.electricalRedundancy).toBe('4N/3');
   });
 });

@@ -460,6 +460,8 @@ export default function App() {
       if (target === 'landing') leave();
       else setStage(target);
     },
+    // "I'm done", and the stage named: the panel closes behind him.
+    onClose: () => setRodgeOpen(false),
   });
 
   const gaps = useMemo(() => {

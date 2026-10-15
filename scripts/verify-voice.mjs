@@ -857,6 +857,35 @@ async function drive(page) {
       (await long.locator('.voiceTurn').count()) > beforeLate && /Keeping the UPS efficiency/i.test(lateTranscript),
       `transcript grew from ${beforeLate} to ${await long.locator('.voiceTurn').count()}; tail: "${lateTranscript.slice(-160)}"`,
     );
+
+    /*
+     * --------------------------------------- 14. "I'm done": which stage, then the panel closes
+     *
+     * Roger: "he should be able to say I'm done and ask which section the user would like
+     * to open, and close the conversational page." Mid-interview here, so the answers
+     * given stay and the interview ends.
+     */
+    await long.evaluate(() => window.__finishSpeaking());
+    await long.waitForTimeout(200);
+    await long.evaluate(() => window.__say("I'm done"));
+    await long.waitForTimeout(300);
+    const asked = await long.evaluate(() => window.__spoken.slice(-3).join(' '));
+    check('"I\'m done" is answered with which stage to open', /Which stage shall I open/.test(asked), `spoken: "${asked.slice(-200)}"`);
+    await long.evaluate(() => window.__finishSpeaking());
+    await long.waitForTimeout(200);
+    await long.evaluate(() => window.__say('the architecture'));
+    await long.waitForTimeout(500);
+    const closed = await long.evaluate(() => ({
+      console: document.querySelector('.voiceConsole') === null,
+      mic: window.__micOpen === false,
+      spoken: window.__spoken.slice(-2).join(' '),
+      stage: document.querySelector('.stageTitle, h1, h2')?.textContent ?? '',
+    }));
+    check(
+      'and naming a stage opens it, closes the panel and shuts the microphone',
+      closed.console && closed.mic && /Opening Architecture/.test(closed.spoken),
+      `panel gone: ${closed.console}; mic closed: ${closed.mic}; spoken: "${closed.spoken.slice(-120)}"`,
+    );
     await long.close();
   }
 }
@@ -1069,8 +1098,8 @@ async function run() {
   // long-reply checks, 60 with going back. A short run is not a clean run: the harness
   // dying part way through used to look exactly like a pass, because every check it had
   // reached had reported ok.
-  if (checked.length < 64) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 64`);
+  if (checked.length < 66) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 66`);
     process.exit(1);
   }
   if (findings.length) {

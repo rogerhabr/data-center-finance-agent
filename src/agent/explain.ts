@@ -112,6 +112,37 @@ export function navigationIn(said: string): NavigateTarget | null {
   return best;
 }
 
+/**
+ * A stage named on its own, with no verb: the answer to "which stage shall I open?".
+ * The projects page by its words, otherwise the longest rail label in the sentence.
+ */
+export function stageNamedIn(said: string): NavigateTarget | null {
+  if (/\b(projects?|landing|home|front page|main page|saved (?:cases|models))\b/i.test(said)) return 'landing';
+  const text = said.toLowerCase();
+  let best: Stage | null = null;
+  let bestLength = 0;
+  for (const stage of STAGES) {
+    const label = stage.label.toLowerCase();
+    if (label.length > bestLength && text.includes(label)) {
+      best = stage.key;
+      bestLength = label.length;
+    }
+  }
+  return best;
+}
+
+/** The stages, by name, for the question. */
+export function stageChoices(): string {
+  const labels = STAGES.map((s) => s.label);
+  return `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`;
+}
+
+/** The label a stage is spoken by. */
+export function stageLabel(target: NavigateTarget): string {
+  if (target === 'landing') return 'the projects page';
+  return STAGES.find((s) => s.key === target)?.label ?? target;
+}
+
 /* ------------------------------------------------------------------------------ help */
 
 const ASKS_HELP = /^\s*(help|what can you do|what can i (?:say|ask)|what do you (?:do|understand)|how does this work)\b/i;

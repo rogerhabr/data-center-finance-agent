@@ -33,7 +33,7 @@ import { populateProject } from '../agents/populate';
 import { populateEntry } from '../engine/ledger';
 import type { LedgerEntry } from '../engine/types';
 import { spokenDocumentList } from './documents';
-import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
+import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stageChoices, stageLabel, stageNamedIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import { STAGES } from '../state';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
@@ -758,6 +758,8 @@ export type Heard =
   | { kind: 'resume'; said: string }
   /** "Build me a model" — start the guided interview. */
   | { kind: 'build'; said: string }
+  /** "I'm done": the conversation is over; Rodge asks which stage to open and closes. */
+  | { kind: 'done'; said: string }
   | { kind: 'instruction'; change: Change; said: string }
   | { kind: 'confirm'; said: string }
   | { kind: 'cancel'; said: string }
@@ -883,6 +885,14 @@ function scaleForLoad(said: string, value: number): number {
 }
 
 /* ---------------------------------------------------------------- understanding */
+
+/*
+ * Finishing. Roger: "he should be able to say I'm done and ask which section the user
+ * would like to open, and close the conversational page." Matched at the start, after a
+ * courtesy, so an answer that happens to contain "done" is not the end of the session.
+ */
+const DONE =
+  /^\s*(?:(?:ok(?:ay)?|right|thanks?|thank you|great|good)[,.!\s]+)*(?:i'?m done|i am done|that'?s (?:all|it|everything)(?: for now)?|that is (?:all|it|everything)(?: for now)?|that'?ll be all|that will be all|we'?re done|all done|done for now|i'?m finished|finished|wrap (?:it )?up|let'?s (?:stop|finish|wrap up)|close (?:the )?(?:conversation|chat|panel|page|rodge)|nothing else|no more questions|that'?s enough|enough for now|i'?m done here|done)\b[.!]*\s*$/i;
 
 const CONFIRM = /^(yes|yeah|yep|confirm|confirmed|do it|go ahead|apply|correct|that'?s right)\b/;
 const CANCEL = /^(no|nope|cancel|stop|forget it|never mind|nevermind|discard)\b/;
@@ -1060,6 +1070,8 @@ export function interpret(said: string): Heard {
   if (!text) return { kind: 'nothing', said };
 
   if (BUILDS.test(text)) return { kind: 'build', said };
+  // Before "no" and "stop": "no more questions" is finishing, not refusing.
+  if (DONE.test(text)) return { kind: 'done', said };
   if (CONFIRM.test(text)) return { kind: 'confirm', said };
   if (CANCEL.test(text)) return { kind: 'cancel', said };
   if (ASKS_UNKNOWN.test(text)) return { kind: 'unknowns', said };
@@ -1442,17 +1454,22 @@ export interface Session {
   turns: Turn[];
   /** The guided build, when one is running. */
   interview: InterviewState;
+  /** True after "I'm done", while Rodge waits to hear which stage to open. */
+  closing?: boolean;
 }
 
 export const emptySession = (): Session => ({
   pending: null,
   turns: [],
   interview: idleInterview(),
+  closing: false,
 });
 
 export interface Reply {
   /** Where the person asked to go, when they did. The app moves; the grammar only says so. */
   navigate?: NavigateTarget | null;
+  /** The conversation is over: the app closes the panel and the microphone once this is spoken. */
+  close?: boolean;
   session: Session;
   /** What to speak, or nothing. */
   say: string | null;
@@ -1605,6 +1622,51 @@ export function respond(
     handoff: null,
     ...over,
   });
+
+  /*
+   * Finishing: "I'm done", then which stage to open, then the panel and the microphone
+   * close. A stage named with or without a verb opens; "none" just closes; anything else
+   * is asked once more, with the way out named, so this cannot become the loop the help
+   * text was. A build request cancels the closing, because it is plainly not done.
+   */
+  if (session.closing && heard.kind !== 'build') {
+    const target = navigationIn(heard.said) ?? stageNamedIn(heard.said);
+    const ended = { ...session.interview, active: false };
+    if (target) {
+      const say = `Opening ${stageLabel(target)}. I am here when you need me — press Talk, or say my name.`;
+      return {
+        session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: ended, closing: false },
+        say,
+        apply: null,
+        handoff: null,
+        navigate: target,
+        close: true,
+      };
+    }
+    if (/\b(none|no|nothing|nowhere|neither|just close|close|stay|here|this one)\b/i.test(heard.said)) {
+      const say = 'Closing. Press Talk, or say my name, when you need me.';
+      return {
+        session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: ended, closing: false },
+        say,
+        apply: null,
+        handoff: null,
+        close: true,
+      };
+    }
+    const out = reply(withYou(heard.said), `Which one? ${stageChoices()}. Or say "none" and I will just close.`);
+    return { ...out, session: { ...out.session, closing: true } };
+  }
+
+  if (heard.kind === 'done') {
+    const kept = session.interview.active ? 'I have kept what you gave me; the rest is yours to set on the stages. ' : '';
+    const say = `${kept}Which stage shall I open — ${stageChoices()}? Or say "none" and I will just close.`;
+    return {
+      session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: abandonInterview(session.interview), closing: true },
+      say,
+      apply: null,
+      handoff: null,
+    };
+  }
 
   /*
    * The interview takes precedence over the ordinary grammar while it is running.

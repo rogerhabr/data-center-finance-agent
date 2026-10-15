@@ -85,8 +85,14 @@ const QUESTION_MARK = /\?\s*$/;
  * recognised first — that is the one command where a missed match has a cost the user
  * cares about, so it is the one command matched loosely.
  */
+/*
+ * The microphone commands only. "That's all", "we're done" and "nothing else" used to
+ * close the microphone here, silently; they are what somebody says when they have
+ * finished, and finishing is a conversation ("which stage shall I open?"), not a switch.
+ * They go to the grammar now, as `done`.
+ */
 const CLOSE =
-  /\b(stand down|stop listening|stop the mic|close the mic|mute the mic|mute yourself|go to sleep|sleep now|that'?s all|that is all|that'?ll be all|dismissed|we'?re done|thanks,? that'?s it|nothing else)\b/i;
+  /\b(stand down|stop listening|stop the mic|close the mic|mute the mic|mute yourself|go to sleep|sleep now|dismissed)\b/i;
 
 /** Leading address and its punctuation, so the request can be read on its own. */
 const LEADING_ADDRESS = new RegExp(`^\\s*(?:ok(?:ay)?|hey|hi|hello|yo)?\\s*(?:${NAMES.join('|')})\\b[\\s,.:;!-]*`, 'i');

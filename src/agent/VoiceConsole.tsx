@@ -262,6 +262,10 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
             corrected answer is read back and waits for a yes.
           </p>
           <p>
+            <b>Finishing.</b> &ldquo;I&rsquo;m done&rdquo; or &ldquo;that&rsquo;s all&rdquo;: he
+            asks which stage to open, opens it, and closes this panel and the microphone.
+          </p>
+          <p>
             Also: &ldquo;what is unknown&rdquo;, and &ldquo;yes&rdquo; or &ldquo;no&rdquo;
             to a pending change.
           </p>

@@ -50,14 +50,27 @@ note "" "## Live run — $STAMP (scripts/live-run.sh, branch \`$BRANCH\` at \`$H
   "| key read from | \`$KEY_NAME\`, $LEN bytes |" \
   "| \`GET /v1/models\` with the key | HTTP $CODE |"
 
+#
+# Commits as whoever git is already configured to be, and never as anyone else. The
+# first version fell back to an invented identity when GIT_AUTHOR_NAME was unset, and two
+# commits went up as "live-run <live-run@localhost>": Vercel refuses to deploy a commit
+# whose author is not a GitHub account, so each of them blocked the branch's deployment.
+# A session with no identity configured gets the files staged and a line saying so, which
+# is an honest stop; a made-up author is a commit nobody can be asked about.
 commit_and_push() {
   git add "$OUT"
-  git -c user.name="${GIT_AUTHOR_NAME:-live-run}" -c user.email="${GIT_AUTHOR_EMAIL:-live-run@localhost}" \
-    commit -q -m "$1
+  local name email
+  name=$(git config user.name || true)
+  email=$(git config user.email || true)
+  if [ -z "$name" ] || [ -z "$email" ]; then
+    echo "not committed: git has no user.name / user.email configured here. The output is staged in $OUT; commit it from a session that has an identity, with 'git commit', so the author is a GitHub account Vercel can verify."
+    return 0
+  fi
+  git commit -q -m "$1
 
 Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01YPSahyf7o5ykmKrYTk3pm7" && git push -q -u origin "$BRANCH"
-  echo "pushed $(git rev-parse --short HEAD) to $BRANCH"
+  echo "pushed $(git rev-parse --short HEAD) to $BRANCH as $name <$email>"
 }
 
 if [ "$CODE" != "200" ]; then

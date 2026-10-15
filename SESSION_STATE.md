@@ -300,6 +300,30 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## Merged to main and deployed — 2026-10-15, PR #28 → 8fddc9a
+
+- **Merged** by merge commit after every local gate passed on the head: typecheck, 2,451
+  tests, provenance (206 estimates), palette (124), build, flex-parity 97 of 97 in
+  LibreOffice, fuzz clean at 90,025 scored (bound 1 in 30,008). Vercel builds production
+  from main; the sandbox cannot reach vercel.app, so the live site was not checked from
+  here. Dashboard: vercel.com/rog-ateam/data-center-finance-agent.
+- **Found and fixed on the way:** the workbook's IRR fallback chain accepted a LibreOffice
+  "root" of −188 % on the lock-up case flexed +200bp (engine −64.6 %). Every stage now
+  rejects a result at or below −100 % (`workbook.ts`, `irrStage`). This was the one cell
+  failing flex-parity on every CI run of the PR.
+- **GitHub Actions is not running.** From 07:32 UTC every job on this private repository
+  fails in three seconds with no runner and no log, including the merge's run on main
+  (#196). Eight twenty-minute runs that morning fit exhausted included minutes. Settings →
+  Billing → Actions spending limit, or wait for the cycle to reset. Until then the local
+  gates above are the only ones that ran.
+- **Vercel refuses commits whose author is not a GitHub account.** Two commits made by
+  `scripts/live-run.sh` carry `live-run@localhost` because the script's git identity
+  fallback fired in a session without one. The merge commit is authored by the merger, so
+  production is unaffected; fix the script's fallback before it runs again.
+- Interview is now sixteen questions: total, direct-to-chip share, air share. Air beyond
+  the air racks is fan-wall overlap only; chillers on the IT heat plus electrical rooms.
+  Stage 3 (loops-basis electrical losses from the UPS and switchgear figures) is held.
+
 ## First live run of Rodge and the extractor, and seven fixes from it — 2026-10-15
 
 ### Getting the key into a session (five sessions, one answer)

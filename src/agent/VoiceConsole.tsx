@@ -255,6 +255,13 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
             <li>set the region to …</li>
           </ul>
           <p>
+            <b>Going back.</b> While he is building a case, or after: &ldquo;go back to the
+            total&rdquo;, &ldquo;the region is wrong&rdquo;, &ldquo;change the gearing&rdquo;,
+            or just &ldquo;go back&rdquo; for the last question. He asks it again and carries
+            on from where he was; a new total re-asks the two shares. After the case is built, a
+            corrected answer is read back and waits for a yes.
+          </p>
+          <p>
             Also: &ldquo;what is unknown&rdquo;, and &ldquo;yes&rdquo; or &ldquo;no&rdquo;
             to a pending change.
           </p>

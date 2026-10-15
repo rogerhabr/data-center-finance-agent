@@ -1,5 +1,5 @@
 # SESSION_STATE.md
-*Last updated: 2026-10-14 by Claude*
+*Last updated: 2026-10-15 by Claude*
 
 Branch `claude/project-data-center-finance-hav8la` · commit `b153173` · no PR opened.
 
@@ -300,6 +300,104 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## Going back to a question — 2026-10-15, later still
+
+Roger: "when there is a wrong entry I am not able to ask Rodge to correct it. I need to be
+able to let him go back to a question that he did not get the right answer for, or I gave
+a wrong answer." Built with the three decisions as recommended and signed off: a new total
+re-asks the two shares with the old share offered; a region revisit re-seeds the regional
+estimates only; a correction after the interview has finished goes through yes/no.
+
+**What landed**
+- `interview.ts`: `STEP_NAMES` / `STEP_LABELS` (every question by the words people use;
+  field steps also answer to the setting grammar's phrases), `stepNamedIn` (longest match),
+  `DEPENDANTS` (total → both shares, DLC share → air share), `revisitStep` (re-opens the
+  step and its dependants, keeps the captured figures, enters confirm mode when the
+  interview had finished), `previousStep`, `kept` on the state (answers that took the
+  offered estimate), `held` (a corrected answer waiting on a yes), the re-asked DLC share
+  offering the old one and taking "keep", "keep" on the air share meaning the rest, and
+  the region step re-seeding through an injected `reseedRegion` once the split has run.
+- `voice.ts`: `GOES_BACK` ("go back [to X]", "change / correct / fix X", "X is wrong",
+  "that's wrong", "I meant …"), `goBackIn` (named step, else the last answered; a verb
+  with an unknown name asks "Which question?"; a bare "change" re-opens nothing),
+  `goBackTo` (re-opens, and when the answer came in the same breath runs it through
+  `respond` on the re-opened session), held-answer confirm/cancel, "Back to where we were"
+  on resuming, `givenPaths` (answers given as figures, which the populator and the region
+  reseed never overwrite), labels via the grid's `fieldLabel`.
+- **Found on the way:** the populator re-run after a corrected total overwrote the gearing
+  and the price the person had given (65 → 53.8, 190 → 160, in silence) — the sharp edge
+  named in the plan; `givenPaths` is the fix. And the tariff settable stored "nine cents"
+  as nine dollars a kilowatt hour: a new `usd-per-kwh` unit stores cents as dollars (a
+  figure of one or more is read as cents regardless) and reads back "9 cents a kilowatt
+  hour"; `plausibleForUnit` bounds it below a dollar.
+- Opening line gains "go back" to change an answer; help line and the console's grammar
+  list say so.
+
+**Proof**
+- Unit: interview suite + understanding suite, 133 → 137 tests; eleven product mutations
+  (dependants, given-figures skip, confirm mode, cents, "keep" on the re-asked share, kept
+  vs given, "that's wrong", "Back to where we were", same-breath, reseed-before-fill, bare
+  "change") each caught, the last two only after their tests were added.
+- Browser: two harness checks on the fake-clock page (re-open the total by voice, old share
+  offered, 32,000 / 8,000 kW in the draft, resumed) and a self-test break that swallows
+  the request: harness 60 of 60, the break caught (it trips both new checks).
+- Checklist at `660343b`: typecheck; 2,477 tests (one engine scenarios test timed out
+  under the parallel browser load and passes alone, 27 of 27); provenance 206 estimates;
+  palette 124; layout passed with 169 self-test findings; landing 0 app errors with 12
+  self-test findings; build. Engine untouched, so no fuzz.
+- A background run that started while the preview server was down reported nothing for
+  the harness and a missed self-test; both were the absent server, not the code, and were
+  re-run against a live preview.
+
+**Not verified:** a real recogniser's transcript of these phrases; the console's own grammar
+list is text, not measured.
+
+---
+
+## Rodge could not hear the electrical answer — 2026-10-15, later
+
+Roger: "RODGE is unable to hear the answer to his question about the electrical arrangement
+(N+1, 2N, 4N/3). test and repair."
+
+**Not the parser.** Every form of the three arrangements lands through `changeFor` and the
+interview step: "N plus one", "two N", "2N", "4N/3", "four N over three", "two n plus one",
+"2(N+1)", "twice N plus one" each write the right key (probe in the scratchpad,
+`probe-electrical.ts`).
+
+**The microphone.** Two clocks in `useVoice.ts` measure silence towards Rodge: the
+engagement hold (12 s, after which he needs his name again) and the idle close (30 s, after
+which the microphone shuts). Both were restarted only when a reply *finished* speaking, so
+they kept counting through the reply itself. The split read-back that precedes the
+electrical question is 199 words, about 84 s at the configured rate; the hold expired a
+few sentences in and the idle close fired at 30 s, mid-reply, so the electrical question
+was asked into a closed microphone and the answer reached nothing. The opening line
+(64 words, 27 s) was already past the hold, so by voice the first question after it was
+exposed to the same thing.
+
+**Fix (`useVoice.ts`):** `pauseClocks` clears both timers when `say` starts a reply;
+`finish` and `hush` restart them through `touch`, as before. Nothing else moved.
+
+**Proof (`scripts/verify-voice.mjs`, four new checks on a fake clock):** the split
+read-back is left speaking while 35 s pass on the page's clock, then released, then
+answered "two N". Clean bundle: 58 of 58. Self-test break added (a timer shuts the session
+20 s into that reply). Product mutations, on a separate build and port:
+
+| Mutation | Checks tripped |
+|---|---|
+| no pause at all (the shipped defect) | idle close fired mid-reply; conversation closed; "two N" unheard |
+| idle clock paused, hold clock still running | conversation back to "waiting for your call"; "two N" unheard |
+| hold clock paused, idle clock still running | idle close fired mid-reply; conversation closed; "two N" unheard |
+
+The harness block at section 9 had been relying on the idle clock closing an earlier
+session in real time; it now closes it with the button, which is the state it meant to
+create.
+
+**Not verified:** a real Chrome recogniser's transcript of "N plus one" (it may arrive as
+"n + 1" or "and plus one"). The forms table covers digits, words and symbols; "and" for "N"
+is not covered and would need a transcript from the live site to decide.
+
+---
+
 ## CI cut to fit the Free plan — 2026-10-15
 
 Measured per push before the cut: browser 20.3 min (the voice self-test 12.4 of it), fuzz
@@ -521,6 +619,12 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 | Unknown capture rate writes no capacity | `?? 0` was a measurement of zero standing in for a missing one, and the note claimed a sizing that had not happened. | 2026-10-13 |
 | Verbless utterances stay handoffs | "cooling technology dlc" without set/make/use is a handoff by the grammar's standing rule for every field; the test cases were corrected, not the gate. | 2026-10-13 |
 | Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
+| The microphone clocks stop while Rodge speaks | They measure silence towards him and there is none during his own reply. The alternative, shortening the split read-back under 12 s, would have thrown away the read-back a reviewer checks the case against. | 2026-10-15 |
+| A new total re-asks both shares, old share offered | Roger's call. A share chosen against thirty megawatts is not a decision about forty; "keep" takes it in one word, so the cost is one turn. | 2026-10-15 |
+| Region revisit re-seeds the seeded fields only, and only the ones kept | Roger's call. `withRegion` carries the climate alone; the populator's regional estimates follow the region, a figure the person gave stands, an estimate they accepted was never theirs. | 2026-10-15 |
+| Corrections after the interview go through yes/no | Roger's call. By then the case is live and a correction is a dictated change like any other; during the interview the read-back is the check, as before. | 2026-10-15 |
+| Populator never overwrites a figure given in the run | Found by the probe: the re-run after a corrected total wrote 53.8 over a gearing of 65. `givenPaths` is the one rule for the populator and the region reseed alike. | 2026-10-15 |
+| Tariff spoken in cents, stored in dollars, any figure ≥ 1 read as cents | No retail tariff reaches a dollar a kilowatt hour; the read-back says "cents" so a listener who meant otherwise hears it. | 2026-10-15 |
 
 ---
 
@@ -552,6 +656,13 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 ---
 
 ## Next Session Primer
+
+**Latest (2026-10-15, evening):** two Rodge fixes on the working branch, not yet merged:
+the microphone clocks pause while he speaks (the electrical question was being asked into
+a closed microphone), and going back to any question by name ("go back to the total",
+"the region is wrong", "change the gearing"), with the three decisions in the log above.
+Merge and deploy when Roger says so; then test "go back" on the live site by voice, which
+is the one thing the harness cannot do.
 
 Start from `docs/corpus-samples/live-run-status.md` (how the key reaches a session; the
 name is `RODGE_API_KEY`) and `rodge-live-run.md` (what the real model does and the three

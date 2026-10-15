@@ -523,7 +523,17 @@ async function drive(page) {
    *
    * The clock is installed BEFORE the session is opened so that the hold timer created
    * inside it is the mocked one, and can be advanced rather than waited out.
+   *
+   * And the session an earlier check opened is closed here, by the button, rather than
+   * left to the idle clock. The clocks now stop while Rodge speaks, and the typed replies
+   * above were never released by `__finishSpeaking`, so the microphone they held open
+   * stays open until the watchdog lets it go: waiting for the idle close was waiting on
+   * a race this block had no business depending on.
    */
+  if (await page.locator('.voiceTalk.is-live').count()) {
+    await page.locator('.voiceTalk.is-live').click();
+    await page.waitForTimeout(200);
+  }
   await page.clock.install();
   await page.getByRole('button', { name: /talk to rodge/i }).click();
   await page.waitForTimeout(300);
@@ -664,6 +674,107 @@ async function drive(page) {
   });
   const cornerExists = (await page.locator('.rodgeMark.is-corner').count()) > 0;
   check('the corner mark is still there after the panel closes', cornerExists, 'no corner mark');
+
+  /*
+   * --------------------------------------- 11. a long reply does not end the conversation
+   *
+   * The split read-back runs to about two hundred words, well over a minute of speech,
+   * against a twelve-second engagement hold and a thirty-second idle close. Both clocks
+   * used to keep counting from the person's last utterance, so by the time Rodge asked
+   * the electrical question the microphone had closed itself, and "two N" was heard by
+   * nothing. Roger found it by answering that question and getting no reply.
+   *
+   * Driven on a fake clock: the reply is left speaking while thirty-five seconds pass on
+   * the page's clock, then it finishes, then the question is answered. The clock is
+   * installed on a page of its own, after everything above has finished with the shared
+   * one, because Playwright installs it for the whole context.
+   */
+  {
+    const long = await page.context().newPage();
+    long.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    await long.clock.install();
+    await openRodge(long);
+    await long.getByRole('button', { name: /talk to rodge/i }).click();
+    await long.waitForTimeout(200);
+    for (const said of ['build me a model', 'Abu Dhabi', 'thirty megawatts', 'eighty percent']) {
+      await long.evaluate((text) => window.__say(text), said);
+      await long.waitForTimeout(150);
+      await long.evaluate(() => window.__finishSpeaking());
+    }
+    await long.evaluate(() => window.__say('the rest'));
+    await long.waitForTimeout(300);
+    const asking = await long.evaluate(() => window.__spoken.some((t) => /electrical side/i.test(t)));
+    check('the split read-back ends by asking for the electrical arrangement', asking, 'the electrical question was never spoken');
+    // Rodge is mid-reply. Thirty-five seconds pass on the page's clock with nothing said.
+    await long.clock.runFor(35_000);
+    await long.waitForTimeout(200);
+    /*
+     * Measured on the session, not on the idle-close notice: the first version read the
+     * notice alone, and the self-test break, which shuts the session by the button and
+     * so writes no notice, went through it unseen while tripping the two checks below.
+     */
+    const stillOpen = (await long.locator('.voiceTalk.is-live').count()) > 0;
+    const notice = await long.locator('.voiceConsole').innerText();
+    check(
+      'the microphone does not close itself while Rodge is still speaking',
+      stillOpen && !/closed itself/i.test(notice),
+      stillOpen
+        ? 'the idle-close notice is on screen during a reply'
+        : 'the session closed during a reply, so the next question was asked into a closed microphone',
+    );
+    await long.evaluate(() => window.__finishSpeaking());
+    await long.waitForTimeout(300);
+    const session = await long.locator('.voiceSession').innerText().catch(() => '');
+    check(
+      'and when he finishes the conversation is still open, without needing his name again',
+      (await long.evaluate(() => window.__micOpen === true)) && /in conversation/i.test(session),
+      `mic open: ${await long.evaluate(() => window.__micOpen)}; session line: "${session.slice(0, 60)}"`,
+    );
+    const beforeAnswer = await long.locator('.voiceTurn').count();
+    await long.evaluate(() => window.__say('two N'));
+    await long.waitForTimeout(400);
+    const transcript = await long.locator('.voiceTurns').innerText().catch(() => '');
+    check(
+      'so the answer to the electrical question is heard, and "two N" sets 2N',
+      (await long.locator('.voiceTurn').count()) > beforeAnswer && /electrical redundancy to 2N/i.test(transcript),
+      `transcript grew from ${beforeAnswer} to ${await long.locator('.voiceTurn').count()}; tail: "${transcript.slice(-160)}"`,
+    );
+
+    /*
+     * --------------------------------------- 12. going back to a question, by voice
+     *
+     * Roger: "when there is a wrong entry I am not able to ask Rodge to correct it." The
+     * total is re-opened by name, the old share is offered, the corrected loads reach the
+     * case through the same write path a form uses, and the interview resumes where it was.
+     */
+    await long.evaluate(() => window.__finishSpeaking());
+    await long.waitForTimeout(200);
+    for (const said of ['go back to the total', 'forty megawatts', 'keep', 'the rest']) {
+      await long.evaluate((text) => window.__say(text), said);
+      await long.waitForTimeout(250);
+      await long.evaluate(() => window.__finishSpeaking());
+    }
+    // Past the autosave debounce, on the page's clock, so the draft holds the new loads.
+    await long.clock.runFor(3_000);
+    await long.waitForTimeout(200);
+    const backTranscript = await long.locator('.voiceTurns').innerText().catch(() => '');
+    check(
+      '"go back to the total" re-opens the total and offers the old share',
+      /Going back to the total IT load/.test(backTranscript) && /Last time it was 80 percent/.test(backTranscript),
+      `tail: "${backTranscript.slice(-240)}"`,
+    );
+    const loads = await long.evaluate(() => {
+      const raw = localStorage.getItem('dcfa.draft.v1');
+      const t = raw ? JSON.parse(raw)?.inputs?.technical : null;
+      return t ? [t.dlcLoadKw, t.airLoadKw] : null;
+    });
+    check(
+      'and the corrected total reaches the case through the same write path, resuming where it was',
+      loads?.[0] === 32_000 && loads?.[1] === 8_000 && /Back to where we were/.test(backTranscript),
+      `loads in the draft: ${JSON.stringify(loads)}; resumed: ${/Back to where we were/.test(backTranscript)}`,
+    );
+    await long.close();
+  }
 }
 
 /**
@@ -870,11 +981,12 @@ async function run() {
   }
 
   console.log(`\nchecked ${checked.length} behaviours`);
-  // 32 to 44 with the session checks, 44 to 50 with the resilience checks. A short run is
-  // not a clean run: the harness dying part way through used to look exactly like a pass,
-  // because every check it had reached had reported ok.
-  if (checked.length < 52) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 52`);
+  // 32 to 44 with the session checks, 44 to 50 with the resilience checks, 58 with the
+  // long-reply checks, 60 with going back. A short run is not a clean run: the harness
+  // dying part way through used to look exactly like a pass, because every check it had
+  // reached had reported ok.
+  if (checked.length < 60) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 60`);
     process.exit(1);
   }
   if (findings.length) {
@@ -1100,6 +1212,45 @@ async function selftest() {
       },
     ],
     [
+      'the session shuts itself twenty seconds into the split read-back, as the idle clock used to',
+      'the microphone does not close itself while Rodge is still speaking',
+      () => {
+        /*
+         * Broken at the loudspeaker, not with a flag in the product. When the reply that
+         * ends with the electrical question reaches synthesis, a timer presses the close
+         * button twenty seconds later — the idle clock's old behaviour, on the page's
+         * clock so the fake-clock check sees it fire.
+         */
+        const install = setInterval(() => {
+          const synth = window.speechSynthesis;
+          if (!synth?.speak || synth.__wrapped) return;
+          const real = synth.speak.bind(synth);
+          synth.speak = (utterance) => {
+            real(utterance);
+            if (/electrical side/i.test(utterance.text)) {
+              setTimeout(() => document.querySelector('.voiceTalk[aria-pressed="true"]')?.click(), 20_000);
+            }
+          };
+          synth.__wrapped = true;
+          clearInterval(install);
+        }, 40);
+      },
+    ],
+    [
+      'a request to go back is swallowed, so a wrong answer cannot be corrected',
+      '"go back to the total" re-opens the total and offers the old share',
+      () => {
+        // The request never reaches the grammar; "carry on" arrives in its place.
+        const install = setInterval(() => {
+          if (!window.__say || window.__sayWrapped) return;
+          const real = window.__say;
+          window.__say = (text) => real(/go back/i.test(text) ? 'carry on' : text);
+          window.__sayWrapped = true;
+          clearInterval(install);
+        }, 40);
+      },
+    ],
+    [
       'the spoken close is ignored, so the microphone cannot be shut by voice',
       'saying "stop listening" closes the microphone',
       () => {
@@ -1116,8 +1267,12 @@ async function selftest() {
     ],
   ];
 
+  // SELFTEST_ONLY=<substring of a break's name> re-runs one break while it is being worked on.
+  const only = process.env.SELFTEST_ONLY;
+  const chosen = only ? breaks.filter(([name]) => name.includes(only)) : breaks;
+  if (only) console.log(`SELFTEST_ONLY: ${chosen.length} of ${breaks.length} breaks`);
   let caught = 0;
-  for (const [name, expect, breakIt] of breaks) {
+  for (const [name, expect, breakIt] of chosen) {
     const browser = await launchChromium();
     const context = await browser.newContext();
     await context.addInitScript(stubSpeech);
@@ -1144,9 +1299,9 @@ async function selftest() {
     );
   }
 
-  console.log(`\nSELFTEST findings: ${caught}`);
-  if (caught < breaks.length) {
-    console.log(`${breaks.length - caught} break(s) went unnoticed`);
+  console.log(`\nSELFTEST findings: ${caught}${only ? ` of ${chosen.length} chosen` : ''}`);
+  if (caught < chosen.length) {
+    console.log(`${chosen.length - caught} break(s) went unnoticed`);
     process.exit(1);
   }
 }

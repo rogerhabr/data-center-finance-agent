@@ -18,9 +18,10 @@ const workflow = readFileSync(WORKFLOW, 'utf8');
 
 // The pattern the gate greps the changed-file list against. Pulled from the workflow text,
 // and this throws rather than skipping if the step has moved: a test that quietly stops
-// looking is the thing being guarded against.
+// looking is the thing being guarded against. The step is the `flag parity '<pattern>'`
+// call since the three-flag rewrite; before that it was an inline `grep -qE`.
 function dependencyPattern(): RegExp {
-  const line = workflow.match(/grep -qE '(\^\([^']+\))'/);
+  const line = workflow.match(/flag parity '(\^\([^']+\))'/);
   if (!line) {
     throw new Error(
       `could not find the dependency pattern in ${WORKFLOW}. If the filter step was ` +
@@ -109,8 +110,14 @@ describe('the CI gate on flex-parity', () => {
     ['a base commit absent from the clone', 'is not in this clone'],
     ['a diff that could not be taken', 'could not diff against'],
   ])('fails safe on %s', (_label, reason) => {
-    const call = new RegExp(`run_it "[^"]*${reason}`);
+    const call = new RegExp(`all_on "[^"]*${reason}`);
     expect(call.test(workflow)).toBe(true);
+  });
+
+  // The fail-safe sets every flag, not only parity: a doubt about the diff must run the
+  // fuzz and browser jobs too, or they would skip on the same unknown diff.
+  it('turns every flag on when it cannot tell what changed', () => {
+    expect(workflow).toMatch(/all_on\(\) \{\s*\n\s*printf 'parity=true\\nui=true\\nengine=true\\n'/);
   });
 
   it('needs the full history, or the base commit may be absent from the clone', () => {

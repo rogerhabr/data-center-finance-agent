@@ -10,11 +10,22 @@ import {
   captureValue,
   closingLine,
   currentStep,
+  dropHeld,
+  holdAnswer,
   idleInterview,
   noteAttempt,
+  previousStep,
   recordAnswer,
+  revisitStep,
+  stepNamedIn,
+  STEP_LABELS,
+  STEP_NAMES,
   type InterviewState,
+  type InterviewStep,
 } from './interview';
+import { REGION_SEEDED } from './named';
+import { FIELD_HINTS } from './fieldHints';
+import { fieldLabel } from '../grid/labels';
 import { captureRate } from '../engine/deployment';
 import { hybridProfile } from '../engine/coolingProfile';
 import { derivedCostBasis } from '../engine/defaults';
@@ -309,7 +320,7 @@ interface Settable {
   section: Change['section'];
   key: string;
   /** What the spoken number means, and how to turn it into the stored unit. */
-  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'plain' | 'option';
+  unit: 'kw' | 'mw-or-kw' | 'percent' | 'years' | 'usd' | 'usd-per-kwh' | 'plain' | 'option';
   /** How the field is named when read back. */
   name: string;
   /**
@@ -694,7 +705,13 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     phrases: ['power tariff', 'electricity tariff', 'tariff', 'electricity price'],
     section: 'energy',
     key: 'tariffUsdPerKwh',
-    unit: 'plain',
+    /*
+     * Dollars per kilowatt hour, said in cents. Stored as `plain`, "nine cents" was
+     * written as nine dollars a kilowatt hour — a hundredfold, read back as "9" with no
+     * unit, in the one field where everybody speaks in cents. Found by the go-back
+     * probe, which gave the tariff as a figure to see whether it survived a region change.
+     */
+    unit: 'usd-per-kwh',
     name: 'the power tariff',
   },
 ]);
@@ -854,6 +871,141 @@ const RESUMES = /^\s*(carry on|continue|go on|where were we|next question|back t
  */
 const BUILDS =
   /\b(build (?:me )?(?:a |the )?(?:new )?(?:model|case|project)|start (?:a |the )?new (?:model|case|project)|build (?:it |one )?from scratch|walk me through|take me through|help me build|set (?:it |this )?up from scratch|new project from scratch)\b/;
+
+/*
+ * Asking to go back to a question.
+ *
+ * Roger's ask: "when there is a wrong entry I am not able to ask Rodge to correct it". A
+ * misheard total, a region given in haste, a share that was the wrong way round — each
+ * was already applied and read back, and the only way to change it was to leave the
+ * interview and find the field. So a sentence that says "go back", "change", "correct",
+ * "that was wrong" re-opens a question, named or the last one answered, and the interview
+ * resumes from where it was once it is answered again.
+ *
+ * The lead is matched at the start, after any "no" or "wait", so a plain answer that
+ * happens to contain "change" ("no change") is not read as a request to go back.
+ */
+const GOES_BACK =
+  /^\s*(?:(?:no|nope|wait|hang on|hold on|actually|sorry|oops|hmm|erm|um)[,.!\s]+)*(?:(?<verb>(?:let'?s |can we |could we |can you |could you |please )?(?:go back|take me back|back up|rewind|revisit|redo|correct|fix|change|adjust|amend|edit|re-?enter|re-?do))\b|(?<wrong>(?:i (?:gave|said|got|put|entered)|that(?:'s| is| was)|(?:the )?\w+(?: \w+)? (?:is|was|were))(?: the)? wrong\b|wrong answer\b|i meant\b|i mean\b))/i;
+
+/** The words between the lead, the question's name and the answer, when one follows. */
+const GO_BACK_FILLER = /^(?:\s*(?:(?:to|the|a|an|is|was|its|it's|it is|should be|should have been|make it|make that|and|please|question|answer|on|of|for)(?![a-z])|[,.:;-])\s*)+/i;
+
+export interface GoBack {
+  /** The question to re-open. */
+  step: InterviewStep;
+  /** Whatever followed the request, to be read as the new answer; empty when nothing did. */
+  remainder: string;
+}
+
+/**
+ * Is this a request to go back, and to which question?
+ *
+ * Named questions win; a bare request means the question answered last. A request that
+ * names nothing Rodge can place returns null with `named: false` so the caller can say
+ * which questions can be re-opened rather than guess one.
+ */
+export function goBackIn(said: string, state: InterviewState): { back: GoBack | null; asked: boolean } {
+  const text = said.trim();
+  const lead = text.match(GOES_BACK);
+  if (!lead) return { back: null, asked: false };
+  // "Correct." on its own is agreement, which `CONFIRM` already reads; it re-opens nothing.
+  if (/^correct[.!]?$/i.test(text)) return { back: null, asked: false };
+  const named = stepNamedIn(text, (id) => settableByKey(id)?.phrases ?? []);
+  let rest = text.slice(lead[0].length);
+  if (named) {
+    const plain = (s: string) => s.toLowerCase().replace(/[-/]/g, ' ');
+    const names = [...(STEP_NAMES[named.id] ?? []), ...(settableByKey(named.id)?.phrases ?? [])].sort((a, b) => b.length - a.length);
+    for (const name of names) {
+      const at = plain(rest).indexOf(plain(name));
+      if (at >= 0) {
+        rest = `${rest.slice(0, at)} ${rest.slice(at + name.length)}`;
+        break;
+      }
+    }
+  }
+  rest = rest.replace(GO_BACK_FILLER, '').trim().replace(/[?.!]+$/, '').trim();
+  /*
+   * "Go back to the chillers" names a question Rodge does not have. Guessing the last one
+   * would re-open the wrong question in silence, so it is asked instead. "I meant forty
+   * megawatts" names nothing either, but what follows is an answer, and the question it
+   * answers is the last one.
+   */
+  if (!named && lead.groups?.verb && rest) return { back: null, asked: true };
+  /*
+   * "Change", "fix", "correct" and the like need an object: "no change" and "fix" alone
+   * are not requests to re-open the last question, where "go back" alone is.
+   */
+  if (!named && !rest && lead.groups?.verb && !/\b(go back|take me back|back up|rewind|revisit|redo|re-do)\b/i.test(lead.groups.verb)) {
+    return { back: null, asked: false };
+  }
+  const step = named ?? previousStep(state);
+  if (!step) return { back: null, asked: true };
+  return { back: { step, remainder: rest }, asked: true };
+}
+
+/** The question re-opened, said, then asked again — or answered at once when the answer came with the request. */
+function goBackTo(session: Session, heard: Heard, back: GoBack, results: ModelResults, now: Date, inputs?: ModelInputs): Reply {
+  const at = now.toISOString();
+  const reopened: Session = { ...session, pending: null, interview: revisitStep(session.interview, back.step.id) };
+  const lead = `Going back to ${STEP_LABELS[back.step.id] ?? back.step.id}.`;
+  if (back.remainder) {
+    /*
+     * The answer came in the same breath. It goes through `respond` on the re-opened
+     * session, which is the same path a separate answer takes, so a correction is read,
+     * refused, held or applied exactly as an answer would be. The transcript carries the
+     * whole sentence as said, and the lead is put in front of whatever Rodge replied.
+     */
+    const inner = respond(reopened, interpret(back.remainder), results, now, inputs);
+    const turns = inner.session.turns.map((t, i, all) => {
+      if (i === session.turns.length && t.who === 'you') return { ...t, text: heard.said };
+      if (i === all.length - 1 && t.who === 'rodge' && inner.say) return { ...t, text: `${lead} ${inner.say}` };
+      return t;
+    });
+    return { ...inner, say: inner.say ? `${lead} ${inner.say}` : lead, session: { ...inner.session, turns } };
+  }
+  const say = `${lead} ${askFor(back.step, { inputs: inputs ?? null, state: reopened.interview })}`;
+  return {
+    session: {
+      pending: null,
+      turns: [...session.turns, { who: 'you', text: heard.said, at }, { who: 'rodge', text: say, at }],
+      interview: reopened.interview,
+    },
+    say,
+    apply: null,
+    handoff: null,
+  };
+}
+
+/**
+ * The fields the person answered with a figure of their own, as `section.key` paths.
+ *
+ * What the populator and the region reseed must never overwrite: an answer accepted from
+ * Rodge's offer is an estimate and may be re-seeded; a figure the person gave stands. The
+ * first version of the go-back re-ran the populator at the split and wrote the gearing and
+ * the price the person had given back to the populator's own — 65 became 53.8 and 190
+ * became 160, in silence. This set is what stops that.
+ */
+function givenPaths(state: InterviewState): Set<string> {
+  return new Set(
+    state.answered
+      .filter((id) => !state.kept.includes(id))
+      .map((id) => settableByKey(id))
+      .filter((f): f is Settable => Boolean(f))
+      .map((f) => `${f.section}.${f.key}`),
+  );
+}
+
+/** A field's label as it is said: the grid's label first, the hint's, then the key. */
+function spokenLabel(path: string): string {
+  return fieldLabel(path)?.label ?? FIELD_HINTS[path]?.label ?? path.split('.')[1];
+}
+
+/** The questions that can be re-opened, by name, for when a request names none Rodge has. */
+function goBackChoices(): string {
+  const labels = INTERVIEW.map((s) => STEP_LABELS[s.id] ?? s.id);
+  return `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`;
+}
 
 /**
  * What did that sentence mean?
@@ -1041,7 +1193,15 @@ export function settableByKey(key: string): Settable | undefined {
 export type { Settable };
 
 function storedValue(field: Settable, value: number, said: string): number {
-  return field.unit === 'mw-or-kw' ? Math.round(scaleForLoad(said, value)) : value;
+  if (field.unit === 'mw-or-kw') return Math.round(scaleForLoad(said, value));
+  /*
+   * A tariff is said in cents and stored in dollars. "Nine cents", "nine fils", "nine" —
+   * no retail tariff anywhere is a dollar a kilowatt hour, so a figure of one or more is
+   * cents whether or not the word was said, and the read-back says "cents" so a listener
+   * who meant something else hears it. A fraction is already in dollars.
+   */
+  if (field.unit === 'usd-per-kwh') return /\b(cents?|fils|¢)\b/i.test(said) || value >= 1 ? value / 100 : value;
+  return value;
 }
 
 /** How a value is read back, with its units, so a mishearing is audible. */
@@ -1055,6 +1215,8 @@ function describe(field: Settable, value: number): string {
       return `${value} years`;
     case 'usd':
       return `${value} US dollars`;
+    case 'usd-per-kwh':
+      return `${Number((value * 100).toFixed(2))} cents a kilowatt hour`;
     default:
       return String(value);
   }
@@ -1409,9 +1571,65 @@ export function respond(
    * matching the stop words abandons it. Without the second, a user who changed their mind
    * would be asked the same ten questions until they closed the microphone.
    */
+  /*
+   * Going back to a question, during the interview or after it.
+   *
+   * Checked before the interview reads the sentence as an answer, because "change the
+   * total to forty megawatts" said while the gearing is being asked is not a gearing of
+   * forty. A dictated change with a figure keeps its own path (read back, held for a
+   * yes); a yes or no with something pending answers the pending change; "carry on" is
+   * the resume it always was. Everything else that asks to go back, goes back.
+   */
+  const canGoBack =
+    session.interview.answered.length > 0 &&
+    heard.kind !== 'build' &&
+    heard.kind !== 'instruction' &&
+    heard.kind !== 'resume' &&
+    !(session.pending && (heard.kind === 'confirm' || heard.kind === 'cancel'));
+  if (canGoBack) {
+    const { back, asked } = goBackIn(heard.said, session.interview);
+    if (back) return goBackTo(session, heard, back, results, now, inputs);
+    if (asked) return reply(withYou(heard.said), `Which question? I can go back to ${goBackChoices()}.`);
+  } else if (session.interview.active && session.interview.answered.length === 0 && heard.kind !== 'build' && goBackIn(heard.said, session.interview).asked) {
+    const first = currentStep(session.interview);
+    return reply(withYou(heard.said), `Nothing to go back to yet. ${first ? askFor(first, { inputs: inputs ?? null, state: session.interview }) : ''}`.trim());
+  }
+
   if (session.interview.active && heard.kind !== 'build') {
     const step = currentStep(session.interview);
     if (step) {
+      /*
+       * A corrected answer waiting on a "yes".
+       *
+       * After the interview has finished the case is live, so a re-opened question's
+       * answer is read back and held, like any dictated change. The "yes" applies every
+       * change the answer carried — a corrected split carries both loads, the capacities
+       * and the re-filled estimates — and the interview carries on from where it was.
+       */
+      if (session.interview.held) {
+        const held = session.interview.held;
+        if (heard.kind === 'confirm') {
+          const moved = recordAnswer(session.interview, held.stepId);
+          const next = currentStep(moved);
+          const note = held.note ? ` ${held.note}` : '';
+          const tail = next
+            ? `Back to where we were: ${askFor(next, { inputs: inputs ?? null, state: moved })}`
+            : 'That is everything again; name another question if something else is wrong.';
+          const say = `Done. I have set ${held.spoken}.${note} ${tail}`;
+          return {
+            session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: moved },
+            say,
+            apply: held.changes,
+            handoff: null,
+          };
+        }
+        if (heard.kind === 'cancel') {
+          const kept = dropHeld(session.interview);
+          const out = reply(withYou(heard.said), `Dropped. Nothing was changed. ${askFor(step, { inputs: inputs ?? null, state: kept })}`);
+          return { ...out, session: { ...out.session, interview: kept } };
+        }
+      }
+
       /*
        * A dictated change in the middle of the interview is a change, not an answer: it
        * is read back and held for a yes, exactly as outside the interview, and the open
@@ -1510,6 +1728,9 @@ export function respond(
               const at = new Date().toISOString();
               const listed = new Map(result.fields.map((f) => [f.path, f]));
               const blank = blankInputs(inputs.technical.region);
+              // Answers given as figures stand; the populator fills around them. Matters on
+              // a re-run after the total was corrected, when the money has been answered.
+              const given = givenPaths(session.interview);
               for (const section of FIELD_SECTIONS) {
                 const written = result.inputs[section] as unknown as Record<string, unknown>;
                 const empty = blank[section] as unknown as Record<string, unknown>;
@@ -1517,7 +1738,7 @@ export function respond(
                   const path = `${section}.${key}`;
                   // The region is the interview's own first answer and carries the climate
                   // through its own write path; writing it here would be a second one.
-                  if (path === 'technical.region') continue;
+                  if (path === 'technical.region' || given.has(path)) continue;
                   const value = written[key];
                   if (typeof value !== 'number' && typeof value !== 'string') continue;
                   const f = listed.get(path);
@@ -1534,6 +1755,50 @@ export function respond(
             }
           : undefined,
         documentsLine: () => (inputs ? spokenDocumentList(inputs) : null),
+        /*
+         * A region given again, after the case was filled for the first one.
+         *
+         * `withRegion` carries the climate; nothing carries the tariff, tax, cost index,
+         * price, land, water and grid intensity the populator seeded for the old region.
+         * They are re-seeded here from the same populator, for the new region, except
+         * where the person gave a figure of their own — a tariff they stated stands; a
+         * tariff they let Rodge estimate follows the region. Quiet, and said once.
+         */
+        reseedRegion: inputs
+          ? (region: RegionKey) => {
+              const t = inputs.technical;
+              const total = t.dlcLoadKw + t.airLoadKw;
+              if (!(total > 0)) return null;
+              const result = populateProject({
+                projectName: t.projectName?.trim() || `${REGIONS[region].label} ${(total / 1000).toFixed(0)} MW`,
+                region,
+                itLoadMw: total / 1000,
+                liquidSharePct: (t.dlcLoadKw / total) * 100,
+                platformId: t.platformId || undefined,
+              });
+              const given = givenPaths(session.interview);
+              const at = new Date().toISOString();
+              const listed = new Map(result.fields.map((f) => [f.path, f]));
+              const changes: Change[] = [];
+              for (const path of REGION_SEEDED) {
+                // The region itself is the answer; the design day travels with it through `withRegion`.
+                if (path === 'technical.region' || path === 'technical.designDryBulbC' || given.has(path)) continue;
+                const [section, key] = path.split('.') as [string, string];
+                const value = (result.inputs[section as keyof ModelInputs] as unknown as Record<string, unknown>)[key];
+                if (typeof value !== 'number' && typeof value !== 'string') continue;
+                const f = listed.get(path);
+                const origin: LedgerEntry = f
+                  ? populateEntry(f, at)
+                  : { basis: 'estimated', source: 'Populator default for the region; no per-field basis recorded. The New project page writes the same figure.', agent: 'populate', at };
+                changes.push({ section: section as Change['section'], key, value, spoken: spokenLabel(path), quiet: true, origin });
+              }
+              if (changes.length === 0) return null;
+              const names = changes.map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
+              const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+              const stood = [...given].length ? ' The figures you gave me stand.' : '';
+              return { changes, note: `The ${list} now follow ${REGIONS[region].label}, as estimates.${stood}` };
+            }
+          : undefined,
         seedMechanicalRate: inputs
           ? (dlcKw: number, airKw: number) => {
               const total = dlcKw + airKw;
@@ -1613,7 +1878,26 @@ export function respond(
         return { ...out, session: { ...out.session, interview: moved }, apply: null };
       }
 
-      const moved = recordAnswer(session.interview, step.id);
+      /*
+       * In confirm mode — a question re-opened after the interview had finished — a
+       * change is held for a "yes" rather than applied, because by now there is a live
+       * case to overwrite. The first visible change stands in as the pending one so the
+       * on-screen Apply and Drop buttons work; the "yes" applies the whole list.
+       */
+      if (session.interview.confirm && outcome.kind === 'change') {
+        const visible = outcome.changes.filter((c) => !c.quiet);
+        const spoken = visible.map((c) => c.spoken).join(' and ');
+        const say = `${capitalise(spoken)} — yes or no?`;
+        const held = holdAnswer(session.interview, { stepId: step.id, changes: outcome.changes, spoken, note: outcome.note });
+        return {
+          session: { pending: visible[0] ?? outcome.changes[0], turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: held },
+          say,
+          apply: null,
+          handoff: null,
+        };
+      }
+
+      const moved = recordAnswer(session.interview, step.id, outcome.kind === 'accept');
       const next = currentStep(moved);
       const lead =
         outcome.kind === 'skip'
@@ -1627,7 +1911,11 @@ export function respond(
                   .join(' and '),
               )}.`;
       const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
-      const tail = next ? askFor(next, { ...ctx, state: moved }) : `${closingLine(inputs ?? null)}${stopsLine(inputs ?? null)}`;
+      // After a re-opened question, the next unanswered one is where the interview was.
+      const resumed = next && INTERVIEW.indexOf(next) !== INTERVIEW.indexOf(step) + 1;
+      const tail = next
+        ? `${resumed ? 'Back to where we were: ' : ''}${askFor(next, { ...ctx, state: moved })}`
+        : `${closingLine(inputs ?? null)}${stopsLine(inputs ?? null)}`;
       const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);
       return {
         ...out,
@@ -1669,7 +1957,7 @@ export function respond(
       const say =
         `I'm Rodge. I'll ask you ${countInWords(INTERVIEW.length)} things — where it is, how big, how it is cooled, ` +
         `the electrical side, then the money — and fill the rest of the case from the references, labelled as estimates. ` +
-        `Answer in plain words; say "skip" to pass a question, "stop" to take over yourself, or ask me anything on the way. ${opening}`.trim();
+        `Answer in plain words; say "skip" to pass a question, "go back" to change an answer, "stop" to take over yourself, or ask me anything on the way. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }

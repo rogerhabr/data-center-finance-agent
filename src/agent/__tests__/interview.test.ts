@@ -3,8 +3,11 @@ import { blankInputs, defaultInputs } from '../../engine/defaults';
 import { captureRateFor } from '../../engine/deployment';
 import { populateProject } from '../../agents/populate';
 import {
+  DEPENDANTS,
   FIELD_STEPS,
   INTERVIEW,
+  STEP_LABELS,
+  STEP_NAMES,
   abandonInterview,
   answerFor,
   askFor,
@@ -17,7 +20,10 @@ import {
   interviewProgress,
   noteAttempt,
   parseShare,
+  previousStep,
   recordAnswer,
+  revisitStep,
+  stepNamedIn,
   tariffOffer,
   type AskContext,
   type InterviewState,
@@ -1207,5 +1213,159 @@ describe('the debt share, asked in plain words', () => {
       expect(heard.kind, phrase).toBe('instruction');
       if (heard.kind === 'instruction') expect(heard.change.key, phrase).toBe('gearingPct');
     }
+  });
+});
+
+/*
+ * Going back to a question.
+ *
+ * Roger: "when there is a wrong entry I am not able to ask Rodge to correct it." A
+ * re-opened question leaves the answered list with the questions that depended on it, is
+ * asked again, and once answered the script's own order resumes where it was.
+ */
+describe('going back to a question', () => {
+  const answeredThrough = (id: string): InterviewState => {
+    let state = beginInterview();
+    for (const s of INTERVIEW) {
+      state = recordAnswer(state, s.id);
+      if (s.id === id) break;
+    }
+    return state;
+  };
+
+  it('re-opens the question named, and the interview returns to it', () => {
+    const state = revisitStep(answeredThrough('gearingPct'), 'horizonYears');
+    expect(currentStep(state)!.id).toBe('horizonYears');
+    expect(state.answered).not.toContain('horizonYears');
+    expect(state.attempts).toBe(0);
+  });
+
+  it('resumes where it was once the re-opened question is answered again', () => {
+    let state = revisitStep(answeredThrough('gearingPct'), 'horizonYears');
+    state = recordAnswer(state, 'horizonYears');
+    expect(currentStep(state)!.id).toBe('interestRatePct');
+  });
+
+  it('re-opens the two shares with the total, and the air share with the direct-to-chip share', () => {
+    expect(DEPENDANTS.totalItLoadKw).toEqual(['dlcSharePct', 'airSharePct']);
+    expect(DEPENDANTS.dlcSharePct).toEqual(['airSharePct']);
+    const fromTotal = revisitStep(answeredThrough('gearingPct'), 'totalItLoadKw');
+    expect(currentStep(fromTotal)!.id).toBe('totalItLoadKw');
+    expect(fromTotal.answered).not.toContain('dlcSharePct');
+    expect(fromTotal.answered).not.toContain('airSharePct');
+    // Every other answer stands.
+    expect(fromTotal.answered).toContain('electricalRedundancy');
+    expect(fromTotal.answered).toContain('gearingPct');
+    const fromDlc = revisitStep(answeredThrough('gearingPct'), 'dlcSharePct');
+    expect(fromDlc.answered).toContain('totalItLoadKw');
+    expect(fromDlc.answered).not.toContain('airSharePct');
+  });
+
+  it('a question with no dependants re-opens alone', () => {
+    const state = revisitStep(answeredThrough('taxRatePct'), 'debtTenorYears');
+    expect(state.answered).toHaveLength(INTERVIEW.length - 1);
+    expect(currentStep(state)!.id).toBe('debtTenorYears');
+  });
+
+  it('keeps the captured figures, so the old share can be offered', () => {
+    let state = captureValue(captureValue(answeredThrough('gearingPct'), 'totalItLoadKw', 30_000), 'dlcSharePct', 80);
+    state = revisitStep(state, 'totalItLoadKw');
+    expect(state.captured.dlcSharePct).toBe(80);
+    state = captureValue(state, 'totalItLoadKw', 40_000);
+    state = recordAnswer(state, 'totalItLoadKw');
+    const ask = askFor(currentStep(state)!, { inputs: INPUTS, state });
+    expect(ask).toMatch(/40 MW is direct-to-chip now/);
+    expect(ask).toMatch(/Last time it was 80 percent/);
+  });
+
+  it('"keep" on the re-asked direct-to-chip share captures the old share against the new total', () => {
+    let state = captureValue(captureValue(beginInterview(), 'totalItLoadKw', 40_000), 'dlcSharePct', 80);
+    state = recordAnswer(recordAnswer(state, 'region'), 'totalItLoadKw');
+    const out = answer('dlcSharePct', 'keep', { inputs: INPUTS, state });
+    expect(out.kind).toBe('capture');
+    if (out.kind !== 'capture') return;
+    expect(out.value).toBe(80);
+    expect(out.spoken).toBe('80 percent on direct-to-chip, 32 MW');
+  });
+
+  it('"keep" is not an answer to a first-time direct-to-chip question', () => {
+    let state = captureValue(beginInterview(), 'totalItLoadKw', 40_000);
+    state = recordAnswer(recordAnswer(state, 'region'), 'totalItLoadKw');
+    expect(answer('dlcSharePct', 'keep', { inputs: INPUTS, state }).kind).toBe('unclear');
+  });
+
+  it('"keep" on the re-asked air share is the rest', () => {
+    let state = captureValue(captureValue(beginInterview(), 'totalItLoadKw', 40_000), 'dlcSharePct', 80);
+    state = recordAnswer(recordAnswer(recordAnswer(state, 'region'), 'totalItLoadKw'), 'dlcSharePct');
+    const out = answer('airSharePct', 'keep', { inputs: INPUTS, state, capturePct: 80 });
+    expect(out.kind).toBe('change');
+    if (out.kind !== 'change') return;
+    expect(out.changes.find((c) => c.key === 'dlcLoadKw')!.value).toBe(32_000);
+    expect(out.changes.find((c) => c.key === 'airLoadKw')!.value).toBe(8_000);
+  });
+
+  it('a bare "go back" means the question answered last', () => {
+    expect(previousStep(answeredThrough('gearingPct'))!.id).toBe('gearingPct');
+    expect(previousStep(beginInterview())).toBeNull();
+  });
+
+  it('re-opening a finished interview puts it into confirm mode; re-opening a running one does not', () => {
+    const finished = answeredThrough('taxRatePct');
+    expect(finished.active).toBe(false);
+    const reopened = revisitStep(finished, 'gearingPct');
+    expect(reopened.active).toBe(true);
+    expect(reopened.confirm).toBe(true);
+    expect(revisitStep(answeredThrough('gearingPct'), 'horizonYears').confirm).toBe(false);
+    // Confirm mode survives the corrected answer and a second correction.
+    const again = revisitStep(recordAnswer(reopened, 'gearingPct'), 'taxRatePct');
+    expect(again.confirm).toBe(true);
+  });
+
+  it('remembers which answers took the offered estimate, and forgets it when they are re-opened', () => {
+    let state = recordAnswer(beginInterview(), 'region');
+    state = recordAnswer(state, 'tariffUsdPerKwh', true);
+    state = recordAnswer(state, 'gearingPct', false);
+    expect(state.kept).toEqual(['tariffUsdPerKwh']);
+    expect(revisitStep(state, 'tariffUsdPerKwh').kept).toEqual([]);
+  });
+
+  it('every question answers to at least one spoken name, and every name resolves to its own question', () => {
+    for (const s of INTERVIEW) {
+      expect(STEP_NAMES[s.id]?.length, s.id).toBeGreaterThan(0);
+      expect(STEP_LABELS[s.id], s.id).toBeTruthy();
+      expect(stepNamedIn(`go back to the ${STEP_NAMES[s.id][0]}`)?.id, STEP_NAMES[s.id][0]).toBe(s.id);
+    }
+  });
+
+  it('takes the longest name, so "interest rate" is the rate and "direct-to-chip" reads as said', () => {
+    expect(stepNamedIn('change the interest rate')!.id).toBe('interestRatePct');
+    expect(stepNamedIn('the direct-to-chip share is wrong')!.id).toBe('dlcSharePct');
+    expect(stepNamedIn('go back to the electrical side')!.id).toBe('electricalRedundancy');
+    expect(stepNamedIn('go back to the chillers')).toBeNull();
+    // A field step also answers to the setting grammar's phrases, supplied by the caller.
+    expect(stepNamedIn('change the model horizon', (id) => (id === 'horizonYears' ? ['model horizon'] : []))!.id).toBe('horizonYears');
+  });
+
+  it('re-seeds the regional estimates only once the case has been filled, through the injected seeder', () => {
+    const reseed = { calls: 0 };
+    const ctx = (state: InterviewState): AskContext => ({
+      inputs: INPUTS,
+      state,
+      reseedRegion: () => {
+        reseed.calls += 1;
+        return { changes: [{ section: 'energy', key: 'tariffUsdPerKwh', value: 0.055, spoken: 'the tariff', quiet: true }], note: 'The tariff now follows Riyadh.' };
+      },
+    });
+    const early = answer('region', 'Riyadh', ctx(revisitStep(answeredThrough('totalItLoadKw'), 'region')));
+    expect(early.kind).toBe('change');
+    if (early.kind === 'change') expect(early.changes).toHaveLength(1);
+    expect(reseed.calls).toBe(0);
+    const late = answer('region', 'Riyadh', ctx(revisitStep(answeredThrough('gearingPct'), 'region')));
+    expect(late.kind).toBe('change');
+    if (late.kind === 'change') {
+      expect(late.changes).toHaveLength(2);
+      expect(late.note).toBe('The tariff now follows Riyadh.');
+    }
+    expect(reseed.calls).toBe(1);
   });
 });

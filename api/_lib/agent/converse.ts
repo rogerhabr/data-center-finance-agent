@@ -135,6 +135,9 @@ export function plausibleForUnit(unit: string, value: number): boolean {
       return value > 0 && value <= 10_000_000;
     case 'usd':
       return value > 0 && value < 1_000_000;
+    case 'usd-per-kwh':
+      // Stored in dollars: no retail tariff reaches a dollar a kilowatt hour.
+      return value > 0 && value < 1;
     default:
       return value >= 0;
   }

@@ -269,8 +269,8 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
    *
    * Called on arming, on a wake, on an utterance while engaged, and when a reply finishes
    * speaking — so what it measures is silence TOWARDS Rodge rather than silence in the
-   * room. A long answer does not eat the window, and a conversation held near the
-   * microphone that never mentions him does not extend it.
+   * room. A conversation held near the microphone that never mentions him does not extend
+   * it, and a long answer does not eat it: `pauseClocks` stops both while he speaks.
    */
   const touch = useCallback(() => {
     if (idleTimer.current) clearTimeout(idleTimer.current);
@@ -289,6 +289,24 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       }
     }, ENGAGE_HOLD_MS);
   }, [closeSession, setPhaseBoth]);
+
+  /*
+   * Stop both clocks while Rodge speaks.
+   *
+   * They measure silence towards him, and there is none while he is talking: the person
+   * is listening. Both used to keep counting from the person's last utterance, so a reply
+   * longer than the hold dropped the conversation back to needing his name, and one longer
+   * than the idle window closed the microphone — in the middle of the sentence that asked
+   * the next question. The split read-back runs to about two hundred words, well past
+   * both, so the electrical question that follows it was asked into a closed microphone
+   * and "two N" was never heard. `finish` and `hush` start them again through `touch`.
+   */
+  const pauseClocks = useCallback(() => {
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = null;
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }, []);
 
   const openRecogniser = useRef<() => void>(() => {});
 
@@ -463,6 +481,8 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
       window.speechSynthesis.cancel();
       if (speakWatchdog.current) clearTimeout(speakWatchdog.current);
       speakWatchdog.current = null;
+      // From here until `finish`, nothing the clocks measure is happening.
+      pauseClocks();
       /*
        * Slightly under the default rate.
        *
@@ -542,7 +562,7 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
        */
       speakWatchdog.current = setTimeout(finish, speechWatchdogMs(text, rate));
     },
-    [support],
+    [support, pauseClocks, touch],
   );
 
   /**

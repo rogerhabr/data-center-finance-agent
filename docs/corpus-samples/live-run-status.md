@@ -187,3 +187,18 @@ tested until some saved name arrives at all.
 
 Stages 2 and 3 (live extraction, live Rodge) were not attempted: the key is absent.
 `dewa-live-run.md` is unchanged and there is still no `rodge-live-run.md`.
+
+## Run 5 — 2026-10-15T07:1xZ, a session the user started from claude.ai/code
+
+Started by hand from the web app with the Default environment preselected, after the box was
+saved holding `RODGE_ANTHROPIC_KEY` alone. `scripts/live-run.sh` printed:
+
+```
+no key: ANTHROPIC_API_KEY count 0, RODGE_ANTHROPIC_KEY count 0
+```
+
+So the result is not about spawned sessions: a session the user starts gets nothing from the
+box either. The box has never been seen after a reopen, so "the save does not persist" and
+"the saved value is not delivered" are still not separated. Either way the cloud environment
+is not a route to the key today. Stage 2 runs on a machine that holds the key: a local clone
+and `RODGE_ANTHROPIC_KEY=… bash scripts/live-run.sh`, which pushes the raw output to this branch.

@@ -248,3 +248,41 @@ Three defects in the stepper, each reproduced by a separate goal:
 3. **Tool calls past the fourth stay in the transcript unanswered.** Goal 5.
 
 And one gap in the gate: a number written as a word ("year-ten") passes the digit lint.
+
+## Re-run after the fixes — 2026-10-15, commits 12fd3a6 to de38c71
+
+The four goals that could not cite or finish were run again against the real model, goal
+five three times as each run exposed the next defect. Every figure below came through a
+ref that resolved against a recorded engine result; the reproduction column is a direct
+engine run from the inputs the transcript shows.
+
+| Goal | Before | After | Reproduced |
+|---|---|---|---|
+| 1 Dubai at 120 kW, 1.3 DSCR | finished, no figure | 6 turns. DSCR by year 1.13×, 1.21×, 1.28×, then 1.37×; capex $567,432,823; 334 liquid racks. Covenant fails, not a ramp effect. | yes: engine at Dubai default with `dlcRackKw` 120 gives capex 567,432,823, DSCR 1.13 / 1.21 / 1.28 / 1.37, 334 liquid racks |
+| 2 Design PUE and why | failed, prefill 400 | 5 turns. Entered PUE 1.32 against a loop-implied 1.26 with the economiser, 1.29 without; 4,818 free-cooling hours on the liquid bank. Says the scenario records no reason for the entered figure. | yes: `technical.pue` 1.32, `indicativePue` 1.262 |
+| 3 Gearing to 65 %, min DSCR | finished, no figure | 5 turns. Gearing already 65; minimum DSCR 1.13× in the first debt-service year, 1.21× next, covenant reached at 1.37×. | yes, same case as goal 1 without the rack change |
+| 5 30 MW Kuwait, equity IRR | failed, unanswered tool_use | first re-run: finished but guessed eleven paths for the IRR, because the tool result was cut before the headline scalars (fixed, 89d1055). Second: cited an IRR, but for a 50 MW case: `itLoadMw` 30 had been accepted and overwritten (fixed, de38c71). Third, with set_inputs printed: refused `itLoadMw`, set `dlcLoadKw` 19,200 and `airLoadKw` 10,800, and cited equity IRR 24.31 % with exit, −14.29 % without, project IRR 14.60 %, MOIC 4.71×, capex $392,378,409, debt $255,045,966, equity $137,332,443, minimum DSCR 1.03×, exit 18×. | yes, every figure to the stated precision, from the printed inputs, at 30 MW |
+
+Goal 4 was not re-run; it finished first time without an engine call and nothing in the
+fixes touches it.
+
+### Verdicts, re-run
+
+No figure appeared in any conclusion that did not come through a resolved ref. Numbers as
+words were refused twice ("three", "fourth", "Two") and rewritten. The over-cap refusal
+fired on every Kuwait run (the model sends five set_inputs at once) and the model re-sent the
+fifth next turn each time.
+
+### What the model does that a reviewer should know
+
+- **It changes the case to answer the question.** In autonomous mode, asked for an equity IRR,
+  it cut gearing, lengthened the tenor and realigned the cooling split in two of the three
+  Kuwait runs, said so in the conclusion, and reported the IRR of the restructured case. The
+  figures were true and the disclosure was there, but the case answered was not the case
+  asked about. Whether autonomous set_inputs should be confined to what the goal names is a
+  product decision, not a defect in the gate.
+- **It chooses inputs the reference does not carry**, PUE and design dry-bulb on the Kuwait
+  run, and says which. Those arrive as hand-set values with no basis, which is what the
+  ledger will show.
+- **It runs the engine once per change at most** and reads the checks, so a run costs between
+  five and twelve turns and under a minute.

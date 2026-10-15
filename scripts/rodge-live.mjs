@@ -121,8 +121,9 @@ for (;;) {
     const detail =
       p.conclusion ??
       p.said ??
+      (p.tool === 'set_inputs' && p.args ? `set_inputs ${p.args.section} ${JSON.stringify(p.args.values)}` : undefined) ??
       p.why ??
-      (p.tool === 'set_inputs' && p.args ? `set_inputs ${p.args.section} ${JSON.stringify(p.args.values)}` : p.tool) ??
+      p.tool ??
       (p.rejected ? `rejected: ${p.rejected}` : '');
     const line = typeof detail === 'string' ? detail : JSON.stringify(detail);
     console.log(`  ${String(e.step).padStart(2)}  ${e.kind.padEnd(18)} ${line.slice(0, 140)}`);

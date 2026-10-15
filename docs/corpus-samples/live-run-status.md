@@ -254,3 +254,21 @@ found, quote and value correct against the image, unit reported as AED. Rodge: t
 goals finished, none could cite a figure, two failed on transcript shape. Verdicts and the
 three stepper defects are in `rodge-live-run.md`; the Apply unit-mismatch defect is in
 `dewa-live-run.md`. Nothing in the five runs rendered an uncited digit.
+
+## Fixes and re-run — 2026-10-15, through de38c71
+
+Six defects from the live run are fixed, each with a test that fails before the change and
+a mutation that proves the test bites (thirteen mutations in all, every one caught):
+
+1. Refs may name a tool (`run_model`) or `latest`, not only a tool_use id.
+2. A prose-only turn is answered, so the transcript never ends on the assistant.
+3. Tool calls past the per-turn cap get a refusal result instead of silence.
+4. Apply refuses a finding whose unit is not the field's, and says so on the row.
+5. Numbers written as words are linted, with the exclusions stated in the source.
+6. A derived field (`technical.itLoadMw`) is refused on both write paths, naming the two
+   fields that move it.
+7. A tool result too long to show keeps every top-level figure and names what it omits.
+
+Re-run results and their reproduction from the engine are in `rodge-live-run.md`. The
+extraction defect is fixed in code; the extraction itself was not re-run, since the reading
+was correct and only Apply was wrong.

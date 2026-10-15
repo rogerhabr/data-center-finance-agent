@@ -127,3 +127,21 @@ The test that separates them: save two more lines in the same box, `RODGE_PROBE=
 `RODGE_ANTHROPIC_KEY=<the key>`, then in a fresh session count all three names. Probe 0 means
 saves do not persist. Probe 1 with `ANTHROPIC_API_KEY` 0 means the name is withheld, and the
 live scripts now read `RODGE_ANTHROPIC_KEY` as a fallback for exactly that case.
+
+## Run 3 result — 2026-10-15T06:50Z
+
+Fresh session on `claude/project-data-center-finance-hav8la` at `0711e31`. Names counted only;
+no value was printed or recorded.
+
+| Variable name | `printenv \| grep -c '^NAME='` |
+|---|---|
+| `RODGE_PROBE` | 0 |
+| `ANTHROPIC_API_KEY` | 0 |
+| `RODGE_ANTHROPIC_KEY` | 0 |
+
+| Outcome | Verdict |
+|---|---|
+| Probe 0 | **Saves do not persist.** The three lines saved in the environment's Environment variables box did not reach this session, so the box is not holding what was entered. The withheld-name hypothesis is untested, because the probe that would have separated it never arrived. |
+
+Stages 2 and 3 (live extraction, live Rodge) were not attempted: neither key name is present.
+`dewa-live-run.md` is unchanged and there is still no `rodge-live-run.md`.

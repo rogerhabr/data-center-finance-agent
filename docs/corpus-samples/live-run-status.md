@@ -233,3 +233,16 @@ Raw output is in `dewa-live-run.md` and `rodge-live-run.md`, unscored.
 Remaining step, outside this repository: add credit to that organisation at
 console.anthropic.com, Plans & Billing, then `bash scripts/live-run.sh` from a session that holds
 the key. The three scripts now accept `RODGE_API_KEY` as well.
+
+## Live run — 2026-10-15T07:29Z (scripts/live-run.sh, branch `claude/project-data-center-finance-hav8la` at `a8f2df6`)
+
+| Measurement | Result |
+|---|---|
+| `ANTHROPIC_API_KEY` count | 0 |
+| `RODGE_ANTHROPIC_KEY` count | 0 |
+| `RODGE_API_KEY` count | 1 |
+| key read from | `RODGE_API_KEY`, 106 bytes |
+| `GET /v1/models` with the key | HTTP 200 |
+
+Stage 2 ran: extraction exit 0; Rodge goals run: 5.
+Raw output is in `dewa-live-run.md` and `rodge-live-run.md`, unscored.

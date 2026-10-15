@@ -419,6 +419,15 @@ section to open, and close the conversational page."
   removed, calendar-year guard removed); harness checks for the finishing flow on the
   fake-clock page.
 
+**The accent (same evening):** Roger: "I need a California accent for the female voice."
+No browser voice is labelled by state; General American (en-US) is the nearest. `SPEECH_LANG`
+is en-US, the utterance language with it, and `pickVoice` ranks: an American natural female
+voice, then Google US English, then a natural female voice in any English, then Google UK
+English Female, then an American female voice, then any female, natural, Google male, named
+male. A natural British voice still beats the American SAPI voice, because the metallic
+voice was the first complaint. Recognition stays en-GB; it transcribes Roger, not Rodge.
+Tests pin the order; the harness fake list (Zira, Ryan, Sonia) still yields Sonia.
+
 **The equaliser (same evening):** Roger: "a dynamic coloured equaliser in the shape that
 represents Rodge; every time he is talking, the equaliser is showing ups and downs with
 colours." Seven bars over the mark's core (`EQ_BARS` in `mark.ts`, drawn in

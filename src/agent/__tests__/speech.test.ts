@@ -101,10 +101,23 @@ describe('chunking for synthesis', () => {
 describe('choosing a voice', () => {
   const v = (name: string, lang: string) => ({ name, lang });
 
-  it('prefers a natural British voice, then any natural English one', () => {
+  it('prefers the American voice, then any natural English one', () => {
+    // Roger: "I need a California accent." General American is the nearest a browser has.
     const voices = [v('Microsoft Zira', 'en-US'), v('Google UK English Female', 'en-GB'), v('Google US English', 'en-US')];
-    expect(pickVoice(voices)?.name).toBe('Google UK English Female');
+    expect(pickVoice(voices)?.name).toBe('Google US English');
+    // Asked for British, the same list gives the British voice.
+    expect(pickVoice(voices, 'en-GB')?.name).toBe('Google UK English Female');
     expect(pickVoice([v('Microsoft Aria Online (Natural)', 'en-US'), v('Alex', 'en-US')])?.name).toContain('Natural');
+  });
+
+  it('puts the accent first but never a metallic voice before a natural one', () => {
+    // An American natural female voice beats a British one…
+    expect(pickVoice([v('Microsoft Sonia Online (Natural)', 'en-GB'), v('Microsoft Aria Online (Natural)', 'en-US')])?.name).toContain('Aria');
+    // …but a British natural voice beats the American SAPI voice, which is the metallic one.
+    expect(pickVoice([v('Microsoft Zira', 'en-US'), v('Microsoft Sonia Online (Natural)', 'en-GB')])?.name).toContain('Sonia');
+    // With nothing natural anywhere, the American female voice wins over the British one.
+    expect(pickVoice([v('Microsoft Hazel', 'en-GB'), v('Microsoft Zira', 'en-US')])?.name).toContain('Zira');
+    expect(pickVoice([v('Kate', 'en-GB'), v('Samantha', 'en-US')])?.name).toBe('Samantha');
   });
 
   it('never picks a non-English voice, and leaves the default when there is none', () => {
@@ -112,9 +125,10 @@ describe('choosing a voice', () => {
     expect(pickVoice([])).toBeNull();
   });
 
-  it('falls back to any British voice before any other English one', () => {
-    const picked = pickVoice([v('Alex', 'en-US'), v('Fred', 'en_GB')]);
-    expect(picked?.name).toBe('Fred');
+  it('falls back to any voice in the accent before any other English one', () => {
+    const picked = pickVoice([v('Fred', 'en_GB'), v('Alex', 'en_US')]);
+    expect(picked?.name).toBe('Alex');
+    expect(pickVoice([v('Alex', 'en-US'), v('Fred', 'en_GB')], 'en-GB')?.name).toBe('Fred');
   });
 });
 
@@ -130,8 +144,8 @@ describe('a deep female voice', () => {
     expect(pickVoice(edge)?.name).toContain('Sonia');
     expect(pickVoice([v('Microsoft David - English (United States)', 'en-US'), v('Microsoft Zira - English (United States)', 'en-US')])?.name).toContain('Zira');
     expect(pickVoice([v('Daniel', 'en-GB'), v('Kate', 'en-GB')])?.name).toBe('Kate');
-    // Still a natural voice over a metallic female one, and Google's British female over all of SAPI.
-    expect(pickVoice([v('Microsoft Zira', 'en-US'), v('Microsoft Ryan Online (Natural)', 'en-GB')])?.name).toContain('Ryan');
+    // A female voice in the accent over a natural male one: female was asked for, male was not.
+    expect(pickVoice([v('Microsoft Zira', 'en-US'), v('Microsoft Ryan Online (Natural)', 'en-GB')])?.name).toContain('Zira');
     expect(pickVoice([v('Microsoft Hazel - English (United Kingdom)', 'en-GB'), v('Google UK English Female', 'en-GB')])?.name).toBe('Google UK English Female');
   });
 

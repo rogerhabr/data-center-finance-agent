@@ -202,3 +202,16 @@ box either. The box has never been seen after a reopen, so "the save does not pe
 "the saved value is not delivered" are still not separated. Either way the cloud environment
 is not a route to the key today. Stage 2 runs on a machine that holds the key: a local clone
 and `RODGE_ANTHROPIC_KEY=… bash scripts/live-run.sh`, which pushes the raw output to this branch.
+
+## Live run — 2026-10-15T07:18Z (scripts/live-run.sh, branch `claude/project-data-center-finance-hav8la` at `507e2b4`)
+
+| Measurement | Result |
+|---|---|
+| `ANTHROPIC_API_KEY` count | 0 |
+| `RODGE_ANTHROPIC_KEY` count | 0 |
+| `RODGE_API_KEY` count | 1 |
+| key read from | `RODGE_API_KEY`, 106 bytes |
+| `GET /v1/models` with the key | HTTP 200 |
+
+Stage 2 ran: extraction exit 1; Rodge goals run: 5.
+Raw output is in `dewa-live-run.md` and `rodge-live-run.md`, unscored.

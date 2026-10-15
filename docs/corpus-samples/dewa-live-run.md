@@ -1,27 +1,15 @@
-# Live extraction run: DEWA tariff table
+# DEWA tariff table — live extraction
 
-- **UTC timestamp:** 2026-10-14T07:47:41Z
-- **Git commit:** `db18d1e18047c95877251064df54c9f9a78c3e2b`
-- **Branch:** `claude/project-data-center-finance-hav8la`
-- **`ANTHROPIC_API_KEY`:** not set (length 0)
+- **Run:** 2026-10-15T07:18Z, branch `claude/project-data-center-finance-hav8la` at `507e2b4`, key read from `RODGE_API_KEY`
+- **Command:** `npx tsx scripts/extract-live.ts utility-tariff docs/corpus-samples/dewa-tariff-table.png`
+- **Exit status:** 1
 
-## Command (not executed)
+Raw output, unedited. The hand-check of each quote and value against the image follows
+in a later commit; nothing below has been scored yet.
 
 ```
-npx tsx scripts/extract-live.ts utility-tariff docs/corpus-samples/dewa-tariff-table.png
+
+Utility electricity tariff schedule — dewa-tariff-table.png (35 KB, image/png) read in 0.5 s
+
+UNCLEAR: Anthropic API returned 400: {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."},"request_id":"req_011Cg3cgZa5ycDZtzrax4kpd"}
 ```
-
-## Outcome
-
-`ANTHROPIC_API_KEY` was not present in the session environment. Per the run
-instructions, the check stopped at step 1: `npm ci`, `npm run typecheck` and the
-live extraction were not run. There is no extraction output to record and no
-FOUND lines to hand-check against `dewa-tariff-table.png`.
-
-The fixture `docs/corpus-samples/dewa-tariff-table.png` was present on disk at
-the time of the run.
-
-## Remedy
-
-Set `ANTHROPIC_API_KEY` as an environment secret for this cloud environment and
-re-run the check. The extraction has not been exercised live on this branch.

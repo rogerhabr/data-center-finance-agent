@@ -81,3 +81,23 @@ at commit `db18d1e`.
 
 Until then the extraction and the Rodge language layer have not been exercised live on
 this branch; `dewa-live-run.md` records no findings and there is no `rodge-live-run.md`.
+
+## Run 2 — 2026-10-15T04:18Z
+
+- **Branch:** `claude/project-data-center-finance-hav8la` at `48eaa7e` (fresh session, started
+  after the key was reported as added to the environment)
+- **Verdict:** the key still does not reach a fresh session. Steps 2 and 3 were not attempted.
+
+```
+$ printenv | grep -c '^ANTHROPIC_API_KEY='
+0
+```
+
+The only variable whose name contains `ANTHROPIC` is `ANTHROPIC_BASE_URL`, as in Run 1. The
+unauthenticated probe of `https://api.anthropic.com/v1/models` again returned `401`, so nothing
+on the path injects a credential either. Variable names only were inspected; no value was
+printed or recorded.
+
+The remedy in the section above still stands: confirm a secret named exactly `ANTHROPIC_API_KEY`
+exists on *this* environment (the one the session is started from), then start another fresh
+session and check the count prints `1` before running the extraction or the Rodge test.

@@ -6,6 +6,9 @@ import {
   WATCHDOG_MARGIN_MS,
   WORDS_PER_MINUTE,
   chunkForSpeech,
+  SPEECH_PITCH,
+  SPEECH_RATE,
+  forSpeech,
   pickVoice,
   restartDelayMs,
   speechWatchdogMs,
@@ -112,5 +115,52 @@ describe('choosing a voice', () => {
   it('falls back to any British voice before any other English one', () => {
     const picked = pickVoice([v('Alex', 'en-US'), v('Fred', 'en_GB')]);
     expect(picked?.name).toBe('Fred');
+  });
+});
+
+/*
+ * Roger: "the voice is ugly … Rodge should have a deep female voice without metallic
+ * accents, and the flow of the words should respect natural punctuation."
+ */
+describe('a deep female voice', () => {
+  const v = (name: string, lang: string) => ({ name, lang });
+
+  it('prefers the female natural voice over the male one, and a female voice over a metallic one', () => {
+    const edge = [v('Microsoft Ryan Online (Natural) - English (United Kingdom)', 'en-GB'), v('Microsoft Sonia Online (Natural) - English (United Kingdom)', 'en-GB')];
+    expect(pickVoice(edge)?.name).toContain('Sonia');
+    expect(pickVoice([v('Microsoft David - English (United States)', 'en-US'), v('Microsoft Zira - English (United States)', 'en-US')])?.name).toContain('Zira');
+    expect(pickVoice([v('Daniel', 'en-GB'), v('Kate', 'en-GB')])?.name).toBe('Kate');
+    // Still a natural voice over a metallic female one, and Google's British female over all of SAPI.
+    expect(pickVoice([v('Microsoft Zira', 'en-US'), v('Microsoft Ryan Online (Natural)', 'en-GB')])?.name).toContain('Ryan');
+    expect(pickVoice([v('Microsoft Hazel - English (United Kingdom)', 'en-GB'), v('Google UK English Female', 'en-GB')])?.name).toBe('Google UK English Female');
+  });
+
+  it('is pitched below the default and spoken a little under the default rate', () => {
+    expect(SPEECH_PITCH).toBeGreaterThanOrEqual(0.5);
+    expect(SPEECH_PITCH).toBeLessThan(1);
+    expect(SPEECH_RATE).toBeGreaterThan(0.8);
+    expect(SPEECH_RATE).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('the reply as spoken', () => {
+  it('turns a dash into a pause', () => {
+    expect(forSpeech('The load — thirty megawatts — stands.')).toBe('The load, thirty megawatts, stands.');
+  });
+
+  it('says the arrangements as an engineer does', () => {
+    expect(forSpeech('N+1')).toBe('N plus one');
+    expect(forSpeech('2N')).toBe('two N');
+    expect(forSpeech('2N+1')).toBe('two N plus one');
+    expect(forSpeech('2(N+1)')).toBe('two times N plus one');
+    expect(forSpeech('4N/3')).toBe('four N over three');
+    expect(forSpeech('N+1 electrical and 3N/2 mechanical')).toBe('N plus one electrical and three N over two mechanical');
+  });
+
+  it('says the units and spells the acronyms, and leaves ordinary words alone', () => {
+    expect(forSpeech('30 MW of IT, 24,000 kW on liquid')).toBe('30 megawatts of I T, 24,000 kilowatts on liquid');
+    expect(forSpeech('the minimum DSCR is 1.52×')).toBe('the minimum D S C R is 1.52 times');
+    expect(forSpeech('9 cents a kWh')).toBe('9 cents a kilowatt hour');
+    expect(forSpeech('it is in the item list')).toBe('it is in the item list');
   });
 });

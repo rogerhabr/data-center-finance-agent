@@ -187,6 +187,8 @@ describe('the electrical side is offered, and the case is read back', () => {
   it('refuses a money figure at zero occupancy and says why', () => {
     const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'zero', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
     expect(said[said.length - 1]).toMatch(/is unknown: the stabilised occupancy is nought/);
+    // Written as an acronym, not as the lower-case phrase it was matched by.
+    expect(said[said.length - 1]).toMatch(/^Minimum DSCR is unknown/);
     expect(said[said.length - 1]).not.toMatch(/-0\.3/);
   });
 

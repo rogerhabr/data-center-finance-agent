@@ -300,6 +300,18 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## CI cut to fit the Free plan — 2026-10-15
+
+Measured per push before the cut: browser 20.3 min (the voice self-test 12.4 of it), fuzz
+7.3, verify 5.9, flex-parity 2.4 when it runs; about 36 minutes, and sixteen pushes to one
+pull request spent the month's 2,000 included minutes by 07:32. Two changes in `ci.yml`:
+a concurrency group cancels a branch's run when a newer push supersedes it (main excepted,
+the run on main is the record); and on a pull request the `fuzz` and `browser` jobs run
+only when a path they depend on changed (`engine` and `ui` flags from the `changes` job,
+beside `parity`). Main, the manual trigger and the weekly schedule run everything. A
+docs-only push now costs six minutes instead of thirty-six. Eleven kinds of change were
+run through the three gates by hand and landed as intended.
+
 ## Merged to main and deployed — 2026-10-15, PR #28 → 8fddc9a
 
 - **Merged** by merge commit after every local gate passed on the head: typecheck, 2,451

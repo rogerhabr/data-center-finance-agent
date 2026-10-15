@@ -11,12 +11,22 @@ on:
   # no manual trigger cannot be restarted by anyone without inventing a commit.
   workflow_dispatch:
   schedule:
+
     # The parity check below is skipped when nothing it depends on changed. That is a
     # guarantee traded for twelve minutes a push, and the trade has a hole: a file
     # outside the dependency list that turns out to affect parity stops being checked
     # and nothing complains. This weekly unconditional run bounds how long such a break
     # can sit unnoticed at one week. Minute 41 rather than 0, which is congested.
     - cron: '41 4 * * 1'
+
+# One run per branch at a time. A push that lands while the previous push's run is still
+# going cancels it: on the morning this was added, ten pushes to one pull request each
+# started a thirty-six-minute run and most of them finished on a commit that was no
+# longer the head. Main is the exception, every run on it completes, because the run on
+# main is the record.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # Is the fourteen-minute parity check worth paying for on this push?
@@ -49,6 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       parity: ${{ steps.filter.outputs.parity }}
+      ui: ${{ steps.filter.outputs.ui }}
+      engine: ${{ steps.filter.outputs.engine }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,33 +71,51 @@ jobs:
         shell: bash
         # No `set -e`: the grep below is a question, and a question that answers "no" must
         # not end the script.
+        #
+        # Three flags, one per job that costs real minutes, each true when a path that job
+        # depends on changed. Every path that cannot establish what changed sets all three
+        # true, so a doubt runs the job rather than skips it. Pushes to main and manual runs
+        # never reach the diff: the run on main is the record and runs everything.
+        #
+        # The ui flag is deliberately wide. The browser audits drive the built app, and a
+        # change anywhere under src/ can move what is on screen, so only a push that touches
+        # none of src/, the page shell, the audits themselves or the lockfile skips them.
+        # On the day this was added, nine of sixteen pushes to one pull request were docs
+        # alone and each ran twenty minutes of Chromium for nothing.
         run: |
           set -uo pipefail
-          run_it() {
-            echo "parity=true" >> "$GITHUB_OUTPUT"
-            echo "running flex-parity: $1"
+          all_on() {
+            printf 'parity=true\nui=true\nengine=true\n' >> "$GITHUB_OUTPUT"
+            echo "running every job: $1"
             exit 0
           }
           case "${GITHUB_EVENT_NAME}" in
             pull_request) base='${{ github.event.pull_request.base.sha }}' ;;
-            push)         base='${{ github.event.before }}' ;;
-            *)            run_it "a ${GITHUB_EVENT_NAME} event carries no diff to inspect" ;;
+            push)
+              [ "${GITHUB_REF}" = "refs/heads/main" ] && all_on "a push to main runs everything"
+              base='${{ github.event.before }}' ;;
+            *)            all_on "a ${GITHUB_EVENT_NAME} event carries no diff to inspect" ;;
           esac
           case "${base}" in
             ''|0000000000000000000000000000000000000000)
-              run_it "no base commit to compare against" ;;
+              all_on "no base commit to compare against" ;;
           esac
           git cat-file -e "${base}^{commit}" 2>/dev/null \
-            || run_it "base ${base} is not in this clone"
+            || all_on "base ${base} is not in this clone"
           changed=$(git diff --name-only "${base}...HEAD") \
-            || run_it "could not diff against ${base}"
+            || all_on "could not diff against ${base}"
           echo "changed files:"
           printf '%s\n' "${changed}"
-          if printf '%s\n' "${changed}" | grep -qE '^(src/engine/|src/excel/|src/state\.ts$|scripts/flex-parity/|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
-            run_it "a path flex-parity depends on changed"
-          fi
-          echo "parity=false" >> "$GITHUB_OUTPUT"
-          echo "skipping flex-parity: nothing it depends on changed"
+          flag() {
+            if printf '%s\n' "${changed}" | grep -qE "$2"; then
+              echo "$1=true" >> "$GITHUB_OUTPUT"; echo "running $3: a path it depends on changed"
+            else
+              echo "$1=false" >> "$GITHUB_OUTPUT"; echo "skipping $3: nothing it depends on changed"
+            fi
+          }
+          flag parity '^(src/engine/|src/excel/|src/state\.ts$|scripts/flex-parity/|package-lock\.json$|\.github/workflows/ci\.yml$)' flex-parity
+          flag engine '^(src/engine/|scripts/fuzz|package-lock\.json$|\.github/workflows/ci\.yml$)' fuzz
+          flag ui '^(src/|index\.html$|vite\.config|public/|scripts/audit-|scripts/verify-|scripts/lib/|package-lock\.json$|\.github/workflows/ci\.yml$)' browser
 
   verify:
     runs-on: ubuntu-latest
@@ -151,6 +181,8 @@ jobs:
   # The 3.2M campaign is deliberately NOT here: it is a release gate on a frozen engine,
   # it takes a day of machine time, and every engine change resets it.
   fuzz:
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -188,6 +220,8 @@ jobs:
   # hardcoded browser path that exists nowhere else. A detector nobody runs reports zero
   # findings exactly like a clean page.
   browser:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     # Four audits total about 70s locally and the suite now bounds each one at 360s, so a
     # hang is reported as a named failure rather than cancelled by this limit. The limit

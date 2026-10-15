@@ -547,14 +547,15 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     name: 'the design ambient dry-bulb',
   },
   {
-    phrases: ['dlc rack density', 'liquid rack density', 'liquid rack power', 'dlc rack power', 'kilowatts per liquid rack'],
+    // "direct to chip racks" is how the first live goal said it; the racks are the field.
+    phrases: ['dlc rack density', 'liquid rack density', 'liquid rack power', 'dlc rack power', 'kilowatts per liquid rack', 'direct to chip racks', 'direct to chip rack', 'dlc racks'],
     section: 'technical',
     key: 'dlcRackKw',
     unit: 'kw',
     name: 'the liquid rack power',
   },
   {
-    phrases: ['air rack density', 'air rack power', 'kilowatts per air rack'],
+    phrases: ['air rack density', 'air rack power', 'kilowatts per air rack', 'air cooled racks', 'air racks'],
     section: 'technical',
     key: 'airRackKw',
     unit: 'kw',

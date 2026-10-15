@@ -6,10 +6,11 @@ import {
 } from '../../../src/agent/valueRef.js';
 import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
+import { fieldsNamedBy } from '../../../src/agent/named.js';
 import { authorise } from './authorise.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
 import { toolContent } from './toolContent.js';
-import { applyTool, TOOL_SCHEMAS } from './tools.js';
+import { applyTool, invalidSetInputs, TOOL_SCHEMAS } from './tools.js';
 
 /**
  * One turn of the agent: ask the model what to do next, do the permitted part of it, and
@@ -80,9 +81,13 @@ What finish expects: a list of fragments. {"text": "..."} for prose, which must 
 
 Two things you cannot do in any mode, whatever you are asked: write to a saved model, and declare a provenance basis. Propose values; the audit decides what is published.
 
+Change only what the goal names. A region named in the goal names the inputs that region seeds; a load named in the goal names the two loads. Any other change is parked for the owner and the run waits, so do not restructure the case to get an answer: answer for the case as it stands, and say what you would change and why.
+
 If a figure the engine returns is null, that means unknown, not zero. Say so. A missing measurement is not a measurement of zero.`;
 
 const MAX_TOOLS_PER_TURN = 4;
+
+const STEER_PREFIX = 'Steering from the owner: ';
 
 /**
  * Build a stepper over these dependencies.
@@ -102,13 +107,21 @@ export function makeStepper(deps: StepperDeps): Stepper {
     // same way it sees anything else a person said, which is the honest representation:
     // it was not interrupted, it was told something between steps.
     for (const steer of steers) {
-      deps.messages.push({ role: 'user', content: `Steering from the owner: ${steer}` });
+      deps.messages.push({ role: 'user', content: `${STEER_PREFIX}${steer}` });
       entries.push({ kind: 'note', payload: { steerApplied: steer } });
     }
 
     if (deps.messages.length === 0) {
       deps.messages.push({ role: 'user', content: run.goal });
     }
+
+    // What this run may change on its own: the fields the goal names, plus whatever the
+    // owner has said since. Earlier steers are already in the transcript under their
+    // prefix, so they are read back from there rather than carried separately.
+    const priorSteers = deps.messages
+      .filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(STEER_PREFIX))
+      .map((m) => (m.content as string).slice(STEER_PREFIX.length));
+    const named = fieldsNamedBy(run.goal, ...priorSteers, ...steers);
 
     const reply = await deps.call({
       system: SYSTEM,
@@ -165,7 +178,17 @@ export function makeStepper(deps: StepperDeps): Stepper {
       const name = use.name ?? '';
       const args = use.input ?? {};
 
-      const verdict = authorise({ tool: name, args, mode: run.mode });
+      // A malformed set_inputs is answered with what was wrong, before any question of
+      // permission: there is nothing to park or to allow in a call that cannot be applied.
+      const invalid = name === 'set_inputs' ? invalidSetInputs(deps.scenario, args) : null;
+      if (invalid) {
+        entries.push({ kind: 'tool_call', uuid: id, payload: { tool: name, args, decision: 'allow', why: 'Refused by the tool, not the mode.' } });
+        entries.push({ kind: 'tool_result', uuid: `${id}:result`, payload: { tool: name, ok: false, result: invalid } });
+        toolResults.push({ type: 'tool_result', tool_use_id: id, content: toolContent(invalid) });
+        continue;
+      }
+
+      const verdict = authorise({ tool: name, args, mode: run.mode, named });
       entries.push({
         kind: 'tool_call',
         uuid: id,

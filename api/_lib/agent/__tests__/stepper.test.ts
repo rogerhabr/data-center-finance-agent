@@ -87,7 +87,7 @@ describe('running the engine', () => {
       ]),
     );
     const before = d.scenario.technical.pue;
-    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const outcome = await makeStepper(d)({ run: run({ goal: 'Set the design PUE tighter' }), steers: [] });
 
     expect(d.scenario.technical.pue).toBe(1.25);
     const [result] = of(outcome, 'tool_result') as Array<{
@@ -175,15 +175,73 @@ describe('stating a plan', () => {
 });
 
 describe('the two modes differ mechanically, not by label', () => {
-  it('applies a change without asking when autonomous', async () => {
+  it('applies a change the goal names without asking when autonomous', async () => {
     const d = deps(
       scriptedModel([
         use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.3 }, why: 'x' }),
       ]),
     );
-    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous' }), steers: [] });
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Set the design PUE to one point three' }), steers: [] });
     expect(outcome.kind).toBe('progress');
     expect(d.scenario.technical.pue).toBe(1.3);
+  });
+
+  /*
+   * Autonomy is confined to what the goal names. On the first live run, asked for an IRR,
+   * the agent cut gearing and lengthened the tenor to produce one, and reported the IRR of
+   * the case it had made. The figures were true; the case was not the one asked about.
+   */
+  it('parks a change the goal does not name, even when autonomous', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'finance', values: { gearingPct: 50 }, why: 'to clear the covenant' }),
+      ]),
+    );
+    const was = d.scenario.finance.gearingPct;
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Build a 30 megawatt Kuwait case and tell me the equity IRR' }), steers: [] });
+    expect(outcome.kind).toBe('awaiting_approval');
+    expect(d.scenario.finance.gearingPct).toBe(was);
+    const request = payloads(outcome).find((p) => (p as { toolUseId?: string })?.toolUseId === 't1') as { why: string };
+    expect(request.why).toContain('finance.gearingPct');
+    expect(request.why).toContain('does not name');
+  });
+
+  it('lets a named region seed its own fields, and parks a field it does not seed, in one call', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'energy', values: { tariffUsdPerKwh: 0.055 }, why: 'Kuwait reference' }),
+        use('t2', 'set_inputs', { section: 'technical', values: { pue: 1.4 }, why: 'my choice' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Build a 30 megawatt Kuwait case and tell me the equity IRR' }), steers: [] });
+    expect(d.scenario.energy.tariffUsdPerKwh).toBe(0.055);
+    expect(outcome.kind).toBe('awaiting_approval');
+    expect(d.scenario.technical.pue).not.toBe(1.4);
+  });
+
+  it('counts a steer from the owner as naming a field', async () => {
+    const d = deps(
+      scriptedModel([
+        use('t1', 'set_inputs', { section: 'finance', values: { debtTenorYears: 12 }, why: 'as steered' }),
+      ]),
+    );
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Tell me the equity IRR' }), steers: ['use a twelve year tenor'] });
+    expect(outcome.kind).toBe('progress');
+    expect(d.scenario.finance.debtTenorYears).toBe(12);
+  });
+
+  it('remembers an earlier steer on a later step', async () => {
+    const d = deps(
+      scriptedModel(
+        [use('t0', 'run_model')],
+        [use('t1', 'set_inputs', { section: 'finance', values: { debtTenorYears: 12 }, why: 'as steered' })],
+      ),
+    );
+    const stepper = makeStepper(d);
+    await stepper({ run: run({ mode: 'autonomous', goal: 'Tell me the equity IRR' }), steers: ['use a twelve year tenor'] });
+    const outcome = await stepper({ run: run({ mode: 'autonomous', goal: 'Tell me the equity IRR' }), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(d.scenario.finance.debtTenorYears).toBe(12);
   });
 
   /*

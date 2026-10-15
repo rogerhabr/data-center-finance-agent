@@ -19,7 +19,7 @@ describe('what a goal names', () => {
   });
 
   it('names, through a region, exactly the fields the region seeds', () => {
-    const named = fieldsNamedBy('Build a 30 megawatt Kuwait case and tell me the equity IRR');
+    const named = fieldsNamedBy('Build a 30 megawatt Kuwait case, eighty percent direct to chip and twenty percent air, and tell me the equity IRR');
     expect(named.has('technical.region')).toBe(true);
     for (const f of REGION_SEEDED) expect(named.has(f), f).toBe(true);
     // The live run set these on its own; none is seeded by the region and none is named.
@@ -29,10 +29,15 @@ describe('what a goal names', () => {
     expect(named.has('technical.liquidCapacityPct')).toBe(false);
   });
 
-  it('names the two loads when a load is stated, never the derived total', () => {
-    const named = fieldsNamedBy('Build a 30 megawatt Kuwait case');
-    for (const f of LOAD_FIELDS) expect(named.has(f), f).toBe(true);
-    expect(named.has('technical.itLoadMw')).toBe(false);
+  it('names the two loads only when a load is stated with its split, never the derived total', () => {
+    const withSplit = fieldsNamedBy('Build a 30 megawatt Kuwait case, eighty percent direct to chip and twenty percent air');
+    for (const f of LOAD_FIELDS) expect(withSplit.has(f), f).toBe(true);
+    expect(withSplit.has('technical.itLoadMw')).toBe(false);
+    // The owner's rule: total, direct-to-chip and air are three answers. One of them is
+    // not the loads, and the split is not the model's to choose.
+    const alone = fieldsNamedBy('Build a 30 megawatt Kuwait case and tell me the equity IRR');
+    for (const f of LOAD_FIELDS) expect(alone.has(f), f).toBe(false);
+    expect(fieldsNamedBy('Build a 30 megawatt Kuwait case, all air').has('technical.airLoadKw')).toBe(true);
     expect(fieldsNamedBy('What is the design PUE and why').has('technical.dlcLoadKw')).toBe(false);
   });
 

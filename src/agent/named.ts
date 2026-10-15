@@ -14,7 +14,8 @@
  *  - a region named in the goal, which names the fields that region seeds — measured as the
  *    inputs whose default differs between regions, not typed out, so a new seeded field
  *    cannot be left behind;
- *  - a load stated in the goal, which names the two loads the engine derives it from;
+ *  - a load stated in the goal together with its direct-to-chip and air shares, which names
+ *    the two loads the engine derives it from; a load without its split names neither;
  *  - the project name, which is a label and never a figure.
  *
  * Anything the owner says in a steer counts the same as the goal: a steer is the goal
@@ -47,6 +48,14 @@ export const LOAD_FIELDS: readonly string[] = Object.freeze(['technical.dlcLoadK
 export const ALWAYS_FREE: readonly string[] = Object.freeze(['technical.projectName']);
 
 const STATES_A_LOAD = /\b(megawatts?|mw|kilowatts?|kw|it load)\b/;
+/*
+ * A load alone does not name the two loads: the owner's rule is that the total, the
+ * direct-to-chip share and the air share are three answers, and a goal that gives one of
+ * the three leaves the split to the model. So the loads are named only when the goal also
+ * states the split: a percentage next to liquid, direct to chip or air, or an "all air" /
+ * "all liquid" form.
+ */
+const STATES_A_SPLIT = /\b(percent|%|per cent)\b[^.]*\b(liquid|dlc|direct to chip|air)\b|\b(liquid|dlc|direct to chip|air)\b[^.]*\b(percent|%|per cent)\b|\b(all air|all liquid|air only|liquid only|all direct to chip|all dlc)\b/;
 
 const word = (phrase: string) => new RegExp(`(^|[^a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`);
 
@@ -68,7 +77,7 @@ export function fieldsNamedBy(...texts: readonly string[]): Set<string> {
       for (const f of REGION_SEEDED) out.add(f);
     }
   }
-  if (STATES_A_LOAD.test(text)) for (const f of LOAD_FIELDS) out.add(f);
+  if (STATES_A_LOAD.test(text) && STATES_A_SPLIT.test(text)) for (const f of LOAD_FIELDS) out.add(f);
   return out;
 }
 

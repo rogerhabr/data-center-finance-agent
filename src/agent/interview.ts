@@ -146,17 +146,38 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
     ask: 'How much IT capacity, all in?',
     retry: 'Just the total critical load — say it in megawatts or kilowatts, whichever you think in.',
   },
+  /*
+   * Then the two cooling methods, each as a share of that total, in the order the owner set
+   * them out: direct-to-chip first, air second. Air means the racks that need air to be
+   * cooled, not the air plant; the engine adds the liquid racks' own residual to the air
+   * side itself. The two shares normally sum to the total. Air stated beyond the air racks
+   * is read as spare air delivery for a ramp, bought as fan walls and nothing else: the
+   * chillers are struck on the IT heat and never see it. Air stated short of the air racks
+   * leaves load on neither path, and is asked again rather than written.
+   */
   {
-    id: 'liquidSharePct',
-    kind: 'split',
+    id: 'dlcSharePct',
+    kind: 'capture',
     ask: (ctx) => {
       const total = capturedTotal(ctx.state);
       const size = total ? ` of the ${formatLoad(total)}` : '';
-      return `And how much${size} sits on liquid? A percentage, or say it as a split.`;
+      return `How much${size} is direct-to-chip? A percentage, or the load itself.`;
     },
     retry:
-      'A share of the total — "seventy percent", or "seventy thirty", or "all of it" if ' +
-      'every rack is direct-to-chip.',
+      'The liquid-cooled racks, as a share of the total — "seventy percent", or "twenty one megawatts", or "none" if every rack is on air.',
+  },
+  {
+    id: 'airSharePct',
+    kind: 'split',
+    ask: (ctx) => {
+      const total = capturedTotal(ctx.state);
+      const dlc = capturedShare(ctx.state, 'dlcSharePct');
+      const size = total ? ` of the ${formatLoad(total)}` : '';
+      const rest = dlc !== null ? ` The rest is ${spokenPct(100 - dlc)} percent; say more than that if you want spare air delivery for a ramp.` : '';
+      return `And how much${size} is air-cooled?${rest}`;
+    },
+    retry:
+      'The air-cooled racks, as a share of the total — "thirty percent", or "the rest", or a load in megawatts.',
   },
   /*
    * The electrical side, offered rather than asked cold.
@@ -407,8 +428,8 @@ export type AnswerOutcome =
   | { kind: 'accept'; spoken: string }
   /** The user declined. Move on, and remember it was never answered. */
   | { kind: 'skip' }
-  /** Nothing usable. Ask again rather than storing anything. */
-  | { kind: 'unclear' };
+  /** Nothing usable. Ask again rather than storing anything. `why` is said first when the answer was read but cannot stand. */
+  | { kind: 'unclear'; why?: string };
 
 /**
  * Turn what was said into the change this step is waiting for.
@@ -451,6 +472,32 @@ export function answerFor(
     };
   }
 
+  if (kind === 'capture' && step.id === 'dlcSharePct') {
+    /*
+     * The direct-to-chip share, held for the air step. A percentage, or a load that is
+     * turned into one against the held total. With no total held, a load is held as a
+     * load and the air step takes a load too; a share of nothing is not a quantity.
+     */
+    const total = capturedTotal(ctx.state);
+    const asLoad = convert('dlcLoadKw', said);
+    const stated = /\b(kw|kilowatts?|mw|megawatts?)\b/i.test(said) && asLoad && typeof asLoad.value === 'number' && asLoad.value >= 0 ? asLoad.value : null;
+    if (total === null) {
+      if (stated === null) return { kind: 'unclear' };
+      return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on direct-to-chip` };
+    }
+    const share = stated !== null ? (stated / total) * 100 : parseShare(said, parseNumber);
+    if (share === null) return { kind: 'unclear' };
+    if (share > 100) {
+      return { kind: 'unclear', why: `${formatLoad(total * (share / 100))} on direct-to-chip is more than the ${formatLoad(total)} in total.` };
+    }
+    return {
+      kind: 'capture',
+      key: step.id,
+      value: Number(share.toFixed(1)),
+      spoken: `${spokenPct(Number(share.toFixed(1)))} percent on direct-to-chip, ${formatLoad(Math.round(total * (share / 100)))}`,
+    };
+  }
+
   if (kind === 'capture') {
     /*
      * Parsed through the liquid load's own converter, not a second number parser.
@@ -474,49 +521,62 @@ export function answerFor(
 
   if (kind === 'split') {
     const total = capturedTotal(ctx.state);
-    if (total === null) {
-      // No total to split. Fall back to asking for the liquid load outright rather than
-      // inventing a denominator — a share of an unknown is not a quantity.
-      const direct = convert('dlcLoadKw', said);
-      return direct ? { kind: 'change', changes: [direct] } : { kind: 'unclear' };
-    }
-    const share = parseShare(said, parseNumber);
-    if (share === null) return { kind: 'unclear' };
+    const dlcShare = capturedShare(ctx.state, 'dlcSharePct');
+    const asLoad = convert('airLoadKw', said);
+    const statedLoad = /\b(kw|kilowatts?|mw|megawatts?)\b/i.test(said) && asLoad && typeof asLoad.value === 'number' && asLoad.value >= 0 ? asLoad.value : null;
 
-    const liquid = Math.round(total * (share / 100));
-    const air = Math.round(total) - liquid;
+    let liquid: number;
+    let air: number;
+    let overlapKw = 0;
+    if (total === null) {
+      // No total to share. Both answers were loads, or nothing was held: write the two
+      // loads outright rather than invent a denominator.
+      const heldDlc = ctx.state.captured.dlcLoadKw;
+      if (statedLoad === null || typeof heldDlc !== 'number') return { kind: 'unclear' };
+      liquid = Math.round(heldDlc);
+      air = Math.round(statedLoad);
+    } else {
+      const d = dlcShare ?? 0;
+      const rest = /\b(the rest|the remainder|remainder|what'?s left|whatever is left|the balance)\b/i.test(said);
+      const share = rest ? 100 - d : statedLoad !== null ? (statedLoad / total) * 100 : parseShare(said, parseNumber);
+      if (share === null) return { kind: 'unclear' };
+      const gap = 100 - d - share;
+      if (gap > 0.5) {
+        return {
+          kind: 'unclear',
+          why: `${spokenPct(d)} percent on direct-to-chip and ${spokenPct(Number(share.toFixed(1)))} percent on air leaves ${formatLoad(Math.round(total * (gap / 100)))} on neither. Say the air share again, or "the rest".`,
+        };
+      }
+      liquid = Math.round(total * (d / 100));
+      air = Math.round(total) - liquid;
+      overlapKw = Math.round(total * (Math.max(0, -gap) / 100));
+    }
     const dlc = convert('dlcLoadKw', `${liquid} kilowatts`);
     const airChange = convert('airLoadKw', `${air} kilowatts`);
     if (!dlc || !airChange) return { kind: 'unclear' };
+    const totalKw = liquid + air;
+    const share = totalKw > 0 ? (liquid / totalKw) * 100 : 0;
 
     /*
-     * The cooling capacities move with the split, because they are a share of it.
+     * The cooling capacities, from the HEATS, with any overlap on the air side only.
      *
-     * Found by driving this interview end to end: a 10 MW hall at 70% liquid inherited the
-     * reference case's 64/36 capacities, which are exact coverage for the REFERENCE case's
-     * load split and not for this one. The hall came out 800 kW short on its air path and
-     * failed `cooling-capacity-vs-deployed` — a case Rodge had just built, failing Rodge's
-     * own engine, which is the worst possible first impression.
-     *
-     * Exact coverage of the heats, no overlap, which is the configuration with no
-     * assumption in it and the same one `withDerivedInputs` reconstructs and the agent
-     * populator writes. An overlap is a real choice about a deployment ramp and is not
-     * Rodge's to invent; the architecture stage is where it gets raised.
-     *
-     * These two are built directly rather than through `convert` even though the capacity
-     * fields are now in the dictation registry, because `convert` parses a spoken phrase
-     * and these are already numbers — routing them through it would mean formatting a
-     * figure into words only to read it back out again.
+     * Liquid delivery covers the liquid heat exactly. Air delivery covers the air racks
+     * plus the liquid racks' own residual, plus whatever air the person stated beyond the
+     * air racks: that overlap is spare fan-wall capacity for a ramp, and `coolingDelivery`
+     * charges it as delivery plant and never as heat rejection. The chillers are struck
+     * on the IT heat, so a hall stated at 80% liquid and 40% air buys 20% of spare air
+     * handling and not one extra ton of chiller.
      *
      * No capture rate means the heat split is UNKNOWN, not zero. This read `?? 0`, which
      * put the whole load on air and wrote 0/100 — a confident wrong answer, reachable
-     * whenever `respond` has no inputs yet. Unknown now writes no capacity at all and the
-     * note stops claiming a sizing it did not do; the loads still land, and the capacities
-     * stay at whatever the case already holds for the Architecture stage to settle.
+     * whenever `respond` has no inputs yet. Unknown writes no capacity at all and the note
+     * stops claiming a sizing it did not do; the loads still land, and the capacities stay
+     * at whatever the case already holds for the Architecture stage to settle.
      */
     const capture = ctx.capturePct;
     const liquidHeat = capture === undefined ? 0 : liquid * (capture / 100);
-    const airHeat = liquid - liquidHeat + air;
+    const residualKw = capture === undefined ? 0 : liquid - liquidHeat;
+    const airHeat = residualKw + air;
     const totalHeat = liquidHeat + airHeat;
     const capacity: Change[] =
       capture !== undefined && totalHeat > 0
@@ -531,7 +591,7 @@ export function answerFor(
             {
               section: 'technical',
               key: 'airCapacityPct',
-              value: Number(((airHeat / totalHeat) * 100).toFixed(1)),
+              value: Number((((airHeat + overlapKw) / totalHeat) * 100).toFixed(1)),
               spoken: 'the air cooling capacity',
               quiet: true,
             },
@@ -585,7 +645,12 @@ export function answerFor(
     return {
       kind: 'change',
       changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
-      note: splitNote(share, capacity.length > 0, seeded, populated, ctx.documentsLine?.() ?? null),
+      note: splitNote(
+        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat },
+        seeded,
+        populated,
+        ctx.documentsLine?.() ?? null,
+      ),
     };
   }
 
@@ -624,21 +689,18 @@ function spokenPct(v: number): string {
 }
 
 /**
- * What Rodge says after writing a split, about the thing the two halves do not settle.
+ * What Rodge says after writing the two shares: what the air side carries, what any
+ * overlap bought, and what the chillers are struck on.
  *
- * The engine treats the liquid load and the air load as two disjoint populations of racks:
- * it sums them for the critical load, counts each separately for white space, and sizes the
- * air plant off the air figure alone. That is a real convention and it is not the only one
- * a person might mean. Direct-to-chip captures 85 to 90% of a rack's heat to water on the
- * platforms in `platforms.ts`, and the remainder — power supplies, memory, network — still
- * needs air from the same rack. Whether that residual is already inside the air figure is
- * a question only the person can answer, and before this note nothing ever asked it.
- *
- * Said once, after the figures, and only when there is a liquid side for it to apply to.
+ * Air is the racks that need air; the liquid racks' own residual — power supplies, memory,
+ * network, the ten to fifteen percent direct-to-chip leaves on air — is added to the air
+ * side by the engine, and this says so, because a person who gave "twenty percent air" is
+ * owed the news that the fan walls are sized for more than that. An overlap is read back
+ * as the fan-wall capacity it is, and the rejection line is said every time there is a
+ * liquid side, because the invariant it states is the one a reviewer asks about first.
  */
 function splitNote(
-  share: number,
-  sized: boolean,
+  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number },
   seededRate: number | null,
   populated: { written: number; estimates: number } | null,
   documentsLine: string | null,
@@ -647,16 +709,30 @@ function splitNote(
    * Said the way a person would say it: what was done, what it rests on, what would
    * improve it, then the next question. Each sentence is one fact. The phrases the tests
    * hold are kept word for word — "cooling technology to hybrid", "sized the cooling
-   * plant to cover that exactly", "left the cooling plant capacities", "reseeds to …
-   * million dollars a megawatt", "separate racks" — because they are what a listener
-   * checks the case against, not decoration.
+   * plant to cover the heats exactly", "left the cooling plant capacities", "reseeds to …
+   * million dollars a megawatt", "fan-wall capacity only", "chillers are struck on" —
+   * because they are what a listener checks the case against, not decoration.
    */
   const parts: string[] = [];
+  const residual =
+    split.share > 0 && split.residualKw > 0
+      ? ` The air side carries the air racks plus the ${formatLoad(Math.round(split.residualKw))} the liquid racks still reject to air.`
+      : '';
   parts.push(
-    sized
-      ? 'I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover that exactly — no ramp headroom; the Architecture stage is where you would add some.'
+    split.sized
+      ? `I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover the heats exactly.${residual}`
       : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now.',
   );
+  if (split.sized && split.overlapKw > 0) {
+    parts.push(
+      `The ${formatLoad(split.overlapKw)} of air you gave beyond the air racks is fan-wall capacity only, for a ramp.`,
+    );
+  }
+  if (split.sized && split.share > 0) {
+    parts.push(
+      `The chillers are struck on the ${formatLoad(Math.round(split.totalHeatKw))} of IT heat and the electrical rooms, never on the overlap.`,
+    );
+  }
   if (seededRate !== null && Number.isFinite(seededRate) && seededRate > 0) {
     parts.push(
       `The mechanical plant rate reseeds to ${(seededRate / 1e6).toFixed(2)} million dollars a megawatt; you can change on the cost basis stage if you have a better figure.`,
@@ -667,11 +743,6 @@ function splitNote(
       `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.`,
     );
     if (documentsLine) parts.push(documentsLine);
-  }
-  if (share > 0) {
-    parts.push(
-      'One thing to be clear about: I am treating those as separate racks. Direct-to-chip usually leaves ten to fifteen percent of its heat on air, so if that residual belongs in the air figure rather than beside it, say so and I will move it.',
-    );
   }
   return parts.join(' ');
 }
@@ -741,6 +812,12 @@ function clampShare(n: number): number | null {
 export function capturedTotal(state: InterviewState): number | null {
   const v = state.captured.totalItLoadKw;
   return typeof v === 'number' && v > 0 ? v : null;
+}
+
+/** A share held by an earlier step, in percent, if one was given. */
+export function capturedShare(state: InterviewState, key: string): number | null {
+  const v = state.captured[key];
+  return typeof v === 'number' && v >= 0 && v <= 100 ? v : null;
 }
 
 /** A load in the unit a person would say it in. */
@@ -815,9 +892,21 @@ export function closingLine(inputs: ModelInputs | null, documentsLine: string | 
   const t = inputs?.technical;
   // The case, read back in one line: the load and its split, and the electrical side,
   // so what was built is said rather than left for the header to show.
+  // The delivery overlap and the electrical rooms, read back from the case because they
+  // are the two things a reviewer asks about and neither is a figure the person said.
+  const overlapPct = t ? Math.max(0, t.liquidCapacityPct + t.airCapacityPct - 100) : 0;
+  const overlap =
+    t && t.itLoadMw > 0 && overlapPct > 0.05
+      ? ` Air delivery is built ${formatLoad(Math.round(t.itLoadMw * 1000 * (overlapPct / 100)))} beyond the air heat, as fan walls only; the chillers are struck on the full IT load.`
+      : '';
+  const rooms = t && t.itLoadMw > 0
+    ? t.electricalRoomsOnCentralPlant
+      ? ' The electrical rooms sit on CRAHs inside the chiller duty.'
+      : ' The electrical rooms sit on CRAHs with their own rejection.'
+    : '';
   const load =
     t && t.itLoadMw > 0
-      ? ` ${formatLoad(t.itLoadMw * 1000)} of IT, ${formatLoad(Math.max(0, t.dlcLoadKw))} on liquid and ${formatLoad(Math.max(0, t.airLoadKw))} on air, ${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical.`
+      ? ` ${formatLoad(t.itLoadMw * 1000)} of IT, ${formatLoad(Math.max(0, t.dlcLoadKw))} on liquid and ${formatLoad(Math.max(0, t.airLoadKw))} on air, ${t.electricalRedundancy} electrical and ${t.mechanicalRedundancy} mechanical.${overlap}${rooms}`
       : '';
   return (
     `That is me done. The case for ${region} is on the stages now:${load} The figures you gave me stand, ` +

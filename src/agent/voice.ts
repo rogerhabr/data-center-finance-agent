@@ -1572,9 +1572,11 @@ export function respond(
          * person did could change it either.
          */
         const tried = noteAttempt(session.interview);
+        // A reason, when the answer was read and cannot stand, replaces the miss note:
+        // "that leaves four megawatts on neither path" is more use than "I did not catch that".
         const out = reply(
           withYou(heard.said),
-          `${missNote(tried.attempts)} ${askFor(step, { ...ctx, state: tried })}`,
+          `${outcome.why ?? missNote(tried.attempts)} ${askFor(step, { ...ctx, state: tried })}`,
         );
         return {
           ...out,
@@ -1871,7 +1873,7 @@ function navigationLine(target: NavigateTarget): string {
 
 /** A small count in words, so the opening carries no digit. */
 function countInWords(n: number): string {
-  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
   return words[n] ?? String(n);
 }
 

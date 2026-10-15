@@ -835,6 +835,9 @@ async function driveResilience(context) {
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
     await page.evaluate(() => window.__say('seventy percent'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('the rest'));
     await page.waitForTimeout(300);
     const elapsed = Date.now() - t0;
     const spoken = await page.evaluate(() => window.__spoken.slice());
@@ -845,9 +848,9 @@ async function driveResilience(context) {
       `${spoken.length} utterances, longest ${longest} chars`,
     );
     check(
-      'four parser-handled turns take well under a second each',
-      elapsed < 4 * 700,
-      `four turns took ${elapsed} ms including the harness waits`,
+      'five parser-handled turns take well under a second each',
+      elapsed < 5 * 700,
+      `five turns took ${elapsed} ms including the harness waits`,
     );
     await page.close();
   }

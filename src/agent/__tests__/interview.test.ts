@@ -98,7 +98,8 @@ describe('the interview script', () => {
     const split = INTERVIEW.find((s) => s.kind === 'split')!;
     let state = beginInterview();
     state = captureValue(state, 'totalItLoadKw', 10_000);
-    const out = answerFor(split, '70 percent', convert, parseSpokenNumber, {
+    state = captureValue(state, 'dlcSharePct', 70);
+    const out = answerFor(split, 'the rest', convert, parseSpokenNumber, {
       inputs: INPUTS,
       state,
       capturePct: 80,
@@ -237,10 +238,12 @@ describe('the interview script', () => {
    * split. Asking for the halves made the person do the arithmetic and left nothing to
    * reconcile them against.
    */
-  it('asks for the total before the split', () => {
+  it('asks for the total, then direct-to-chip, then air, in that order', () => {
     const at = (id: string) => INTERVIEW.findIndex((s) => s.id === id);
     expect(at('totalItLoadKw')).toBeGreaterThan(at('region'));
-    expect(at('totalItLoadKw')).toBeLessThan(at('liquidSharePct'));
+    expect(at('totalItLoadKw')).toBeLessThan(at('dlcSharePct'));
+    expect(at('dlcSharePct')).toBeLessThan(at('airSharePct'));
+    expect(at('airSharePct') - at('dlcSharePct')).toBe(1);
   });
 
   it('never asks for either half of the load on its own', () => {
@@ -251,8 +254,8 @@ describe('the interview script', () => {
 
   it('asks for the load before the money', () => {
     const at = (id: string) => INTERVIEW.findIndex((s) => s.id === id);
-    expect(at('liquidSharePct')).toBeLessThan(at('priceUsdPerKwMonth'));
-    expect(at('liquidSharePct')).toBeLessThan(at('gearingPct'));
+    expect(at('airSharePct')).toBeLessThan(at('priceUsdPerKwMonth'));
+    expect(at('airSharePct')).toBeLessThan(at('gearingPct'));
   });
 
   /*
@@ -396,13 +399,72 @@ describe('the total and the split', () => {
    * it asked for, and one of them asserted the resulting note as correct behaviour. The
    * context now carries what the product carries.
    */
-  const withTotal = (kw: number): AskContext => ({
-    ...freshCtx(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw)),
+  const withTotal = (kw: number, dlcSharePct = 70): AskContext => ({
+    ...freshCtx(captureValue(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw), 'dlcSharePct', dlcSharePct)),
     capturePct: captureRateFor(INPUTS.technical),
   });
 
+  it('holds the direct-to-chip share, as a percentage or as a load against the total', () => {
+    const pct = answer('dlcSharePct', '70 percent', withTotal(30_000));
+    expect(pct).toMatchObject({ kind: 'capture', key: 'dlcSharePct', value: 70 });
+    const load = answer('dlcSharePct', '21 megawatts', withTotal(30_000));
+    expect(load).toMatchObject({ kind: 'capture', key: 'dlcSharePct', value: 70 });
+    expect((load as { spoken: string }).spoken).toMatch(/21 MW/);
+    expect(answer('dlcSharePct', 'none', withTotal(30_000))).toMatchObject({ kind: 'capture', value: 0 });
+  });
+
+  it('refuses more direct-to-chip than the total, and says so', () => {
+    const out = answer('dlcSharePct', '40 megawatts', withTotal(30_000));
+    expect(out.kind).toBe('unclear');
+    expect((out as { why?: string }).why).toMatch(/more than the 30 MW/);
+  });
+
+  /*
+   * The owner's rule for the air answer. Air is the racks that need air, as a share of the
+   * total. Exactly the rest covers the hall; more than the rest is spare air delivery for
+   * a ramp, bought as fan walls only; less than the rest leaves load on neither path and
+   * is asked again rather than written.
+   */
+  it('reads "the rest" as the remainder of the total', () => {
+    const out = answer('airSharePct', 'the rest', withTotal(30_000));
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
+    expect(by.dlcLoadKw).toBe(21_000);
+    expect(by.airLoadKw).toBe(9_000);
+    expect(by.liquidCapacityPct + by.airCapacityPct).toBeCloseTo(100, 0);
+  });
+
+  it('turns air beyond the air racks into air delivery only, with the loads unchanged', () => {
+    const exact = answer('airSharePct', '30 percent', withTotal(30_000));
+    const spare = answer('airSharePct', '50 percent', withTotal(30_000));
+    if (exact.kind !== 'change' || spare.kind !== 'change') throw new Error('expected changes');
+    const e = Object.fromEntries(exact.changes.map((c) => [c.key, c.value as number]));
+    const s = Object.fromEntries(spare.changes.map((c) => [c.key, c.value as number]));
+    expect(s.dlcLoadKw).toBe(e.dlcLoadKw);
+    expect(s.airLoadKw).toBe(e.airLoadKw);
+    expect(s.liquidCapacityPct).toBe(e.liquidCapacityPct);
+    // Twenty points of the total, on the air side alone, so delivery sums past a hundred.
+    expect(s.airCapacityPct - e.airCapacityPct).toBeCloseTo(20, 0);
+    expect(s.liquidCapacityPct + s.airCapacityPct).toBeCloseTo(120, 0);
+    expect(spare.note).toMatch(/6 MW of air you gave beyond the air racks is fan-wall capacity only/);
+    expect(exact.note).not.toMatch(/beyond the air racks/);
+  });
+
+  it('refuses air short of the air racks, naming the load left on neither path', () => {
+    const out = answer('airSharePct', '10 percent', withTotal(30_000));
+    expect(out.kind).toBe('unclear');
+    expect((out as { why?: string }).why).toMatch(/leaves 6 MW on neither/);
+  });
+
+  it('says the chillers are struck on the IT heat, never the overlap, whenever there is a liquid side', () => {
+    const out = answer('airSharePct', 'the rest', withTotal(30_000));
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.note).toMatch(/chillers are struck on the 30 MW of IT heat and the electrical rooms/);
+    expect(out.note).toMatch(/liquid racks still reject to air/);
+  });
+
   it('splits the held total into both halves, which sum back to it', () => {
-    const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
+    const out = answer('airSharePct', '30 percent', withTotal(30_000));
     expect(out.kind).toBe('change');
     if (out.kind !== 'change') return;
     const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
@@ -412,7 +474,7 @@ describe('the total and the split', () => {
   });
 
   it('writes both halves in one answer, in a stable order', () => {
-    const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
+    const out = answer('airSharePct', 'the rest', withTotal(30_000));
     if (out.kind !== 'change') throw new Error('expected a change');
     // The two loads are read back; the cooling capacities ride along quietly, covered by
     // their own tests below.
@@ -422,30 +484,14 @@ describe('the total and the split', () => {
     ]);
   });
 
-  /*
-   * The overlap, said out loud.
-   *
-   * The engine treats the two loads as disjoint rack populations: it sums them for the
-   * critical load and sizes the air plant off the air figure alone. Direct-to-chip leaves
-   * 10-15% of a rack's heat on air, and whether that residual is already inside the air
-   * figure is a question only the person can answer. Nothing asked it before.
-   */
-  it('says what the split does not settle', () => {
-    const out = answer('liquidSharePct', '70 percent', withTotal(30_000));
-    if (out.kind !== 'change') throw new Error('expected a change');
-    expect(out.note).toBeDefined();
-    expect(out.note).toMatch(/separate racks/i);
-    expect(out.note).toMatch(/air/i);
-  });
-
-  it('says nothing about a residual when there is no liquid side', () => {
-    // An all-air hall has no cold plates and no residual, so the overlap caveat would be
-    // noise. It still confirms the plant was sized, because it was.
-    const out = answer('liquidSharePct', 'all air', withTotal(30_000));
+  it('says nothing about a residual or the chillers when there is no liquid side', () => {
+    // An all-air hall has no cold plates and no residual, so the caveats would be noise.
+    // It still confirms the plant was sized, because it was.
+    const out = answer('airSharePct', 'all of it', withTotal(30_000, 0));
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.note).toMatch(/sized the cooling plant/i);
     expect(out.note).toMatch(/cooling technology to hybrid/i);
-    expect(out.note).not.toMatch(/separate racks|residual/i);
+    expect(out.note).not.toMatch(/reject to air|chillers/i);
   });
 
   /*
@@ -460,10 +506,10 @@ describe('the total and the split', () => {
   it('writes no capacity, and claims none, when the capture rate is unknown', () => {
     const ctx: AskContext = {
       inputs: INPUTS,
-      state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000),
+      state: captureValue(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000), 'dlcSharePct', 70),
       capturePct: undefined,
     };
-    const out = answer('liquidSharePct', '70 percent', ctx);
+    const out = answer('airSharePct', 'the rest', ctx);
     if (out.kind !== 'change') throw new Error('expected a change');
 
     // The loads are known from the split alone, so they still land.
@@ -484,8 +530,8 @@ describe('the total and the split', () => {
    * since hybrid at 0% is the air profile and at 100% is DLC's own figures exactly.
    */
   it('sets the cooling technology to hybrid with the split, and says so once', () => {
-    for (const said of ['70 percent', 'all air', 'all of it']) {
-      const out = answer('liquidSharePct', said, withTotal(10_000));
+    for (const [dlc, said] of [[70, 'the rest'], [0, 'all of it'], [100, 'none']] as const) {
+      const out = answer('airSharePct', said, withTotal(10_000, dlc));
       if (out.kind !== 'change') throw new Error(`expected a change for "${said}"`);
       const tech = out.changes.find((c) => c.key === 'coolingType');
       expect(tech?.value, said).toBe('hybrid');
@@ -507,7 +553,7 @@ describe('the total and the split', () => {
   it('reseeds the mechanical rate for the hybrid hall the split describes, quietly, and says so once', () => {
     const seeder = (dlcKw: number, airKw: number) => 1000 * (dlcKw + airKw);
     const ctx: AskContext = { ...withTotal(10_000), seedMechanicalRate: seeder };
-    const out = answer('liquidSharePct', '70 percent', ctx);
+    const out = answer('airSharePct', 'the rest', ctx);
     if (out.kind !== 'change') throw new Error('expected a change');
     const rate = out.changes.find((c) => c.key === 'mechanicalUsdPerMw');
     expect(rate?.section).toBe('cost');
@@ -519,18 +565,18 @@ describe('the total and the split', () => {
   });
 
   it('reseeds nothing when no seeder was injected, or when the capture rate is unknown', () => {
-    const plain = answer('liquidSharePct', '70 percent', withTotal(10_000));
+    const plain = answer('airSharePct', 'the rest', withTotal(10_000));
     if (plain.kind !== 'change') throw new Error('expected a change');
     expect(plain.changes.map((c) => c.key)).not.toContain('mechanicalUsdPerMw');
     expect(plain.note).not.toMatch(/reseeds/);
 
     const unknown: AskContext = {
       inputs: INPUTS,
-      state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000),
+      state: captureValue(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000), 'dlcSharePct', 70),
       capturePct: undefined,
       seedMechanicalRate: () => 2_000_000,
     };
-    const out = answer('liquidSharePct', '70 percent', unknown);
+    const out = answer('airSharePct', 'the rest', unknown);
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.changes.map((c) => c.key)).not.toContain('mechanicalUsdPerMw');
   });
@@ -538,7 +584,7 @@ describe('the total and the split', () => {
   it('writes no rate the seeder could not derive', () => {
     for (const bad of [null, 0, -5, Number.NaN]) {
       const ctx: AskContext = { ...withTotal(10_000), seedMechanicalRate: () => bad };
-      const out = answer('liquidSharePct', '70 percent', ctx);
+      const out = answer('airSharePct', 'the rest', ctx);
       if (out.kind !== 'change') throw new Error('expected a change');
       expect(out.changes.map((c) => c.key), String(bad)).not.toContain('mechanicalUsdPerMw');
       expect(out.note, String(bad)).not.toMatch(/reseeds/);
@@ -563,7 +609,7 @@ describe('the total and the split', () => {
       }),
       documentsLine: () => 'To replace the estimates I would need the tariff schedule.',
     };
-    const out = answer('liquidSharePct', '70 percent', ctx);
+    const out = answer('airSharePct', 'the rest', ctx);
     if (out.kind !== 'change') throw new Error('expected a change');
     const keys = out.changes.map((c) => c.key);
     expect(keys[0]).toBe('shellUsdPerMw');
@@ -579,11 +625,11 @@ describe('the total and the split', () => {
     let ran = 0;
     const ctx: AskContext = {
       inputs: INPUTS,
-      state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000),
+      state: captureValue(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', 10_000), 'dlcSharePct', 70),
       capturePct: undefined,
       populate: () => { ran += 1; return { changes: [], written: 0, estimates: 0 }; },
     };
-    const out = answer('liquidSharePct', '70 percent', ctx);
+    const out = answer('airSharePct', 'the rest', ctx);
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(ran).toBe(0);
     expect(out.note).not.toMatch(/filled the rest/);
@@ -596,7 +642,9 @@ describe('the total and the split', () => {
   });
 
   it('quotes the total back in the split question, so it need not be repeated', () => {
-    expect(askFor(step('liquidSharePct'), withTotal(30_000))).toContain('30 MW');
+    expect(askFor(step('airSharePct'), withTotal(30_000))).toContain('30 MW');
+    expect(askFor(step('airSharePct'), withTotal(30_000))).toContain('The rest is 30 percent');
+    expect(askFor(step('dlcSharePct'), withTotal(30_000))).toContain('30 MW');
   });
 
   /*
@@ -606,15 +654,21 @@ describe('the total and the split', () => {
    * the step falls back to reading the answer as the liquid load outright — which is what
    * the question used to ask for, so nothing is lost.
    */
-  it('falls back to the liquid load when the total was skipped', () => {
+  it('takes both loads outright when the total was skipped', () => {
     const noTotal = freshCtx(recordAnswer(beginInterview(), 'region'));
     expect(capturedTotal(noTotal.state)).toBeNull();
-    const out = answer('liquidSharePct', '21 megawatts', noTotal);
+    // A share of nothing is not a quantity, so the direct-to-chip answer must be a load.
+    expect(answer('dlcSharePct', '70 percent', noTotal).kind).toBe('unclear');
+    const held = answer('dlcSharePct', '21 megawatts', noTotal);
+    expect(held).toMatchObject({ kind: 'capture', key: 'dlcLoadKw', value: 21_000 });
+    const withDlc = freshCtx(captureValue(recordAnswer(beginInterview(), 'region'), 'dlcLoadKw', 21_000));
+    const out = answer('airSharePct', '9 megawatts', withDlc);
     expect(out.kind).toBe('change');
     if (out.kind !== 'change') return;
-    expect(out.changes).toHaveLength(1);
-    expect(out.changes[0].key).toBe('dlcLoadKw');
-    expect(out.changes[0].value).toBe(21_000);
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
+    expect(by.dlcLoadKw).toBe(21_000);
+    expect(by.airLoadKw).toBe(9_000);
+    expect(answer('airSharePct', '30 percent', withDlc).kind).toBe('unclear');
   });
 });
 
@@ -944,11 +998,14 @@ describe('the interview through the conversation', () => {
     out = say(out.session, '30 megawatts');
     expect(out.apply).toBeNull(); // held, not written
     out = say(out.session, '70 percent');
+    expect(out.apply).toBeNull(); // the direct-to-chip share is held too
+    expect(out.say).toMatch(/70 percent on direct-to-chip, 21 MW\. And how much of the 30 MW is air-cooled\? The rest is 30 percent/);
+    out = say(out.session, 'the rest');
     expect(out.apply).not.toBeNull();
     const by = Object.fromEntries(out.apply!.map((c) => [c.key, c.value as number]));
     expect(by.dlcLoadKw).toBe(21_000);
     expect(by.airLoadKw).toBe(9_000);
-    expect(out.say).toMatch(/separate racks/i);
+    expect(out.say).toMatch(/chillers are struck on/i);
   });
 
   it('asks again, reworded, and applies nothing when it hears no figure', () => {
@@ -1014,7 +1071,8 @@ describe('FIELD_STEPS', () => {
       expect(['field', 'offer']).toContain(s.kind ?? 'field');
     }
     expect(FIELD_STEPS.map((s) => s.id)).not.toContain('totalItLoadKw');
-    expect(FIELD_STEPS.map((s) => s.id)).not.toContain('liquidSharePct');
+    expect(FIELD_STEPS.map((s) => s.id)).not.toContain('dlcSharePct');
+    expect(FIELD_STEPS.map((s) => s.id)).not.toContain('airSharePct');
   });
 });
 
@@ -1030,14 +1088,14 @@ describe('FIELD_STEPS', () => {
 describe('the split covers its own cooling duty', () => {
   const withTotalAndCapture = (kw: number, capturePct: number): AskContext => ({
     inputs: INPUTS,
-    state: captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw),
+    state: captureValue(captureValue(recordAnswer(beginInterview(), 'region'), 'totalItLoadKw', kw), 'dlcSharePct', 70),
     capturePct,
   });
 
   it('writes capacities that exactly cover the heats, and no overlap', () => {
     const out = answerFor(
-      step('liquidSharePct'),
-      '70 percent',
+      step('airSharePct'),
+      'the rest',
       convert,
       parseSpokenNumber,
       withTotalAndCapture(10_000, 80),
@@ -1057,8 +1115,8 @@ describe('the split covers its own cooling duty', () => {
 
   it('covers the duty at a different capture rate without being told twice', () => {
     const out = answerFor(
-      step('liquidSharePct'),
-      '70 percent',
+      step('airSharePct'),
+      '30 percent',
       convert,
       parseSpokenNumber,
       withTotalAndCapture(10_000, 95),
@@ -1078,8 +1136,8 @@ describe('the split covers its own cooling duty', () => {
    */
   it('does not recite the derived capacities as figures the person gave', () => {
     const out = answerFor(
-      step('liquidSharePct'),
-      '70 percent',
+      step('airSharePct'),
+      'the rest',
       convert,
       parseSpokenNumber,
       withTotalAndCapture(10_000, 80),
@@ -1091,18 +1149,22 @@ describe('the split covers its own cooling duty', () => {
     const spokenAloud = out.changes.filter((c) => !c.quiet).map((c) => c.key);
     expect(spokenAloud).toEqual(['dlcLoadKw', 'airLoadKw']);
     // And the plant is still mentioned, once, in prose.
-    expect(out.note).toMatch(/sized the cooling plant to cover that/i);
+    expect(out.note).toMatch(/sized the cooling plant to cover the heats exactly/i);
   });
 
-  it('writes no capacity when there is no total to take a share of', () => {
+  it('still covers the heats when both loads were given outright with no total', () => {
     const noTotal: AskContext = {
       inputs: INPUTS,
-      state: recordAnswer(beginInterview(), 'region'),
+      state: captureValue(recordAnswer(beginInterview(), 'region'), 'dlcLoadKw', 7_000),
       capturePct: 80,
     };
-    const out = answerFor(step('liquidSharePct'), '21 megawatts', convert, parseSpokenNumber, noTotal);
+    const out = answerFor(step('airSharePct'), '3 megawatts', convert, parseSpokenNumber, noTotal);
     if (out.kind !== 'change') throw new Error('expected a change');
-    expect(out.changes.map((c) => c.key)).toEqual(['dlcLoadKw']);
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value as number]));
+    expect(by.dlcLoadKw).toBe(7_000);
+    expect(by.airLoadKw).toBe(3_000);
+    expect(by.liquidCapacityPct).toBeCloseTo(56, 1);
+    expect(by.airCapacityPct).toBeCloseTo(44, 1);
   });
 });
 

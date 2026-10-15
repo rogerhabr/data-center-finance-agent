@@ -224,8 +224,14 @@ export function useConversation({
           ? {
               id: step.id,
               ask: asked,
-              unit: field ? field.unit : step.kind === 'split' ? 'percent' : 'mw-or-kw',
-              name: field ? field.name : step.kind === 'split' ? 'the share on liquid' : 'the total IT load',
+              unit: field ? field.unit : step.id === 'totalItLoadKw' ? 'mw-or-kw' : 'percent',
+              name: field
+                ? field.name
+                : step.id === 'dlcSharePct'
+                  ? 'the share on direct-to-chip'
+                  : step.id === 'airSharePct'
+                    ? 'the share on air'
+                    : 'the total IT load',
             }
           : null;
         // After a model answer mid-interview, the open question is asked again, so an

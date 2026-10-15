@@ -24,7 +24,7 @@ import { interpret, parseSpokenNumber, respond, type Session } from '../voice';
 const fresh = (): Session => ({ pending: null, turns: [], interview: idleInterview() });
 
 /** A whole interview, answered the way a person would: fifteen answers to fifteen questions. */
-const FULL = ['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'ninety', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine'];
+const FULL = ['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'ninety', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine'];
 
 /** Drive a whole conversation, applying what Rodge writes, as the app does. */
 function converse(lines: readonly string[], start: ModelInputs = withDerivedInputs(blankInputs())) {
@@ -80,14 +80,14 @@ describe('a question in the interview is a question', () => {
   });
 
   it('answers a figure mid-interview and carries on', () => {
-    const { said } = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'what is the total IT load']);
-    expect(said[4]).toMatch(/critical IT load is 10,000 kW|critical IT load is 10/);
-    expect(said[4]).toMatch(/On the electrical side I have/);
+    const { said } = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'what is the total IT load']);
+    expect(said[5]).toMatch(/critical IT load is 10,000 kW|critical IT load is 10/);
+    expect(said[5]).toMatch(/On the electrical side I have/);
   });
 
   it('reads back an input by name, inside and outside the interview', () => {
-    const inside = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'what is the UPS efficiency']);
-    expect(inside.said[4]).toMatch(/^The UPS efficiency is 96 percent\./);
+    const inside = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'what is the UPS efficiency']);
+    expect(inside.said[5]).toMatch(/^The UPS efficiency is 96 percent\./);
     const outside = converse(['what is the gearing'], withDerivedInputs(defaultInputs('dubai')));
     expect(outside.last).toMatch(/share of the cost funded by debt is \d/);
     // A field not set yet says so rather than reading nought.
@@ -112,13 +112,13 @@ describe('a question in the interview is a question', () => {
 
 describe('the electrical side is offered, and the case is read back', () => {
   it('states the arrangement it holds, keeps it on "keep", and replaces it on an arrangement', () => {
-    const kept = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'keep']);
-    expect(kept.said[3]).toMatch(/On the electrical side I have N\+1/);
-    expect(kept.said[4]).toMatch(/^Keeping N\+1 on the electrical side\. For losses I will use 96 percent UPS efficiency and 1.2 percent switchgear/);
-    const changed = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'two N']);
+    const kept = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'keep']);
+    expect(kept.said[4]).toMatch(/On the electrical side I have N\+1/);
+    expect(kept.said[5]).toMatch(/^Keeping N\+1 on the electrical side\. For losses I will use 96 percent UPS efficiency and 1.2 percent switchgear/);
+    const changed = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'two N']);
     expect(changed.inputs.technical.electricalRedundancy).toBe('2N');
-    expect(changed.said[4]).toMatch(/^The electrical redundancy to 2N\./);
-    const ups = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'keep', 'ninety seven']);
+    expect(changed.said[5]).toMatch(/^The electrical redundancy to 2N\./);
+    const ups = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'ninety seven']);
     expect(ups.inputs.technical.upsEfficiencyPct).toBe(97);
   });
 
@@ -135,7 +135,7 @@ describe('the electrical side is offered, and the case is read back', () => {
   });
 
   it('writes the populator’s whole case, so a hall built by voice is the hall the New project page builds', () => {
-    const { inputs } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent']);
+    const { inputs } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest']);
     const page = populateProject({ projectName: inputs.technical.projectName, region: 'abu-dhabi', itLoadMw: 10, liquidSharePct: 70 }).inputs;
     const differences: string[] = [];
     for (const section of ['technical', 'cost', 'commercial', 'energy', 'opex', 'finance', 'criteria'] as const) {
@@ -158,19 +158,19 @@ describe('the electrical side is offered, and the case is read back', () => {
   });
 
   it('offers the populated occupancy and utilisation, keeps them on "keep", and takes a figure', () => {
-    const kept = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'ten', 'keep']);
-    expect(kept.said[8]).toMatch(/^Keeping the occupancy at 95 percent, our estimate\./);
+    const kept = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'ten', 'keep']);
+    expect(kept.said[9]).toMatch(/^Keeping the occupancy at 95 percent, our estimate\./);
     expect(kept.inputs.commercial.targetOccupancyPct).toBe(95);
-    expect(kept.said[10]).toMatch(/^Keeping the utilisation at 80 percent, our estimate\./);
-    expect(kept.said[8]).toMatch(/How long are the leases/);
+    expect(kept.said[11]).toMatch(/^Keeping the utilisation at 80 percent, our estimate\./);
+    expect(kept.said[9]).toMatch(/How long are the leases/);
   });
 
   it('names the lease-versus-exit trap at the close, and takes a dictated change mid-interview with a yes', () => {
     // Leases of five years against a twenty-year horizon, with the exit cleared by a
     // dictated change half-way through: the building sits empty from year seven.
-    const run = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'five', 'keep', 'set the exit year to zero', 'yes', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
-    expect(run.said[11]).toBe('The exit year to 0 years — yes or no?');
-    expect(run.said[12]).toMatch(/^Done\. I have set the exit year to 0 years\. Power in Abu Dhabi/);
+    const run = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'keep', 'five', 'keep', 'set the exit year to zero', 'yes', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine']);
+    expect(run.said[12]).toBe('The exit year to 0 years — yes or no?');
+    expect(run.said[13]).toMatch(/^Done\. I have set the exit year to 0 years\. Power in Abu Dhabi/);
     expect(run.inputs.finance.exitYear).toBe(0);
     expect(run.session.interview.active).toBe(false);
     expect(run.last).toMatch(/One thing still stops it: lease term/);
@@ -185,7 +185,7 @@ describe('the electrical side is offered, and the case is read back', () => {
   });
 
   it('refuses a money figure at zero occupancy and says why', () => {
-    const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'keep', 'keep', 'twenty', 'one ninety', 'zero', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
+    const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'zero', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
     expect(said[said.length - 1]).toMatch(/is unknown: the stabilised occupancy is nought/);
     expect(said[said.length - 1]).not.toMatch(/-0\.3/);
   });
@@ -199,12 +199,12 @@ describe('the electrical side is offered, and the case is read back', () => {
 
   it('opens by saying who is talking, what will be asked and how to get out, with no digit', () => {
     const { said } = converse(['build me a model']);
-    expect(said[0]).toMatch(/^I'm Rodge\. I'll ask you fifteen things/);
+    expect(said[0]).toMatch(/^I'm Rodge\. I'll ask you sixteen things/);
     expect(said[0]).toMatch(/skip/);
     expect(said[0]).toMatch(/stop/);
     expect(said[0]).toMatch(/Where is this one going\?$/);
     expect(said[0].replace(/Where is this one going\?$/, '')).not.toMatch(/\d/);
-    expect(INTERVIEW).toHaveLength(15);
+    expect(INTERVIEW).toHaveLength(16);
   });
 });
 

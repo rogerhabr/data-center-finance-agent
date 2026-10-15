@@ -147,7 +147,7 @@ export function Landing({
             </span>
             <span>
               <b>Build it with Rodge</b>
-              <small>Fifteen questions, out loud or typed — he fills the rest of the case as you answer</small>
+              <small>Sixteen questions, out loud or typed — he fills the rest of the case as you answer</small>
             </span>
             <em>→</em>
           </button>

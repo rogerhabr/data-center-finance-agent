@@ -81,7 +81,7 @@ What finish expects: a list of fragments. {"text": "..."} for prose, which must 
 
 Two things you cannot do in any mode, whatever you are asked: write to a saved model, and declare a provenance basis. Propose values; the audit decides what is published.
 
-Change only what the goal names. A region named in the goal names the inputs that region seeds; a load named in the goal names the two loads. Any other change is parked for the owner and the run waits, so do not restructure the case to get an answer: answer for the case as it stands, and say what you would change and why.
+Change only what the goal names. A region named in the goal names the inputs that region seeds; a load named in the goal names the two loads only when the goal also gives the direct-to-chip and air shares, and a load without its split names neither load, so finish and ask for the shares. Any other change is parked for the owner and the run waits, so do not restructure the case to get an answer: answer for the case as it stands, and say what you would change and why.
 
 If a figure the engine returns is null, that means unknown, not zero. Say so. A missing measurement is not a measurement of zero.`;
 

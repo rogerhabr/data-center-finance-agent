@@ -41,6 +41,26 @@ export interface MarkView {
   period: number;
 }
 
+/**
+ * The equaliser Rodge shows while he speaks: seven bars across the core, each on its own
+ * period and phase so they rise and fall out of step, like a level meter on a mixing desk.
+ *
+ * Synthetic, and said so: browser speech synthesis exposes no audio stream, so no bar can
+ * follow the real waveform. What the bars carry is the state — they exist only while he is
+ * speaking — and the colours are the product's own tokens, one per bar. The periods are
+ * `estimated`: short enough to read as sound, mutually incommensurate so the pattern never
+ * visibly repeats, as the petals' rates are.
+ */
+export const EQ_BARS: readonly { x: number; period: number; delay: number }[] = Object.freeze([
+  { x: 30, period: 0.47, delay: -0.1 },
+  { x: 36, period: 0.61, delay: -0.3 },
+  { x: 42, period: 0.38, delay: -0.2 },
+  { x: 48, period: 0.53, delay: -0.5 },
+  { x: 54, period: 0.71, delay: -0.15 },
+  { x: 60, period: 0.44, delay: -0.4 },
+  { x: 66, period: 0.58, delay: -0.25 },
+]);
+
 const VIEWS: Record<MarkState, Omit<MarkView, 'state'>> = {
   idle: {
     label: 'Rodge is idle. Nothing is running.',

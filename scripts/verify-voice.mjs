@@ -460,6 +460,38 @@ async function drive(page) {
     listening !== speaking,
     `both painted ${speaking}, so the two states are indistinguishable`,
   );
+  /*
+   * The equaliser. Roger: "a dynamic coloured equaliser in the shape that represents
+   * Rodge; every time he is talking, the equaliser is showing ups and downs with colours."
+   * Measured, not eyeballed: the bars exist, the group is visible, every bar is animating,
+   * and the bars are painted in more than one colour.
+   */
+  const readEqualiser = () =>
+    page.evaluate(() => {
+      const bars = [...document.querySelectorAll('.voiceConsole .rodgeMark .rodgeMarkEqBar')];
+      const group = document.querySelector('.voiceConsole .rodgeMark .rodgeMarkEq');
+      return {
+        count: bars.length,
+        opacity: group ? Number(getComputedStyle(group).opacity) : 0,
+        animating: bars.filter((b) => getComputedStyle(b).animationName !== 'none').length,
+        colours: new Set(bars.map((b) => getComputedStyle(b).fill)).size,
+      };
+    });
+  // SHOT=<path prefix> saves three frames of the mark mid-speech, for a person to look at.
+  if (process.env.SHOT) {
+    const mark = page.locator('.voiceConsole .rodgeMark').first();
+    for (let i = 0; i < 3; i += 1) {
+      await mark.screenshot({ path: `${process.env.SHOT}-${i}.png` });
+      await page.waitForTimeout(180);
+    }
+  }
+  const eq = await readEqualiser();
+  check(
+    'an equaliser shows while Rodge speaks, every bar moving',
+    eq.count >= 5 && eq.opacity > 0.9 && eq.animating === eq.count,
+    `${eq.count} bars, group opacity ${eq.opacity}, ${eq.animating} animating`,
+  );
+  check('and its bars are painted in more than one colour', eq.colours >= 3, `${eq.colours} distinct fills across ${eq.count} bars`);
   await page.evaluate(() => window.__finishSpeaking());
   await page.waitForTimeout(300);
   const afterSpeaking = await markColour(page);
@@ -467,6 +499,12 @@ async function drive(page) {
     'and it stops being green when it stops speaking',
     afterSpeaking !== SPEAK,
     `still ${afterSpeaking} after the utterance ended`,
+  );
+  const eqAfter = await readEqualiser();
+  check(
+    'and the equaliser is hidden and still once he has stopped',
+    eqAfter.opacity < 0.1 && eqAfter.animating === 0,
+    `group opacity ${eqAfter.opacity}, ${eqAfter.animating} bars still animating after the utterance ended`,
   );
 
   // ------------------------------------------------ 5. the transcript is the record
@@ -1098,8 +1136,8 @@ async function run() {
   // long-reply checks, 60 with going back. A short run is not a clean run: the harness
   // dying part way through used to look exactly like a pass, because every check it had
   // reached had reported ok.
-  if (checked.length < 66) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 66`);
+  if (checked.length < 69) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 69`);
     process.exit(1);
   }
   if (findings.length) {
@@ -1207,6 +1245,20 @@ async function selftest() {
           });
           strip();
         }, 20);
+      },
+    ],
+    [
+      'the equaliser bars never move',
+      'an equaliser shows while Rodge speaks, every bar moving',
+      () => {
+        const css = '.rodgeMarkEqBar { animation: none !important; }';
+        setInterval(() => {
+          if (!document.documentElement || document.getElementById('break-eq')) return;
+          const style = document.createElement('style');
+          style.id = 'break-eq';
+          style.textContent = css;
+          document.documentElement.appendChild(style);
+        }, 80);
       },
     ],
     [

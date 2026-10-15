@@ -419,6 +419,18 @@ section to open, and close the conversational page."
   removed, calendar-year guard removed); harness checks for the finishing flow on the
   fake-clock page.
 
+**The equaliser (same evening):** Roger: "a dynamic coloured equaliser in the shape that
+represents Rodge; every time he is talking, the equaliser is showing ups and downs with
+colours." Seven bars over the mark's core (`EQ_BARS` in `mark.ts`, drawn in
+`RodgeMark.tsx`), each on its own short incommensurate period and phase, alternating up
+and down, painted one token each (speak-green, cyan, mint, waiting-pink, armed-violet,
+amber, green) so no literal colour was added (palette 123 of 123). Shown and animated only
+in the speaking state; hidden and still otherwise; half height and still under
+reduced-motion. **Synthetic, stated:** browser synthesis exposes no audio stream, so the
+bars follow the speaking state, not the waveform. Harness: three checks (every bar
+animating with the group visible while he speaks; more than one colour; hidden and still
+after), self-test break that freezes the bars is caught; layout audit green.
+
 **The starter case removed (same evening):** Roger: "Remove this completely" on the
 "Kuwait GOOGLIQUID" card. `src/engine/cases.ts` and its test are deleted, the landing card,
 its prop and `startCase` in App are gone, the four `.caseChoice` rules with them (palette

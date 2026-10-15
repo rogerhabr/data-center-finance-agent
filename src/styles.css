@@ -6670,6 +6670,47 @@ textarea::placeholder {
   50%      { transform: scale(1.2); }
 }
 
+/*
+ * The equaliser while Rodge speaks.
+ *
+ * Seven bars over the core, each scaled on its own short period and phase (set per bar in
+ * the markup from `EQ_BARS`), alternating so a bar glides up and back rather than snapping.
+ * Hidden in every state but speaking, and not animated there either, so the bars cost
+ * nothing while he is quiet. The colours are the product's tokens, one per bar: a fixed
+ * order, so the same bar is always the same colour and the meter reads as one instrument.
+ */
+.rodgeMarkEq {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.rodgeMark.is-speaking .rodgeMarkEq {
+  opacity: 1;
+}
+
+.rodgeMarkEqBar {
+  transform-origin: center;
+  transform-box: fill-box;
+  transform: scaleY(0.15);
+}
+
+.rodgeMark.is-speaking .rodgeMarkEqBar {
+  animation: rodgeEqualise var(--eq-period) ease-in-out var(--eq-delay) infinite alternate;
+}
+
+.rodgeMarkEqBar:nth-child(1) { fill: var(--voice-speak); }
+.rodgeMarkEqBar:nth-child(2) { fill: var(--cyan); }
+.rodgeMarkEqBar:nth-child(3) { fill: var(--mint); }
+.rodgeMarkEqBar:nth-child(4) { fill: var(--voice-waiting); }
+.rodgeMarkEqBar:nth-child(5) { fill: var(--voice-armed); }
+.rodgeMarkEqBar:nth-child(6) { fill: var(--amber); }
+.rodgeMarkEqBar:nth-child(7) { fill: var(--voice-speak); }
+
+@keyframes rodgeEqualise {
+  from { transform: scaleY(0.15); }
+  to   { transform: scaleY(1); }
+}
+
 @keyframes rodgeTurn {
   from { transform: rotate(var(--petal-turn)) scale(1); }
   50%  { transform: rotate(calc(var(--petal-turn) + 180deg)) scale(1.08); }
@@ -6795,11 +6836,16 @@ textarea::placeholder {
 @media (prefers-reduced-motion: reduce) {
   .rodgeMarkPetals ellipse,
   .rodgeMarkPetal,
-  .rodgeMarkCore {
+  .rodgeMarkCore,
+  .rodgeMarkEqBar {
     animation: none;
   }
   .rodgeMarkPetals ellipse {
     transform: rotate(var(--petal-turn));
+  }
+  /* Still shown while speaking, at half height: the state stays visible without the motion. */
+  .rodgeMark.is-speaking .rodgeMarkEqBar {
+    transform: scaleY(0.5);
   }
 }
 

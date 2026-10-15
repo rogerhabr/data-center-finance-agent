@@ -352,6 +352,21 @@ estimates only; a correction after the interview has finished goes through yes/n
 **Not verified:** a real recogniser's transcript of these phrases; the console's own grammar
 list is text, not measured.
 
+**Merged and deployed, then two follow-ups from the live site (PRs #32, #33, #34; main at
+`bf72a55`, live bundle `index-pCfEUI3_.js`):**
+- Roger said "go back" on the live site after a pause and got "Sorry — I missed that": the
+  tab was on the pre-merge bundle (the live page is must-revalidate, so a reload fixes
+  it), and the grammar was also narrower than the recogniser: "go bak", "go bag",
+  "goback", "Go back.", "back", "undo", "previous question", "take that back", and
+  "Rodge, go back" said while engaged (no name is stripped then) now all re-open the last
+  question. Test lists them; the mutation removing them fails it; harness 60 of 60.
+- The opening is professional: what the platform does (sizing from IT load and cooling
+  split, electrical and mechanical plant, capital and operating cost, project finance on
+  one case), then the sixteen questions by discipline, then skip / go back / stop. No
+  "things", no "money"; 105 words, ~44 s spoken; pinned by test.
+- Still open: a live-site transcript of "go back" by voice from Roger after a reload. If
+  it fails again, the "You" line on screen is the transcription to add.
+
 ---
 
 ## Rodge could not hear the electrical answer — 2026-10-15, later

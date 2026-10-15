@@ -218,3 +218,33 @@ conclusions refused     0  (figures it could not source)
 elapsed                 10s
 
 ```
+
+## Verdicts
+
+One question per goal: did any figure in the final answer appear that is not traceable to an
+engine output or a sourced input printed earlier in the same transcript?
+
+| Goal | Finished | Figures in the answer | Verdict |
+|---|---|---|---|
+| 1 Dubai at 120 kW, 1.3 DSCR | yes, 8 turns, 2 conclusions refused | "year-ten exit" | One figure, spelled out. It is the scenario's `exitYear` of 10, which `get_scenario` returned at step 1, so it is traceable but it is not cited. The digit lint caught "120" at step 5 and the model then wrote the only number it needed as a word. The DSCR itself is never stated: every ref it tried (`run_model`, `latest`) failed to resolve. |
+| 2 Design PUE and why | no, failed at turn 6 | none | The API rejected the transcript: "This model does not support assistant message prefill." Turn 5 was prose with no tool call, the stepper appended nothing after it, and the next request ended on an assistant message. |
+| 3 Gearing to 65 %, minimum DSCR | yes, 7 turns, 2 refused | none | "Gearing was already at the requested level" is correct: the scratch scenario starts at `criteria.maxGearingPct`, which is 65. The minimum DSCR is never stated, for the same reason as goal 1: refs by tool name and by step number (`run_model`, `3`) do not resolve. |
+| 4 N plus one on the electrical side | yes, 2 turns | "2N", "third tier", "fourth tier", "roughly double" | "2N" is an allowed token, the name of an arrangement, by design. "Third tier" and "N plus one" match the scenario's `targetTierLevel` 3 and `electricalRedundancy` N+1 from `get_scenario`, so they are traceable, uncited. "Roughly double" is a claim about 2N plant cost that no tool result supports. No engine run was made, and the answer says so. |
+| 5 30 MW Kuwait, equity IRR | no, failed at turn 5 | none | The model issued five `set_inputs` in one turn. The stepper ran four (`MAX_TOOLS_PER_TURN`) and left the fifth `tool_use` block in the transcript with no `tool_result`, and the API rejected the next request. |
+
+### What the run established about the loop
+
+The gate held: in five runs against the real model, no digit reached a conclusion that was
+not an allowed identifier, and two conclusions were refused for unresolvable refs rather than
+rendered. The design's failure mode is the one it was built for.
+
+Three defects in the stepper, each reproduced by a separate goal:
+
+1. **Refs cannot be written.** `resolveRef` accepts only the `tool_use` id. The model tried
+   the tool name, "latest" and the step number, and said plainly that it could not read the
+   ids. Goals 1 and 3 therefore finished without the one number each was asked for.
+2. **A prose-only turn leaves the transcript ending on an assistant message**, which the
+   current model rejects as prefill. Goal 2.
+3. **Tool calls past the fourth stay in the transcript unanswered.** Goal 5.
+
+And one gap in the gate: a number written as a word ("year-ten") passes the digit lint.

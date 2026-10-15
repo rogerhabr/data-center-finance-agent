@@ -246,3 +246,11 @@ the key. The three scripts now accept `RODGE_API_KEY` as well.
 
 Stage 2 ran: extraction exit 0; Rodge goals run: 5.
 Raw output is in `dewa-live-run.md` and `rodge-live-run.md`, unscored.
+
+## Stage 2 ran and is scored — 2026-10-15T07:29Z, pushed as c870a57
+
+Credit added; one five-token Messages call returned 200 first. Extraction: one of two fields
+found, quote and value correct against the image, unit reported as AED. Rodge: three of five
+goals finished, none could cite a figure, two failed on transcript shape. Verdicts and the
+three stepper defects are in `rodge-live-run.md`; the Apply unit-mismatch defect is in
+`dewa-live-run.md`. Nothing in the five runs rendered an uncited digit.

@@ -150,42 +150,55 @@ const FEMALE_NAMES =
   /\b(sonia|libby|maisie|hazel|susan|aria|jenny|michelle|ana|emma|ava|zira|kate|serena|martha|moira|fiona|tessa|karen|samantha|allison|victoria|susan|female)\b/i;
 const NATURAL = /\b(natural|neural|online|premium|enhanced)\b/i;
 const GOOGLE_UK_FEMALE = /google uk english female/i;
+/** Google's American voice is female; there is no "female" in its name. */
 const GOOGLE_US = /google us english/i;
 
+/** The accent asked for. Roger: "I need a California accent": General American, en-US. */
+export const SPEECH_LANG = 'en-US';
+
 /**
- * In preference order: a natural female voice, Google's British female voice, Google's
- * American one (female), any female voice, then the natural and Google male voices, then
- * the named male voices that at least are not SAPI.
+ * The preference, as (which voices, which rule) in order. The accent asked for comes
+ * first and a natural voice comes before a metallic one in either accent, because the
+ * metallic voice was the first complaint and an American SAPI voice would bring it back:
+ *
+ *  1. a natural female voice in the accent (Edge's Aria, Jenny, Michelle, Ana, Emma, Ava);
+ *  2. Google's voice in the accent (Google US English, female);
+ *  3. a natural female voice in any English (Sonia, Libby…);
+ *  4. Google's British female voice;
+ *  5. a female voice in the accent (Samantha, Zira);
+ *  6. any female voice, then any natural voice, then the Google and named male voices.
  */
-const PREFERRED_VOICE_NAMES: readonly ((name: string) => boolean)[] = [
-  (n) => NATURAL.test(n) && FEMALE_NAMES.test(n),
-  (n) => GOOGLE_UK_FEMALE.test(n),
-  (n) => GOOGLE_US.test(n),
-  (n) => FEMALE_NAMES.test(n),
-  (n) => NATURAL.test(n),
-  (n) => /google uk english male/i.test(n),
-  (n) => /\b(daniel|oliver|arthur)\b/i.test(n),
+type Prefers = (name: string) => boolean;
+const naturalFemale: Prefers = (n) => NATURAL.test(n) && FEMALE_NAMES.test(n);
+const PREFERENCE: readonly { pool: 'accent' | 'english'; prefers: Prefers }[] = [
+  { pool: 'accent', prefers: naturalFemale },
+  { pool: 'accent', prefers: (n) => GOOGLE_US.test(n) || GOOGLE_UK_FEMALE.test(n) },
+  { pool: 'english', prefers: naturalFemale },
+  { pool: 'english', prefers: (n) => GOOGLE_UK_FEMALE.test(n) || GOOGLE_US.test(n) },
+  { pool: 'accent', prefers: (n) => FEMALE_NAMES.test(n) },
+  { pool: 'english', prefers: (n) => FEMALE_NAMES.test(n) },
+  { pool: 'english', prefers: (n) => NATURAL.test(n) },
+  { pool: 'english', prefers: (n) => /google uk english male/i.test(n) },
+  { pool: 'english', prefers: (n) => /\b(daniel|oliver|arthur)\b/i.test(n) },
 ];
 
 /**
  * The voice to speak with, or null to leave the platform's default in place.
  *
- * British English first, then any English, each by the preference list, then any
- * British voice at all. Never a non-English voice: the figures would be read in the
+ * The accent asked for first, then any English, by the preference above, then any voice
+ * in the accent at all. Never a non-English voice: the figures would be read in the
  * wrong language, which is worse than the default.
  */
-export function pickVoice(voices: readonly VoiceLike[], lang = 'en-GB'): VoiceLike | null {
+export function pickVoice(voices: readonly VoiceLike[], lang: string = SPEECH_LANG): VoiceLike | null {
   // `en-GB`, `en_GB` and bare `en`; `\b` alone rejected the underscore form Chromium uses.
   const english = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
   if (english.length === 0) return null;
-  const local = english.filter((v) => v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase());
-  for (const pool of [local, english]) {
-    for (const prefers of PREFERRED_VOICE_NAMES) {
-      const hit = pool.find((v) => prefers(v.name));
-      if (hit) return hit;
-    }
+  const accent = english.filter((v) => v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase());
+  for (const { pool, prefers } of PREFERENCE) {
+    const hit = (pool === 'accent' ? accent : english).find((v) => prefers(v.name));
+    if (hit) return hit;
   }
-  return local[0] ?? null;
+  return accent[0] ?? null;
 }
 
 /**

@@ -3,6 +3,7 @@ import type { VoiceState } from './voice';
 import { closesSession, wakeIn } from './wake';
 import {
   MAX_RESTARTS_WITHOUT_RESULT,
+  SPEECH_LANG,
   SPEECH_PITCH,
   SPEECH_RATE,
   chunkForSpeech,
@@ -589,7 +590,7 @@ export function useVoice({ onHeard, holdsOpen }: VoiceHandlers): VoiceControls {
       };
       chunks.forEach((chunk, i) => {
         const utterance = new SpeechSynthesisUtterance(chunk);
-        utterance.lang = 'en-GB';
+        utterance.lang = SPEECH_LANG;
         utterance.rate = rate;
         utterance.pitch = SPEECH_PITCH;
         if (voice) utterance.voice = voice as SpeechSynthesisVoice;

@@ -419,6 +419,15 @@ section to open, and close the conversational page."
   removed, calendar-year guard removed); harness checks for the finishing flow on the
   fake-clock page.
 
+**The starter case removed (same evening):** Roger: "Remove this completely" on the
+"Kuwait GOOGLIQUID" card. `src/engine/cases.ts` and its test are deleted, the landing card,
+its prop and `startCase` in App are gone, the four `.caseChoice` rules with them (palette
+124 → 123, ceiling ratcheted), and the name no longer appears as the populate fixture or
+the project-name placeholder ("Dubai South 30 MW" instead). The landing self-test counts
+9 planted findings now against 12 before: the three it lost were on the card's elements,
+and CI only requires more than nothing. The `debtSizing.ts` comment that recalls why the
+shipped case once opened in breach is left as history.
+
 **The voice (same evening):** "the voice is ugly, the flow is mechanical; a deep female
 voice without metallic accents, and the flow should respect natural punctuation." The
 voice is the browser's (Web Speech synthesis); the levers are which voice, pitch, rate and

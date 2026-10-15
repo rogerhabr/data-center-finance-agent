@@ -158,7 +158,7 @@ export function PopulateStage({ inputs, onPopulate, onDone, patch }: Props) {
               <input
                 type="text"
                 value={brief.projectName}
-                placeholder="Kuwait GOOGLIQUID"
+                placeholder="Dubai South 30 MW"
                 onChange={(e) => set('projectName', e.target.value)}
               />
             </label>

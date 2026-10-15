@@ -26,7 +26,7 @@ import { resolveDeployment } from '../../engine/deployment';
  */
 
 const brief = (over: Partial<ProjectBrief> = {}): ProjectBrief => ({
-  projectName: 'Kuwait GOOGLIQUID',
+  projectName: 'Dubai South 30 MW',
   region: 'kuwait-city' as RegionKey,
   itLoadMw: 6.5,
   liquidSharePct: 80,
@@ -81,7 +81,7 @@ describe('every field it writes is accounted for', () => {
     expect(result.summary).toContain(`${result.tally.published} published`);
     expect(result.summary).toContain(`${result.tally.derived} derived`);
     expect(result.summary).toContain(`${result.tally.estimated} estimated`);
-    expect(result.summary).toContain('Kuwait GOOGLIQUID');
+    expect(result.summary).toContain('Dubai South 30 MW');
   });
 });
 
@@ -376,7 +376,7 @@ describe('awkward briefs', () => {
 
   it('carries the project name and the start date through', () => {
     const { inputs } = populateProject(brief({ startDate: '2027-04-05' }));
-    expect(inputs.technical.projectName).toBe('Kuwait GOOGLIQUID');
+    expect(inputs.technical.projectName).toBe('Dubai South 30 MW');
     expect(inputs.technical.startDate).toBe('2027-04-05');
   });
 

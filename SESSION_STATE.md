@@ -367,6 +367,30 @@ list is text, not measured.
 - Still open: a live-site transcript of "go back" by voice from Roger after a reload. If
   it fails again, the "You" line on screen is the transcription to add.
 
+**The electrical question, second report (same evening):** "he cannot hear or understand
+any answer I give." The transcript line was `for n over 3` for "four N over three": the
+recogniser's homophones, which the forms table (digits and digit words) never covered.
+Two fixes:
+- `arrangementText` in `voice.ts`: for the arrangement fields only, after the text as
+  said has been read, a second reading turns "for/fore" into 4, "three/tree/free" into 3,
+  "one/won" into 1, "to/too" into 2 only at the start of an answer or after another "to"
+  (so "set the redundancy to n" stays N), "and/en/end/an/in" next to a digit or an operator
+  into n, "foreign" into "4 n", "tune" into "2 n", and drops the spaces around "+", "/",
+  "(" and between a multiplier and its N. The more specific arrangement (longer key) wins
+  between the two readings, never the longer string: "for n over 3" contains a bare n and
+  "to n plus one" matches the word form "n plus one" as said, and both would otherwise be
+  downgrades. Sixteen recogniser forms pinned by test; the setting sentences keep their
+  meaning; the cooling technology ("direct to chip", "dlc and air") is untouched because
+  the second reading is tried only where the first found nothing better.
+- `useVoice` `holdsOpen`: while an interview question is open or a change waits on a yes,
+  the twelve-second engagement hold re-arms instead of decaying, so an answer that comes
+  after reading the options is still taken without his name. The thirty-second idle close
+  still bounds the microphone. Wired from `useConversation`; harness check on the fake
+  clock (fifteen seconds, then "keep" without the name).
+- Not done: polling `speechSynthesis.speaking` to reopen the microphone the moment speech
+  really ends when Chromium drops `onend` (the watchdog waits the whole reply's length
+  first). Candidate if "cannot hear" persists after this.
+
 ---
 
 ## Rodge could not hear the electrical answer — 2026-10-15, later

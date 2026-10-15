@@ -431,6 +431,34 @@ function spokenFormsFor(key: string): readonly string[] {
   return [...forms].filter((f) => f && !RUN_ON.test(f));
 }
 
+/**
+ * An arrangement as Chrome's recogniser writes it, turned back into what was said.
+ *
+ * Roger said "four N over three" to the electrical question on the live site and the
+ * transcript read "for n over 3". The recogniser has no model of "4N/3": it picks the
+ * commonest homophone of each sound, writes a spoken "plus" as "+" with spaces, and makes
+ * "and", "en" or "in" of a bare "N". So, for the arrangement fields only: digit homophones
+ * become digits, a word next to a digit or an operator that sounds like N becomes n, and
+ * the spaces around "+" and "/" go. Tried only after the text as said has matched nothing,
+ * so "direct to chip" is never turned into "direct 2 chip".
+ */
+export function arrangementText(said: string): string {
+  let t = said.toLowerCase();
+  // Whole arrangements the recogniser hears as one word.
+  t = t.replace(/\bforeign\b/g, '4 n').replace(/\btune\b/g, '2 n');
+  t = t.replace(/\b(for|fore|four)\b/g, '4').replace(/\b(three|tree|free)\b/g, '3').replace(/\b(one|won)\b/g, '1');
+  // "To" is the digit only where an answer starts or where a second "to" follows the
+  // first: "to n" said alone is two N; "set the redundancy to n" is N, and must stay N.
+  t = t.replace(/\btwo\b/g, '2').replace(/(^\s*|\bto\s+|\bis\s+|\bit'?s\s+|,\s*)(to|too)\b/g, '$12');
+  // "2 and + 1", "4 and over 3", "and + 1", "in plus one": the N.
+  t = t.replace(/(?<=\d\s*)\b(and|en|end|an|in)\b/g, 'n').replace(/\b(and|en|end|an|in)\b(?=\s*(?:\+|plus|over|\/))/g, 'n');
+  // "2 + 1" is not "2+1", nor "2 (n+1)" "2(n+1)", nor "2 n+1" "2n+1", until the spaces go.
+  // The multiplier is joined to its N so "2 n + 1" reads as the whole 2N+1 and not as the
+  // "2 n" at its front, which is 2N and a shorter match than the arrangement said.
+  t = t.replace(/\s*\+\s*/g, '+').replace(/\s*\/\s*/g, '/').replace(/(\d)\s+\(/g, '$1(').replace(/\b(\d)\s+n\b/g, '$1n');
+  return t;
+}
+
 /** Every arrangement in a redundancy table, with the ways it can be said. */
 function optionsFrom(table: Record<string, unknown>): Record<string, readonly string[]> {
   const out: Record<string, readonly string[]> = {};
@@ -1140,18 +1168,29 @@ export function changeFor(field: Settable, said: string): Change | null {
    */
   if (field.options) {
     const text = said.toLowerCase();
-    let best: string | null = null;
-    let bestLength = 0;
-    for (const [stored, forms] of Object.entries(field.options)) {
-      for (const form of forms) {
-        // Bounded, so the bare "n" arrangement does not match the n in "and" or "min".
-        const bounded = new RegExp(`(^|[^a-z0-9])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`);
-        if (bounded.test(text) && form.length > bestLength) {
-          best = stored;
-          bestLength = form.length;
+    const match = (candidate: string): { stored: string; length: number } | null => {
+      let best: { stored: string; length: number } | null = null;
+      for (const [stored, forms] of Object.entries(field.options ?? {})) {
+        for (const form of forms) {
+          // Bounded, so the bare "n" arrangement does not match the n in "and" or "min".
+          const bounded = new RegExp(`(^|[^a-z0-9])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`);
+          if (bounded.test(candidate) && form.length > (best?.length ?? 0)) best = { stored, length: form.length };
         }
       }
-    }
+      return best;
+    };
+    /*
+     * The text as said, and as the recogniser writes an arrangement, which is not as
+     * said. Where the two readings disagree, the more specific arrangement wins — the
+     * one with the longer key. Not "as said first": "for n over 3" contains a bare "n",
+     * which is an arrangement, and taking it would have stored N for a person who said
+     * 4N/3, a redundancy downgrade from a homophone. And not the longer matched string:
+     * "to n plus one" matches the word form "n plus one" as said and the digit form
+     * "2n plus 1" as written, and the word form is the longer string and the wrong answer.
+     */
+    const asSaid = match(text);
+    const asWritten = match(arrangementText(text));
+    const best = (asWritten?.stored.length ?? 0) > (asSaid?.stored.length ?? 0) ? asWritten?.stored ?? null : asSaid?.stored ?? null;
     if (!best) return null;
     return {
       section: field.section,

@@ -24,10 +24,12 @@ import { loadSession, saveMessages, saveScenario } from '../api/_lib/agent/sessi
 import { makeStepper } from '../api/_lib/agent/stepper.ts';
 import { defaultInputs } from '../src/engine/defaults.ts';
 
-const key = process.env.ANTHROPIC_API_KEY;
+// RODGE_ANTHROPIC_KEY is the same key under a name the cloud host has no reason to withhold;
+// see the note in scripts/extract-live.ts.
+const key = process.env.ANTHROPIC_API_KEY || process.env.RODGE_ANTHROPIC_KEY;
 if (!key) {
   console.error(
-    'rodge:live needs ANTHROPIC_API_KEY.\n\n' +
+    'rodge:live needs ANTHROPIC_API_KEY (or RODGE_ANTHROPIC_KEY).\n\n' +
       'Without it this would have to fake a model, and a faked live run is worth less than\n' +
       'no live run at all — it would report success for something that never happened.',
   );

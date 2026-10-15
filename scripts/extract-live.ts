@@ -22,9 +22,15 @@ if (!kind || !file) {
   console.error(`usage: extract-live.ts <document-id> <file>\n  document ids: ${DOCUMENTS.map((d) => d.id).join(', ')}`);
   process.exit(2);
 }
-const key = process.env.ANTHROPIC_API_KEY;
+// Two names for one variable, and the second exists for a measured reason: a cloud session
+// the user started after saving ANTHROPIC_API_KEY on its environment still printed a count
+// of 0 for it (docs/corpus-samples/live-run-status.md). Claude Code reads that exact name
+// as "bill this session to the key instead of the subscription", so the host may withhold
+// it at launch. A key saved under RODGE_ANTHROPIC_KEY is not special to anything but these
+// scripts; a deployment still sets ANTHROPIC_API_KEY, and the routes read only that.
+const key = process.env.ANTHROPIC_API_KEY || process.env.RODGE_ANTHROPIC_KEY;
 if (!key) {
-  console.error('ANTHROPIC_API_KEY is not set in this session. Secrets added to the environment reach a new session.');
+  console.error('Neither ANTHROPIC_API_KEY nor RODGE_ANTHROPIC_KEY is set in this session. Variables added to the environment reach a new session.');
   process.exit(2);
 }
 

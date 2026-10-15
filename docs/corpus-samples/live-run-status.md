@@ -101,3 +101,29 @@ printed or recorded.
 The remedy in the section above still stands: confirm a secret named exactly `ANTHROPIC_API_KEY`
 exists on *this* environment (the one the session is started from), then start another fresh
 session and check the count prints `1` before running the extraction or the Rodge test.
+
+## Run 3 — 2026-10-15, what the documentation and a user-started session established
+
+Three facts, each from a primary source, replace the remedy above:
+
+1. **A network secret cannot carry this key.** The cloud-environments documentation
+   (code.claude.com/docs/en/cloud-environments, "Requests that never get the secret") lists
+   `api.anthropic.com` among the hosts the agent proxy never attaches a secret to, and its
+   credentials table says a key the proxy cannot attach "stays in an environment variable".
+   The environment's Network secrets list read "No secrets yet" in any case.
+2. **The Environment variables box was empty** when the user opened the environment's Edit
+   dialog, so Runs 1 and 2 measured an environment that had never held the variable. They
+   were not evidence about spawned sessions.
+3. **After the user saved `ANTHROPIC_API_KEY` in that box, a session the user started from
+   claude.ai/code on this branch still printed `0`** for
+   `printenv | grep -c '^ANTHROPIC_API_KEY='`.
+
+Fact 3 leaves two causes, not yet separated: the save did not persist, or the host withholds
+that one name at launch. The second is plausible because Claude Code reads `ANTHROPIC_API_KEY`
+as "bill this session to the key instead of the subscription" (env-vars reference), and a cloud
+session's provider is managed by the host (`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` is set).
+
+The test that separates them: save two more lines in the same box, `RODGE_PROBE=1` and
+`RODGE_ANTHROPIC_KEY=<the key>`, then in a fresh session count all three names. Probe 0 means
+saves do not persist. Probe 1 with `ANTHROPIC_API_KEY` 0 means the name is withheld, and the
+live scripts now read `RODGE_ANTHROPIC_KEY` as a fallback for exactly that case.

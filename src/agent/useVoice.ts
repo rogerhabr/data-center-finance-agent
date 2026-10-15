@@ -3,10 +3,14 @@ import type { VoiceState } from './voice';
 import { closesSession, wakeIn } from './wake';
 import {
   MAX_RESTARTS_WITHOUT_RESULT,
+  SPEECH_PITCH,
+  SPEECH_RATE,
   chunkForSpeech,
+  forSpeech,
   pickVoice,
   restartDelayMs,
   speechWatchdogMs,
+  type VoiceLike,
 } from './speech';
 
 /**
@@ -207,6 +211,19 @@ export function useVoice({ onHeard, holdsOpen }: VoiceHandlers): VoiceControls {
   heard.current = onHeard;
   const waiting = useRef(holdsOpen);
   waiting.current = holdsOpen;
+  /** The voices the browser has announced; see `say`. */
+  const voices = useRef<readonly VoiceLike[]>([]);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') return undefined;
+    const synth = window.speechSynthesis;
+    const read = () => {
+      const list = synth.getVoices?.() ?? [];
+      if (list.length) voices.current = list;
+    };
+    read();
+    synth.addEventListener?.('voiceschanged', read);
+    return () => synth.removeEventListener?.('voiceschanged', read);
+  }, []);
   /**
    * Set while Rodge is speaking, so the recogniser is not restarted into its own voice.
    *
@@ -509,15 +526,26 @@ export function useVoice({ onHeard, holdsOpen }: VoiceHandlers): VoiceControls {
        * measurement — the default 1.0 sounded hurried on "two hundred and forty-seven
        * million dollars" and this is the slowest setting that does not sound laboured.
        */
-      const rate = 0.95;
+      const rate = SPEECH_RATE;
       /*
        * In chunks, on sentence boundaries. Chromium stops an utterance after roughly
        * fifteen seconds, and his longer answers — the split note runs to five sentences —
        * were being cut off mid-figure. Each chunk is its own utterance; the microphone
-       * comes down on the first and back up after the last.
+       * comes down on the first and back up after the last. The text is the spoken form:
+       * dashes as pauses, arrangements and units in words, acronyms spelled.
        */
-      const chunks = chunkForSpeech(text);
-      const voice = pickVoice(window.speechSynthesis.getVoices?.() ?? []);
+      const chunks = chunkForSpeech(forSpeech(text));
+      /*
+       * From the list the browser announced, not the one it returns on demand.
+       *
+       * Chromium's `getVoices()` is empty until `voiceschanged` has fired, and the first
+       * reply often came before that: no voice was chosen and the platform's default
+       * spoke — on Windows, a SAPI voice, which is the metallic one Roger heard. The
+       * list is read at mount and kept up to date by the event; the on-demand read is
+       * the fallback when nothing has been announced.
+       */
+      const announced = voices.current.length ? voices.current : (window.speechSynthesis.getVoices?.() ?? []);
+      const voice = pickVoice(announced);
       const onFirstStart = () => {
         speaking.current = true;
         /*
@@ -563,6 +591,7 @@ export function useVoice({ onHeard, holdsOpen }: VoiceHandlers): VoiceControls {
         const utterance = new SpeechSynthesisUtterance(chunk);
         utterance.lang = 'en-GB';
         utterance.rate = rate;
+        utterance.pitch = SPEECH_PITCH;
         if (voice) utterance.voice = voice as SpeechSynthesisVoice;
         if (i === 0) utterance.onstart = onFirstStart;
         if (i === chunks.length - 1) {

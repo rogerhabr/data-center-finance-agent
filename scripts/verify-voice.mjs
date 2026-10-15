@@ -114,6 +114,18 @@ function stubSpeech() {
     cancel() {
       window.__utterance = null;
     },
+    /*
+     * The voice list, as Chromium serves it: empty on demand until `voiceschanged` has
+     * fired, and empty again here whenever the test hides it — so only a list kept from
+     * the event can choose a voice.
+     */
+    getVoices() {
+      return window.__voicesVisible ? (window.__voices ?? []) : [];
+    },
+    addEventListener(type, fn) {
+      if (type === 'voiceschanged') window.__onVoices = fn;
+    },
+    removeEventListener() {},
   };
   Object.defineProperty(window, 'speechSynthesis', {
     value: fakeSynthesis,
@@ -366,6 +378,52 @@ async function drive(page) {
     `widest spread between the three petals at a single instant was ${scales.widestSpread}, so they are breathing in lockstep`,
   );
 
+  /*
+   * ------------------------------------------- 2b. the voice itself
+   *
+   * Roger: "the voice is ugly … Rodge should have a deep female voice without metallic
+   * accents, and the flow of the words should respect natural punctuation." Three things
+   * decide that here: the voice is chosen from the list the browser ANNOUNCES (Chromium's
+   * on-demand list is empty until then, and the platform default that spoke instead is
+   * the metallic one), it is the female natural voice when there is one, it is pitched
+   * below the default, and the text reaches synthesis spelled for the ear while the
+   * transcript keeps it written.
+   */
+  await page.evaluate(() => {
+    window.__voices = [
+      { name: 'Microsoft Zira - English (United States)', lang: 'en-US', localService: true },
+      { name: 'Microsoft Ryan Online (Natural) - English (United Kingdom)', lang: 'en-GB' },
+      { name: 'Microsoft Sonia Online (Natural) - English (United Kingdom)', lang: 'en-GB' },
+    ];
+    window.__voicesVisible = true;
+    window.__onVoices?.();
+    // On demand the list is empty again, as Chromium's is before the event has fired.
+    window.__voicesVisible = false;
+  });
+  await page.evaluate(() => window.__say('what is the minimum DSCR'));
+  await page.waitForTimeout(500);
+  const utter = await page.evaluate(() => ({
+    voice: window.__utterance?.voice?.name ?? null,
+    pitch: window.__utterance?.pitch ?? null,
+    text: window.__spoken.slice(-1)[0] ?? '',
+  }));
+  check(
+    'the voice is the female natural one from the list the browser announced, not the empty on-demand read',
+    utter.voice === 'Microsoft Sonia Online (Natural) - English (United Kingdom)',
+    `voice chosen: ${utter.voice}`,
+  );
+  check('and it is pitched below the default', typeof utter.pitch === 'number' && utter.pitch < 1, `pitch: ${utter.pitch}`);
+  check(
+    'and acronyms are spelled for the ear while the transcript keeps them written',
+    /D S C R/.test(utter.text) && (await page.locator('.voiceTurns').innerText()).includes('DSCR'),
+    `spoken: "${utter.text.slice(0, 80)}"`,
+  );
+  await page.evaluate(() => window.__finishSpeaking());
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    window.__spoken.length = 0;
+  });
+
   // ------------------------------------------- 3. a spoken question gets an answer
   /*
    * The facility load, because it is the figure this case actually has.
@@ -386,7 +444,7 @@ async function drive(page) {
   );
   check(
     'and the figure spoken is the one the engine computed',
-    /\d+\.\d MW/.test(spoken[0] ?? ''),
+    /\d+\.\d (MW|megawatts)/.test(spoken[0] ?? ''),
     `spoken: ${spoken[0]}`,
   );
 
@@ -415,10 +473,16 @@ async function drive(page) {
   const turns = await page.locator('.voiceTurn').count();
   check('both sides are written down, not only spoken', turns >= 2, `${turns} turns on screen`);
   const transcript = await page.locator('.voiceTurns').innerText();
+  /*
+   * The figure, not the prefix. The spoken text is the written one with units and
+   * acronyms spelled for the ear ("12.3 megawatts" for "12.3 MW"), so the two differ by
+   * design; what must not differ is the number.
+   */
+  const spokenFigure = (spoken[0] ?? '').match(/\d+(?:,\d{3})*(?:\.\d+)?/)?.[0] ?? null;
   check(
     'the written figure matches the spoken one',
-    transcript.includes((spoken[0] ?? '').slice(0, 40)),
-    `transcript: ${transcript.replace(/\n/g, ' | ').slice(0, 160)}`,
+    spokenFigure !== null && transcript.includes(spokenFigure),
+    `spoken figure ${spokenFigure}; transcript: ${transcript.replace(/\n/g, ' | ').slice(0, 160)}`,
   );
 
   // -------------------------- 6. an instruction is read back, not applied, then applied
@@ -1005,8 +1069,8 @@ async function run() {
   // long-reply checks, 60 with going back. A short run is not a clean run: the harness
   // dying part way through used to look exactly like a pass, because every check it had
   // reached had reported ok.
-  if (checked.length < 61) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 61`);
+  if (checked.length < 64) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 64`);
     process.exit(1);
   }
   if (findings.length) {
@@ -1254,6 +1318,14 @@ async function selftest() {
           synth.__wrapped = true;
           clearInterval(install);
         }, 40);
+      },
+    ],
+    [
+      'the announced voice list never reaches the page, so the platform default speaks',
+      'the voice is the female natural one from the list the browser announced, not the empty on-demand read',
+      () => {
+        // The stub's synthesis exists already (init scripts run in order), so no timer and no race.
+        window.speechSynthesis.addEventListener = () => {};
       },
     ],
     [

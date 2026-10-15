@@ -391,6 +391,32 @@ Two fixes:
   really ends when Chromium drops `onend` (the watchdog waits the whole reply's length
   first). Candidate if "cannot hear" persists after this.
 
+**The voice (same evening):** "the voice is ugly, the flow is mechanical; a deep female
+voice without metallic accents, and the flow should respect natural punctuation." The
+voice is the browser's (Web Speech synthesis); the levers are which voice, pitch, rate and
+the text handed over. Three changes in `speech.ts` / `useVoice.ts`:
+- The voice is chosen from the list the browser ANNOUNCES (`voiceschanged`, cached at
+  mount), not the on-demand `getVoices()`, which Chromium returns empty until the event
+  has fired: the first reply often chose no voice and the platform default spoke — on
+  Windows a SAPI voice, which is the metallic one.
+- Preference is female first: a natural / neural / online female voice (Edge's Sonia,
+  Libby, Aria…), then Google UK English Female, Google US English, any female by name,
+  then the natural and Google male voices, then Daniel / Oliver / Arthur. Pitch 0.85
+  (`estimated`: "deep"), rate 0.95 as before.
+- `forSpeech`: dashes become commas (a pause every voice honours), "4N/3" → "four N over
+  three", "2(N+1)" → "two times N plus one", MW / kW / kWh in words, DSCR / IRR / NPV /
+  PUE / UPS / IT spelled ("30 MW of IT" was read as "of it"). The transcript keeps the
+  written form.
+- Proof: speech tests (female-first, pitch band, spoken forms); mutation making the first
+  preference sex-blind fails them; harness checks on the fake voice list (chosen from the
+  announced list with the on-demand read empty, pitched below one, DSCR spelled for the
+  ear while the transcript keeps it); self-test break that drops the announce event.
+- **Limit, stated:** the voice can only be as good as the best voice installed in the
+  browser. Chrome on Windows has Google UK English Female (network) if Chrome's voices are
+  present, otherwise only SAPI; Edge has the Natural voices; macOS has Apple's. A voice
+  of studio quality in every browser means a server-side neural TTS (a vendor key, audio
+  streamed to the page), which is a separate build and a cost per reply — not done.
+
 ---
 
 ## Rodge could not hear the electrical answer — 2026-10-15, later

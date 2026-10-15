@@ -138,18 +138,33 @@ export interface VoiceLike {
 }
 
 /**
- * Names that identify a natural-sounding voice on the platforms this runs on, in
- * preference order. Chromium's "Google UK English" voices and the neural voices Apple
- * and Microsoft ship are the ones that do not sound like a modem.
+ * The female voices the platforms this runs on ship, by name.
+ *
+ * Roger: "Rodge should have a deep female voice without metallic accents." The metallic
+ * ones are the local SAPI voices Windows has carried since XP (David, Zira, Hazel on a
+ * bad day); the ones that do not sound like a modem are Edge's "Online (Natural)" voices,
+ * Chromium's "Google UK English" voices and Apple's premium voices. A name is the only
+ * handle the Web Speech API gives for any of this: there is no gender field.
  */
-const PREFERRED_VOICE_NAMES = [
-  /google uk english female/i,
-  /google uk english male/i,
-  /\bnatural\b/i,
-  /\bneural\b/i,
-  /\bonline\b/i,
-  /\b(daniel|serena|kate|oliver|arthur|martha)\b/i,
-  /\bsamantha\b/i,
+const FEMALE_NAMES =
+  /\b(sonia|libby|maisie|hazel|susan|aria|jenny|michelle|ana|emma|ava|zira|kate|serena|martha|moira|fiona|tessa|karen|samantha|allison|victoria|susan|female)\b/i;
+const NATURAL = /\b(natural|neural|online|premium|enhanced)\b/i;
+const GOOGLE_UK_FEMALE = /google uk english female/i;
+const GOOGLE_US = /google us english/i;
+
+/**
+ * In preference order: a natural female voice, Google's British female voice, Google's
+ * American one (female), any female voice, then the natural and Google male voices, then
+ * the named male voices that at least are not SAPI.
+ */
+const PREFERRED_VOICE_NAMES: readonly ((name: string) => boolean)[] = [
+  (n) => NATURAL.test(n) && FEMALE_NAMES.test(n),
+  (n) => GOOGLE_UK_FEMALE.test(n),
+  (n) => GOOGLE_US.test(n),
+  (n) => FEMALE_NAMES.test(n),
+  (n) => NATURAL.test(n),
+  (n) => /google uk english male/i.test(n),
+  (n) => /\b(daniel|oliver|arthur)\b/i.test(n),
 ];
 
 /**
@@ -165,10 +180,57 @@ export function pickVoice(voices: readonly VoiceLike[], lang = 'en-GB'): VoiceLi
   if (english.length === 0) return null;
   const local = english.filter((v) => v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase());
   for (const pool of [local, english]) {
-    for (const pattern of PREFERRED_VOICE_NAMES) {
-      const hit = pool.find((v) => pattern.test(v.name));
+    for (const prefers of PREFERRED_VOICE_NAMES) {
+      const hit = pool.find((v) => prefers(v.name));
       if (hit) return hit;
     }
   }
   return local[0] ?? null;
+}
+
+/**
+ * Pitch, below the default. `estimated`: "deep" is Roger's word for it; 1.0 is the
+ * voice's own register and 0.85 is the lowest setting at which the Google and Natural
+ * voices still sound like themselves rather than slowed tape.
+ */
+export const SPEECH_PITCH = 0.85;
+
+/** Rate, slightly under the default. `estimated`: see `say` in useVoice. */
+export const SPEECH_RATE = 0.95;
+
+const DIGIT_WORDS = ['nought', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const digitWord = (d: string) => DIGIT_WORDS[Number(d)] ?? d;
+
+/**
+ * The reply as it should be spoken, which is not as it is written.
+ *
+ * The transcript is the written record and keeps "4N/3", "30 MW" and "DSCR". The voice
+ * reads those as "four n slash three", "thirty M W" and "disker", and an em-dash as
+ * nothing at all, so the clause after it runs into the one before. Roger: "the flow of
+ * the words should respect natural punctuation." A dash becomes a comma, which every
+ * voice pauses on; the arrangements, the units and the acronyms are spelled the way an
+ * engineer says them. Applied to the text handed to synthesis only.
+ */
+export function forSpeech(text: string): string {
+  return (
+    text
+      // A dash is a pause. Most voices skip it; some say "dash".
+      .replace(/\s+[—–]\s+/g, ', ')
+      .replace(/[—–]/g, ', ')
+      // The arrangements, longest shape first so "2(N+1)" is not read as "2" then "N+1".
+      .replace(/\b(\d)\(N\+(\d)\)/g, (_, a: string, b: string) => `${digitWord(a)} times N plus ${digitWord(b)}`)
+      .replace(/\b(\d)N\/(\d)\b/g, (_, a: string, b: string) => `${digitWord(a)} N over ${digitWord(b)}`)
+      .replace(/\b(\d)N\+(\d)\b/g, (_, a: string, b: string) => `${digitWord(a)} N plus ${digitWord(b)}`)
+      .replace(/\bN\+(\d)\b/g, (_, b: string) => `N plus ${digitWord(b)}`)
+      .replace(/\b(\d)N\b/g, (_, a: string) => `${digitWord(a)} N`)
+      // Units.
+      .replace(/\bMWh\b/g, 'megawatt hour')
+      .replace(/\bkWh\b/g, 'kilowatt hour')
+      .replace(/\bMW\b/g, 'megawatts')
+      .replace(/\bkW\b/g, 'kilowatts')
+      .replace(/(\d)×/g, '$1 times')
+      // Acronyms a voice would try to pronounce as words. "IT" is the one that matters:
+      // "thirty megawatts of IT" was read as "of it".
+      .replace(/\b(DSCR|IRR|NPV|PUE|UPS|BOQ|CRAH|CDU|DLC|EPC|IT)\b/g, (m: string) => m.split('').join(' '))
+  );
 }

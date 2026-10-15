@@ -2132,11 +2132,30 @@ export function respond(
 const EARNS = new Set(['minDscr', 'equityIrr', 'projectIrr', 'revenue', 'ebitda', 'payback', 'moic']);
 
 /** A metric key as it is said out loud. */
+/** The acronyms a phrase carries in lower case for matching, as they are written. */
+const ACRONYMS: Readonly<Record<string, string>> = Object.freeze({
+  dscr: 'DSCR',
+  llcr: 'LLCR',
+  irr: 'IRR',
+  npv: 'NPV',
+  pue: 'PUE',
+  wue: 'WUE',
+  ups: 'UPS',
+  ebitda: 'EBITDA',
+  it: 'IT',
+});
+
 function readable(key: string): string {
   const metric = METRICS.find((m) => m.key === key);
   if (!metric) return key;
-  // The first phrase is the fullest one, by the ordering convention in the registry.
-  return metric.phrases[0];
+  // The first phrase is the fullest one, by the ordering convention in the registry. The
+  // phrases are lower case for matching; written out, an acronym is an acronym — the
+  // transcript read "Minimum dscr", and the spoken form could not spell what it could
+  // not recognise.
+  return metric.phrases[0]
+    .split(' ')
+    .map((word) => ACRONYMS[word] ?? word)
+    .join(' ');
 }
 
 /* ------------------------------------------------------------------- the mark */

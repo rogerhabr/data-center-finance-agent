@@ -87,7 +87,7 @@ export const TOOL_SCHEMAS = [
   {
     name: 'finish',
     description:
-      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no digits, or {"ref": {"call": "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|ratio|number|integer|mw|kw|years", "unit": "optional"}}. Every figure must be a ref to a run_model or run_checks result. A statement containing a digit in text, or a ref that does not resolve, is rejected and the run continues.',
+      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues.',
     input_schema: {
       type: 'object',
       properties: { fragments: { type: 'array' }, headline: { type: 'string' } },

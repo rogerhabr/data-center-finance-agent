@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LIFECYCLE, documentsFor } from '../agent/documents';
 import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client';
-import { changesFromFindings, type Finding } from '../agent/extraction';
+import { changesFromFindings, unitMismatch, type Finding } from '../agent/extraction';
 import { fieldsFor } from '../agent/fieldHints';
 import { extractEntry } from '../engine/ledger';
 import type { ModelInputs } from '../engine/types';
@@ -141,15 +141,25 @@ export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props
                   {readings[d.id]?.note ? <small className="documentsNote">{readings[d.id].note}</small> : null}
                   {readings[d.id]?.findings?.some((f) => f.found) ? (
                     <ul className="documentsFindings">
-                      {readings[d.id].findings!.filter((f) => f.found).map((f) => (
-                        <li key={f.path}>
-                          <b>{f.path}</b> = <span className="num">{f.value}{f.unit ? ` ${f.unit}` : ''}</span>
-                          <small>“{f.quote}”{f.page !== null ? ` — page ${f.page}` : ''}</small>
-                          <button type="button" className="populateApply" onClick={() => applyFinding(d.id, f)}>
-                            Apply
-                          </button>
-                        </li>
-                      ))}
+                      {readings[d.id].findings!.filter((f) => f.found).map((f) => {
+                        const mismatch = unitMismatch(f);
+                        return (
+                          <li key={f.path} className={mismatch ? 'is-warn' : undefined}>
+                            <b>{f.path}</b> = <span className="num">{f.value}{f.unit ? ` ${f.unit}` : ''}</span>
+                            <small>“{f.quote}”{f.page !== null ? ` — page ${f.page}` : ''}</small>
+                            {mismatch ? <small className="documentsNote documentsMismatch">{mismatch}</small> : null}
+                            <button
+                              type="button"
+                              className="populateApply"
+                              disabled={mismatch !== null}
+                              title={mismatch ?? undefined}
+                              onClick={() => applyFinding(d.id, f)}
+                            >
+                              Apply
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : null}
                 </li>

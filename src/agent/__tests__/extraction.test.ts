@@ -56,3 +56,71 @@ describe('changes from findings', () => {
     expect(c.spoken).toMatch(/from memo\.txt$/);
   });
 });
+
+/*
+ * The unit guard, added after the first live run read the DEWA table as 0.38 AED/kWh and
+ * Apply would have written 0.38 into a field stored in USD per kWh.
+ */
+import { unitMismatch } from '../extraction';
+
+describe('the unit guard', () => {
+  const finding = (path: string, unit: string | null, value = 1): Parameters<typeof unitMismatch>[0] =>
+    ({ path, found: true, value, unit, quote: 'q', page: 1 });
+
+  it('refuses the live finding: AED into a USD field', () => {
+    const why = unitMismatch(finding('energy.tariffUsdPerKwh', 'AED/kWh', 0.38));
+    expect(why).toMatch(/AED\/kWh/);
+    expect(why).toMatch(/USD per kWh/);
+  });
+
+  it.each([
+    ['the stored spelling', 'USD/kWh'],
+    ['per instead of a slash', 'USD per kWh'],
+    ['a dollar sign', '$/kWh'],
+    ['different case and spacing', 'usd / kwh'],
+  ])('accepts %s', (_label, unit) => {
+    expect(unitMismatch(finding('energy.tariffUsdPerKwh', unit))).toBeNull();
+  });
+
+  it.each(['fils', 'AED fils', 'US cents per kWh', 'cents/kWh'])('refuses a fraction of a currency: %s', (unit) => {
+    expect(unitMismatch(finding('energy.tariffUsdPerKwh', unit))).toMatch(/Convert|fraction/);
+  });
+
+  it('refuses a finding that states no unit for a field that has one', () => {
+    expect(unitMismatch(finding('energy.tariffUsdPerKwh', null))).toMatch(/not stated/);
+    expect(unitMismatch(finding('technical.itLoadMw', ''))).toMatch(/not stated/);
+  });
+
+  it('accepts a percentage however the time basis is phrased', () => {
+    expect(unitMismatch(finding('finance.interestRatePct', '%'))).toBeNull();
+    expect(unitMismatch(finding('finance.interestRatePct', 'percent per annum'))).toBeNull();
+    expect(unitMismatch(finding('finance.interestRatePct', 'bps'))).not.toBeNull();
+  });
+
+  it('refuses a physical unit that is not the field\'s', () => {
+    expect(unitMismatch(finding('technical.itLoadMw', 'MVA'))).not.toBeNull();
+    expect(unitMismatch(finding('technical.itLoadMw', 'kW'))).not.toBeNull();
+    expect(unitMismatch(finding('technical.itLoadMw', 'megawatts'))).toBeNull();
+  });
+
+  it('lets a dimensionless field take an unstated or a plain unit, but not a currency or a percentage', () => {
+    expect(unitMismatch(finding('technical.pue', null))).toBeNull();
+    expect(unitMismatch(finding('technical.pue', 'ratio'))).toBeNull();
+    expect(unitMismatch(finding('technical.phases', 'phases'))).toBeNull();
+    expect(unitMismatch(finding('technical.pue', '%'))).not.toBeNull();
+    expect(unitMismatch(finding('cost.regionalCostIndex', 'USD'))).not.toBeNull();
+  });
+
+  it('does not check a field it has no hint for', () => {
+    expect(unitMismatch(finding('finance.noSuchField', 'AED'))).toBeNull();
+  });
+
+  it('keeps a mismatched finding out of the proposed changes', () => {
+    const changes = changesFromFindings(
+      [finding('energy.tariffUsdPerKwh', 'AED/kWh', 0.38), finding('technical.itLoadMw', 'MW', 30)],
+      'DEWA tariff.pdf',
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0].key).toBe('itLoadMw');
+  });
+});

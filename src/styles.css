@@ -7752,6 +7752,8 @@ textarea::placeholder {
   border: 0;
 }
 .documentsNote { display: block; margin-top: var(--s-1); color: var(--label); }
+.documentsMismatch { color: var(--amber); }
+.documentsFindings button[disabled] { opacity: 0.5; cursor: not-allowed; }
 .documentsFindings { margin: var(--s-2) 0 0; padding-left: var(--s-3); }
 .documentsFindings li { margin-bottom: var(--s-2); border-left: 2px solid var(--mint); padding-left: var(--s-2); }
 .documentsFindings small { display: block; color: var(--label); }

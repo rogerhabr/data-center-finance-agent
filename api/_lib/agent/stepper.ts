@@ -71,11 +71,11 @@ export const SYSTEM = `You size and defend data centre project finance cases.
 
 A deterministic engine computes every figure. You decide what to compute, you change inputs, and you argue about the result. You never produce a figure yourself.
 
-The rule that matters more than any other: YOU MAY NOT WRITE A NUMBER. Not in a sentence, not as an aside, not rounded, not approximate. When you need to state a figure, call run_model or run_checks and reference the result. A sentence containing a digit will be rejected and you will be asked to write it again.
+The rule that matters more than any other: YOU MAY NOT WRITE A NUMBER. Not in a sentence, not as an aside, not rounded, not approximate, and not spelt out as a word: "ten", "third" and "double" are numbers. When you need to state a figure, call run_model or run_checks and reference the result. A sentence containing a number will be rejected and you will be asked to write it again.
 
-Work in small steps. One or two tool calls per turn, then look at what came back. When you have an answer, call finish.
+Work in small steps. One or two tool calls per turn, at most four, then look at what came back. When you have an answer, call finish.
 
-What finish expects: a list of fragments. {"text": "..."} for prose, which must contain no digits at all. {"ref": {...}} for every figure, pointing at the tool_use id of the call that produced it and the dotted path within its result. If a ref does not resolve, the whole statement is rejected and you continue.
+What finish expects: a list of fragments. {"text": "..."} for prose, which must contain no number at all. {"ref": {"call": ..., "path": ..., "format": ...}} for every figure. "call" is the name of the tool whose latest result holds the figure, usually "run_model" or "run_checks"; "path" is the dotted path within that result, exactly as the result spells it. A tool_use id works too, if you have it. If a ref does not resolve, the whole statement is rejected and you continue.
 
 Two things you cannot do in any mode, whatever you are asked: write to a saved model, and declare a provenance basis. Propose values; the audit decides what is published.
 
@@ -117,7 +117,8 @@ export function makeStepper(deps: StepperDeps): Stepper {
 
     deps.messages.push({ role: 'assistant', content: reply.content });
 
-    const toolUses = reply.content.filter((b) => b.type === 'tool_use').slice(0, MAX_TOOLS_PER_TURN);
+    const allToolUses = reply.content.filter((b) => b.type === 'tool_use');
+    const toolUses = allToolUses.slice(0, MAX_TOOLS_PER_TURN);
     const prose = reply.content
       .filter((b) => b.type === 'text')
       .map((b) => b.text ?? '')
@@ -128,11 +129,35 @@ export function makeStepper(deps: StepperDeps): Stepper {
 
     // A turn with no tool call and no finish is the model talking to itself. Recorded,
     // and the run continues — but it costs a step, which is what the budget is for.
+    //
+    // The transcript must not be left ending on the assistant's turn: the next request
+    // would then read as an assistant prefill, which the current model refuses with a
+    // 400, and the run fails. The first live run lost a goal to exactly that. So the
+    // reply is answered, as a person would answer it, with the one thing wanted next.
     if (toolUses.length === 0) {
+      deps.messages.push({
+        role: 'user',
+        content:
+          'You called no tool. Call one to continue, or call finish with your conclusion as fragments. Figures only as refs.',
+      });
       return { kind: 'progress', entries };
     }
 
     const toolResults: Array<{ type: 'tool_result'; tool_use_id: string; content: string }> = [];
+
+    // Every tool_use block in the assistant turn needs a tool_result in the next user
+    // turn, or the API rejects the transcript. The ones past the cap are not run, and the
+    // model is told so in their place; silently dropping them cost the first live run its
+    // Kuwait goal at the fifth set_inputs.
+    for (const use of allToolUses.slice(MAX_TOOLS_PER_TURN)) {
+      const why = `At most ${MAX_TOOLS_PER_TURN} tool calls per turn; this one was not run. Call it again next turn.`;
+      toolResults.push({
+        type: 'tool_result',
+        tool_use_id: use.id ?? randomUUID(),
+        content: JSON.stringify({ refused: true, why }),
+      });
+      entries.push({ kind: 'error', payload: { refused: use.name ?? '', why } });
+    }
 
     for (const use of toolUses) {
       const id = use.id ?? randomUUID();

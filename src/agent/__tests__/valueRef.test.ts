@@ -208,3 +208,77 @@ describe('rendering a whole statement', () => {
     if (out.ok) expect(out.text).toBe('Rejection duty is unknown.');
   });
 });
+
+/*
+ * Added after the first live run, which showed the model unable to write a ref: it tried
+ * the tool name, "latest" and a step number, said it could not read the tool-use ids, and
+ * finished three goals out of five without the figure each was asked for.
+ */
+describe('naming a call by tool rather than by id', () => {
+  const two: RecordedCall[] = [
+    { id: 'toolu_a', tool: 'run_model', result: { minDscr: 1.1 } },
+    { id: 'toolu_b', tool: 'run_checks', result: { checks: { count: 3 } } },
+    { id: 'toolu_c', tool: 'run_model', result: { minDscr: 1.4 } },
+  ];
+
+  it('still resolves an id', () => {
+    const r = resolveRef({ call: 'toolu_a', path: 'minDscr', format: 'ratio' }, two);
+    expect(r).toMatchObject({ ok: true, value: 1.1 });
+  });
+
+  it('resolves a tool name to that tool\'s latest result, not its first', () => {
+    const r = resolveRef({ call: 'run_model', path: 'minDscr', format: 'ratio' }, two);
+    expect(r).toMatchObject({ ok: true, value: 1.4, rendered: '1.40×' });
+  });
+
+  it('resolves "latest" to the most recent call of any tool', () => {
+    const r = resolveRef({ call: 'latest', path: 'minDscr' }, two);
+    expect(r).toMatchObject({ ok: true, value: 1.4 });
+  });
+
+  it('refuses a tool that was never called, and a step number', () => {
+    expect(resolveRef({ call: 'get_reference', path: 'x' }, two).ok).toBe(false);
+    expect(resolveRef({ call: '3', path: 'minDscr' }, two).ok).toBe(false);
+  });
+
+  it('prefers an id over a tool of the same name, so an id can never be shadowed', () => {
+    const odd: RecordedCall[] = [
+      { id: 'run_model', tool: 'run_checks', result: { v: 1 } },
+      { id: 'x', tool: 'run_model', result: { v: 2 } },
+    ];
+    expect(resolveRef({ call: 'run_model', path: 'v' }, odd)).toMatchObject({ ok: true, value: 1 });
+  });
+});
+
+describe('numbers written as words', () => {
+  it.each([
+    ['a spelt count', 'the year-ten exit'],
+    ['an ordinal', 'the third tier'],
+    ['a multiplier', 'roughly double the plant'],
+    ['a large round word', 'a hundred racks'],
+    ['capitalised', 'Twenty chillers.'],
+  ])('rejects %s', (_label, text) => {
+    const findings = lintFragments([{ text }]);
+    expect(findings).toHaveLength(1);
+  });
+
+  it('names the word that offended', () => {
+    expect(lintFragments([{ text: 'the year-ten exit' }])[0].offending).toBe('ten');
+  });
+
+  it.each([
+    ['one, which is a pronoun', 'one more run and one failure at a time'],
+    ['first and second, which are idiom', 'the first stabilised year and a second look'],
+    ['half and quarter', 'half the hall and a quarter of the load'],
+    ['a word that contains a number word', 'the tenant and the attendance'],
+    ['a topology name', 'the plant is 2N'],
+  ])('passes %s', (_label, text) => {
+    expect(lintFragments([{ text }])).toHaveLength(0);
+  });
+
+  it('reports digits and words together', () => {
+    const [f] = lintFragments([{ text: 'twelve of the 40 racks' }]);
+    expect(f.offending).toContain('40');
+    expect(f.offending).toContain('twelve');
+  });
+});

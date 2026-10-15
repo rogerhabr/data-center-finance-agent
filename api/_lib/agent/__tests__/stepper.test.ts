@@ -418,3 +418,66 @@ describe('a turn that does nothing', () => {
     expect(outcome.kind).toBe('progress');
   });
 });
+
+/*
+ * The transcript must stay a shape the API accepts. Both cases below were taken from the
+ * first live run, which lost two of five goals to a 400 on the next request.
+ */
+describe('the transcript after an awkward turn', () => {
+  it('answers a prose-only turn so the next request does not end on the assistant', async () => {
+    const d = deps(scriptedModel([{ type: 'text', text: 'Let me think about this.' }]));
+    await makeStepper(d)({ run: run(), steers: [] });
+    const last = d.messages[d.messages.length - 1];
+    expect(last.role).toBe('user');
+    expect(JSON.stringify(last.content)).toContain('finish');
+  });
+
+  it('answers every tool_use past the cap with a refusal rather than silence', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => use(`t${i}`, 'run_model'));
+    const d = deps(scriptedModel(many));
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(d.recorded).toHaveLength(4);
+    const last = d.messages[d.messages.length - 1];
+    expect(last.role).toBe('user');
+    const results = last.content as Array<{ type: string; tool_use_id: string; content: string }>;
+    const answered = new Set(results.map((r) => r.tool_use_id));
+    for (const u of many) expect(answered.has(u.id!), `${u.id} has no tool_result`).toBe(true);
+    const refused = results.filter((r) => r.content.includes('refused'));
+    expect(refused.map((r) => r.tool_use_id).sort()).toEqual(['t4', 't5']);
+    expect(kinds(outcome).filter((k) => k === 'error')).toHaveLength(2);
+  });
+});
+
+describe('finishing with a ref by tool name', () => {
+  const engineResult = runModel(defaultInputs()) as unknown as Record<string, unknown>;
+  const recorded: RecordedCall[] = [{ id: 'toolu_01abc', tool: 'run_model', result: engineResult }];
+
+  it('accepts "run_model" as the call, which is what the live model wrote', async () => {
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', {
+          fragments: [
+            { text: 'Minimum cover is ' },
+            { ref: { call: 'run_model', path: 'minDscr', format: 'ratio' } },
+            { text: '.' },
+          ],
+        }),
+      ]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('done');
+    const note = payloads(outcome).find((p) => (p as { conclusion?: string })?.conclusion) as { conclusion: string };
+    expect(note.conclusion).toBe(`Minimum cover is ${(engineResult.minDscr as number).toFixed(2)}×.`);
+  });
+
+  it('still refuses a figure spelt as a word in prose', async () => {
+    const d = deps(
+      scriptedModel([use('f1', 'finish', { fragments: [{ text: 'It relies on the year-ten exit.' }] })]),
+      recorded,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('progress');
+    expect(JSON.stringify(payloads(outcome))).toContain('ten');
+  });
+});

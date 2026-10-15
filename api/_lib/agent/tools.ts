@@ -65,7 +65,7 @@ export const TOOL_SCHEMAS = [
   {
     name: 'run_model',
     description:
-      'Run the finance engine on the current scenario and return the full results. This is the only source of a computed figure.',
+      'Run the finance engine on the current scenario and return the full results. This is the only source of a computed figure. The headline figures are top-level keys of the result, spelt exactly as returned: equityIrrWithTvPct, equityIrrNoTvPct, projectIrrWithTvPct, projectNpv, minDscr, minDscrStabilised, avgDscr, equityMoic, stabilisedEbitda, levelisedCostUsdPerKwMonth. Per-year figures are under periods, capex under capex, the plant under architecture.',
     input_schema: { type: 'object', properties: {}, required: [] },
   },
   {

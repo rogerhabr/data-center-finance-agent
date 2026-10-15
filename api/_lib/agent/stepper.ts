@@ -8,6 +8,7 @@ import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { authorise } from './authorise.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
+import { toolContent } from './toolContent.js';
 import { applyTool, TOOL_SCHEMAS } from './tools.js';
 
 /**
@@ -235,7 +236,7 @@ export function makeStepper(deps: StepperDeps): Stepper {
       toolResults.push({
         type: 'tool_result',
         tool_use_id: id,
-        content: JSON.stringify(outcome.result).slice(0, 60_000),
+        content: toolContent(outcome.result),
       });
     }
 

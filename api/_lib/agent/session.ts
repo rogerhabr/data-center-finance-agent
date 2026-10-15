@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import type { RecordedCall } from '../../../src/agent/valueRef.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { appendEntries, readEntries, type AgentRun, type RunEntry } from './runStore.js';
+import { toolContent } from './toolContent.js';
 import { applyTool, freshScenario } from './tools.js';
 import type { ModelMessage } from './stepper.js';
 
@@ -161,7 +162,7 @@ export async function applyApproved(
       {
         type: 'tool_result',
         tool_use_id: parked.toolUseId,
-        content: JSON.stringify(outcome.result).slice(0, 60_000),
+        content: toolContent(outcome.result),
       },
     ],
   });

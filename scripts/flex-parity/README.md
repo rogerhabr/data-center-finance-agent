@@ -36,6 +36,12 @@ per run. Also reported: probed cells that hold a value instead of a formula.
 
 **With the distribution lock-up (feat/coverage): 97 of 97 runs pass, 36,084 probes, no hardcoded outputs.**
 
+2026-10-15: the lock-up cases flexed a further +200bp failed on one cell, `Returns`
+Levered IRR (without TV): engine −64.6%, LibreOffice −188.3%. A rate below −100% is
+outside the domain, so every stage of the IRR fallback chain in `workbook.ts` now
+rejects a result at or below −1 and falls through to the next guess. Re-run clean
+locally in LibreOffice on all cases.
+
 After the workbook fixes (fix/workbook-flex-parity): 79 of 79 runs, 29,388 probes.
 
 Before them, on `main` @ 1f53924 (2026-10-06): **1 of 79 runs pass.**

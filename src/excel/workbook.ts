@@ -1711,10 +1711,21 @@ export function buildWorkbook(
    * reports n/a while the engine has a rate (T3b found it on four flexes). Then
    * try deep-negative guesses (-50%, -70%, -90%: LibreOffice would not converge
    * on a -66% root from -50%), then the default; n/a only if all of them fail.
+   *
+   * Every stage is held to the domain a rate lives in. On the lock-up case with the
+   * rate flexed a further 200bp, LibreOffice's Newton iteration walked from the stale
+   * guess to -188%, which is not a rate — one plus it is negative, and the "root" is an
+   * artefact of raising a negative base to integer powers — while the engine, which
+   * bisects inside (-95%, 1000%), reported -64.6%. A converged number is not an answer
+   * until it is inside the domain, so a stage that lands at or below -100% is treated
+   * as a failure and the chain moves to the next guess. The parity check against
+   * LibreOffice is what proves this, not a unit test of the formula string.
    */
+  const irrStage = (range: string, guess: string) =>
+    `IF(IRR(${range}${guess})>-1,IRR(${range}${guess})*100,NA())`;
   const irrChain = (range: string, rate: number | null | undefined) =>
-    `IFERROR(IRR(${range}${guessOf(rate)})*100,IFERROR(IRR(${range},-0.5)*100,` +
-    `IFERROR(IRR(${range},-0.7)*100,IFERROR(IRR(${range},-0.9)*100,IFERROR(IRR(${range})*100,"n/a")))))`;
+    `IFERROR(${irrStage(range, guessOf(rate))},IFERROR(${irrStage(range, ',-0.5')},` +
+    `IFERROR(${irrStage(range, ',-0.7')},IFERROR(${irrStage(range, ',-0.9')},IFERROR(${irrStage(range, '')},"n/a")))))`;
 
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;

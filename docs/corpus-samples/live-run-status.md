@@ -215,3 +215,21 @@ and `RODGE_ANTHROPIC_KEY=… bash scripts/live-run.sh`, which pushes the raw out
 
 Stage 2 ran: extraction exit 1; Rodge goals run: 5.
 Raw output is in `dewa-live-run.md` and `rodge-live-run.md`, unscored.
+
+### What the 07:18 run established
+
+- **The box persists and delivers.** On reopen it held `RODGE_API_KEY=…` (the name saved, not the
+  `RODGE_ANTHROPIC_KEY` the scripts were reading), and this session's VM, restored after an idle
+  pause, re-read the environment and found it: 106 bytes. Runs 4 and 5 counted the wrong name.
+- **`ANTHROPIC_API_KEY` is withheld by the platform.** A fresh session (Run 3b) counted 0 while the
+  box held that line, and the dialog's own notice says the name "won't be used to authenticate
+  requests". Saving the key under any other name is the documented route in practice.
+- **The key authenticates: `GET /v1/models` returned 200.**
+- **The organisation behind the key has no credit.** All six Messages calls (one extraction,
+  five Rodge goals) returned HTTP 400 `invalid_request_error`: "Your credit balance is too low
+  to access the Anthropic API." Nothing was spent and nothing was extracted; the raw-output
+  files hold these six errors until the next run overwrites them.
+
+Remaining step, outside this repository: add credit to that organisation at
+console.anthropic.com, Plans & Billing, then `bash scripts/live-run.sh` from a session that holds
+the key. The three scripts now accept `RODGE_API_KEY` as well.

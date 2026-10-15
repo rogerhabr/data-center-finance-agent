@@ -6,7 +6,7 @@
 # environment's Environment variables box (docs/corpus-samples/live-run-status.md, Runs 2 to
 # 4), so the live extraction and the live Rodge run could not be driven from there. This
 # script is what a session started by hand runs instead. It reads the key from the first of
-# ANTHROPIC_API_KEY and RODGE_ANTHROPIC_KEY that is set, proves the key against the public
+# ANTHROPIC_API_KEY, RODGE_ANTHROPIC_KEY and RODGE_API_KEY that is set, proves the key against the public
 # API with one request before spending anything on the model, runs the extraction and five
 # Rodge goals, writes the raw output into the three docs files, and commits and pushes them.
 #
@@ -22,16 +22,17 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD)
 HEAD_SHA=$(git rev-parse --short HEAD)
 
 KEY_NAME=""
-for n in ANTHROPIC_API_KEY RODGE_ANTHROPIC_KEY; do
+for n in ANTHROPIC_API_KEY RODGE_ANTHROPIC_KEY RODGE_API_KEY; do
   if [ -n "${!n:-}" ]; then KEY_NAME=$n; break; fi
 done
 A=$(printenv | grep -c '^ANTHROPIC_API_KEY=')
 R=$(printenv | grep -c '^RODGE_ANTHROPIC_KEY=')
+K=$(printenv | grep -c '^RODGE_API_KEY=')
 
 note() { printf '%s\n' "$@" >> "$OUT/live-run-status.md"; }
 
 if [ -z "$KEY_NAME" ]; then
-  echo "no key: ANTHROPIC_API_KEY count $A, RODGE_ANTHROPIC_KEY count $R"
+  echo "no key: ANTHROPIC_API_KEY count $A, RODGE_ANTHROPIC_KEY count $R, RODGE_API_KEY count $K"
   exit 2
 fi
 V=${!KEY_NAME}
@@ -45,6 +46,7 @@ note "" "## Live run — $STAMP (scripts/live-run.sh, branch \`$BRANCH\` at \`$H
   "| Measurement | Result |" "|---|---|" \
   "| \`ANTHROPIC_API_KEY\` count | $A |" \
   "| \`RODGE_ANTHROPIC_KEY\` count | $R |" \
+  "| \`RODGE_API_KEY\` count | $K |" \
   "| key read from | \`$KEY_NAME\`, $LEN bytes |" \
   "| \`GET /v1/models\` with the key | HTTP $CODE |"
 

@@ -28,9 +28,9 @@ if (!kind || !file) {
 // as "bill this session to the key instead of the subscription", so the host may withhold
 // it at launch. A key saved under RODGE_ANTHROPIC_KEY is not special to anything but these
 // scripts; a deployment still sets ANTHROPIC_API_KEY, and the routes read only that.
-const key = process.env.ANTHROPIC_API_KEY || process.env.RODGE_ANTHROPIC_KEY;
+const key = process.env.ANTHROPIC_API_KEY || process.env.RODGE_ANTHROPIC_KEY || process.env.RODGE_API_KEY;
 if (!key) {
-  console.error('Neither ANTHROPIC_API_KEY nor RODGE_ANTHROPIC_KEY is set in this session. Variables added to the environment reach a new session.');
+  console.error('None of ANTHROPIC_API_KEY, RODGE_ANTHROPIC_KEY or RODGE_API_KEY is set in this session. Variables added to the environment reach a new session.');
   process.exit(2);
 }
 

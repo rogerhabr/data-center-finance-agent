@@ -116,8 +116,14 @@ for (;;) {
   for (const e of entries) {
     seen = Math.max(seen, e.seq);
     const p = e.payload ?? {};
+    // A set_inputs is printed with what it set, so a transcript can be audited for the
+    // case it actually built rather than the one the conclusion describes.
     const detail =
-      p.conclusion ?? p.said ?? p.why ?? p.tool ?? (p.rejected ? `rejected: ${p.rejected}` : '');
+      p.conclusion ??
+      p.said ??
+      p.why ??
+      (p.tool === 'set_inputs' && p.args ? `set_inputs ${p.args.section} ${JSON.stringify(p.args.values)}` : p.tool) ??
+      (p.rejected ? `rejected: ${p.rejected}` : '');
     const line = typeof detail === 'string' ? detail : JSON.stringify(detail);
     console.log(`  ${String(e.step).padStart(2)}  ${e.kind.padEnd(18)} ${line.slice(0, 140)}`);
   }

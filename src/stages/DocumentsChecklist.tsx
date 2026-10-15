@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LIFECYCLE, documentsFor } from '../agent/documents';
 import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client';
-import { changesFromFindings, unitMismatch, type Finding } from '../agent/extraction';
+import { applyBlocker, changesFromFindings, type Finding } from '../agent/extraction';
 import { fieldsFor } from '../agent/fieldHints';
 import { extractEntry } from '../engine/ledger';
 import type { ModelInputs } from '../engine/types';
@@ -142,7 +142,7 @@ export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props
                   {readings[d.id]?.findings?.some((f) => f.found) ? (
                     <ul className="documentsFindings">
                       {readings[d.id].findings!.filter((f) => f.found).map((f) => {
-                        const mismatch = unitMismatch(f);
+                        const mismatch = applyBlocker(f);
                         return (
                           <li key={f.path} className={mismatch ? 'is-warn' : undefined}>
                             <b>{f.path}</b> = <span className="num">{f.value}{f.unit ? ` ${f.unit}` : ''}</span>

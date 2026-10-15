@@ -1,3 +1,4 @@
+import { DERIVED_INPUTS } from '../engine/defaults';
 import { FIELD_HINTS } from './fieldHints';
 import type { Change } from './voice';
 
@@ -77,16 +78,27 @@ export function unitMismatch(finding: Finding): string | null {
 }
 
 /**
+ * Why a finding cannot be applied at all, or null when it can: a field the engine derives
+ * and would overwrite, then a unit that is not the field's.
+ */
+export function applyBlocker(finding: Finding): string | null {
+  const derived = DERIVED_INPUTS[finding.path];
+  if (derived) return `${finding.path} cannot be applied: ${derived}`;
+  return unitMismatch(finding);
+}
+
+/**
  * The changes a set of findings proposes — never applies. Each is a pending change the
  * person confirms, read back with its document and page so what is being accepted is the
  * evidence, not the number. A finding without a finite value proposes nothing, and nor
- * does one whose unit is not the field's: it is shown with the mismatch instead.
+ * does one the engine would overwrite or whose unit is not the field's: it is shown with
+ * the reason instead.
  */
 export function changesFromFindings(findings: readonly Finding[], documentName: string): Change[] {
   const out: Change[] = [];
   for (const f of findings) {
     if (!f.found || f.value === null || !Number.isFinite(f.value)) continue;
-    if (unitMismatch(f)) continue;
+    if (applyBlocker(f)) continue;
     const [section, key] = f.path.split('.');
     if (!section || !key) continue;
     const where = f.page !== null ? `page ${f.page} of ${documentName}` : documentName;

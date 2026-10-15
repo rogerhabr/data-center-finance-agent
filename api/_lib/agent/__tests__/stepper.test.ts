@@ -481,3 +481,35 @@ describe('finishing with a ref by tool name', () => {
     expect(JSON.stringify(payloads(outcome))).toContain('ten');
   });
 });
+
+describe('a field the engine derives', () => {
+  /*
+   * technical.itLoadMw exists on the section, so the unknown-key guard lets it through,
+   * and withDerivedInputs then overwrites it from the two loads on the next run. On the
+   * first live run the model set it to thirty, was told the change was made, and reported
+   * a fifty-megawatt case as the requested one.
+   */
+  it('is refused by name, with the fields that move it', async () => {
+    const d = deps(
+      scriptedModel([use('t1', 'set_inputs', { section: 'technical', values: { itLoadMw: 30 }, why: 'the goal' })]),
+    );
+    const was = d.scenario.technical.itLoadMw;
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean; result: { error: string } }>;
+    expect(result.ok).toBe(false);
+    expect(result.result.error).toContain('dlcLoadKw');
+    expect(result.result.error).toContain('airLoadKw');
+    expect(d.scenario.technical.itLoadMw).toBe(was);
+  });
+
+  it('is refused even when set beside a field that is fine', async () => {
+    const d = deps(
+      scriptedModel([use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.2, itLoadMw: 30 }, why: 'x' })]),
+    );
+    const pue = d.scenario.technical.pue;
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean }>;
+    expect(result.ok).toBe(false);
+    expect(d.scenario.technical.pue).toBe(pue);
+  });
+});

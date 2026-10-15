@@ -118,10 +118,25 @@ describe('the unit guard', () => {
 
   it('keeps a mismatched finding out of the proposed changes', () => {
     const changes = changesFromFindings(
-      [finding('energy.tariffUsdPerKwh', 'AED/kWh', 0.38), finding('technical.itLoadMw', 'MW', 30)],
+      [finding('energy.tariffUsdPerKwh', 'AED/kWh', 0.38), finding('technical.constructionMonths', 'months', 18)],
       'DEWA tariff.pdf',
     );
     expect(changes).toHaveLength(1);
-    expect(changes[0].key).toBe('itLoadMw');
+    expect(changes[0].key).toBe('constructionMonths');
+  });
+});
+
+import { applyBlocker } from '../extraction';
+
+describe('a document finding for a field the engine derives', () => {
+  it('cannot be applied, and says what to set instead', () => {
+    const f = { path: 'technical.itLoadMw', found: true, value: 30, unit: 'MW', quote: '30 MW', page: 2 };
+    expect(applyBlocker(f)).toMatch(/dlcLoadKw/);
+    expect(changesFromFindings([f], 'offer.pdf')).toHaveLength(0);
+  });
+
+  it('is the unit guard for every other field', () => {
+    const f = { path: 'energy.tariffUsdPerKwh', found: true, value: 0.38, unit: 'AED/kWh', quote: 'q', page: 1 };
+    expect(applyBlocker(f)).toBe(unitMismatch(f));
   });
 });

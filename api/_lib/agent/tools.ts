@@ -1,5 +1,5 @@
 import { runChecks } from '../../../src/engine/checks.js';
-import { defaultInputs } from '../../../src/engine/defaults.js';
+import { DERIVED_INPUTS, defaultInputs } from '../../../src/engine/defaults.js';
 import { runModel } from '../../../src/engine/model.js';
 import { REGIONS } from '../../../src/engine/reference.js';
 import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
@@ -158,6 +158,16 @@ export function applyTool(
         string,
         unknown
       >;
+      // A derived field exists on the section, so the unknown-key guard below would let
+      // it through, and the engine would then overwrite it unseen. Refused by name, with
+      // the fields that actually move it.
+      const derived = Object.keys(values).find((k) => DERIVED_INPUTS[`${section}.${k}`]);
+      if (derived) {
+        return {
+          ok: false,
+          result: { error: `${section}.${derived} cannot be set: ${DERIVED_INPUTS[`${section}.${derived}`]}` },
+        };
+      }
       const unknownKeys = Object.keys(values).filter((k) => !(k in current));
       if (unknownKeys.length) {
         // Refused rather than merged. An unknown key would sit in the scenario doing

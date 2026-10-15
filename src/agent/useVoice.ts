@@ -167,6 +167,13 @@ export function detectSupport(w: typeof globalThis & Record<string, unknown> = g
 export interface VoiceHandlers {
   /** A finished utterance. Interim results never reach this. */
   onHeard: (said: string) => void;
+  /**
+   * Is Rodge waiting on an answer? While he is, the conversation does not decay to
+   * needing his name: a question he asked is not a pause, however long the person takes
+   * over it. Roger answered the electrical question after reading its options and was
+   * not heard, because the hold had run out. The idle close still bounds the microphone.
+   */
+  holdsOpen?: () => boolean;
 }
 
 export interface VoiceControls {
@@ -188,7 +195,7 @@ export interface VoiceControls {
   settle: () => void;
 }
 
-export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
+export function useVoice({ onHeard, holdsOpen }: VoiceHandlers): VoiceControls {
   const [state, setState] = useState<VoiceState>('off');
   const [phase, setPhase] = useState<SessionPhase>('off');
   const [interim, setInterim] = useState('');
@@ -198,6 +205,8 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const heard = useRef(onHeard);
   heard.current = onHeard;
+  const waiting = useRef(holdsOpen);
+  waiting.current = holdsOpen;
   /**
    * Set while Rodge is speaking, so the recogniser is not restarted into its own voice.
    *
@@ -280,14 +289,23 @@ export function useVoice({ onHeard }: VoiceHandlers): VoiceControls {
      * Engagement decays separately, and sooner. Two clocks rather than one because they
      * answer different questions: how long a conversation stays open without his name,
      * and how long a microphone stays open at all.
+     *
+     * Not while a question is open: Rodge asked, so the next thing said is the answer,
+     * and the hold is re-armed rather than let decay. The idle close is untouched.
      */
     if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = setTimeout(() => {
-      if (phaseRef.current === 'engaged') {
+    const hold = () => {
+      holdTimer.current = setTimeout(() => {
+        if (phaseRef.current !== 'engaged') return;
+        if (waiting.current?.()) {
+          hold();
+          return;
+        }
         setPhaseBoth('armed');
         setState((current) => (current === 'listening' ? 'armed' : current));
-      }
-    }, ENGAGE_HOLD_MS);
+      }, ENGAGE_HOLD_MS);
+    };
+    hold();
   }, [closeSession, setPhaseBoth]);
 
   /*

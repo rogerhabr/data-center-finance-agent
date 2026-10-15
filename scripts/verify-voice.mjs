@@ -773,6 +773,26 @@ async function drive(page) {
       loads?.[0] === 32_000 && loads?.[1] === 8_000 && /Back to where we were/.test(backTranscript),
       `loads in the draft: ${JSON.stringify(loads)}; resumed: ${/Back to where we were/.test(backTranscript)}`,
     );
+
+    /*
+     * --------------------------------------- 13. a question waits longer than the hold
+     *
+     * Rodge has just asked about the UPS efficiency. Fifteen seconds pass on the page's
+     * clock — longer than the engagement hold — and the answer comes without his name.
+     * A question he asked is not a pause; Roger read the electrical options, answered,
+     * and was not heard.
+     */
+    await long.clock.runFor(15_000);
+    await long.waitForTimeout(200);
+    const beforeLate = await long.locator('.voiceTurn').count();
+    await long.evaluate(() => window.__say('keep'));
+    await long.waitForTimeout(400);
+    const lateTranscript = await long.locator('.voiceTurns').innerText().catch(() => '');
+    check(
+      'an answer that comes after the hold, while a question is open, is still taken without his name',
+      (await long.locator('.voiceTurn').count()) > beforeLate && /Keeping the UPS efficiency/i.test(lateTranscript),
+      `transcript grew from ${beforeLate} to ${await long.locator('.voiceTurn').count()}; tail: "${lateTranscript.slice(-160)}"`,
+    );
     await long.close();
   }
 }
@@ -985,8 +1005,8 @@ async function run() {
   // long-reply checks, 60 with going back. A short run is not a clean run: the harness
   // dying part way through used to look exactly like a pass, because every check it had
   // reached had reported ok.
-  if (checked.length < 60) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 60`);
+  if (checked.length < 61) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 61`);
     process.exit(1);
   }
   if (findings.length) {

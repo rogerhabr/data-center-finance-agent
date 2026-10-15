@@ -416,3 +416,45 @@ describe('going back to a question', () => {
     expect(helpLine()).toMatch(/go back to the total/);
   });
 });
+
+/*
+ * An arrangement as the recogniser writes it. Roger said "four N over three" to the
+ * electrical question on the live site and the transcript read "for n over 3"; Rodge
+ * missed it and asked again, for every answer he tried.
+ */
+describe('an arrangement as the recogniser writes it', () => {
+  const TO_ELECTRICAL = FULL.slice(0, 5);
+
+  it.each([
+    ['for n over 3', '4N/3'],
+    ['for n over three', '4N/3'],
+    ['4 and over 3', '4N/3'],
+    ['foreign over three', '4N/3'],
+    ['n + 1', 'N+1'],
+    ['and + 1', 'N+1'],
+    ['in plus one', 'N+1'],
+    ['N + 2', 'N+2'],
+    ['to n', '2N'],
+    ['tune', '2N'],
+    ['2 and', '2N'],
+    ['2 and + 1', '2N+1'],
+    ['to n plus one', '2N+1'],
+    ['2 n + 1', '2N+1'],
+    ['2 (n + 1)', '2(N+1)'],
+    ['three and over two', '3N/2'],
+  ])('reads "%s" as %s', (said, stored) => {
+    const { inputs, last } = converse([...TO_ELECTRICAL, said]);
+    expect(inputs.technical.electricalRedundancy).toBe(stored);
+    expect(last).toMatch(new RegExp(`^The electrical redundancy to ${stored.replace(/[+()/]/g, '\\$&')}\\.`));
+  });
+
+  it('never downgrades a homophone to the bare N', () => {
+    // "for n over 3" contains an "n"; taking the text as said would have stored N.
+    expect(converse([...TO_ELECTRICAL, 'for n over 3']).inputs.technical.electricalRedundancy).not.toBe('N');
+  });
+
+  it('leaves the cooling technology alone, where "to" and "and" are words', () => {
+    expect(converse(['set the cooling technology to direct to chip', 'yes']).inputs.technical.coolingType).toBe('liquid-dlc');
+    expect(converse(['set the cooling technology to dlc and air', 'yes']).inputs.technical.coolingType).toBe('hybrid');
+  });
+});

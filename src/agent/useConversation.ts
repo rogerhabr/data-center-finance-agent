@@ -276,7 +276,11 @@ export function useConversation({
     [results, inputs, apply, onHandoff, converse, rodgeSays],
   );
 
-  const voice = useVoice({ onHeard: submit });
+  const voice = useVoice({
+    onHeard: submit,
+    // An open interview question, or a change waiting on a yes, is Rodge waiting on an answer.
+    holdsOpen: () => current.current.interview.active || current.current.pending !== null,
+  });
   speak.current = voice.say;
   settle.current = voice.settle;
 

@@ -886,7 +886,15 @@ const BUILDS =
  * happens to contain "change" ("no change") is not read as a request to go back.
  */
 const GOES_BACK =
-  /^\s*(?:(?:no|nope|wait|hang on|hold on|actually|sorry|oops|hmm|erm|um)[,.!\s]+)*(?:(?<verb>(?:let'?s |can we |could we |can you |could you |please )?(?:go back|take me back|back up|rewind|revisit|redo|correct|fix|change|adjust|amend|edit|re-?enter|re-?do))\b|(?<wrong>(?:i (?:gave|said|got|put|entered)|that(?:'s| is| was)|(?:the )?\w+(?: \w+)? (?:is|was|were))(?: the)? wrong\b|wrong answer\b|i meant\b|i mean\b))/i;
+  /^\s*(?:(?:no|nope|wait|hang on|hold on|actually|sorry|oops|hmm|erm|um|ok|okay|hey|rodge|rodger|roger|rog)[,.!\s]+)*(?:(?<verb>(?:let'?s |can we |could we |can you |could you |please )?(?:go back|goback|go bak|go bag|step back|take me back|take that back|back up|back|rewind|undo(?: that)?|scrap that|previous question|last question|revisit|redo|correct|fix|change|adjust|amend|edit|re-?enter|re-?do))\b|(?<wrong>(?:i (?:gave|said|got|put|entered)|that(?:'s| is| was)|(?:the )?\w+(?: \w+)? (?:is|was|were))(?: the)? wrong\b|wrong answer\b|i meant\b|i mean\b))/i;
+
+/*
+ * The verbs that may stand alone and mean the last question. "Go bak", "go bag" and
+ * "goback" are what Chrome's recogniser has made of "go back"; "back", "undo" and
+ * "previous question" are the other ways people say it. "Change" and "fix" are not here:
+ * they need an object.
+ */
+const BARE_GO_BACK = /\b(go back|goback|go bak|go bag|step back|take me back|take that back|back up|back|rewind|undo|scrap that|previous question|last question|revisit|redo|re-do)\b/i;
 
 /** The words between the lead, the question's name and the answer, when one follows. */
 const GO_BACK_FILLER = /^(?:\s*(?:(?:to|the|a|an|is|was|its|it's|it is|should be|should have been|make it|make that|and|please|question|answer|on|of|for)(?![a-z])|[,.:;-])\s*)+/i;
@@ -936,7 +944,7 @@ export function goBackIn(said: string, state: InterviewState): { back: GoBack | 
    * "Change", "fix", "correct" and the like need an object: "no change" and "fix" alone
    * are not requests to re-open the last question, where "go back" alone is.
    */
-  if (!named && !rest && lead.groups?.verb && !/\b(go back|take me back|back up|rewind|revisit|redo|re-do)\b/i.test(lead.groups.verb)) {
+  if (!named && !rest && lead.groups?.verb && !BARE_GO_BACK.test(lead.groups.verb)) {
     return { back: null, asked: false };
   }
   const step = named ?? previousStep(state);

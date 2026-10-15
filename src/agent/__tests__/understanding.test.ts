@@ -322,6 +322,15 @@ describe('going back to a question', () => {
     for (const said of ["that's wrong", 'I gave the wrong answer', 'wrong answer', 'I meant seventy', 'sorry, go back']) {
       expect(converse([...TO_GEARING, said]).last, said).toMatch(/^Going back to the gearing\./);
     }
+    /*
+     * What Chrome's recogniser has made of "go back", his name said mid-conversation, and
+     * the other words for it. Roger said "go back" on the live site and got "Sorry — I
+     * missed that", so every one of these has to reach the same place.
+     */
+    for (const said of ['Go back', 'go bak', 'go bag', 'goback', 'Go back.', 'step back', 'back', 'undo that', 'undo', 'previous question', 'last question', 'take that back', 'Rodge, go back', 'Roger go back', 'okay Rodge go back']) {
+      expect(converse([...TO_GEARING, said]).last, said).toMatch(/^Going back to the gearing\./);
+    }
+    expect(converse([...TO_GEARING, 'Rodge, go back to the total']).last).toMatch(/^Going back to the total IT load\./);
   });
 
   it('"change", "fix" and "correct" need an object; alone they re-open nothing', () => {

@@ -523,7 +523,17 @@ async function drive(page) {
    *
    * The clock is installed BEFORE the session is opened so that the hold timer created
    * inside it is the mocked one, and can be advanced rather than waited out.
+   *
+   * And the session an earlier check opened is closed here, by the button, rather than
+   * left to the idle clock. The clocks now stop while Rodge speaks, and the typed replies
+   * above were never released by `__finishSpeaking`, so the microphone they held open
+   * stays open until the watchdog lets it go: waiting for the idle close was waiting on
+   * a race this block had no business depending on.
    */
+  if (await page.locator('.voiceTalk.is-live').count()) {
+    await page.locator('.voiceTalk.is-live').click();
+    await page.waitForTimeout(200);
+  }
   await page.clock.install();
   await page.getByRole('button', { name: /talk to rodge/i }).click();
   await page.waitForTimeout(300);
@@ -664,6 +674,64 @@ async function drive(page) {
   });
   const cornerExists = (await page.locator('.rodgeMark.is-corner').count()) > 0;
   check('the corner mark is still there after the panel closes', cornerExists, 'no corner mark');
+
+  /*
+   * --------------------------------------- 11. a long reply does not end the conversation
+   *
+   * The split read-back runs to about two hundred words, well over a minute of speech,
+   * against a twelve-second engagement hold and a thirty-second idle close. Both clocks
+   * used to keep counting from the person's last utterance, so by the time Rodge asked
+   * the electrical question the microphone had closed itself, and "two N" was heard by
+   * nothing. Roger found it by answering that question and getting no reply.
+   *
+   * Driven on a fake clock: the reply is left speaking while thirty-five seconds pass on
+   * the page's clock, then it finishes, then the question is answered. The clock is
+   * installed on a page of its own, after everything above has finished with the shared
+   * one, because Playwright installs it for the whole context.
+   */
+  {
+    const long = await page.context().newPage();
+    long.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    await long.clock.install();
+    await openRodge(long);
+    await long.getByRole('button', { name: /talk to rodge/i }).click();
+    await long.waitForTimeout(200);
+    for (const said of ['build me a model', 'Abu Dhabi', 'thirty megawatts', 'eighty percent']) {
+      await long.evaluate((text) => window.__say(text), said);
+      await long.waitForTimeout(150);
+      await long.evaluate(() => window.__finishSpeaking());
+    }
+    await long.evaluate(() => window.__say('the rest'));
+    await long.waitForTimeout(300);
+    const asking = await long.evaluate(() => window.__spoken.some((t) => /electrical side/i.test(t)));
+    check('the split read-back ends by asking for the electrical arrangement', asking, 'the electrical question was never spoken');
+    // Rodge is mid-reply. Thirty-five seconds pass on the page's clock with nothing said.
+    await long.clock.runFor(35_000);
+    await long.waitForTimeout(200);
+    check(
+      'the microphone does not close itself while Rodge is still speaking',
+      !/closed itself/i.test(await long.locator('.voiceConsole').innerText()),
+      'the idle close fired during a reply, so the next question was asked into a closed microphone',
+    );
+    await long.evaluate(() => window.__finishSpeaking());
+    await long.waitForTimeout(300);
+    const session = await long.locator('.voiceSession').innerText().catch(() => '');
+    check(
+      'and when he finishes the conversation is still open, without needing his name again',
+      (await long.evaluate(() => window.__micOpen === true)) && /in conversation/i.test(session),
+      `mic open: ${await long.evaluate(() => window.__micOpen)}; session line: "${session.slice(0, 60)}"`,
+    );
+    const beforeAnswer = await long.locator('.voiceTurn').count();
+    await long.evaluate(() => window.__say('two N'));
+    await long.waitForTimeout(400);
+    const transcript = await long.locator('.voiceTurns').innerText().catch(() => '');
+    check(
+      'so the answer to the electrical question is heard, and "two N" sets 2N',
+      (await long.locator('.voiceTurn').count()) > beforeAnswer && /electrical redundancy to 2N/i.test(transcript),
+      `transcript grew from ${beforeAnswer} to ${await long.locator('.voiceTurn').count()}; tail: "${transcript.slice(-160)}"`,
+    );
+    await long.close();
+  }
 }
 
 /**
@@ -870,11 +938,11 @@ async function run() {
   }
 
   console.log(`\nchecked ${checked.length} behaviours`);
-  // 32 to 44 with the session checks, 44 to 50 with the resilience checks. A short run is
-  // not a clean run: the harness dying part way through used to look exactly like a pass,
-  // because every check it had reached had reported ok.
-  if (checked.length < 52) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 52`);
+  // 32 to 44 with the session checks, 44 to 50 with the resilience checks, 58 with the
+  // long-reply checks. A short run is not a clean run: the harness dying part way through
+  // used to look exactly like a pass, because every check it had reached had reported ok.
+  if (checked.length < 58) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 58`);
     process.exit(1);
   }
   if (findings.length) {
@@ -1095,6 +1163,31 @@ async function selftest() {
           const real = window.__say;
           window.__say = (text) => real(text.replace(/\brodge\b[\s,]*/gi, ''));
           window.__sayWrapped = true;
+          clearInterval(install);
+        }, 40);
+      },
+    ],
+    [
+      'the session shuts itself twenty seconds into the split read-back, as the idle clock used to',
+      'the microphone does not close itself while Rodge is still speaking',
+      () => {
+        /*
+         * Broken at the loudspeaker, not with a flag in the product. When the reply that
+         * ends with the electrical question reaches synthesis, a timer presses the close
+         * button twenty seconds later — the idle clock's old behaviour, on the page's
+         * clock so the fake-clock check sees it fire.
+         */
+        const install = setInterval(() => {
+          const synth = window.speechSynthesis;
+          if (!synth?.speak || synth.__wrapped) return;
+          const real = synth.speak.bind(synth);
+          synth.speak = (utterance) => {
+            real(utterance);
+            if (/electrical side/i.test(utterance.text)) {
+              setTimeout(() => document.querySelector('.voiceTalk[aria-pressed="true"]')?.click(), 20_000);
+            }
+          };
+          synth.__wrapped = true;
           clearInterval(install);
         }, 40);
       },

@@ -300,6 +300,50 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ---
 
+## Rodge could not hear the electrical answer — 2026-10-15, later
+
+Roger: "RODGE is unable to hear the answer to his question about the electrical arrangement
+(N+1, 2N, 4N/3). test and repair."
+
+**Not the parser.** Every form of the three arrangements lands through `changeFor` and the
+interview step: "N plus one", "two N", "2N", "4N/3", "four N over three", "two n plus one",
+"2(N+1)", "twice N plus one" each write the right key (probe in the scratchpad,
+`probe-electrical.ts`).
+
+**The microphone.** Two clocks in `useVoice.ts` measure silence towards Rodge: the
+engagement hold (12 s, after which he needs his name again) and the idle close (30 s, after
+which the microphone shuts). Both were restarted only when a reply *finished* speaking, so
+they kept counting through the reply itself. The split read-back that precedes the
+electrical question is 199 words, about 84 s at the configured rate; the hold expired a
+few sentences in and the idle close fired at 30 s, mid-reply, so the electrical question
+was asked into a closed microphone and the answer reached nothing. The opening line
+(64 words, 27 s) was already past the hold, so by voice the first question after it was
+exposed to the same thing.
+
+**Fix (`useVoice.ts`):** `pauseClocks` clears both timers when `say` starts a reply;
+`finish` and `hush` restart them through `touch`, as before. Nothing else moved.
+
+**Proof (`scripts/verify-voice.mjs`, four new checks on a fake clock):** the split
+read-back is left speaking while 35 s pass on the page's clock, then released, then
+answered "two N". Clean bundle: 58 of 58. Self-test break added (a timer shuts the session
+20 s into that reply). Product mutations, on a separate build and port:
+
+| Mutation | Checks tripped |
+|---|---|
+| no pause at all (the shipped defect) | idle close fired mid-reply; conversation closed; "two N" unheard |
+| idle clock paused, hold clock still running | conversation back to "waiting for your call"; "two N" unheard |
+| hold clock paused, idle clock still running | idle close fired mid-reply; conversation closed; "two N" unheard |
+
+The harness block at section 9 had been relying on the idle clock closing an earlier
+session in real time; it now closes it with the button, which is the state it meant to
+create.
+
+**Not verified:** a real Chrome recogniser's transcript of "N plus one" (it may arrive as
+"n + 1" or "and plus one"). The forms table covers digits, words and symbols; "and" for "N"
+is not covered and would need a transcript from the live site to decide.
+
+---
+
 ## CI cut to fit the Free plan — 2026-10-15
 
 Measured per push before the cut: browser 20.3 min (the voice self-test 12.4 of it), fuzz
@@ -521,6 +565,7 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 | Unknown capture rate writes no capacity | `?? 0` was a measurement of zero standing in for a missing one, and the note claimed a sizing that had not happened. | 2026-10-13 |
 | Verbless utterances stay handoffs | "cooling technology dlc" without set/make/use is a handoff by the grammar's standing rule for every field; the test cases were corrected, not the gate. | 2026-10-13 |
 | Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
+| The microphone clocks stop while Rodge speaks | They measure silence towards him and there is none during his own reply. The alternative, shortening the split read-back under 12 s, would have thrown away the read-back a reviewer checks the case against. | 2026-10-15 |
 
 ---
 

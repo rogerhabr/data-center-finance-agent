@@ -311,7 +311,9 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
   it('holds Roger\'s second "70%" — 140 percent in cooling delivery — for a yes', () => {
     const asked = replay(SESSION.slice(0, 5));
     const say = asked.replies.at(-1)!.say ?? '';
-    expect(say).toMatch(/That is 140 percent of the IT load in cooling delivery: 2\.6 MW of air beyond the air racks/);
+    expect(say).toMatch(/The IT load stays at 6\.5 MW\. Liquid cooling is built for up to 70 percent of it and air for up to 70 percent, so 2\.6 MW of air is spare capacity for the ramp, not extra load/);
+    // The sum of the two capacities is never said as if it were the facility.
+    expect(say).not.toMatch(/140 percent/);
     expect(say).toMatch(/Say yes to keep it, or give me the air share again\.$/);
     expect(asked.replies.at(-1)!.apply).toBeNull();
     expect(asked.inputs.technical.dlcLoadKw).not.toBe(4_550);
@@ -338,7 +340,7 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
 
   it('does not ask when the shares add up to the whole', () => {
     const r = replay([...SESSION.slice(0, 4), 'the rest']);
-    expect(r.replies.at(-1)!.say).not.toMatch(/in cooling delivery/);
+    expect(r.replies.at(-1)!.say).not.toMatch(/spare capacity for the ramp, not extra load/);
     expect(r.inputs.technical.dlcLoadKw).toBe(4_550);
   });
 });

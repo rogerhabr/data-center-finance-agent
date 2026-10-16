@@ -945,7 +945,7 @@ describe('the cooling technology by voice', () => {
     const change = changeFor(field, 'set the cooling technology to dlc and air');
     expect(change?.spoken).toContain('hybrid, DLC plus air');
     expect(change?.spoken).not.toContain('liquid-dlc');
-    expect(changeFor(field, 'cooling technology dlc')?.spoken).toContain('direct-to-chip liquid');
+    expect(changeFor(field, 'cooling technology dlc')?.spoken).toContain('liquid cooling, cold plate');
   });
 
   it('never reads a technology as a number', () => {

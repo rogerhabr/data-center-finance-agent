@@ -244,7 +244,7 @@ export function useConversation({
               name: field
                 ? field.name
                 : step.id === 'dlcSharePct'
-                  ? 'the share on direct-to-chip'
+                  ? 'the share on liquid cooling'
                   : step.id === 'airSharePct'
                     ? 'the share on air'
                     : 'the total IT load',

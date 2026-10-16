@@ -229,11 +229,18 @@ export function ArchitectureStage({
           onChange={(value) => patch('technical', 'airCapacityPct', value)}
         />
         <div className="engField loopImplied">
-          <span>Delivery capacity · overlap</span>
+          {/*
+            The IT load is the figure, never the sum of the two capacities. A hall built
+            for up to 70% liquid and up to 70% air is still a hall of its IT load: it runs
+            any mix of the two up to 100% and never above, and the 40 points they overlap
+            are spare delivery plant for the ramp. Headlining the sum (140%) read as a
+            facility declared at 140% of its load.
+          */}
+          <span>IT load · spare for the ramp</span>
           <div>
-            <b>{coolingDelivery.deliveryCapacityPct.toFixed(0)}%</b>
+            <b>{Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW</b>
             {coolingDelivery.overlapPct > 0 ? (
-              <span> · +{coolingDelivery.overlapPct.toFixed(0)} pts</span>
+              <span> · {Math.round(coolingDelivery.overlapKw).toLocaleString()} kW spare</span>
             ) : null}
           </div>
           <span className="fieldNote">
@@ -242,7 +249,7 @@ export function ArchitectureStage({
               : !coolingDelivery.coversHall
                 ? `Below 100%: ${(100 - coolingDelivery.deliveryCapacityPct).toFixed(0)} points of the hall has nothing to cool it.`
                 : coolingDelivery.overlapPct > 0
-                  ? `${Math.round(coolingDelivery.overlapKw).toLocaleString()} kW of delivery plant beyond the hall's requirement, so liquid can ramp up and air down without returning to site. Heat rejection stays at ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW either way.`
+                  ? `Liquid up to ${coolingDelivery.liquidCapacityPct.toFixed(0)}% and air up to ${coolingDelivery.airCapacityPct.toFixed(0)}% of the IT load: any mix, never above 100%. The ${coolingDelivery.overlapPct.toFixed(0)} points they overlap are spare delivery plant for the ramp, not load; heat rejection, electrical and shell stay at the IT load.`
                   : 'Built exactly to the requirement, so neither path has ramp headroom.'}
           </span>
         </div>
@@ -411,7 +418,7 @@ export function ArchitectureStage({
           and the note says so, because the screen previously implied the opposite: the
           options read as a mutually exclusive air-or-liquid choice, and they sit in a
           later section than the two load fields the split is actually derived from. Every
-          option but "none" is already a hybrid — direct-to-chip captures about 80% of
+          option but "none" is already a hybrid — cold-plate liquid cooling captures about 80% of
           heat to water and immersion about 95%, never 100%, because switchgear and
           ancillaries stay on air.
         */}

@@ -220,7 +220,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   if (t.dlcLoadKw > 0 && cooling.maxRackDensityKw <= 0) {
     add({
       section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'stop',
-      message: `${(t.dlcLoadKw / 1000).toFixed(1)} MW is on direct-to-chip racks but the topology is "${cooling.label}", which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`,
+      message: `${(t.dlcLoadKw / 1000).toFixed(1)} MW is on liquid-cooled racks but the topology is "${cooling.label}", which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`,
       basis: 'the DLC load needs a liquid loop to reject into',
     });
   } else if (cooling.maxRackDensityKw > 0 && t.dlcRackKw > cooling.maxRackDensityKw) {

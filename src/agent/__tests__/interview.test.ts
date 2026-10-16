@@ -453,6 +453,9 @@ describe('the total and the split', () => {
     expect(s.airCapacityPct - e.airCapacityPct).toBeCloseTo(20, 0);
     expect(s.liquidCapacityPct + s.airCapacityPct).toBeCloseTo(120, 0);
     expect(spare.note).toMatch(/6 MW of air you gave beyond the air racks is fan-wall capacity only/);
+    // The IT load is said as the figure; the overlap is spare, never a bigger hall.
+    expect(spare.note).toMatch(/The IT load stays at 30 MW\. /);
+    expect(spare.note).toMatch(/never more than the IT load/);
     expect(exact.note).not.toMatch(/beyond the air racks/);
   });
 
@@ -924,6 +927,16 @@ describe('finishing', () => {
     expect(closingLine(blankInputs())).not.toMatch(/of IT/);
   });
 
+  it('reads an overlap back as spare air against the IT load, not as a bigger hall', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical.itLoadMw = 10;
+    inputs.technical.liquidCapacityPct = 70;
+    inputs.technical.airCapacityPct = 70;
+    const line = closingLine(inputs);
+    expect(line).toContain('The IT load is 10 MW; air delivery is built 4 MW beyond the air heat, as spare fan walls for the ramp only');
+    expect(line).not.toMatch(/14 MW|140/);
+  });
+
   /*
    * The caller holds `ModelInputs | null` and used to pass `{} as ModelInputs` when it was
    * null — a cast that reads as a value and throws on the first property access. The
@@ -1005,7 +1018,7 @@ describe('the interview through the conversation', () => {
     expect(out.apply).toBeNull(); // held, not written
     out = say(out.session, '70 percent');
     expect(out.apply).toBeNull(); // the direct-to-chip share is held too
-    expect(out.say).toMatch(/70 percent on direct-to-chip, 21 MW\. And how much of the 30 MW is air-cooled\? The rest is 30 percent/);
+    expect(out.say).toMatch(/70 percent on liquid cooling, 21 MW\. And how much of the 30 MW is air-cooled\? The rest is 30 percent/);
     out = say(out.session, 'the rest');
     expect(out.apply).not.toBeNull();
     const by = Object.fromEntries(out.apply!.map((c) => [c.key, c.value as number]));
@@ -1274,7 +1287,7 @@ describe('going back to a question', () => {
     state = captureValue(state, 'totalItLoadKw', 40_000);
     state = recordAnswer(state, 'totalItLoadKw');
     const ask = askFor(currentStep(state)!, { inputs: INPUTS, state });
-    expect(ask).toMatch(/40 MW is direct-to-chip now/);
+    expect(ask).toMatch(/40 MW is on liquid cooling now/);
     expect(ask).toMatch(/Last time it was 80 percent/);
   });
 
@@ -1285,7 +1298,7 @@ describe('going back to a question', () => {
     expect(out.kind).toBe('capture');
     if (out.kind !== 'capture') return;
     expect(out.value).toBe(80);
-    expect(out.spoken).toBe('80 percent on direct-to-chip, 32 MW');
+    expect(out.spoken).toBe('80 percent on liquid cooling, 32 MW');
   });
 
   it('"keep" is not an answer to a first-time direct-to-chip question', () => {

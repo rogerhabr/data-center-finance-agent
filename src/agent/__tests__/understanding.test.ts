@@ -316,8 +316,8 @@ describe('going back to a question', () => {
   it('re-opens the total, offers the old share, re-fills the case and resumes where it was', () => {
     const { said, inputs } = converse([...TO_GEARING, 'go back to the total', 'forty megawatts', 'keep', 'the rest']);
     expect(said[14]).toMatch(/^Going back to the total IT load\. How much IT capacity, all in\?/);
-    expect(said[15]).toMatch(/40 MW in total\. How much of the 40 MW is direct-to-chip now\? Last time it was 70 percent; say "keep"/);
-    expect(said[16]).toMatch(/^70 percent on direct-to-chip, 28 MW\. And how much of the 40 MW is air-cooled\?/);
+    expect(said[15]).toMatch(/40 MW in total\. How much of the 40 MW is on liquid cooling now\? Last time it was 70 percent; say "keep"/);
+    expect(said[16]).toMatch(/^70 percent on liquid cooling, 28 MW\. And how much of the 40 MW is air-cooled\?/);
     expect(said[17]).toMatch(/Back to where we were: At what rate\?$/);
     expect(inputs.technical.dlcLoadKw).toBe(28_000);
     expect(inputs.technical.airLoadKw).toBe(12_000);
@@ -360,7 +360,7 @@ describe('going back to a question', () => {
 
   it('takes the corrected answer in the same breath', () => {
     const { said, session } = converse([...TO_GEARING, 'change the total to forty megawatts']);
-    expect(said[14]).toMatch(/^Going back to the total IT load\. 40 MW in total\. How much of the 40 MW is direct-to-chip now\?/);
+    expect(said[14]).toMatch(/^Going back to the total IT load\. 40 MW in total\. How much of the 40 MW is on liquid cooling now\?/);
     // The transcript carries what was said, not the fragment the step was handed.
     expect(session.turns[session.turns.length - 2].text).toBe('change the total to forty megawatts');
     expect(session.turns[session.turns.length - 1].text).toBe(said[14]);

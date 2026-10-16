@@ -57,6 +57,19 @@ describe('cooling delivery capacity, and the overlap between the two paths', () 
     expect(verdict(at(50, 20), 'cooling-capacity-covers-hall')).toBe('fail');
   });
 
+  it('states the hall at its IT load, never at the sum of the two capacities', () => {
+    // Up to 100% liquid and up to 60% air: any mix up to the IT load, 60 points spare.
+    const i = at(100, 60);
+    const r = runModel(i);
+    const check = runChecks(i, r).find((c) => c.id === 'cooling-capacity-covers-hall')!;
+    const itKw = r.architecture.coolingDelivery.totalItCoolingKw;
+    expect(itKw).toBeGreaterThan(0);
+    expect(check.value).toBe(`IT load ${Math.round(itKw).toLocaleString()} kW · liquid up to 100% · air up to 60%`);
+    expect(check.value).not.toMatch(/160/);
+    expect(check.detail).toMatch(/never above it/);
+    expect(check.detail).toMatch(/spare delivery plant for the ramp, not load/);
+  });
+
   it('treats an empty case as uncovered-by-nothing rather than as a failure', () => {
     // No load means no requirement to cover, and a hard error on every new model would
     // be worse than useless.

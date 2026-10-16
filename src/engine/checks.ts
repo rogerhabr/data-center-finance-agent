@@ -418,10 +418,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       id: 'cooling-capacity-covers-hall',
       label: 'Cooling delivery capacity covers the hall',
       status: cd.coversHall ? 'pass' : 'fail',
-      value: `${cd.liquidCapacityPct.toFixed(0)}% liquid + ${cd.airCapacityPct.toFixed(0)}% air = ${cd.deliveryCapacityPct.toFixed(0)}%`,
+      value: `IT load ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW · liquid up to ${cd.liquidCapacityPct.toFixed(0)}% · air up to ${cd.airCapacityPct.toFixed(0)}%`,
       detail: cd.coversHall
         ? cd.overlapPct > 0
-          ? `${cd.overlapPct.toFixed(0)} points of overlap — ${Math.round(cd.overlapKw).toLocaleString()} kW of delivery capacity beyond the hall's requirement, which is what buys the freedom to ramp liquid up and air down without returning to site.`
+          ? `The hall runs at its IT load of ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW in any mix, never above it. The ${cd.overlapPct.toFixed(0)} points that liquid and air capacity overlap — ${Math.round(cd.overlapKw).toLocaleString()} kW — are spare delivery plant for the ramp, not load: liquid can ramp up and air down without returning to site.`
           : 'Built exactly to the requirement, with no overlap and so no ramp headroom on either path.'
         : `The two paths together deliver ${cd.deliveryCapacityPct.toFixed(0)}% of the hall's cooling requirement. ${(100 - cd.deliveryCapacityPct).toFixed(0)} points of the load has nothing to cool it.`,
     });

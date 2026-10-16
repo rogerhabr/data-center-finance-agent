@@ -782,7 +782,7 @@ export const COOLING: Record<StaticCoolingKey, CoolingProfile> = {
   },
   'liquid-dlc': {
     key: 'liquid-dlc',
-    label: 'Direct-to-chip liquid (DLC)',
+    label: 'Liquid cooling — cold plate (DLC)',
     maxRackDensityKw: 250,
     kwPerSqm: 7.5,
     wueLitresPerKwh: 0.3,

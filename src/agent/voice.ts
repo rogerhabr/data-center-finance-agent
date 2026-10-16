@@ -507,7 +507,7 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     },
     optionLabel: {
       none: 'none, all heat to air',
-      'liquid-dlc': 'direct-to-chip liquid',
+      'liquid-dlc': 'liquid cooling, cold plate',
       immersion: 'single-phase immersion',
       hybrid: 'hybrid, DLC plus air',
     },

@@ -171,9 +171,9 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
       // Re-asked after the total changed: the old share is offered, never assumed.
       const before = capturedShare(ctx.state, 'dlcSharePct');
       if (before !== null && !ctx.state.answered.includes('dlcSharePct')) {
-        return `How much${size} is direct-to-chip now? Last time it was ${spokenPct(before)} percent; say "keep" for the same share, or give me another.`;
+        return `How much${size} is on liquid cooling now? Last time it was ${spokenPct(before)} percent; say "keep" for the same share, or give me another.`;
       }
-      return `How much${size} is direct-to-chip? A percentage, or the load itself.`;
+      return `How much${size} is on liquid cooling? A percentage, or the load itself.`;
     },
     retry:
       'The liquid-cooled racks, as a share of the total — "seventy percent", or "twenty one megawatts", or "none" if every rack is on air.',
@@ -375,7 +375,7 @@ export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.fr
 export const STEP_LABELS: Readonly<Record<string, string>> = Object.freeze({
   region: 'the region',
   totalItLoadKw: 'the total IT load',
-  dlcSharePct: 'the direct-to-chip share',
+  dlcSharePct: 'the liquid cooling share',
   airSharePct: 'the air share',
   electricalRedundancy: 'the electrical side',
   upsEfficiencyPct: 'the UPS efficiency',
@@ -704,23 +704,23 @@ export function answerFor(
         kind: 'capture',
         key: step.id,
         value: before,
-        spoken: `${spokenPct(before)} percent on direct-to-chip, ${formatLoad(Math.round(total * (before / 100)))}`,
+        spoken: `${spokenPct(before)} percent on liquid cooling, ${formatLoad(Math.round(total * (before / 100)))}`,
       };
     }
     if (total === null) {
       if (stated === null) return { kind: 'unclear' };
-      return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on direct-to-chip` };
+      return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on liquid cooling` };
     }
     const share = stated !== null ? (stated / total) * 100 : parseShare(said, parseNumber);
     if (share === null) return { kind: 'unclear' };
     if (share > 100) {
-      return { kind: 'unclear', why: `${formatLoad(total * (share / 100))} on direct-to-chip is more than the ${formatLoad(total)} in total.` };
+      return { kind: 'unclear', why: `${formatLoad(total * (share / 100))} on liquid cooling is more than the ${formatLoad(total)} in total.` };
     }
     return {
       kind: 'capture',
       key: step.id,
       value: Number(share.toFixed(1)),
-      spoken: `${spokenPct(Number(share.toFixed(1)))} percent on direct-to-chip, ${formatLoad(Math.round(total * (share / 100)))}`,
+      spoken: `${spokenPct(Number(share.toFixed(1)))} percent on liquid cooling, ${formatLoad(Math.round(total * (share / 100)))}`,
     };
   }
 
@@ -754,7 +754,7 @@ export function answerFor(
     let liquid: number;
     let air: number;
     let overlapKw = 0;
-    let deliveryPct: number | null = null;
+    let ramp: { liquidPct: number; airPct: number; itKw: number } | null = null;
     if (total === null) {
       // No total to share. Both answers were loads, or nothing was held: write the two
       // loads outright rather than invent a denominator.
@@ -774,13 +774,13 @@ export function answerFor(
       if (gap > 0.5) {
         return {
           kind: 'unclear',
-          why: `${spokenPct(d)} percent on direct-to-chip and ${spokenPct(Number(share.toFixed(1)))} percent on air leaves ${formatLoad(Math.round(total * (gap / 100)))} on neither. Say the air share again, or "the rest".`,
+          why: `${spokenPct(d)} percent on liquid cooling and ${spokenPct(Number(share.toFixed(1)))} percent on air leaves ${formatLoad(Math.round(total * (gap / 100)))} on neither. Say the air share again, or "the rest".`,
         };
       }
       liquid = Math.round(total * (d / 100));
       air = Math.round(total) - liquid;
       overlapKw = Math.round(total * (Math.max(0, -gap) / 100));
-      deliveryPct = Number((d + share).toFixed(1));
+      ramp = { liquidPct: d, airPct: Number(share.toFixed(1)), itKw: Math.round(total) };
     }
     const dlc = convert('dlcLoadKw', `${liquid} kilowatts`);
     const airChange = convert('airLoadKw', `${air} kilowatts`);
@@ -877,7 +877,7 @@ export function answerFor(
       kind: 'change',
       changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
       note: splitNote(
-        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat },
+        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat, totalLoadKw: totalKw },
         seeded,
         populated,
         ctx.documentsLine?.() ?? null,
@@ -890,8 +890,8 @@ export function answerFor(
        * refused; it is said back as the total it makes and held for a yes.
        */
       confirm:
-        overlapKw > 0 && deliveryPct !== null
-          ? `That is ${spokenPct(deliveryPct)} percent of the IT load in cooling delivery: ${formatLoad(overlapKw)} of air beyond the air racks, bought as fan walls for a ramp. Is that what you meant? Say yes to keep it, or give me the air share again.`
+        overlapKw > 0 && ramp !== null
+          ? `The IT load stays at ${formatLoad(ramp.itKw)}. Liquid cooling is built for up to ${spokenPct(ramp.liquidPct)} percent of it and air for up to ${spokenPct(ramp.airPct)} percent, so ${formatLoad(overlapKw)} of air is spare capacity for the ramp, not extra load: any mix of the two, never more than the ${formatLoad(ramp.itKw)}. Is that what you meant? Say yes to keep it, or give me the air share again.`
           : undefined,
     };
   }
@@ -974,7 +974,7 @@ function spokenPct(v: number): string {
  * liquid side, because the invariant it states is the one a reviewer asks about first.
  */
 function splitNote(
-  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number },
+  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number; totalLoadKw: number },
   seededRate: number | null,
   populated: { written: number; estimates: number; fromKnowledge?: number } | null,
   documentsLine: string | null,
@@ -999,7 +999,7 @@ function splitNote(
   );
   if (split.sized && split.overlapKw > 0) {
     parts.push(
-      `The ${formatLoad(split.overlapKw)} of air you gave beyond the air racks is fan-wall capacity only, for a ramp.`,
+      `The IT load stays at ${formatLoad(Math.round(split.totalLoadKw))}. The ${formatLoad(split.overlapKw)} of air you gave beyond the air racks is fan-wall capacity only, spare for the ramp: any mix of liquid and air, never more than the IT load.`,
     );
   }
   if (split.sized && split.share > 0) {
@@ -1190,7 +1190,7 @@ export function closingLine(inputs: ModelInputs | null, documentsLine: string | 
   const overlapPct = t ? Math.max(0, t.liquidCapacityPct + t.airCapacityPct - 100) : 0;
   const overlap =
     t && t.itLoadMw > 0 && overlapPct > 0.05
-      ? ` Air delivery is built ${formatLoad(Math.round(t.itLoadMw * 1000 * (overlapPct / 100)))} beyond the air heat, as fan walls only; the chillers are struck on the full IT load.`
+      ? ` The IT load is ${formatLoad(Math.round(t.itLoadMw * 1000))}; air delivery is built ${formatLoad(Math.round(t.itLoadMw * 1000 * (overlapPct / 100)))} beyond the air heat, as spare fan walls for the ramp only, and the chillers are struck on the IT load.`
       : '';
   const rooms = t && t.itLoadMw > 0
     ? t.electricalRoomsOnCentralPlant

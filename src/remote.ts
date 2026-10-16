@@ -11,11 +11,13 @@ export interface RemoteOutcome<T> {
   ok: boolean;
   data?: T;
   error?: string;
+  /** Every reason a submission was refused, when the server gave them. */
+  problems?: string[];
 }
 
 export const remoteEnabled = authConfigured;
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<RemoteOutcome<T>> {
+export async function call<T>(path: string, init: RequestInit = {}): Promise<RemoteOutcome<T>> {
   if (!remoteEnabled) return { ok: false, error: 'Sign-in is not configured for this build.' };
   try {
     const token = await apiToken();
@@ -28,8 +30,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<RemoteOutc
       },
     });
     if (!response.ok) {
-      const detail = (await response.json().catch(() => ({}))) as { error?: string };
-      return { ok: false, error: detail.error ?? `Request failed (${response.status}).` };
+      const detail = (await response.json().catch(() => ({}))) as { error?: string; problems?: unknown };
+      const problems = Array.isArray(detail.problems) ? detail.problems.filter((p): p is string => typeof p === 'string') : undefined;
+      return { ok: false, error: detail.error ?? `Request failed (${response.status}).`, ...(problems?.length ? { problems } : {}) };
     }
     return { ok: true, data: (await response.json()) as T };
   } catch (error) {

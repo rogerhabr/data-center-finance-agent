@@ -3,6 +3,9 @@ import { DERIVED_INPUTS, defaultInputs } from '../../../src/engine/defaults.js';
 import { runModel } from '../../../src/engine/model.js';
 import { REGIONS } from '../../../src/engine/reference.js';
 import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
+import { fieldLabel } from '../../../src/grid/labels.js';
+import { isExpired, ledgerEntryFor, resolveFigure } from '../../../src/knowledge/rules.js';
+import type { KnowledgeEntry } from '../../../src/knowledge/types.js';
 
 /**
  * Everything the agent is allowed to do to a case, and nothing else.
@@ -20,6 +23,52 @@ import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
 export interface ToolContext {
   /** The run's scratch inputs. Mutated only through set_inputs. */
   scenario: ModelInputs;
+  /** The approved knowledge this run may draw on: its case's client's and the shared. */
+  knowledge?: RunKnowledge;
+}
+
+/**
+ * What a run knows beyond the reference tables. Loaded by the route from the knowledge
+ * base for the run's case — the client read from the case after an access check, never
+ * from the run's own say-so. Absent, get_reference answers as it always has.
+ */
+export interface RunKnowledge {
+  entries: readonly KnowledgeEntry[];
+  client: string | null;
+  at: Date;
+}
+
+/**
+ * The knowledge that applies to a region, in the shape get_reference returns it: each
+ * figure the case would use (most specific first, as resolveFigure decides) with its
+ * citation, and the judgements on record. Figures sit in the result so a conclusion can
+ * cite them by ref, like any figure the engine returned.
+ */
+function knowledgeFor(k: RunKnowledge, region: RegionKey) {
+  const live = k.entries.filter((e) => !isExpired(e, k.at) && (e.region === null || e.region === region));
+  const paths = [...new Set(live.filter((e) => e.kind === 'figure').map((e) => e.path as string))].sort();
+  const figures = paths
+    .map((path) => resolveFigure(k.entries as KnowledgeEntry[], { path, client: k.client, region, at: k.at }))
+    .filter((e): e is KnowledgeEntry => e !== null)
+    .map((e) => ({
+      path: e.path,
+      label: fieldLabel(e.path as string)?.label ?? e.path,
+      value: e.value,
+      unit: e.unit,
+      basis: e.basis,
+      citation: ledgerEntryFor(e, k.at).source,
+      validUntil: e.validUntil.slice(0, 10),
+    }));
+  const statements = live
+    .filter((e) => e.kind === 'statement')
+    .map((e) => ({
+      title: e.title,
+      statement: e.statement,
+      basis: e.basis,
+      citation: ledgerEntryFor(e, k.at).source,
+      validUntil: e.validUntil.slice(0, 10),
+    }));
+  return { figures, statements };
 }
 
 export interface ToolResult {
@@ -207,7 +256,7 @@ export function applyTool(
           result: { error: `No region "${region}".`, available: Object.keys(REGIONS) },
         };
       }
-      return { ok: true, result: profile };
+      return { ok: true, result: ctx.knowledge ? { ...(profile as object), knowledge: knowledgeFor(ctx.knowledge, region as RegionKey) } : profile };
     }
 
     default:

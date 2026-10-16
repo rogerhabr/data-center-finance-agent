@@ -64,6 +64,7 @@ import {
   type Version,
 } from './autosave';
 import { useAutosave } from './useAutosave';
+import { useKnowledge } from './knowledge/useKnowledge';
 import {
   PHASES,
   STAGES,
@@ -423,8 +424,14 @@ export default function App() {
   latestResults.current = results;
   const latestInputs = useRef(inputs);
   latestInputs.current = inputs;
+  // Approved knowledge for the open case's client and the shared base; Rodge reads the
+  // latest when he fills a case, as he reads the latest inputs.
+  const knowledge = useKnowledge(openModel?.id ?? null);
+  const latestKnowledge = useRef(knowledge);
+  latestKnowledge.current = knowledge;
 
   const conversation = useConversation({
+    knowledge: () => latestKnowledge.current,
     results: () => latestResults.current,
     inputs: () => latestInputs.current,
     /*
@@ -881,6 +888,7 @@ export default function App() {
             patch={patch}
               inputs={inputs}
               onPopulate={(next) => setInputs(next)}
+              knowledge={knowledge}
               onDone={() => setStage('grid')}
             />
           ) : null}

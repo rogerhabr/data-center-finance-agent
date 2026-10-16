@@ -61,7 +61,7 @@ export interface AskContext {
    * figures the person actually said are the ones that stand. Returns the number of
    * fields written alongside the changes, for the note.
    */
-  populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number } | null;
+  populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number; fromKnowledge?: number } | null;
   /** What Rodge says about the documents still to provide, or null when none. Injected. */
   documentsLine?: () => string | null;
   /**
@@ -283,8 +283,7 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
       if (!offer) return 'What is the power tariff, in dollars per kilowatt hour?';
       return (
         `Power in ${offer.region} — I will use ${offer.cents} cents a kilowatt hour. ` +
-        'That is our own estimate, not a rate I have read off the utility, so say a number ' +
-        'if you have a better one.'
+        `That is ${offer.basis}, so say a number if you have a better one.`
       );
     },
     retry: 'Dollars per kilowatt hour — or say "keep" and I will use the estimate.',
@@ -932,7 +931,12 @@ export function answerFor(
 function acceptedLine(step: InterviewStep, ctx: AskContext): string {
   if (step.id === 'tariffUsdPerKwh') {
     const offer = tariffOffer(ctx.inputs);
-    return offer ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate` : 'that one as it stands';
+    if (!offer) return 'that one as it stands';
+    // The usual case keeps its words; a tariff from the knowledge base or already on the case
+    // is read back with the basis it actually has.
+    return offer.basis.startsWith('our own estimate')
+      ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate`
+      : `the power tariff at ${offer.cents} cents, ${offer.basis}`;
   }
   if (step.id === 'electricalRedundancy') {
     const held = ctx.inputs?.technical.electricalRedundancy;
@@ -972,7 +976,7 @@ function spokenPct(v: number): string {
 function splitNote(
   split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number },
   seededRate: number | null,
-  populated: { written: number; estimates: number } | null,
+  populated: { written: number; estimates: number; fromKnowledge?: number } | null,
   documentsLine: string | null,
 ): string | undefined {
   /*
@@ -1010,7 +1014,9 @@ function splitNote(
   }
   if (populated) {
     parts.push(
-      `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.`,
+      `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.${
+        populated.fromKnowledge ? ` ${countWord(populated.fromKnowledge).replace(/^./, (c) => c.toUpperCase())} of them came from your knowledge base instead, each cited to the entry it came from.` : ''
+      }`,
     );
     if (documentsLine) parts.push(documentsLine);
   }
@@ -1115,14 +1121,31 @@ function formatLoad(kw: number): string {
  */
 export function tariffOffer(
   inputs: ModelInputs | null,
-): { region: string; usdPerKwh: number; cents: string } | null {
+): { region: string; usdPerKwh: number; cents: string; basis: string } | null {
   const key = inputs?.technical?.region;
   const region = key ? REGIONS[key] : undefined;
-  if (!region) return null;
+  if (!region || !inputs) return null;
+  /*
+   * The tariff the case holds, not the region's reference row. This read the reference
+   * row, so a case filled from the knowledge base — or a tariff typed on the Assumptions
+   * stage — was offered and "kept" at a figure it did not hold. The basis is said as the
+   * ledger records it, never asserted.
+   */
+  const held = inputs.energy?.tariffUsdPerKwh;
+  const usdPerKwh = typeof held === 'number' && held > 0 ? held : region.tariffUsdPerKwh;
+  const ledger = typeof held === 'number' && held > 0 ? inputs.ledger?.entries?.['energy.tariffUsdPerKwh'] : undefined;
+  const kind = ledger?.basis === 'published' ? 'a published rate' : ledger?.basis === 'derived' ? 'a derived rate' : 'an estimate';
+  const basis =
+    ledger?.agent === 'knowledge'
+      ? `from your knowledge base, ${kind}`
+      : ledger && ledger.agent !== 'populate' && ledger.agent !== 'reference'
+        ? `the figure already on the case, ${kind}`
+        : 'our own estimate, not a rate I have read off the utility';
   return {
     region: region.label,
-    usdPerKwh: region.tariffUsdPerKwh,
-    cents: (region.tariffUsdPerKwh * 100).toFixed(1).replace(/\.0$/, ''),
+    usdPerKwh,
+    cents: String(Number((usdPerKwh * 100).toFixed(2))),
+    basis,
   };
 }
 

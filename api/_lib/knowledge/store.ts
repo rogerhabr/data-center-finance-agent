@@ -171,15 +171,21 @@ export async function get(pool: Pool, viewer: KnowledgeViewer, id: number): Prom
   return entry;
 }
 
-/** The approved figures a case may draw on: its client's and the shared ones. */
-export async function figuresFor(pool: Pool, client: string | null): Promise<KnowledgeEntry[]> {
+/** Every approved entry a case may draw on: its client's and the shared ones. */
+export async function approvedFor(pool: Pool, client: string | null): Promise<KnowledgeEntry[]> {
   const { rows } = await pool.query(
     `SELECT * FROM knowledge_entries
-      WHERE kind = 'figure' AND status = 'approved'
-        AND (scope_kind = 'shared' OR ($1::text IS NOT NULL AND client = $1))`,
+      WHERE status = 'approved'
+        AND (scope_kind = 'shared' OR ($1::text IS NOT NULL AND client = $1))
+      ORDER BY id`,
     [client === null ? null : normaliseClient(client)],
   );
   return (rows as Row[]).map(toEntry);
+}
+
+/** The approved figures a case may draw on. */
+export async function figuresFor(pool: Pool, client: string | null): Promise<KnowledgeEntry[]> {
+  return (await approvedFor(pool, client)).filter((e) => e.kind === 'figure');
 }
 
 /**

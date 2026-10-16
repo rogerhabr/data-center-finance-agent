@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AI_PLATFORMS } from '../engine/platforms';
 import { REGIONS, TIER_LABELS } from '../engine/reference';
 import { populateProject, type ProjectBrief } from '../agents/populate';
+import { applyKnowledge, type ConversationKnowledge } from '../knowledge/apply';
 import { DocumentsChecklist } from './DocumentsChecklist';
 import type { Patch } from './types';
 import type { ModelInputs, RegionKey } from '../engine/types';
@@ -14,6 +15,8 @@ interface Props {
   onDone: () => void;
   /** The same single-field writer every stage uses; the documents checklist writes through it. */
   patch: Patch;
+  /** Approved knowledge this case may draw on; laid over the references when the case is filled. */
+  knowledge?: ConversationKnowledge;
 }
 
 /**
@@ -84,7 +87,7 @@ const BASIS_COPY: Record<string, { label: string; blurb: string }> = {
   estimated: { label: 'Estimated', blurb: 'Nobody publishes this. Replace it.' },
 };
 
-export function PopulateStage({ inputs, onPopulate, onDone, patch }: Props) {
+export function PopulateStage({ inputs, onPopulate, onDone, patch, knowledge }: Props) {
   const [brief, setBrief] = useState<ProjectBrief>(() => ({
     projectName: inputs.technical.projectName || '',
     region: inputs.technical.region,
@@ -131,7 +134,9 @@ export function PopulateStage({ inputs, onPopulate, onDone, patch }: Props) {
   const apply = () => {
     // Re-run with the current name, since the preview deliberately ignores it.
     const result = populateProject({ ...brief, projectName: brief.projectName.trim() });
-    onPopulate(result.inputs);
+    // Approved knowledge in place of the references' estimates, each cited in the ledger.
+    const filled = knowledge ? applyKnowledge(result.inputs, knowledge.entries, { client: knowledge.client, at: new Date() }).inputs : result.inputs;
+    onPopulate(filled);
     setApplied(true);
   };
 

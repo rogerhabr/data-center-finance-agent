@@ -26,6 +26,7 @@ import {
   type InterviewStep,
 } from './interview';
 import { REGION_SEEDED } from './named';
+import { withKnowledge, type ConversationKnowledge } from '../knowledge/apply';
 import { FIELD_HINTS } from './fieldHints';
 import { fieldLabel } from '../grid/labels';
 import { captureRate } from '../engine/deployment';
@@ -1713,6 +1714,8 @@ export function respond(
   results: ModelResults,
   now: Date = new Date(),
   inputs?: ModelInputs,
+  /** Approved knowledge for this case's client and the shared base; overlaid where the populator fills. */
+  knowledge?: ConversationKnowledge,
 ): Reply {
   const at = now.toISOString();
   const withYou = (text: string): Turn[] => [...session.turns, { who: 'you', text, at }];
@@ -1971,7 +1974,14 @@ export function respond(
                   changes.push({ section, key, value: clean, spoken: f?.label ?? key, quiet: true, origin });
                 }
               }
-              return { changes, written: changes.length, estimates: changes.filter((c) => c.origin?.basis === 'estimated').length };
+              // Approved knowledge replaces the populator's figure where one applies, cited.
+              const known = withKnowledge(changes, knowledge, { region: inputs.technical.region, given, at: now });
+              return {
+                changes: known.changes,
+                written: known.changes.length,
+                estimates: known.changes.filter((c) => c.origin?.basis === 'estimated').length,
+                fromKnowledge: known.supplied,
+              };
             }
           : undefined,
         documentsLine: () => (inputs ? spokenDocumentList(inputs) : null),
@@ -2013,10 +2023,26 @@ export function respond(
                 changes.push({ section: section as Change['section'], key, value, spoken: spokenLabel(path), quiet: true, origin });
               }
               if (changes.length === 0) return null;
-              const names = changes.map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
+              // The new region's approved knowledge, where it has any, in place of its estimates.
+              const known = withKnowledge(changes, knowledge, { region, given, at: now });
+              const names = known.changes.map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
               const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
               const stood = [...given].length ? ' The figures you gave me stand.' : '';
-              return { changes, note: `The ${list} now follow ${REGIONS[region].label}, as estimates.${stood}` };
+              const fromKnowledge = known.supplied ? ` ${known.supplied === 1 ? 'One is' : `${known.supplied} are`} from your knowledge base, cited.` : '';
+              /*
+               * Which of them are estimates, said truly. This read "as estimates" for all of
+               * them, while the grid intensity re-seeded with them is Ember's published figure
+               * — and a cited knowledge figure may be published or derived too.
+               */
+              const firm = known.changes.filter((c) => c.origin?.basis !== 'estimated').map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
+              const firmList = firm.length > 1 ? `${firm.slice(0, -1).join(', ')} and ${firm[firm.length - 1]}` : firm[0];
+              const bases =
+                firm.length === 0
+                  ? ', as estimates.'
+                  : firm.length === known.changes.length
+                    ? ', each from a published or derived source.'
+                    : `. The ${firmList} ${firm.length === 1 ? 'rests' : 'rest'} on a published or derived source; the rest are estimates.`;
+              return { changes: known.changes, note: `The ${list} now follow ${REGIONS[region].label}${bases}${fromKnowledge}${stood}` };
             }
           : undefined,
         seedMechanicalRate: inputs

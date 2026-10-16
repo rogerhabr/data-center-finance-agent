@@ -11,7 +11,7 @@ import { authorise } from './authorise.js';
 import { BASE_HARNESS, renderSystem, type Harness } from './harness.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
 import { toolContent } from './toolContent.js';
-import { applyTool, invalidSetInputs, TOOL_SCHEMAS } from './tools.js';
+import { applyTool, invalidSetInputs, TOOL_SCHEMAS, type RunKnowledge } from './tools.js';
 
 /**
  * One turn of the agent: ask the model what to do next, do the permitted part of it, and
@@ -74,6 +74,8 @@ export interface StepperDeps {
    * harness can reach them.
    */
   harness?: Harness;
+  /** The approved knowledge the run may draw on, loaded by the route. See tools.ts. */
+  knowledge?: RunKnowledge;
 }
 
 /**
@@ -247,7 +249,7 @@ export function makeStepper(deps: StepperDeps): Stepper {
         continue;
       }
 
-      const outcome = applyTool({ scenario: deps.scenario }, name, args);
+      const outcome = applyTool({ scenario: deps.scenario, knowledge: deps.knowledge }, name, args);
       deps.recorded.push({ id, tool: name, result: outcome.result });
       entries.push({
         kind: 'tool_result',

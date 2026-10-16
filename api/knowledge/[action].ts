@@ -48,9 +48,11 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
 
   try {
     if (action === 'entries' && req.method === 'GET') {
-      const { viewer } = await viewerFor(principal, req.query.modelId);
+      const { viewer, client } = await viewerFor(principal, req.query.modelId);
       const status = STATUSES.find((s) => s === req.query.status);
-      json(res, 200, { entries: await list(pool, viewer, { status }), approver: principal.isAdmin });
+      // The client is the one read from the caller's own case, returned so the browser can
+      // rank that client's figures first; it reveals nothing the caller could not open.
+      json(res, 200, { entries: await list(pool, viewer, { status }), approver: principal.isAdmin, client });
       return;
     }
     if (action === 'entry' && req.method === 'GET') {

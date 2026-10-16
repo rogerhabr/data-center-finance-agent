@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { useVoice, type VoiceControls } from './useVoice';
+import type { ConversationKnowledge } from '../knowledge/apply';
 import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client';
 import { askFor, currentStep } from './interview';
 import { helpLine, type NavigateTarget } from './explain';
@@ -88,6 +89,8 @@ export interface ConversationDeps {
    * the HTTP client.
    */
   converse?: (request: ConverseRequest) => Promise<ConverseOutcome>;
+  /** Approved knowledge for the open case's client and the shared base, read when a sentence is answered. */
+  knowledge?: () => ConversationKnowledge | undefined;
 }
 
 /**
@@ -108,6 +111,7 @@ export function useConversation({
   onNavigate,
   onClose,
   converse = httpClient.converse,
+  knowledge,
 }: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
   const [model, setModel] = useState<'unknown' | 'absent' | 'present'>('unknown');
@@ -179,7 +183,7 @@ export function useConversation({
   const submit = useCallback(
     (said: string) => {
       const heard = interpret(said);
-      const reply = respond(current.current, heard, results(), new Date(), inputs());
+      const reply = respond(current.current, heard, results(), new Date(), inputs(), knowledge?.());
       current.current = reply.session;
       setSession(reply.session);
 
@@ -285,7 +289,7 @@ export function useConversation({
       // stay on "thinking" for it.
       settle.current();
     },
-    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSettles],
+    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSettles, knowledge],
   );
 
   const closeMic = useRef<() => void>(() => undefined);

@@ -395,7 +395,9 @@ describe('going back to a question', () => {
     // The tariff was kept (Rodge's estimate); the tax rate was given. Both are regional.
     const { said, inputs } = converse([...FULL, 'the region is wrong', 'Riyadh', 'yes']);
     expect(said[18]).toMatch(/^Going back to the region\./);
-    expect(said[20]).toMatch(/now follow Riyadh, as estimates\. The figures you gave me stand\./);
+    // Said truly: the grid intensity re-seeded here is Ember's published figure, and this
+    // used to call all of them estimates.
+    expect(said[20]).toMatch(/now follow Riyadh\. The grid carbon intensity rests on a published or derived source; the rest are estimates\. The figures you gave me stand\./);
     expect(said[20]).toMatch(/electricity tariff/i);
     expect(said[20]).not.toMatch(/\btax rate\b/);
     expect(inputs.technical.region).toBe('riyadh');

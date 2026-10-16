@@ -310,6 +310,23 @@ jobs:
             echo "the grid audit caught ${found:-no} of its 4 deliberate breaks"
             exit 1
           fi
+      - name: Prove the knowledge panel check still discriminates
+        # The panel opens from the case header, says plainly that this build has no
+        # sign-in, closes on Escape, logs no error and fits a phone. The selftest plants an
+        # overflow and a console error at both widths and requires all four caught.
+        shell: bash
+        run: |
+          set -o pipefail
+          npx vite preview --port 4331 --strictPort &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4331/ && break; sleep 0.5; done
+          PORT=4331 npm run verify:knowledge 2>&1 | tee knowledge.log
+          SELFTEST=1 PORT=4331 npm run verify:knowledge 2>&1 | tee knowledge-selftest.log
+          found=$(grep -oP '(?<=SELFTEST findings: )\d+' knowledge-selftest.log | tail -1)
+          echo "selftest findings: ${found:-none}"
+          if [ -z "${found}" ] || [ "${found}" -lt 4 ]; then
+            echo "the knowledge panel check caught ${found:-no} of its 4 deliberate breaks"
+            exit 1
+          fi
       - name: Prove the autosave audit still discriminates
         shell: bash
         run: |

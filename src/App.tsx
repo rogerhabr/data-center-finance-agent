@@ -65,6 +65,7 @@ import {
 } from './autosave';
 import { useAutosave } from './useAutosave';
 import { useKnowledge } from './knowledge/useKnowledge';
+import { KnowledgePanel } from './knowledge/KnowledgePanel';
 import {
   PHASES,
   STAGES,
@@ -153,6 +154,7 @@ export default function App() {
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [rodgeOpen, setRodgeOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   /**
    * Unsaved work found on arrival, read once.
    *
@@ -703,6 +705,18 @@ export default function App() {
         onOpen={open}
         onDelete={remove}
         corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}
+        knowledge={
+          remoteEnabled ? (
+            <>
+              <section className="loginKnowledge">
+                <button type="button" className="outlineButton" onClick={() => setKnowledgeOpen(true)}>
+                  Knowledge base
+                </button>
+              </section>
+              {knowledgeOpen ? <KnowledgePanel modelId={null} onClose={() => setKnowledgeOpen(false)} onChanged={knowledge.refresh} /> : null}
+            </>
+          ) : null
+        }
         recovery={
           recovery ? (
             <RecoveryBanner recovery={recovery} onRestore={restoreDraft} onDiscard={discardDraft} />
@@ -812,6 +826,12 @@ export default function App() {
           >
             <b>§</b>
             Sources
+          </button>
+          {/* What the organisation has learned, across every case: outside the sequence for
+              the same reason as the sources are — it is consulted, not passed through. */}
+          <button type="button" className="helpButton" onClick={() => setKnowledgeOpen(true)}>
+            <b>≡</b>
+            Knowledge
           </button>
           {/* Rodge is first among the three, because it is the one that does
               something rather than explains something. */}
@@ -1079,6 +1099,9 @@ export default function App() {
         </div>
       </div>
       {helpOpen ? <HelpPanel onClose={() => setHelpOpen(false)} /> : null}
+      {knowledgeOpen ? (
+        <KnowledgePanel modelId={openModel?.id ?? null} onClose={() => setKnowledgeOpen(false)} onChanged={knowledge.refresh} />
+      ) : null}
       {provenanceOpen ? (
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
       ) : null}

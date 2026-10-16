@@ -33,6 +33,8 @@ interface LandingProps {
    * is not the place to go and find out.
    */
   recovery?: ReactNode;
+  /** The way into the knowledge base, or nothing when this build has no sign-in. */
+  knowledge?: ReactNode;
 }
 
 /**
@@ -75,6 +77,7 @@ export function Landing({
   onDelete,
   corpus,
   recovery,
+  knowledge,
 }: LandingProps) {
   return (
     <main className="loginGate">
@@ -185,6 +188,7 @@ export function Landing({
         </div>
       </section>
 
+      {knowledge}
       {corpus}
 
       <div className="loginFooter">

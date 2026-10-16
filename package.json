@@ -36,6 +36,7 @@
     "verify:cockpit": "node scripts/verify-cockpit.mjs",
     "verify:grid": "node scripts/verify-grid.mjs",
     "verify:voice": "node scripts/verify-voice.mjs",
+    "verify:knowledge": "node scripts/verify-knowledge.mjs",
     "verify:rodge-mark": "node scripts/verify-rodge-mark.mjs",
     "audit:eval": "npx tsx scripts/audit-eval/run.ts",
     "audit:eval:selftest": "npx tsx scripts/audit-eval/run.ts --selftest",

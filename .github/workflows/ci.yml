@@ -162,6 +162,12 @@ jobs:
         # repository has been caught by before. Blinding every layer must take it to zero,
         # and at least one layer must catch something the others miss.
         run: npm run audit:eval:selftest
+      - name: Prove the harness evaluation can fail
+        # Rodge's grader (docs/harness.md). No key, no model: a scripted oracle must pass
+        # all nine cases, each of five saboteurs must fail the one check it targets on all
+        # nine, and every case's patch must move its own metric. The live score needs a key
+        # and is not run here.
+        run: npm run harness:eval:selftest
       - name: Build
         run: npm run build
 

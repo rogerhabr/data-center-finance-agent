@@ -160,6 +160,12 @@ count is meant to fall over time; watch it rather than trusting memory.
   being refused and nothing was being tested. A rate without its denominator is
   not a measurement, and a suspiciously perfect one usually means the sample is
   empty rather than the code is clean.
+- **An agent's harness is policy; its guards are not.** Rodge's prompt, per-turn tool cap
+  and step budget live in one `Harness` object (`api/_lib/agent/harness.ts`) that may be
+  revised. `authorise` and its goal confinement, the no-digit finish gate and the tools may
+  not, and no harness type can reach them. A revision is kept only on a held-out score from
+  `npm run harness:eval`, never on the cases it was tuned against, and never by raising
+  the step budget. See `docs/harness.md`.
 - **An error rate needs trials, not opinions.** `npm run fuzz` runs randomised
   cases through the engine against the invariants in `src/engine/fuzz/invariants.ts`
   and reports the proportion that violate one. To claim a rate of 1 in 10^N you
@@ -212,6 +218,7 @@ npm run audit:provenance
 npm run audit:palette       # the count of literal colours, which only falls
 npm run audit:layout          # and SELFTEST=1 to prove the detectors fire
 npm run audit:landing
+npm run harness:eval:selftest # the agent grader must still be able to fail
 npm run build
 ```
 

@@ -9,6 +9,7 @@ import {
   SPEECH_PITCH,
   SPEECH_RATE,
   forSpeech,
+  forReading,
   pickVoice,
   restartDelayMs,
   speechWatchdogMs,
@@ -176,5 +177,26 @@ describe('the reply as spoken', () => {
     expect(forSpeech('the minimum DSCR is 1.52×')).toBe('the minimum D S C R is 1.52 times');
     expect(forSpeech('9 cents a kWh')).toBe('9 cents a kilowatt hour');
     expect(forSpeech('it is in the item list')).toBe('it is in the item list');
+  });
+});
+
+describe('the written transcript, punctuated for reading', () => {
+  it('turns a spaced dash into a comma and a pair of dashes into a pair of commas', () => {
+    expect(forReading('The air side carries the racks — and the residual — to the plant.')).toBe(
+      'The air side carries the racks, and the residual, to the plant.',
+    );
+    expect(forReading('Say the year — ten, fifteen.')).toBe('Say the year, ten, fifteen.');
+  });
+
+  it('ends the sentence at a semicolon, capitalised', () => {
+    expect(forReading('That is set; the chillers are struck on the IT load.')).toBe('That is set. The chillers are struck on the IT load.');
+  });
+
+  it('leaves a range alone, because an unspaced dash is not a pause', () => {
+    expect(forReading('35–45 degrees')).toBe('35–45 degrees');
+  });
+
+  it('leaves no comma stranded against other punctuation', () => {
+    expect(forReading('A pause — . Then: — the rest')).toBe('A pause. Then: the rest');
   });
 });

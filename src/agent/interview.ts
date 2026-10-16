@@ -236,8 +236,8 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'priceUsdPerKwMonth',
-    ask: 'What are you getting for it, per kilowatt per month?',
-    retry: 'The colocation rate, in dollars per kilowatt per month.',
+    ask: 'What is the lease rate, in US dollars per kW per month? Or give the target yield on cost, as a percentage.',
+    retry: 'Either the lease rate in US dollars per kW per month, for example one hundred and sixty five dollars, or the target yield on cost as a percentage, for example twelve percent.',
   },
   /*
    * The three answers without which the case earns nothing.
@@ -261,8 +261,8 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'leaseTermYears',
-    ask: 'How long are the leases, in years? Nought if it is a rolling book with no expiry.',
-    retry: 'The contract term in years; nought is a real answer and means no expiry.',
+    ask: 'What is the lease term, in years from each phase going live? Say zero for a rolling book with no expiry.',
+    retry: 'The lease term in years. Zero is a real answer and means a rolling book with no expiry.',
   },
   {
     id: 'itUtilisationPct',
@@ -315,9 +315,9 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
    */
   {
     id: 'exitYear',
-    ask: 'Last one: do you sell, and in which year of operation? Say the year — ten, fifteen — or "hold" to run to the end of the horizon.',
+    ask: 'Last one: what is the exit year? It is the model year in which the terminal value is taken, counted from contract closing, for example ten or fifteen. Say "hold" for no exit within the horizon.',
     retry:
-      'The exit as a year of operation, counted from the first year of revenue — ten, fifteen — not a calendar year. Or "hold" for no sale.',
+      'The exit year, for example ten or fifteen, not a calendar year. Or "hold" for no exit and no terminal value within the horizon.',
   },
 ]);
 
@@ -361,7 +361,7 @@ export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.fr
   electricalRedundancy: ['electrical', 'electrical side', 'electrical arrangement', 'arrangement', 'redundancy', 'topology'],
   upsEfficiencyPct: ['ups', 'ups efficiency', 'losses', 'efficiency'],
   horizonYears: ['horizon', 'model horizon', 'how many years', 'years to run'],
-  priceUsdPerKwMonth: ['price', 'pricing', 'revenue', 'colocation rate', 'per kilowatt per month', 'rent'],
+  priceUsdPerKwMonth: ['price', 'pricing', 'revenue', 'colocation rate', 'per kilowatt per month', 'rent', 'lease rate', 'yield on cost', 'yoc'],
   targetOccupancyPct: ['occupancy', 'how full', 'lease up', 'lease-up'],
   leaseTermYears: ['lease', 'lease term', 'leases', 'contract', 'contract term'],
   itUtilisationPct: ['utilisation', 'utilization', 'how hard the racks run'],
@@ -382,7 +382,7 @@ export const STEP_LABELS: Readonly<Record<string, string>> = Object.freeze({
   electricalRedundancy: 'the electrical side',
   upsEfficiencyPct: 'the UPS efficiency',
   horizonYears: 'the horizon',
-  priceUsdPerKwMonth: 'the price',
+  priceUsdPerKwMonth: 'the lease rate or yield on cost',
   targetOccupancyPct: 'the occupancy',
   leaseTermYears: 'the lease term',
   itUtilisationPct: 'the utilisation',
@@ -900,20 +900,48 @@ export function answerFor(
 
   if (step.id === 'exitYear') {
     if (HOLDS.test(said) && parseNumber(said) === null) {
-      return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: 0, spoken: 'the exit to a hold, no sale within the horizon' }] };
+      return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: 0, spoken: 'the exit year to hold, so no terminal value is taken within the horizon' }] };
     }
     const n = parseNumber(said);
     if (n === null) return { kind: 'unclear' };
     // A calendar year is not a year of operation, and storing 2035 would exit in year 2035.
     if (n >= 1900) {
-      return { kind: 'unclear', why: `${n} is a calendar year. I need the year of operation, counted from the first year of revenue — ten, fifteen.` };
+      return { kind: 'unclear', why: `${n} is a calendar year. I need the exit year, for example ten or fifteen.` };
     }
     // "Twenty thirty five" sums to fifty-five in the number parser: not a year anyone runs to.
     if (n > 50) {
-      return { kind: 'unclear', why: `${n} is past any horizon I run. I need the year of operation, counted from the first year of revenue — ten, fifteen.` };
+      return { kind: 'unclear', why: `${n} is past any horizon I run. I need the exit year, for example ten or fifteen.` };
     }
     if (n < 0 || !Number.isInteger(n)) return { kind: 'unclear' };
-    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit to a hold, no sale within the horizon' : `the exit in year ${n} of operation` }] };
+    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit year to hold, so no terminal value is taken within the horizon' : `the exit year to year ${n}, where the terminal value is taken` }] };
+  }
+
+  /*
+   * The price, in either of the forms it is agreed in. A percentage, or the words "yield on
+   * cost", is a target yield on cost: the engine derives the lease rate from it and the
+   * capex. Anything else is a lease rate in US dollars per kW per month. The pricing basis
+   * is written with the figure, because a rate entered while the case is priced on yield
+   * would be silently ignored, and the other way round.
+   */
+  if (step.id === 'priceUsdPerKwMonth') {
+    const onYield = /\b(yield|yoc)\b|%|\bper ?cent\b/i.test(said);
+    if (onYield) {
+      const pct = parseNumber(said);
+      if (pct === null || !(pct > 0) || pct >= 100) return { kind: 'unclear' };
+      return {
+        kind: 'change',
+        changes: [
+          { section: 'commercial', key: 'pricingMode', value: 'yield', spoken: 'the pricing basis to yield on cost', quiet: true },
+          { section: 'commercial', key: 'targetYieldOnCostPct', value: pct, spoken: `the target yield on cost to ${pct} percent` },
+        ],
+      };
+    }
+    const rate = convert(step.id, said);
+    if (!rate) return { kind: 'unclear' };
+    return {
+      kind: 'change',
+      changes: [{ section: 'commercial', key: 'pricingMode', value: 'price', spoken: 'the pricing basis to a lease rate', quiet: true }, rate],
+    };
   }
 
   const change = convert(step.id, said);

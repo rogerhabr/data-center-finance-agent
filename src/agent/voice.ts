@@ -1458,7 +1458,7 @@ export function answerFor(
   if (inputs && EARNS.has(metric.key) && earnsNothing(inputs)) {
     return {
       ok: true,
-      text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is nought, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
+      text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is zero, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
     };
   }
 
@@ -2530,7 +2530,7 @@ function covenantLine(inputs: ModelInputs | null): string {
   // Struck on nothing, a cover ratio is not a measurement: the interview's own zero-
   // occupancy case read minus a third. Unknown, by the same rule as the direct answer.
   if (earnsNothing(inputs)) {
-    return ' The cover against the debt covenant is unknown: the stabilised occupancy is nought, so the hall earns nothing.';
+    return ' The cover against the debt covenant is unknown: the stabilised occupancy is zero, so the hall earns nothing.';
   }
   const stable = results.minDscrStabilised;
   if (stable === null || !Number.isFinite(stable)) {

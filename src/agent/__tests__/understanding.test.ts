@@ -162,7 +162,7 @@ describe('the electrical side is offered, and the case is read back', () => {
     expect(kept.said[9]).toMatch(/^Keeping the occupancy at 95 percent, our estimate\./);
     expect(kept.inputs.commercial.targetOccupancyPct).toBe(95);
     expect(kept.said[11]).toMatch(/^Keeping the utilisation at 80 percent, our estimate\./);
-    expect(kept.said[9]).toMatch(/How long are the leases/);
+    expect(kept.said[9]).toMatch(/What is the lease term, in years from each phase going live\?/);
   });
 
   it('names the lease-versus-exit trap at the close, and takes a dictated change mid-interview with a yes', () => {
@@ -191,7 +191,7 @@ describe('the electrical side is offered, and the case is read back', () => {
 
   it('refuses a money figure at zero occupancy and says why', () => {
     const { said } = converse(['build me a model', 'Abu Dhabi', 'ten megawatts', 'seventy percent', 'the rest', 'keep', 'keep', 'twenty', 'one ninety', 'zero', 'ten', 'eighty', 'keep', 'sixty five', 'six and a half', 'fifteen', 'nine', 'what is the minimum dscr']);
-    expect(said[said.length - 1]).toMatch(/is unknown: the stabilised occupancy is nought/);
+    expect(said[said.length - 1]).toMatch(/is unknown: the stabilised occupancy is zero/);
     // Written as an acronym, not as the lower-case phrase it was matched by.
     expect(said[said.length - 1]).toMatch(/^Minimum DSCR is unknown/);
     expect(said[said.length - 1]).not.toMatch(/-0\.3/);
@@ -479,27 +479,29 @@ describe('finishing', () => {
 
   it('asks for the exit as the last question, and reads a year of operation or a hold', () => {
     const { said, inputs } = converse(TO_TAX);
-    expect(said[16]).toMatch(/Last one: do you sell, and in which year of operation\?/);
+    expect(said[16]).toMatch(/Last one: what is the exit year\? It is the model year in which the terminal value is taken, counted from contract closing/);
     expect(converse([...TO_TAX, 'ten']).inputs.finance.exitYear).toBe(10);
-    expect(converse([...TO_TAX, 'ten']).said[17]).toMatch(/^The exit in year 10 of operation\./);
+    expect(converse([...TO_TAX, 'ten']).said[17]).toMatch(/^The exit year to year 10, where the terminal value is taken\./);
     expect(converse([...TO_TAX, 'hold']).inputs.finance.exitYear).toBe(0);
-    expect(converse([...TO_TAX, 'hold']).said[17]).toMatch(/^The exit to a hold, no sale within the horizon\./);
+    expect(converse([...TO_TAX, 'hold']).said[17]).toMatch(/^The exit year to hold, so no terminal value is taken within the horizon\./);
     // Until it is answered the populator's estimate stands, as for every other field.
     expect(inputs.finance.exitYear).toBe(10);
   });
 
   it('refuses a calendar year for the exit and says what it needs instead', () => {
     const { said, inputs, session } = converse([...TO_TAX, '2035']);
-    expect(said[17]).toMatch(/^2035 is a calendar year\. I need the year of operation/);
+    expect(said[17]).toMatch(/^2035 is a calendar year\. I need the exit year/);
     expect(inputs.finance.exitYear).toBe(10);
     // Said in words, the parser sums them to fifty-five; past any horizon, so refused too.
-    expect(converse([...TO_TAX, 'twenty thirty five']).said[17]).toMatch(/^55 is past any horizon I run\. I need the year of operation/);
+    expect(converse([...TO_TAX, 'twenty thirty five']).said[17]).toMatch(/^55 is past any horizon I run\. I need the exit year/);
     expect(session.interview.active).toBe(true);
   });
 
   it('a year said after the interview is over is no longer a trap: the exit was asked', () => {
     const { last } = converse(FULL);
-    expect(last).not.toMatch(/exit year/i);
+    // The exit is read back as set; it is never named as something that still stops the case.
+    expect(last).not.toMatch(/(stops|need)[^.]*exit year/i);
+    expect(last).toMatch(/The exit year to year \d+, where the terminal value is taken/);
   });
 
   it('"I\'m done" asks which stage to open, opens it on the answer, and closes the panel', () => {

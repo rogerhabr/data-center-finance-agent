@@ -93,14 +93,14 @@ describe('stage 2: the closing reads the case as it will stand, and asks for wha
     const closing = ten.replies.at(-1)!.say ?? '';
     expect(closing).toMatch(/One thing still stops it: exit year/);
     // The exit question is asked again, in the same breath, and is the one now open.
-    expect(closing).toMatch(/year of operation/);
+    expect(closing).toMatch(/model year in which the terminal value is taken, counted from contract closing/);
     expect(ten.session.interview.active).toBe(true);
     expect(ten.session.interview.confirm).toBe(true);
 
     // The figure that follows is read as the exit — not handed to the help line.
     const six = replay([...TO_EXIT, '10 years', '6 years']);
     expect(six.replies.at(-1)!.handoff).toBeNull();
-    expect(six.replies.at(-1)!.say).toMatch(/exit in year 6 of operation — yes or no\?/);
+    expect(six.replies.at(-1)!.say).toMatch(/exit year to year 6, where the terminal value is taken — yes or no\?/);
 
     const done = replay([...TO_EXIT, '10 years', '6 years', 'yes']);
     expect(done.inputs.finance.exitYear).toBe(6);
@@ -198,12 +198,12 @@ describe('stage 4: going back re-opens the question, and only an answer answers 
     expect(last.handoff).toBeNull();
     // The very next figure answers it, read back for a yes because the case is live.
     const then = replay([...FINISHED, 'go back to the exit here', '9 years']);
-    expect(then.replies.at(-1)!.say).toMatch(/exit in year 9 of operation — yes or no\?/);
+    expect(then.replies.at(-1)!.say).toMatch(/exit year to year 9, where the terminal value is taken — yes or no\?/);
   });
 
   it('still takes an answer given in the same breath as the go-back', () => {
     const r = replay([...FINISHED, 'go back to the exit, 9 years']);
-    expect(r.replies.at(-1)!.say).toMatch(/^Going back to the exit year\. The exit in year 9 of operation — yes or no\?/);
+    expect(r.replies.at(-1)!.say).toMatch(/^Going back to the exit year\. The exit year to year 9, where the terminal value is taken — yes or no\?/);
   });
 
   it('treats please, now and again the same way', () => {
@@ -307,7 +307,7 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
     const r = closingWith('80%', '0%');
     const say = r.replies.at(-1)!.say ?? '';
     expect(runs(r).minDscrStabilised).toBeLessThan(0);
-    expect(say).toMatch(/cover against the debt covenant is unknown: the stabilised occupancy is nought/);
+    expect(say).toMatch(/cover against the debt covenant is unknown: the stabilised occupancy is zero/);
     expect(say).not.toMatch(/-0\.\d+ times/);
   });
 

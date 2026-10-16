@@ -3308,7 +3308,7 @@ function buildCoverSheet(
    * the exact failure this change exists to close.
    */
   if (results.blendedEnergyCostUsdPerKwh === null) {
-    line('Blended energy cost', null, 'no tariff entered', FMT.text, 'unknown, not nought — see the Assumptions tariff');
+    line('Blended energy cost', null, 'no tariff entered', FMT.text, 'unknown, not zero — see the Assumptions tariff');
   } else {
     line(
       'Blended energy cost',

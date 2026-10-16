@@ -872,7 +872,40 @@ describe('understanding an answer', () => {
   it('known limitation: an incidental number word inside a sentence is read as a number', () => {
     const out = answer('priceUsdPerKwMonth', 'the one on the left');
     expect(out.kind).toBe('change');
-    if (out.kind === 'change') expect(out.changes[0].value).toBe(1);
+    if (out.kind === 'change') expect(out.changes.find((c) => c.key === 'priceUsdPerKwMonth')?.value).toBe(1);
+  });
+
+  it('takes the price as a lease rate, and writes the pricing basis with it', () => {
+    const out = answer('priceUsdPerKwMonth', 'one hundred and sixty five dollars');
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value]));
+    expect(by.pricingMode).toBe('price');
+    expect(by.priceUsdPerKwMonth).toBe(165);
+    expect(by.targetYieldOnCostPct).toBeUndefined();
+  });
+
+  it('takes the price as a yield on cost when a percentage or the term is said', () => {
+    for (const said of ['twelve percent', '12%', 'a yield on cost of twelve', 'YoC 12']) {
+      const out = answer('priceUsdPerKwMonth', said);
+      if (out.kind !== 'change') throw new Error(`expected a change for "${said}"`);
+      const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value]));
+      expect(by.pricingMode, said).toBe('yield');
+      expect(by.targetYieldOnCostPct, said).toBe(12);
+      expect(by.priceUsdPerKwMonth, said).toBeUndefined();
+    }
+    // A yield of a hundred percent or more is not a yield anyone agrees; asked again.
+    expect(answer('priceUsdPerKwMonth', '150 percent').kind).toBe('unclear');
+  });
+
+  it('asks for the price formally, in either form', () => {
+    const ask = step('priceUsdPerKwMonth').ask;
+    expect(typeof ask === 'string' ? ask : '').toBe('What is the lease rate, in US dollars per kW per month? Or give the target yield on cost, as a percentage.');
+  });
+
+  it('never says "nought": every question and retry says zero', () => {
+    for (const s of INTERVIEW) {
+      for (const text of [typeof s.ask === 'string' ? s.ask : '', s.retry ?? '']) expect(text, s.id).not.toMatch(/\bnought\b/i);
+    }
   });
 
   it('treats declining as declining, and never as a number', () => {

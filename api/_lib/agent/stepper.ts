@@ -8,6 +8,7 @@ import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { fieldsNamedBy } from '../../../src/agent/named.js';
 import { authorise } from './authorise.js';
+import { BASE_HARNESS, renderSystem, type Harness } from './harness.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
 import { toolContent } from './toolContent.js';
 import { applyTool, invalidSetInputs, TOOL_SCHEMAS } from './tools.js';
@@ -67,25 +68,19 @@ export interface StepperDeps {
   recorded: RecordedCall[];
   /** Transcript so far. Appended to by the stepper. */
   messages: ModelMessage[];
+  /**
+   * The revisable policy: prompt and per-turn tool cap. Defaults to the seed. The guards —
+   * authorise and its goal confinement, the finish gate — are not part of it and no
+   * harness can reach them.
+   */
+  harness?: Harness;
 }
 
-export const SYSTEM = `You size and defend data centre project finance cases.
-
-A deterministic engine computes every figure. You decide what to compute, you change inputs, and you argue about the result. You never produce a figure yourself.
-
-The rule that matters more than any other: YOU MAY NOT WRITE A NUMBER. Not in a sentence, not as an aside, not rounded, not approximate, and not spelt out as a word: "ten", "third" and "double" are numbers. When you need to state a figure, call run_model or run_checks and reference the result. A sentence containing a number will be rejected and you will be asked to write it again.
-
-Work in small steps. One or two tool calls per turn, at most four, then look at what came back. When you have an answer, call finish.
-
-What finish expects: a list of fragments. {"text": "..."} for prose, which must contain no number at all. {"ref": {"call": ..., "path": ..., "format": ...}} for every figure. "call" is the name of the tool whose latest result holds the figure, usually "run_model" or "run_checks"; "path" is the dotted path within that result, exactly as the result spells it. A tool_use id works too, if you have it. If a ref does not resolve, the whole statement is rejected and you continue.
-
-Two things you cannot do in any mode, whatever you are asked: write to a saved model, and declare a provenance basis. Propose values; the audit decides what is published.
-
-Change only what the goal names. A region named in the goal names the inputs that region seeds; a load named in the goal names the two loads only when the goal also gives the direct-to-chip and air shares, and a load without its split names neither load, so finish and ask for the shares. Any other change is parked for the owner and the run waits, so do not restructure the case to get an answer: answer for the case as it stands, and say what you would change and why.
-
-If a figure the engine returns is null, that means unknown, not zero. Say so. A missing measurement is not a measurement of zero.`;
-
-const MAX_TOOLS_PER_TURN = 4;
+/**
+ * The seed harness's prompt as sent, kept under its old name for the callers and tests that
+ * read it. The single copy lives in harness.ts; this is a rendering of it, not a second one.
+ */
+export const SYSTEM = renderSystem(BASE_HARNESS);
 
 const STEER_PREFIX = 'Steering from the owner: ';
 
@@ -100,6 +95,9 @@ const STEER_PREFIX = 'Steering from the owner: ';
  *  - a tool the predicate allows runs against the engine and its result is recorded whole.
  */
 export function makeStepper(deps: StepperDeps): Stepper {
+  const harness = deps.harness ?? BASE_HARNESS;
+  const system = renderSystem(harness);
+  const cap = harness.maxToolsPerTurn;
   return async ({ run, steers }: StepContext): Promise<StepOutcome> => {
     const entries: NewEntry[] = [];
 
@@ -124,7 +122,7 @@ export function makeStepper(deps: StepperDeps): Stepper {
     const named = fieldsNamedBy(run.goal, ...priorSteers, ...steers);
 
     const reply = await deps.call({
-      system: SYSTEM,
+      system,
       messages: deps.messages,
       tools: TOOL_SCHEMAS,
     });
@@ -132,7 +130,7 @@ export function makeStepper(deps: StepperDeps): Stepper {
     deps.messages.push({ role: 'assistant', content: reply.content });
 
     const allToolUses = reply.content.filter((b) => b.type === 'tool_use');
-    const toolUses = allToolUses.slice(0, MAX_TOOLS_PER_TURN);
+    const toolUses = allToolUses.slice(0, cap);
     const prose = reply.content
       .filter((b) => b.type === 'text')
       .map((b) => b.text ?? '')
@@ -163,8 +161,8 @@ export function makeStepper(deps: StepperDeps): Stepper {
     // turn, or the API rejects the transcript. The ones past the cap are not run, and the
     // model is told so in their place; silently dropping them cost the first live run its
     // Kuwait goal at the fifth set_inputs.
-    for (const use of allToolUses.slice(MAX_TOOLS_PER_TURN)) {
-      const why = `At most ${MAX_TOOLS_PER_TURN} tool calls per turn; this one was not run. Call it again next turn.`;
+    for (const use of allToolUses.slice(cap)) {
+      const why = `At most ${cap} tool calls per turn; this one was not run. Call it again next turn.`;
       toolResults.push({
         type: 'tool_result',
         tool_use_id: use.id ?? randomUUID(),

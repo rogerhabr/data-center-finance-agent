@@ -763,7 +763,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
           ? 'no IRR on either basis'
           : `${pct(noTv)} vs ${pct(withTv)} with TV`,
       detail: carriedByExit
-        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on selling in year ${f.exitYear}` +
+        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on the terminal value at exit year ${f.exitYear} from first go-live (model year ${results.exitModelYear})` +
           // Quote the multiple the sale actually represents, which is the one
           // entered on a multiple basis and the one implied on an entered value.
           // Reading a stale multiple field back at someone who priced the exit

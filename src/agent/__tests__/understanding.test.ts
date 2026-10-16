@@ -479,9 +479,9 @@ describe('finishing', () => {
 
   it('asks for the exit as the last question, and reads a year of operation or a hold', () => {
     const { said, inputs } = converse(TO_TAX);
-    expect(said[16]).toMatch(/Last one: what is the exit year\? It is the model year in which the terminal value is taken, counted from contract closing/);
+    expect(said[16]).toMatch(/Last one: what is the exit year\? It is counted in years from the first phase going live, the start of the first lease, not from contract closing\./);
     expect(converse([...TO_TAX, 'ten']).inputs.finance.exitYear).toBe(10);
-    expect(converse([...TO_TAX, 'ten']).said[17]).toMatch(/^The exit year to year 10, where the terminal value is taken\./);
+    expect(converse([...TO_TAX, 'ten']).said[17]).toMatch(/^The exit year to 10 years from first go-live, model year \d+, where the terminal value is taken\./);
     expect(converse([...TO_TAX, 'hold']).inputs.finance.exitYear).toBe(0);
     expect(converse([...TO_TAX, 'hold']).said[17]).toMatch(/^The exit year to hold, so no terminal value is taken within the horizon\./);
     // Until it is answered the populator's estimate stands, as for every other field.
@@ -501,7 +501,7 @@ describe('finishing', () => {
     const { last } = converse(FULL);
     // The exit is read back as set; it is never named as something that still stops the case.
     expect(last).not.toMatch(/(stops|need)[^.]*exit year/i);
-    expect(last).toMatch(/The exit year to year \d+, where the terminal value is taken/);
+    expect(last).toMatch(/The exit year to \d+ years from first go-live, model year \d+, where the terminal value is taken/);
   });
 
   it('"I\'m done" asks which stage to open, opens it on the answer, and closes the panel', () => {

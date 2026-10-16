@@ -1,3 +1,4 @@
+import { exitModelYearUncapped } from '../engine/exit';
 import { REGIONS } from '../engine/reference';
 import type { ModelInputs } from '../engine/types';
 import type { Change } from './voice';
@@ -231,8 +232,9 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'horizonYears',
-    ask: 'How many years should I run it out to?',
-    retry: 'A number of years for the model to cover — ten, fifteen, twenty.',
+    // Short, because it is spoken; the construction and IDC point is said with the answer.
+    ask: 'What is the project horizon, in years from contract closing?',
+    retry: 'The project horizon in years, counted from contract closing with construction included, for example twenty or twenty five.',
   },
   {
     id: 'priceUsdPerKwMonth',
@@ -315,11 +317,31 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
    */
   {
     id: 'exitYear',
-    ask: 'Last one: what is the exit year? It is the model year in which the terminal value is taken, counted from contract closing, for example ten or fifteen. Say "hold" for no exit within the horizon.',
+    ask: 'Last one: what is the exit year? It is counted in years from the first phase going live, the start of the first lease, not from contract closing. The terminal value is taken at the end of that year, for example ten or fifteen. Say "hold" for no exit within the horizon.',
     retry:
       'The exit year, for example ten or fifteen, not a calendar year. Or "hold" for no exit and no terminal value within the horizon.',
   },
 ]);
+
+/** What a horizon means for this case, said once it is given. */
+export function horizonNote(years: number, inputs: ModelInputs | null): string {
+  const months = inputs?.technical.constructionMonths ?? 0;
+  const operating =
+    months > 0
+      ? ` With a ${months}-month build, that is about ${Math.max(0, years - Math.ceil(months / 12))} years of operation.`
+      : ' The years of operation are the horizon less the construction period.';
+  return `The horizon includes construction, because it is counted from contract closing.${operating} Interest during construction depends on the construction period, not the horizon.`;
+}
+
+/**
+ * The exit read back: the year as given, from first go-live, and where it lands in the
+ * model, which counts from contract closing. Placed by the engine's own derivation.
+ */
+function exitSpoken(years: number, inputs: ModelInputs | null): string {
+  if (!inputs) return `the exit year to ${years} years from first go-live, where the terminal value is taken`;
+  const model = exitModelYearUncapped({ technical: inputs.technical, finance: { ...inputs.finance, exitYear: years } });
+  return `the exit year to ${years} years from first go-live, model year ${model}, where the terminal value is taken`;
+}
 
 /** The arrangements by number, for when no recogniser form of the name gets through. */
 const NUMBERED_ARRANGEMENTS: Readonly<Record<number, string>> = Object.freeze({
@@ -913,7 +935,7 @@ export function answerFor(
       return { kind: 'unclear', why: `${n} is past any horizon I run. I need the exit year, for example ten or fifteen.` };
     }
     if (n < 0 || !Number.isInteger(n)) return { kind: 'unclear' };
-    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit year to hold, so no terminal value is taken within the horizon' : `the exit year to year ${n}, where the terminal value is taken` }] };
+    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit year to hold, so no terminal value is taken within the horizon' : exitSpoken(n, ctx.inputs) }] };
   }
 
   /*
@@ -923,6 +945,19 @@ export function answerFor(
    * is written with the figure, because a rate entered while the case is priced on yield
    * would be silently ignored, and the other way round.
    */
+  /*
+   * The horizon, with what it means said back. It is counted from contract closing, so it
+   * includes construction and the years of operation are fewer than the number given.
+   * Interest during construction follows the construction period, not the horizon
+   * (measured on the reference case: 25 against 20 years leaves IDC at $60.46M; 22 against
+   * 30 months of build takes it to $71.43M).
+   */
+  if (step.id === 'horizonYears') {
+    const change = convert(step.id, said);
+    if (!change || typeof change.value !== 'number') return { kind: 'unclear' };
+    return { kind: 'change', changes: [change], note: horizonNote(change.value, ctx.inputs) };
+  }
+
   if (step.id === 'priceUsdPerKwMonth') {
     const onYield = /\b(yield|yoc)\b|%|\bper ?cent\b/i.test(said);
     if (onYield) {

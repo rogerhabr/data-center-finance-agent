@@ -79,11 +79,15 @@ describe('stage 2: the closing reads the case as it will stand, and asks for wha
   const TO_EXIT = NOW.slice(0, 15).concat(['6.5%', 'seven years', '15%']);
 
   it('does not name a blocker the last answer has just cleared', () => {
-    const { replies, inputs } = replay([...TO_EXIT, '7 years']);
+    // Five, not seven. The exit counts from first go-live and the 7-year horizon from
+    // contract closing, so with this case's 18-month build five years is the last exit that
+    // fits (model year 7). Roger's own "7 years" now lands in model year 9, past the horizon.
+    const { replies, inputs } = replay([...TO_EXIT, '5 years']);
     const closing = replies.at(-1)!.say ?? '';
     expect(closing).toMatch(/That is me done/);
     expect(closing).not.toMatch(/still stops? it/);
-    expect(inputs.finance.exitYear).toBe(7);
+    expect(closing).toMatch(/The exit year to 5 years from first go-live, model year 7, where the terminal value is taken\./);
+    expect(inputs.finance.exitYear).toBe(5);
     expect(inputs.technical.horizonYears).toBe(7);
   });
 
@@ -93,17 +97,17 @@ describe('stage 2: the closing reads the case as it will stand, and asks for wha
     const closing = ten.replies.at(-1)!.say ?? '';
     expect(closing).toMatch(/One thing still stops it: exit year/);
     // The exit question is asked again, in the same breath, and is the one now open.
-    expect(closing).toMatch(/model year in which the terminal value is taken, counted from contract closing/);
+    expect(closing).toMatch(/counted in years from the first phase going live, the start of the first lease, not from contract closing/);
     expect(ten.session.interview.active).toBe(true);
     expect(ten.session.interview.confirm).toBe(true);
 
     // The figure that follows is read as the exit — not handed to the help line.
-    const six = replay([...TO_EXIT, '10 years', '6 years']);
-    expect(six.replies.at(-1)!.handoff).toBeNull();
-    expect(six.replies.at(-1)!.say).toMatch(/exit year to year 6, where the terminal value is taken — yes or no\?/);
+    const five = replay([...TO_EXIT, '10 years', '5 years']);
+    expect(five.replies.at(-1)!.handoff).toBeNull();
+    expect(five.replies.at(-1)!.say).toMatch(/exit year to 5 years from first go-live, model year 7, where the terminal value is taken — yes or no\?/);
 
-    const done = replay([...TO_EXIT, '10 years', '6 years', 'yes']);
-    expect(done.inputs.finance.exitYear).toBe(6);
+    const done = replay([...TO_EXIT, '10 years', '5 years', 'yes']);
+    expect(done.inputs.finance.exitYear).toBe(5);
     expect(done.replies.at(-1)!.say).toMatch(/That is everything again/);
     expect(done.replies.at(-1)!.say).not.toMatch(/still stops? it/);
   });
@@ -198,12 +202,12 @@ describe('stage 4: going back re-opens the question, and only an answer answers 
     expect(last.handoff).toBeNull();
     // The very next figure answers it, read back for a yes because the case is live.
     const then = replay([...FINISHED, 'go back to the exit here', '9 years']);
-    expect(then.replies.at(-1)!.say).toMatch(/exit year to year 9, where the terminal value is taken — yes or no\?/);
+    expect(then.replies.at(-1)!.say).toMatch(/exit year to 9 years from first go-live, model year 11, where the terminal value is taken — yes or no\?/);
   });
 
   it('still takes an answer given in the same breath as the go-back', () => {
     const r = replay([...FINISHED, 'go back to the exit, 9 years']);
-    expect(r.replies.at(-1)!.say).toMatch(/^Going back to the exit year\. The exit year to year 9, where the terminal value is taken — yes or no\?/);
+    expect(r.replies.at(-1)!.say).toMatch(/^Going back to the exit year\. The exit year to 9 years from first go-live, model year 11, where the terminal value is taken — yes or no\?/);
   });
 
   it('treats please, now and again the same way', () => {

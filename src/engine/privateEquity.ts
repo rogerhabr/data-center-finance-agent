@@ -1,3 +1,4 @@
+import { exitModelYear } from './exit';
 import { runModel } from './model';
 import { leaseExpiryAt } from './leaseExpiry';
 import type { ModelInputs, ModelResults } from './types';
@@ -465,7 +466,8 @@ export function runPrivateEquity(
 ): PrivateEquityAnalysis {
   const f = inputs.finance;
   const periods = results.periods;
-  const exitYear = Math.max(0, Math.round(f.exitYear));
+  // A model-year index, derived from the exit year entered from first go-live (exit.ts).
+  const exitYear = exitModelYear(inputs);
 
   // The same series the engine strikes its own equity IRR on, built the same
   // way: a zero at close, then each year's equity cash flow, with the sale

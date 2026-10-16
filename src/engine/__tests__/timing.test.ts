@@ -158,7 +158,7 @@ describe('monthly cash reconciles to the annual grid', () => {
   it('sums the equity and project cash flows back to the annual figures', () => {
     const wholeYears = Math.floor(r.monthly.length / 12);
     // The last month carries the exit proceeds, so stop short of the exit year.
-    const exitYear = Math.round(base.finance.exitYear);
+    const exitYear = r.exitModelYear;
     for (let year = 1; year <= wholeYears; year += 1) {
       if (year === exitYear) continue;
       const months = r.monthly.slice((year - 1) * 12, year * 12);
@@ -170,7 +170,7 @@ describe('monthly cash reconciles to the annual grid', () => {
 
   it('places the exit proceeds in the last month, not the first of the year', () => {
     const last = r.monthly[r.monthly.length - 1];
-    const exitYear = Math.round(base.finance.exitYear);
+    const exitYear = r.exitModelYear;
     expect(last.month).toBe(exitYear * 12 - 1);
     const rest = r.monthly.slice((exitYear - 1) * 12, r.monthly.length - 1);
     const operating = rest.reduce((a, m) => a + m.equityCashFlow, 0);

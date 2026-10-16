@@ -308,7 +308,9 @@ describe('cached values tie to the engine', () => {
 
   it('truncates the returns cash flows at the exit year', () => {
     const row = rowOf('Returns', 'Equity cash flow including exit');
-    const exit = inputs.finance.exitYear;
+    // The model year the exit lands in, not the entered year: it counts from first go-live.
+    const exit = results.exitModelYear;
+    expect(exit).toBeGreaterThan(inputs.finance.exitYear);
     expect(cachedNumber('Returns', `${yearCol(exit)}${row}`)).toBeCloseTo(
       results.periods[exit - 1].equityCashFlow + results.exitEquityValue,
       2,
@@ -524,12 +526,15 @@ describe('schedules read the values the engine used', () => {
 
   it('clamps an exit beyond the horizon in the sheet, not only in the engine', async () => {
     const { i, rl } = await rebuild((x) => (x.finance.exitYear = 40));
-    expect(valueOf(rl, 'Returns', 'Exit year', 3)).toBe(i.technical.horizonYears);
+    expect(valueOf(rl, 'Returns', 'Exit, model year', 3)).toBe(i.technical.horizonYears);
   });
 
-  it('leaves an exit inside the horizon alone', async () => {
-    const { rl } = await rebuild((x) => (x.finance.exitYear = 10));
-    expect(valueOf(rl, 'Returns', 'Exit year', 3)).toBe(10);
+  it('places an exit inside the horizon after construction, as the engine does', async () => {
+    const { i, r, rl } = await rebuild((x) => (x.finance.exitYear = 10));
+    // Ten years from a month-22 first go-live ends at month 142, in model year 12.
+    expect(i.technical.constructionMonths).toBe(22);
+    expect(r.exitModelYear).toBe(12);
+    expect(valueOf(rl, 'Returns', 'Exit, model year', 3)).toBe(12);
   });
 });
 
@@ -548,10 +553,28 @@ describe('monthly cash flow sheet', () => {
     expect(firstDate).toBeInstanceOf(Date);
     expect(ws.getCell('A5').value).toBe(0);
 
-    const lastRow = 4 + results.monthly.length;
-    expect(ws.getCell(`A${lastRow}`).value).toBe(results.monthly.length - 1);
+    // To the horizon, not to the exit: an exit year edited in the sheet must be reachable.
+    const lastRow = 4 + results.monthlyToHorizon.length;
+    expect(results.monthlyToHorizon.length).toBe(inputs.technical.horizonYears * 12);
+    expect(ws.getCell(`A${lastRow}`).value).toBe(results.monthlyToHorizon.length - 1);
     // Nothing beyond the series.
     expect(ws.getCell(`A${lastRow + 1}`).value).toBeFalsy();
+  });
+
+  it('holds cash to the exit month and books the sale there, from the exit cell', () => {
+    const exitMonth = results.exitModelYear * 12 - 1;
+    expect(exitMonth).toBeGreaterThan(0);
+    const heldAt = (m: number) => cachedNumber('Monthly', `C${5 + m}`);
+    expect(heldAt(exitMonth)).toBe(1);
+    expect(heldAt(exitMonth + 1)).toBe(0);
+    // The flag reads the Returns exit cell, so editing the exit year moves it.
+    expect(formulaOf('Monthly', `C${5 + exitMonth}`)).toMatch(/Returns!\$C\$\d+\*12-1/);
+    // Equity cash in the exit month carries the sale; the month after carries nothing.
+    expect(cachedNumber('Monthly', `N${5 + exitMonth}`)).toBeCloseTo(
+      results.monthly[exitMonth].equityCashFlow,
+      2,
+    );
+    expect(cachedNumber('Monthly', `N${5 + exitMonth + 1}`)).toBe(0);
   });
 
   it('carries dates as real dates, not text, or XIRR returns #VALUE!', async () => {
@@ -568,8 +591,9 @@ describe('monthly cash flow sheet', () => {
       for (let i = 0; i < 12; i += 1) {
         const row = 5 + (year - 1) * 12 + i;
         // Formulas now (annual cell x share of year), so read the cached result.
-        capex += cachedNumber('Monthly', `C${row}`);
-        revenue += cachedNumber('Monthly', `E${row}`);
+        // Column C is the held flag; the money starts at D.
+        capex += cachedNumber('Monthly', `D${row}`);
+        revenue += cachedNumber('Monthly', `F${row}`);
       }
       expect(capex).toBeCloseTo(results.periods[year - 1].capex, 2);
       expect(revenue).toBeCloseTo(results.periods[year - 1].revenue, 2);
@@ -580,7 +604,7 @@ describe('monthly cash flow sheet', () => {
     const row = rowOf('Returns', 'Levered XIRR (with TV, dated monthly)');
     const formula = formulaOf('Returns', `C${row}`);
     expect(formula).toContain('XIRR(');
-    expect(formula).toContain('Monthly!$M$5');
+    expect(formula).toContain('Monthly!$N$5');
     expect(formula).toContain('Monthly!$B$5');
     expect(cachedNumber('Returns', `C${row}`)).toBeCloseTo(
       results.equityReturnTiming.xirrPct ?? 0,
@@ -1430,7 +1454,7 @@ describe('flows excluding exit when the case is held to the horizon', () => {
   });
 
   it('keeps every year in both rows, guarded the way the with-TV rows are', () => {
-    const exitRow = erow('Exit year');
+    const exitRow = erow('Exit, model year');
     const rows: Array<[string, 'projectCashFlow' | 'equityCashFlow']> = [
       ['Project cash flow excluding exit', 'projectCashFlow'],
       ['Equity cash flow excluding exit', 'equityCashFlow'],

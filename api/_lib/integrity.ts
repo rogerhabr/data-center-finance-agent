@@ -1,3 +1,5 @@
+import { exitModelYear } from '../../src/engine/exit.js';
+import type { ModelInputs } from '../../src/engine/types.js';
 /**
  * Model-integrity checks over a saved case's published results.
  *
@@ -65,7 +67,7 @@ export interface StoredResults {
 
 export interface StoredInputs {
   finance: { taxRatePct: number; exitYear: number; debtTenorYears: number; gearingPct: number };
-  technical?: { constructionMonths: number; phases: number; phaseSpacingMonths: number };
+  technical?: { constructionMonths: number; phases: number; phaseSpacingMonths: number; horizonYears?: number };
 }
 
 const USD_TOL = 1;
@@ -153,7 +155,12 @@ export function runIntegrity(inputs: StoredInputs, r: StoredResults): IntegrityR
     P.map((p) => p.debtService - p.interest - p.principal),
     'Debt service = interest + principal',
   );
-  const exitYear = Math.round(inputs.finance.exitYear);
+  // A model-year index into the periods. The exit is entered from first go-live and placed
+  // in model years by the engine's own derivation, so this cannot drift from the run.
+  const exitYear = exitModelYear({
+    finance: { exitYear: inputs.finance.exitYear } as ModelInputs['finance'],
+    technical: { constructionMonths: inputs.technical?.constructionMonths ?? 0, horizonYears: P.length } as ModelInputs['technical'],
+  });
   const last = P[P.length - 1];
   if (r.debtFunded > USD_TOL) {
     const settledBySale = exitYear >= 1 && exitYear <= P.length;

@@ -4,7 +4,7 @@ import {
   runFinancing,
   type Criterion,
 } from '../engine/financing';
-import { FMT, IN, colLetter, yearCol } from './cells';
+import { EXIT_MODEL_YEAR, FMT, IN, colLetter, yearCol } from './cells';
 
 /** The row every schedule writes its model-year numbers on. */
 const HEADER_ROW = 4;
@@ -101,7 +101,7 @@ export function buildCovenantSheet(
   const rowProjectEnd = sheet.scalar(
     'Project ends in year',
     'year',
-    `IF(AND(${IN.exitYear}>=1,${IN.exitYear}<=${IN.horizonYears}),${IN.exitYear},${IN.horizonYears})`,
+    `IF(${EXIT_MODEL_YEAR}>=1,${EXIT_MODEL_YEAR},${IN.horizonYears})`,
     position.projectEndYear,
     {
       fmt: FMT.num,

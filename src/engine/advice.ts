@@ -1,3 +1,4 @@
+import { exitModelYearUncapped } from './exit';
 import { AIR_COOLING_DESIGN, COOLING_FIELD_LABEL, REGIONS } from './reference';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { resolveDeployment } from './deployment';
@@ -585,11 +586,15 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 10, basis: 'typical hurdle for a contracted asset',
     });
   }
-  if (f.exitYear >= 1 && f.exitYear > t.horizonYears) {
+  // The exit counts from the first phase going live and the horizon from contract
+  // closing, so the comparison is made in model years, construction included.
+  const exitModel = exitModelYearUncapped(inputs);
+  if (exitModel > t.horizonYears) {
+    const lastExit = Math.max(1, Math.floor((t.horizonYears * 12 - Math.max(0, t.constructionMonths)) / 12));
     add({
       section: 'finance', key: 'exitYear', label: 'Exit year', level: 'check',
-      message: `The exit is set beyond the ${t.horizonYears}-year horizon, so the model holds to the horizon instead and the exit year you entered is never reached.`,
-      recommended: t.horizonYears, basis: 'exit at the end of the modelled period',
+      message: `Exit year ${f.exitYear}, counted from the first phase going live, falls in model year ${exitModel}, beyond the ${t.horizonYears}-year horizon, which is counted from contract closing and includes construction. The model holds to the horizon instead, so the exit year you entered is never reached.`,
+      recommended: lastExit, basis: 'the last exit year inside the horizon, after construction',
     });
   }
   // A tenor that cannot amortise inside the horizon leaves a balance nothing

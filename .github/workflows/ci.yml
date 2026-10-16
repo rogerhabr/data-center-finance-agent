@@ -381,6 +381,15 @@ jobs:
         run: npx tsx scripts/flex-parity/build.ts --out parity-out
       - name: Recalculate in LibreOffice and compare
         run: npx tsx scripts/flex-parity/recalc-lo.ts parity-out
+      - name: Prove the exit-year formula matches the engine, and can fail
+        # The exit year counts from first go-live; EXIT_MODEL_YEAR places it in model years.
+        # The flex harness cannot move construction, so the formula is checked on its own
+        # over a grid of builds, exits and horizons, and its SELFTEST plants the old formula.
+        shell: bash
+        run: |
+          set -o pipefail
+          npx tsx scripts/flex-parity/exit-formula-lo.ts
+          SELFTEST=1 npx tsx scripts/flex-parity/exit-formula-lo.ts
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4

@@ -787,7 +787,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
           )}
           <AssumptionRow
             label="Exit year"
-            hint="0 = hold to horizon"
+            hint={`Years from first go-live, not contract closing. Model year ${results.exitModelYear || 'none'}. 0 = hold to horizon.`}
             value={f.exitYear}
             unit="year"
             step={1}
@@ -841,7 +841,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
                     {f.exitYear >= 1
                       // `ratio` already carries the multiplication sign, so a
                       // second one here read as "18.0× × $76M".
-                      ? `${ratio(f.exitEbitdaMultiple)} on ${usd(results.terminalValueEbitda)} of year ${f.exitYear} EBITDA`
+                      ? `${ratio(f.exitEbitdaMultiple)} on ${usd(results.terminalValueEbitda)} of model year ${results.exitModelYear} EBITDA (exit year ${f.exitYear} from first go-live)`
                       : 'No exit set — the case is held to the horizon'}
                   </small>
                 </span>
@@ -869,7 +869,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
                   <b>Implied multiple</b>
                   <small>
                     {f.exitYear >= 1
-                      ? `Against ${usd(results.terminalValueEbitda)} of year ${f.exitYear} EBITDA`
+                      ? `Against ${usd(results.terminalValueEbitda)} of model year ${results.exitModelYear} EBITDA (exit year ${f.exitYear} from first go-live)`
                       : 'No exit set — the case is held to the horizon'}
                   </small>
                 </span>

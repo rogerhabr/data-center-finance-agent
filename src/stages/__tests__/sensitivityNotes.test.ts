@@ -61,7 +61,11 @@ describe('the lease-term note, against what the grid actually prints', () => {
     let flat = 0;
     for (const metric of Object.keys(METRIC_LABELS) as SensitivityMetric[]) {
       const rows = printedRows(metric);
-      const pastExit = rows.slice(2); // terms 10, 12, 15, 20 against an exit of year 10
+      // Terms strictly beyond the exit year: 12, 15, 20 against exit year 10. The term equal
+      // to it is not one of them. The exit counts from first go-live and the model steps in
+      // whole years, so the sale sits at the end of model year 12 (month 144) while the first
+      // phase's ten-year lease ends at month 142: a ten-year term genuinely differs.
+      const pastExit = rows.slice(3);
       const collapsed = pastExit.every((r) => r === pastExit[0]);
       const text = note(metric);
       if (collapsed) {
@@ -111,7 +115,7 @@ describe('the lease-term note, against what the grid actually prints', () => {
   it('excuses minimum DSCR past the exit, because the cover is struck over the years held', () => {
     // Flat past the exit now: the engine's headline minimum stops at the sale, as the
     // financing criteria always did, so a lease that runs out after it moves nothing.
-    expect(new Set(printedRows('min-dscr').slice(2)).size).toBe(1);
+    expect(new Set(printedRows('min-dscr').slice(3)).size).toBe(1);
     expect(note('min-dscr')).toMatch(/struck over the years held/);
     expect(note('min-dscr')).toMatch(/returns the same number/);
   });

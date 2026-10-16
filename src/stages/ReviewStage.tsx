@@ -225,7 +225,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
       <EquityWaterfall
         periods={results.periods}
         exitEquityValue={results.exitEquityValue}
-        exitYear={inputs.finance.exitYear}
+        exitYear={results.exitModelYear}
       />
     </>
   );

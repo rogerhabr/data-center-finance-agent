@@ -6,6 +6,7 @@ import {
   DEPENDANTS,
   FIELD_STEPS,
   INTERVIEW,
+  horizonNote,
   STEP_LABELS,
   STEP_NAMES,
   abandonInterview,
@@ -900,6 +901,17 @@ describe('understanding an answer', () => {
   it('asks for the price formally, in either form', () => {
     const ask = step('priceUsdPerKwMonth').ask;
     expect(typeof ask === 'string' ? ask : '').toBe('What is the lease rate, in US dollars per kW per month? Or give the target yield on cost, as a percentage.');
+  });
+
+  it('says what the horizon means once it is given: construction included, IDC from the build', () => {
+    const out = answer('horizonYears', 'twenty five', freshCtx());
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes[0].value).toBe(25);
+    expect(out.note).toBe(horizonNote(25, freshCtx().inputs));
+    const i = defaultInputs('dubai');
+    expect(horizonNote(25, i)).toBe(
+      'The horizon includes construction, because it is counted from contract closing. With a 22-month build, that is about 23 years of operation. Interest during construction depends on the construction period, not the horizon.',
+    );
   });
 
   it('never says "nought": every question and retry says zero', () => {

@@ -22,13 +22,15 @@ describe('the minimum cover and the exit', () => {
 
   it('ignores the years after the sale, so the headline agrees with the criteria', () => {
     const r = runModel(base());
-    const heldMin = Math.min(...r.periods.filter((p) => p.year <= 10 && p.dscr !== null).map((p) => p.dscr as number));
+    // Held to the model year the exit lands in: exit year 10 counts from first go-live.
+    const heldMin = Math.min(...r.periods.filter((p) => p.year <= r.exitModelYear && p.dscr !== null).map((p) => p.dscr as number));
     expect(r.minDscr).toBeCloseTo(heldMin, 9);
     expect(r.minDscr!).toBeGreaterThan(1);
     // The empty years exist and are negative; they are simply not the headline.
     expect(r.periods.some((p) => p.year > 12 && p.dscr !== null && p.dscr < 0)).toBe(true);
     const position = runFinancing(base(), r);
-    expect(position.projectEndYear).toBe(10);
+    expect(position.projectEndYear).toBe(r.exitModelYear);
+    expect(r.exitModelYear).toBeGreaterThan(10);
     const covenant = position.criteria.find((c) => c.label === 'Minimum DSCR');
     expect(covenant?.value).toBeCloseTo(r.minDscrStabilised!, 9);
 

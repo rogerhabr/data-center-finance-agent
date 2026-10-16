@@ -101,7 +101,7 @@ describe('filling and emptying', () => {
   });
 
   it('returns the balance to equity at the exit', () => {
-    const exitPeriod = r.periods[Math.round(base.finance.exitYear) - 1];
+    const exitPeriod = r.periods[r.exitModelYear - 1];
     const none = withReserve(0);
     expect(r.exitEquityValue - none.exitEquityValue).toBeCloseTo(exitPeriod.dsraBalance, 4);
   });

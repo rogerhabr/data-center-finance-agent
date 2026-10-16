@@ -64,3 +64,17 @@ describe('integrity identities on engine output', () => {
     expect(statusOf(results, inputs).tax).toBe('fail');
   });
 });
+
+describe('the exit, placed as the engine places it', () => {
+  it('reads the exit in model years, counted from first go-live, not the raw entry', () => {
+    // Exit year 10 on a 22-month build lands in model year 12. Read raw, the share would
+    // be struck over ten years of inflows and name year 10.
+    const inputs = defaultInputs('dubai');
+    const r = runModel(inputs);
+    expect(r.exitModelYear).toBe(12);
+    const tv = runIntegrity(inputs, r as unknown as StoredResults).find((x) => x.id === 'tv-dominance')!;
+    const operating = r.periods.slice(0, 12).reduce((a, p) => a + Math.max(0, p.equityCashFlow), 0);
+    expect(tv.gap).toBeCloseTo(r.exitEquityValue / (operating + r.exitEquityValue), 12);
+    expect(tv.detail).toMatch(/equity inflows to year 12/);
+  });
+});

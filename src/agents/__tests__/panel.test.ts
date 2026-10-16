@@ -319,10 +319,16 @@ describe('the lease term left at the exit', () => {
     }
   });
 
-  it('warns on the shipped ten-year lease rather than staying silent about it', () => {
+  it('fails a ten-year lease sold at exit year ten, rather than staying silent about it', () => {
+    // The exit counts from first go-live, so a ten-year lease is sold at its own expiry:
+    // the first phase has already rolled off and the rest carry about 1.3 years, which a
+    // buyer has to re-let almost immediately. Before the exit counted from go-live it fell
+    // two years earlier and this read as a warning.
     const f = waleFinding(10);
-    expect(f.status).toBe('warn');
-    expect(f.detail).toMatch(/re-letting risk/i);
+    expect(f.status).toBe('fail');
+    expect(f.detail).toMatch(/re-let almost immediately/i);
+    // A longer lease against the same exit is a warning, not a failure.
+    expect(waleFinding(13).status).toBe('warn');
   });
 });
 

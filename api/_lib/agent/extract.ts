@@ -1,3 +1,4 @@
+import { digitsAppearInQuote } from '../../../src/provenance/quote.js';
 import type { ModelBlock, ModelCall } from './stepper.js';
 
 /**
@@ -117,34 +118,9 @@ function brief(fields: readonly ExtractField[]): string {
     .join('\n');
 }
 
-/**
- * The digits of a value, as they would be written in a document, in the forms a reader
- * would accept as the same number: "0.078", ".078", "78" (fils per kWh), "7.8" (cents).
- * The check is that at least one of them occurs in the quote with no digit either side.
- */
-export function digitsAppearInQuote(value: number, quote: string): boolean {
-  if (!Number.isFinite(value)) return false;
-  const q = quote.replace(/[\s,]/g, '');
-  const candidates = new Set<string>();
-  const abs = Math.abs(value);
-  for (const n of [abs, abs * 100, abs * 1000, abs / 100, abs / 1000]) {
-    if (!Number.isFinite(n)) continue;
-    for (const s of [String(n), n.toFixed(0), n.toFixed(1), n.toFixed(2), n.toFixed(3), n.toFixed(4)]) {
-      const trimmed = s.replace(/\.?0+$/, '');
-      if (trimmed && trimmed !== '0' && trimmed !== '.') candidates.add(trimmed);
-      if (trimmed.startsWith('0.')) candidates.add(trimmed.slice(1));
-    }
-  }
-  for (const c of candidates) {
-    const idx = q.indexOf(c);
-    if (idx < 0) continue;
-    const before = q[idx - 1];
-    const after = q[idx + c.length];
-    const digit = /\d/;
-    if (!(before && digit.test(before)) && !(after && digit.test(after))) return true;
-  }
-  return false;
-}
+// The gate lives with the provenance code so a knowledge entry is held to the same rule as
+// an extraction: one copy, re-exported here for the callers and tests that import it.
+export { digitsAppearInQuote };
 
 export async function extract(deps: ExtractDeps, input: ExtractInput): Promise<ExtractResult> {
   if (input.fields.length === 0) return { kind: 'unclear', why: 'no fields were asked for' };

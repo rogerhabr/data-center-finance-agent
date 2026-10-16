@@ -738,7 +738,7 @@ export interface DocumentsSection {
 }
 
 /** Who wrote a field on a case. */
-export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference';
+export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference' | 'knowledge';
 
 /**
  * Where one input on a case came from. See `ledger.ts` for why a case needs this beside

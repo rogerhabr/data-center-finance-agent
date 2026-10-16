@@ -1,6 +1,6 @@
 import { exitModelYearUncapped } from '../engine/exit';
 import { REGIONS } from '../engine/reference';
-import type { ModelInputs } from '../engine/types';
+import type { CoolingKey, ModelInputs } from '../engine/types';
 import type { Change } from './voice';
 
 /**
@@ -322,6 +322,13 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
       'The exit year, for example ten or fifteen, not a calendar year. Or "hold" for no exit and no terminal value within the horizon.',
   },
 ]);
+
+/** The facility a split describes, in words: hybrid only when there is a split. */
+function facilityWords(facility: CoolingKey): string {
+  if (facility === 'none') return 'an air-cooled facility, because every rack is on air';
+  if (facility === 'liquid-dlc') return 'a liquid-cooled facility, because every rack is on liquid cooling';
+  return 'hybrid, air and liquid racks together, so the plant is priced at that split';
+}
 
 /** What a horizon means for this case, said once it is given. */
 export function horizonNote(years: number, inputs: ModelInputs | null): string {
@@ -861,10 +868,18 @@ export function answerFor(
      * because it is a consequence of the split rather than a figure the person gave — and
      * stated once in the note so it is not a silent write either.
      */
+    /*
+     * Hybrid only when there is a split. Every rack on air is an air-cooled facility and
+     * every rack on liquid a liquid-cooled one (owner, 2026-10-16): the figures are the same
+     * either way, but "hybrid" misdescribes the hall to whoever reads it, and an all-air
+     * hybrid trips the liquid-fraction check. Hybrid means air racks and liquid racks
+     * together; with either side empty there is no hybrid.
+     */
+    const facility: CoolingKey = share <= 0 ? 'none' : share >= 100 ? 'liquid-dlc' : 'hybrid';
     const technology: Change = {
       section: 'technical',
       key: 'coolingType',
-      value: 'hybrid',
+      value: facility,
       spoken: 'the cooling technology',
       quiet: true,
     };
@@ -901,7 +916,7 @@ export function answerFor(
       kind: 'change',
       changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
       note: splitNote(
-        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat, totalLoadKw: totalKw },
+        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat, totalLoadKw: totalKw, facility },
         seeded,
         populated,
         ctx.documentsLine?.() ?? null,
@@ -1039,7 +1054,7 @@ function spokenPct(v: number): string {
  * liquid side, because the invariant it states is the one a reviewer asks about first.
  */
 function splitNote(
-  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number; totalLoadKw: number },
+  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number; totalLoadKw: number; facility: CoolingKey },
   seededRate: number | null,
   populated: { written: number; estimates: number; fromKnowledge?: number } | null,
   documentsLine: string | null,
@@ -1059,8 +1074,8 @@ function splitNote(
       : '';
   parts.push(
     split.sized
-      ? `I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover the heats exactly.${residual}`
-      : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now.',
+      ? `I have set the cooling technology to ${facilityWords(split.facility)}, and sized the cooling plant to cover the heats exactly.${residual}`
+      : `I have set the cooling technology to ${facilityWords(split.facility)}, and left the cooling plant capacities where they are for now.`,
   );
   if (split.sized && split.overlapKw > 0) {
     parts.push(

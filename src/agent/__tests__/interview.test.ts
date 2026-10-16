@@ -500,7 +500,9 @@ describe('the total and the split', () => {
     const out = answer('airSharePct', 'all of it', withTotal(30_000, 0));
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.note).toMatch(/sized the cooling plant/i);
-    expect(out.note).toMatch(/cooling technology to hybrid/i);
+    // An all-air hall is an air-cooled facility, never a hybrid one.
+    expect(out.note).toMatch(/cooling technology to an air-cooled facility/i);
+    expect(out.note).not.toMatch(/hybrid/i);
     expect(out.note).not.toMatch(/reject to air|chillers/i);
   });
 
@@ -539,17 +541,24 @@ describe('the total and the split', () => {
    * liquid figures. Quiet, like the capacities; said once in the note; and at every share,
    * since hybrid at 0% is the air profile and at 100% is DLC's own figures exactly.
    */
-  it('sets the cooling technology to hybrid with the split, and says so once', () => {
-    for (const [dlc, said] of [[70, 'the rest'], [0, 'all of it'], [100, 'none']] as const) {
+  it('sets hybrid only for a split: all air is air-cooled, all liquid is liquid-cooled', () => {
+    // Hybrid means air racks and liquid racks together (owner, 2026-10-16).
+    const cases = [
+      [70, 'the rest', 'hybrid', /cooling technology to hybrid, air and liquid racks together/i],
+      [0, 'all of it', 'none', /cooling technology to an air-cooled facility, because every rack is on air/i],
+      [100, 'none', 'liquid-dlc', /cooling technology to a liquid-cooled facility, because every rack is on liquid cooling/i],
+    ] as const;
+    for (const [dlc, said, key, words] of cases) {
       const out = answer('airSharePct', said, withTotal(10_000, dlc));
       if (out.kind !== 'change') throw new Error(`expected a change for "${said}"`);
       const tech = out.changes.find((c) => c.key === 'coolingType');
-      expect(tech?.value, said).toBe('hybrid');
+      expect(tech?.value, said).toBe(key);
       expect(tech?.quiet, said).toBe(true);
       expect(tech?.section, said).toBe('technical');
-      expect(out.note, said).toMatch(/cooling technology to hybrid/i);
-      // Once: the phrase is not repeated by the spoken read-back of the loads.
-      expect((out.note?.match(/hybrid/gi) ?? []).length, said).toBe(1);
+      expect(out.note, said).toMatch(words);
+      // Hybrid is named only where there is one, and never more than once.
+      expect((out.note?.match(/hybrid/gi) ?? []).length, said).toBe(key === 'hybrid' ? 1 : 0);
+      expect(out.note, said).not.toMatch(/immersion/i);
     }
   });
 

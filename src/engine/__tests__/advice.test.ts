@@ -77,10 +77,23 @@ describe('advice never recommends a value that breaks the model', () => {
     expect(on(architecture('hybrid', 9_000, 230), 'coolingType')).toBeUndefined();
   });
 
-  it('says a hybrid with no liquid racks is really the air profile', () => {
+  it('says a hybrid with no liquid racks is an air-cooled facility', () => {
     const a = on(architecture('hybrid', 0, 0), 'coolingType');
     expect(a?.level).toBe('check');
-    expect(a?.message).toMatch(/all-air/);
+    expect(a?.message).toMatch(/Hybrid means air and liquid racks together/);
+    expect(a?.message).toMatch(/air-cooled facility, not a hybrid one/);
+  });
+
+  it('says a hybrid with every rack on liquid is a liquid-cooled facility', () => {
+    const i = architecture('hybrid', 9_000, 120);
+    i.technical.airLoadKw = 0;
+    const a = on(i, 'coolingType');
+    expect(a?.level).toBe('check');
+    expect(a?.message).toMatch(/liquid-cooled facility, not a hybrid one/);
+    expect(a?.message).not.toMatch(/immersion/i);
+    // And a real split raises neither message.
+    const split = architecture('hybrid', 9_000, 120);
+    expect(on(split, 'coolingType')?.message ?? '').not.toMatch(/not a hybrid one/);
   });
 
   it('keeps the density warning when the hybrid check also applies', () => {

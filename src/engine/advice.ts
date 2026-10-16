@@ -257,8 +257,15 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   } else if (t.coolingType === 'hybrid' && t.dlcLoadKw <= 0 && t.airLoadKw > 0) {
     add({
       section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'check',
-      message: 'Hybrid with nothing on liquid racks resolves to the all-air figures. That is correct, but "None — all heat to air" says it plainly.',
+      message: 'Hybrid means air and liquid racks together. With nothing on liquid racks this is an air-cooled facility, not a hybrid one: choose "None — all heat to air".',
       basis: 'no liquid load to weight by',
+    });
+  } else if (t.coolingType === 'hybrid' && t.airLoadKw <= 0 && t.dlcLoadKw > 0) {
+    // The mirror case (owner, 2026-10-16): with no air racks there is no hybrid.
+    add({
+      section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'check',
+      message: 'Hybrid means air and liquid racks together. With every rack on liquid cooling this is a liquid-cooled facility, not a hybrid one: choose "Liquid cooling — cold plate (DLC)".',
+      basis: 'no air racks',
     });
   }
   if (t.airLoadKw > 0 && t.airRackKw <= 0) {

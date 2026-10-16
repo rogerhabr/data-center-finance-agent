@@ -250,6 +250,11 @@ CREATE TABLE IF NOT EXISTS agent_run_messages (
 CREATE UNIQUE INDEX IF NOT EXISTS agent_messages_uuid_idx ON agent_run_messages (run_id, uuid);
 CREATE INDEX IF NOT EXISTS agent_messages_run_idx ON agent_run_messages (run_id, seq);
 
+-- The client a case belongs to, for knowledge isolation. A column, not a field in
+-- \`inputs\`: collaborators write \`inputs\`, and a collaborator who could re-tag a case
+-- could read another client's knowledge. Only the owner sets it. NULL is unassigned.
+ALTER TABLE models ADD COLUMN IF NOT EXISTS client TEXT;
+
 -- The knowledge base. See src/knowledge/types.ts for the two layers. The CHECKs are the
 -- rules that must hold however a row is written: a client entry names its client, and
 -- nothing captured from a case is ever shared. src/knowledge/rules.ts applies the same

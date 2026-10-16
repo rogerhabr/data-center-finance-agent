@@ -17,6 +17,8 @@ export interface ModelAccess {
   role: ModelRole;
   ownerEmail: string;
   name: string;
+  /** The client the case belongs to, for knowledge isolation; null when unassigned. */
+  client: string | null;
 }
 
 /**
@@ -29,12 +31,11 @@ export async function accessToModel(
   modelId: string,
 ): Promise<ModelAccess> {
   const { rows } = await db().query(
-    `SELECT m.owner_oid, m.owner_email, m.name,
-            EXISTS (
-              SELECT 1 FROM model_shares s
-               WHERE s.model_id = m.id AND lower(s.invited_email) = lower($2)
-            ) AS shared
+    // A join rather than a correlated EXISTS: the same answer, in a form pg-mem runs too,
+    // so the knowledge route's isolation tests exercise this real check instead of a mock.
+    `SELECT m.owner_oid, m.owner_email, m.name, m.client, (s.model_id IS NOT NULL) AS shared
        FROM models m
+       LEFT JOIN model_shares s ON s.model_id = m.id AND lower(s.invited_email) = lower($2)
       WHERE m.id = $1`,
     [modelId, principal.email],
   );
@@ -42,13 +43,14 @@ export async function accessToModel(
   if (!row) throw new AuthError(404, 'Not found.');
 
   if (row.owner_oid === principal.oid) {
-    return { role: 'owner', ownerEmail: row.owner_email as string, name: row.name as string };
+    return { role: 'owner', ownerEmail: row.owner_email as string, name: row.name as string, client: (row.client as string | null) ?? null };
   }
   if (row.shared) {
     return {
       role: 'collaborator',
       ownerEmail: row.owner_email as string,
       name: row.name as string,
+      client: (row.client as string | null) ?? null,
     };
   }
   throw new AuthError(404, 'Not found.');

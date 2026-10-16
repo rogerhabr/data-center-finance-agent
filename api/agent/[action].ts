@@ -17,6 +17,7 @@ import { makeStepper } from '../_lib/agent/stepper.js';
 import { step } from '../_lib/agent/runStore.js';
 import { accessToModel } from '../_lib/access.js';
 import { runKnowledge } from '../_lib/knowledge/run.js';
+import { knowledgeRoute } from '../_lib/knowledge/route.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import { extract, type ExtractDocument, type ExtractField } from '../_lib/agent/extract.js';
@@ -94,6 +95,17 @@ function parseFields(raw: unknown): ExtractField[] {
 }
 
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
+  /*
+   * The knowledge base rides on this function rather than taking a thirteenth (see
+   * api/_lib/knowledge/route.ts). Handed over before anything here runs, so it does its
+   * own authentication and its own errors exactly as it would on a route of its own.
+   */
+  const asked = typeof req.query.action === 'string' ? req.query.action : '';
+  if (asked.startsWith('knowledge-')) {
+    req.query.action = asked.slice('knowledge-'.length);
+    await knowledgeRoute(req, res);
+    return;
+  }
   const principal = await authenticate(req.headers.authorization);
   await ensureSchema();
   const pool = db();

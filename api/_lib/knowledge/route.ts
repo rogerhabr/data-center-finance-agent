@@ -1,20 +1,26 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { accessToModel } from '../_lib/access.js';
-import { AuthError, authenticate, type Principal } from '../_lib/auth.js';
-import { db, ensureSchema } from '../_lib/db.js';
-import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
-import { decide, events, figuresFor, get, KnowledgeError, list, submit } from '../_lib/knowledge/store.js';
-import type { KnowledgeAction } from '../../src/knowledge/rules.js';
-import type { KnowledgeDraft, KnowledgeStatus, KnowledgeViewer } from '../../src/knowledge/types.js';
+import { accessToModel } from '../access.js';
+import { AuthError, authenticate, type Principal } from '../auth.js';
+import { db, ensureSchema } from '../db.js';
+import { handler, json, methodNotAllowed, readJsonBody } from '../http.js';
+import { decide, events, figuresFor, get, KnowledgeError, list, submit } from './store.js';
+import type { KnowledgeAction } from '../../../src/knowledge/rules.js';
+import type { KnowledgeDraft, KnowledgeStatus, KnowledgeViewer } from '../../../src/knowledge/types.js';
 
 /**
- * The knowledge base over HTTP.
+ * The knowledge base over HTTP, served from `api/agent/[action].ts`.
  *
- *   GET  /api/knowledge/entries?modelId=&status=    what the caller may see
- *   GET  /api/knowledge/entry?id=&modelId=          one entry, and its history for the approver
- *   GET  /api/knowledge/figures?modelId=            approved figures a case may draw on
- *   POST /api/knowledge/submit  { draft, modelId? } file a submission; with modelId, a capture from that case
- *   POST /api/knowledge/decide  { id, action, note?, supersededBy? }   the approver only
+ *   GET  /api/agent/knowledge-entries?modelId=&status=    what the caller may see
+ *   GET  /api/agent/knowledge-entry?id=&modelId=          one entry, and its history for the approver
+ *   GET  /api/agent/knowledge-figures?modelId=            approved figures a case may draw on
+ *   POST /api/agent/knowledge-submit  { draft, modelId? } file a submission; with modelId, a capture from that case
+ *   POST /api/agent/knowledge-decide  { id, action, note?, supersededBy? }   the approver only
+ *
+ * Not a function of its own. Vercel's Hobby plan deploys at most twelve, the project
+ * sits on that ceiling, and a thirteenth (`api/knowledge/[action].ts`) failed the
+ * preview deployment of the commit that added it. The agent route hands every
+ * `knowledge-*` action here, with the prefix stripped, before it does anything else;
+ * `api/__tests__/functionCount.test.ts` keeps the count from creeping back.
  *
  * The client a request sees is read from the case named by modelId, after checking the
  * caller can open that case — never from the request. With no case, only shared
@@ -39,7 +45,7 @@ const id = (v: unknown): number => {
   return n;
 };
 
-export default handler(async (req: VercelRequest, res: VercelResponse) => {
+export const knowledgeRoute = handler(async (req: VercelRequest, res: VercelResponse) => {
   const principal = await authenticate(req.headers.authorization);
   await ensureSchema();
   const pool = db();

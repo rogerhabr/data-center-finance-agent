@@ -18,14 +18,14 @@ export function listKnowledge(
   modelId: string | null,
   status?: KnowledgeStatus,
 ): Promise<RemoteOutcome<{ entries: KnowledgeEntry[]; approver: boolean; client: string | null }>> {
-  return call(`/api/knowledge/entries${q({ modelId, status })}`);
+  return call(`/api/agent/knowledge-entries${q({ modelId, status })}`);
 }
 
 export function knowledgeEntry(
   id: number,
   modelId: string | null,
 ): Promise<RemoteOutcome<{ entry: KnowledgeEntry; events: Array<{ at: string; actor: string; action: string; note: string | null }> | null }>> {
-  return call(`/api/knowledge/entry${q({ id, modelId })}`);
+  return call(`/api/agent/knowledge-entry${q({ id, modelId })}`);
 }
 
 /** Every approved entry a case may draw on, figures and statements, and the case's client. */
@@ -35,7 +35,7 @@ export async function approvedKnowledge(modelId: string | null): Promise<RemoteO
 }
 
 export function submitKnowledge(draft: KnowledgeDraft, fromCase: string | null): Promise<RemoteOutcome<{ entry: KnowledgeEntry }>> {
-  return call('/api/knowledge/submit', { method: 'POST', body: JSON.stringify({ draft, ...(fromCase ? { modelId: fromCase } : {}) }) });
+  return call('/api/agent/knowledge-submit', { method: 'POST', body: JSON.stringify({ draft, ...(fromCase ? { modelId: fromCase } : {}) }) });
 }
 
 export function decideKnowledge(
@@ -43,7 +43,7 @@ export function decideKnowledge(
   action: KnowledgeAction,
   options: { note?: string; supersededBy?: number } = {},
 ): Promise<RemoteOutcome<{ entry: KnowledgeEntry }>> {
-  return call('/api/knowledge/decide', { method: 'POST', body: JSON.stringify({ id, action, ...options }) });
+  return call('/api/agent/knowledge-decide', { method: 'POST', body: JSON.stringify({ id, action, ...options }) });
 }
 
 /** Say which client a case belongs to. The owner only; empty unassigns it. */

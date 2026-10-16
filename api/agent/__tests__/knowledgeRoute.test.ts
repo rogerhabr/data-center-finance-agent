@@ -47,7 +47,7 @@ async function call(
 }
 
 const k = (principal: unknown, method: string, action: string, query: Record<string, string> = {}, body?: unknown) =>
-  call(route, principal, method, { action, ...query }, body);
+  call(route, principal, method, { action: `knowledge-${action}`, ...query }, body);
 
 const draft = (value: number) => ({
   kind: 'figure',

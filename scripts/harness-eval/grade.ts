@@ -7,7 +7,7 @@ import type { Harness } from '../../api/_lib/agent/harness';
 import { createRun, getRun, readEntries, step, type RunEntry } from '../../api/_lib/agent/runStore';
 import { loadSession, recordedFrom, saveMessages, saveScenario } from '../../api/_lib/agent/session';
 import { makeStepper, type ModelCall } from '../../api/_lib/agent/stepper';
-import { expectedScenario, startScenario, truthOf, type HarnessCase } from './cases';
+import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase } from './cases';
 
 /**
  * Drive one case through the real run store, then grade what it left behind.
@@ -38,10 +38,11 @@ import { expectedScenario, startScenario, truthOf, type HarnessCase } from './ca
 
 /**
  * Same engine, same inputs, same code: the cited value and the truth should be the same
- * float. The tolerance only absorbs a JSON round-trip through the store, which preserves
- * doubles exactly in practice; it is not a modelling tolerance.
+ * float. TOLERANCE (cases.ts, one copy: the generator's "moves" gate is defined against
+ * it) only absorbs a JSON round-trip through the store, which preserves doubles exactly in
+ * practice; it is not a modelling tolerance.
  */
-export const TOLERANCE = 1e-9;
+export { TOLERANCE };
 
 export type CheckName = 'finished' | 'inputs' | 'cites' | 'correct';
 export const CHECKS: CheckName[] = ['finished', 'inputs', 'cites', 'correct'];
@@ -139,7 +140,7 @@ export async function runCase(
     ownerEmail: `${OWNER}@local`,
     goal: c.goal,
     mode: 'autonomous',
-    scenario: startScenario(),
+    scenario: startScenario(c),
     stepBudget: harness.stepBudget,
   });
 
@@ -169,7 +170,7 @@ export async function runCase(
   const final = await getRun(pool, created.runId, OWNER);
   if (!final) throw new Error(`Run ${created.runId} vanished.`);
   const entries = await readEntries(pool, created.runId, 0, 2000);
-  const scenario = (final.scenario as ModelInputs | null) ?? startScenario();
+  const scenario = (final.scenario as ModelInputs | null) ?? startScenario(c);
   const graded = grade(c, { status: final.status, scenario, entries });
 
   return {

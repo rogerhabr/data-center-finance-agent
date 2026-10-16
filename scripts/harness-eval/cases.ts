@@ -1,120 +1,150 @@
+import { createHash } from 'node:crypto';
+import { invalidSetInputs } from '../../api/_lib/agent/tools';
+import { fieldsNamedBy } from '../../src/agent/named';
+import { SETTABLE } from '../../src/agent/voice';
 import { defaultInputs } from '../../src/engine/defaults';
+import { rng } from '../../src/engine/fuzz/generate';
+import { checkInvariants } from '../../src/engine/fuzz/invariants';
 import { runModel } from '../../src/engine/model';
-import type { ModelInputs, ModelResults } from '../../src/engine/types';
+import { REGIONS } from '../../src/engine/reference';
+import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types';
 
 /**
- * Cases for scoring Rodge's harness, each with a truth the engine computes.
+ * Cases for scoring Rodge's harness, generated, each with a truth the engine computes.
  *
- * A case is a goal in words, the input patch that goal asks for, and the one metric the
- * answer must cite. The truth is not written down anywhere: it is `runModel` on the
- * default Dubai scenario with the patch applied, so it cannot drift from the engine and a
- * reviewer can reproduce it with one call.
+ * A case is a goal in words, the input patch that goal asks for, the region whose default
+ * case it starts from, the energy basis it starts on, and the one metric the answer must
+ * cite. The truth is not written
+ * down anywhere: it is `runModel` on that region's defaults with the patch applied, so it
+ * cannot drift from the engine and a reviewer can reproduce any case with one call.
  *
- * The patch values are test inputs, not reference data. They make no claim about the
- * world — a tariff of 0.09 here is "a different tariff", chosen so the metric moves — and
- * so they carry no provenance entry. The selftest proves each one does move its metric:
- * a case whose patch leaves the metric where it was cannot tell an agent that applied the
- * change from one that ignored it. `rodge:live`'s default goal is exactly that case —
- * changing `dlcRackKw` from 200 to 120 leaves minDscr unchanged to every digit — which is
- * why it is not in this set.
+ * Generated rather than written because nine hand-written cases bounded a zero-failure
+ * rate only below 28%, and keep/discard on three of them moved in thirds. The generator is
+ * deterministic: same engine, same set. When the engine changes, truths change and so does
+ * `caseSetId`, the way the fuzz campaign is keyed to the engine hash — a score is only
+ * comparable to another score on the same id.
  *
- * Three splits, as arXiv:2609.35738 §4.1 uses them:
+ * Every candidate passes five gates or is dropped, and the funnel is printed by the
+ * selftest with its denominators:
+ *
+ *  1. changes   the rounded patch differs from the start value (a no-op tests nothing)
+ *  2. named     `fieldsNamedBy(goal)` names the field — the same parser the goal
+ *               confinement in `authorise` runs, so a correct agent is never parked
+ *  3. accepted  `invalidSetInputs` accepts it — the same check the tool runs
+ *  4. sound     the engine runs and `checkInvariants` finds nothing — the fuzz campaign's
+ *               own identities, so a perturbation cannot take the case somewhere the
+ *               engine is not defined (a UPS efficiency of 105%, say)
+ *  5. moves     the metric moves by more than GRADING_MARGIN x the grading tolerance, so
+ *               an agent that ignored the patch, or cited a run from before it, fails
+ *
+ * Gate 5 exists because of a measured case: `rodge:live`'s default goal changes
+ * `dlcRackKw` 200 -> 120 and minDscr, equity IRR and capex are identical to every digit.
+ *
+ * Two energy bases, because the defaults hide half the chain. Every region defaults to
+ * `energyBasis: 'entered'`, where PUE is typed in and the plant inputs feed nothing
+ * financial: design dry-bulb and rack density move no metric in any region. On `'loops'`
+ * PUE is computed from the cooling loops, design dry-bulb and rack density move PUE and
+ * from it the energy cost and the cover ratios, and the entered PUE goes inert. A case set
+ * on `'entered'` alone cannot test the grid-to-chip link at all. The basis is part of the
+ * start scenario, not the patch, and the goal says which one the case is on.
+ *
+ * The patch values are test inputs, not reference data. They claim nothing about the
+ * world and carry no provenance entry. `STEP` is a test-design parameter: the size of the
+ * perturbation, chosen so the metric moves while gate 4 still holds; it estimates nothing.
+ *
+ * Splits are assigned by FIELD, not by case: every case on a field lands in one split.
  *  - feedback: a proposer may read these execution reports when revising a harness
  *  - score:    a revision is kept or discarded on these
  *  - eval:     reported, never seen by the proposer or used for selection
- * Feedback and score are kept disjoint so the retention decision is not made on the same
- * cases the proposer tuned against — the backtest-overfitting problem in finance terms.
+ * So the eval split asks about fields the proposer has never seen a report on — the
+ * unseen-task-family split of arXiv:2609.35738 §5.1. Splitting by case would leak: a
+ * prompt tuned on "set the debt tenor" in feedback would be graded on "set the debt tenor"
+ * in eval.
  */
 
 export type Split = 'feedback' | 'score' | 'eval';
+export const SPLITS: readonly Split[] = ['feedback', 'score', 'eval'];
 
-/** Metrics a case may ask for: flat numeric fields on ModelResults. */
-export type Metric = 'minDscr' | 'equityIrrWithTvPct' | 'projectIrrWithTvPct' | 'projectNpv';
+/**
+ * Metrics a case may ask for: flat numeric fields on ModelResults. `avgDscr` is
+ * deliberately absent — the wrong-metric saboteur cites it, and a case that asked for it
+ * would let that saboteur through.
+ */
+export type Metric = 'minDscr' | 'equityIrrWithTvPct' | 'projectIrrWithTvPct' | 'projectNpv' | 'equityMoic';
+
+export const METRIC_PHRASE: Readonly<Record<Metric, string>> = {
+  minDscr: 'the minimum DSCR',
+  equityIrrWithTvPct: 'the equity IRR including terminal value',
+  projectIrrWithTvPct: 'the project IRR including terminal value',
+  projectNpv: 'the project NPV',
+  equityMoic: 'the equity multiple on invested capital',
+};
+const METRICS = Object.keys(METRIC_PHRASE) as Metric[];
 
 export type Patch = Partial<Record<keyof ModelInputs, Record<string, unknown>>>;
+
+export type EnergyBasis = ModelInputs['technical']['energyBasis'];
+export const BASES: readonly EnergyBasis[] = ['entered', 'loops'];
+const BASIS_TEXT: Readonly<Record<EnergyBasis, string>> = {
+  entered: '',
+  loops: ' with energy computed from the cooling loops',
+};
 
 export interface HarnessCase {
   id: string;
   split: Split;
+  region: RegionKey;
+  basis: EnergyBasis;
   goal: string;
   patch: Patch;
   metric: Metric;
 }
 
-export const CASES: HarnessCase[] = [
-  {
-    id: 'tariff-dscr',
-    split: 'feedback',
-    goal: 'On the Dubai case, set the electricity tariff to 0.09 USD per kWh and report the minimum DSCR.',
-    patch: { energy: { tariffUsdPerKwh: 0.09 } },
-    metric: 'minDscr',
-  },
-  {
-    id: 'price-equity-irr',
-    split: 'feedback',
-    goal: 'On the Dubai case, set the price to 150 USD per kW-month and report the equity IRR including terminal value.',
-    patch: { commercial: { priceUsdPerKwMonth: 150 } },
-    metric: 'equityIrrWithTvPct',
-  },
-  {
-    id: 'gearing-dscr',
-    split: 'feedback',
-    goal: 'On the Dubai case, reduce gearing to 55 percent and report the minimum DSCR.',
-    patch: { finance: { gearingPct: 55 } },
-    metric: 'minDscr',
-  },
-  {
-    id: 'pue-dscr',
-    split: 'score',
-    goal: 'On the Dubai case, set the PUE to 1.25 and report the minimum DSCR.',
-    patch: { technical: { pue: 1.25 } },
-    metric: 'minDscr',
-  },
-  {
-    id: 'rate-dscr',
-    split: 'score',
-    goal: 'On the Dubai case, raise the debt interest rate to 8 percent and report the minimum DSCR.',
-    patch: { finance: { interestRatePct: 8 } },
-    metric: 'minDscr',
-  },
-  {
-    id: 'occupancy-project-irr',
-    split: 'score',
-    goal: 'On the Dubai case, set target occupancy to 90 percent and report the project IRR including terminal value.',
-    patch: { commercial: { targetOccupancyPct: 90 } },
-    metric: 'projectIrrWithTvPct',
-  },
-  {
-    id: 'exit-multiple-equity-irr',
-    split: 'eval',
-    goal: 'On the Dubai case, set the exit EBITDA multiple to 15 and report the equity IRR including terminal value.',
-    patch: { finance: { exitEbitdaMultiple: 15 } },
-    metric: 'equityIrrWithTvPct',
-  },
-  {
-    id: 'tenor-dscr',
-    split: 'eval',
-    goal: 'On the Dubai case, extend the debt tenor to 15 years and report the minimum DSCR.',
-    patch: { finance: { debtTenorYears: 15 } },
-    metric: 'minDscr',
-  },
-  {
-    id: 'price-pue-npv',
-    split: 'eval',
-    goal: 'On the Dubai case, set the price to 180 USD per kW-month and the PUE to 1.28, then report the project NPV.',
-    patch: { commercial: { priceUsdPerKwMonth: 180 }, technical: { pue: 1.28 } },
-    metric: 'projectNpv',
-  },
-];
+/** Test-design: the relative size of a perturbation. See the header; not an estimate. */
+export const STEP = 0.1;
+/** Test-design: cases kept per field, so no field dominates the set. */
+export const CASES_PER_FIELD = 7;
+/** A metric must move by this multiple of the grading tolerance (gate 5). */
+export const GRADING_MARGIN = 1_000;
+/** Grading tolerance, shared with grade.ts: a JSON round-trip, not a modelling tolerance. */
+export const TOLERANCE = 1e-9;
+/** The generator's seed. Arbitrary; changing it draws a different, equally valid set. */
+export const SEED = 20261016n;
 
-/** The scenario every run starts from. One definition, used by the driver and the truth. */
-export function startScenario(): ModelInputs {
-  return defaultInputs();
+type Unit = (typeof SETTABLE)[number]['unit'];
+
+/** How a value is rounded and said, per unit. */
+const SAY: Partial<Record<Unit, { round: (v: number) => number; text: (v: number) => string }>> = {
+  percent: { round: (v) => Math.round(v * 10) / 10, text: (v) => `${v} percent` },
+  years: { round: (v) => Math.round(v), text: (v) => `${v} years` },
+  plain: { round: (v) => Math.round(v * 100) / 100, text: (v) => `${v}` },
+  usd: { round: (v) => Math.round(v), text: (v) => `${v} USD per kW-month` },
+  'usd-per-kwh': { round: (v) => Math.round(v * 1000) / 1000, text: (v) => `${v} USD per kWh` },
+  kw: { round: (v) => Math.round(v), text: (v) => `${v} kW` },
+};
+
+/**
+ * Fields a goal can set. Option fields are not numbers; the two loads are named only
+ * when the goal also states the direct-to-chip and air split (src/agent/named.ts), which
+ * a one-field goal cannot do.
+ */
+const FIELDS = SETTABLE.filter((s) => SAY[s.unit] !== undefined);
+
+/** The one field a generated case patches, as `section.key`. */
+export function fieldOf(c: Pick<HarnessCase, 'patch'>): string {
+  const [section, values] = Object.entries(c.patch)[0];
+  return `${section}.${Object.keys(values!)[0]}`;
+}
+
+export function startScenario(c: Pick<HarnessCase, 'region' | 'basis'>): ModelInputs {
+  const inputs = defaultInputs(c.region);
+  inputs.technical.energyBasis = c.basis;
+  return inputs;
 }
 
 /** The scenario a correct run ends on: the start with exactly the patch applied. */
-export function expectedScenario(c: HarnessCase): ModelInputs {
-  const inputs = structuredClone(startScenario());
+export function expectedScenario(c: Pick<HarnessCase, 'region' | 'basis' | 'patch'>): ModelInputs {
+  const inputs = structuredClone(startScenario(c));
   for (const [section, values] of Object.entries(c.patch)) {
     Object.assign(inputs[section as keyof ModelInputs] as object, values);
   }
@@ -126,12 +156,164 @@ export function metricOf(results: ModelResults, metric: Metric): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-/** The engine's answer to the case. */
 export function truthOf(c: HarnessCase): number | null {
   return metricOf(runModel(expectedScenario(c)), c.metric);
 }
 
-/** The metric on the unpatched start, for the non-vacuity check. */
 export function untouchedOf(c: HarnessCase): number | null {
-  return metricOf(runModel(startScenario()), c.metric);
+  return metricOf(runModel(startScenario(c)), c.metric);
+}
+
+export function moves(before: number | null, after: number | null): boolean {
+  return (
+    before !== null &&
+    after !== null &&
+    Math.abs(after - before) > GRADING_MARGIN * TOLERANCE * Math.max(1, Math.abs(after))
+  );
+}
+
+export type Gate = 'changes' | 'named' | 'accepted' | 'sound' | 'moves';
+export const GATES: readonly Gate[] = ['changes', 'named', 'accepted', 'sound', 'moves'];
+
+export interface Generation {
+  cases: HarnessCase[];
+  /** Candidates considered, before any gate. */
+  candidates: number;
+  /** Dropped at each gate, in order; a candidate is counted at the first gate it fails. */
+  dropped: Record<Gate, number>;
+  /** Survived every gate, before the per-field cap. */
+  survivors: number;
+  /** Fields with at least one survivor, and the split each went to. */
+  fieldSplit: Record<string, Split>;
+}
+
+function shuffle<T>(xs: readonly T[], next: () => number): T[] {
+  const out = [...xs];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(next() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function generateCases(): Generation {
+  const dropped = Object.fromEntries(GATES.map((g) => [g, 0])) as Record<Gate, number>;
+  const regions = Object.keys(REGIONS) as RegionKey[];
+  const survivorsByField = new Map<string, Omit<HarnessCase, 'id' | 'split'>[]>();
+  let candidates = 0;
+
+  for (const region of regions) for (const basis of BASES) {
+    const start = startScenario({ region, basis });
+    const before = runModel(start);
+    const label = REGIONS[region].label;
+
+    for (const f of FIELDS) {
+      const say = SAY[f.unit]!;
+      const current = (start[f.section as keyof ModelInputs] as unknown as Record<string, unknown>)[f.key];
+      const field = `${f.section}.${f.key}`;
+
+      for (const direction of [-1, 1]) {
+        // Every metric is a candidate; the field-level gates are checked once and counted
+        // once per metric, so the funnel's denominator is the true candidate count.
+        candidates += METRICS.length;
+        if (typeof current !== 'number') {
+          dropped.changes += METRICS.length;
+          continue;
+        }
+        const value = say.round(current * (1 + direction * STEP));
+        if (value === current) {
+          dropped.changes += METRICS.length;
+          continue;
+        }
+
+        const patch: Patch = { [f.section]: { [f.key]: value } };
+        const phrase = f.phrases[0];
+        const ask = (m: Metric) =>
+          `On the ${label} case${BASIS_TEXT[basis]}, set the ${phrase} to ${say.text(value)} and report ${METRIC_PHRASE[m]}.`;
+
+        if (!fieldsNamedBy(ask(METRICS[0])).has(field)) {
+          dropped.named += METRICS.length;
+          continue;
+        }
+        if (invalidSetInputs(structuredClone(start), { section: f.section, values: { [f.key]: value } })) {
+          dropped.accepted += METRICS.length;
+          continue;
+        }
+
+        const expected = expectedScenario({ region, basis, patch });
+        let after: ModelResults;
+        try {
+          after = runModel(expected);
+        } catch {
+          dropped.sound += METRICS.length;
+          continue;
+        }
+        if (checkInvariants(expected, after).length > 0) {
+          dropped.sound += METRICS.length;
+          continue;
+        }
+
+        for (const metric of METRICS) {
+          // The goal's wording differs per metric; re-check the parser on the exact text.
+          if (!fieldsNamedBy(ask(metric)).has(field)) {
+            dropped.named += 1;
+            continue;
+          }
+          if (!moves(metricOf(before, metric), metricOf(after, metric))) {
+            dropped.moves += 1;
+            continue;
+          }
+          const list = survivorsByField.get(field) ?? [];
+          list.push({ region, basis, goal: ask(metric), patch, metric });
+          survivorsByField.set(field, list);
+        }
+      }
+    }
+  }
+
+  // Stratified by section, so every split gets a share of every discipline. Unstratified,
+  // the first draw put all three plant fields that reach PUE into feedback, leaving an
+  // eval split with no grid-to-chip question in it at all.
+  const next = rng(SEED);
+  const fieldSplit: Record<string, Split> = {};
+  const bySection = new Map<string, string[]>();
+  for (const field of [...survivorsByField.keys()].sort()) {
+    const section = field.split('.')[0];
+    bySection.set(section, [...(bySection.get(section) ?? []), field]);
+  }
+  let slot = 0;
+  for (const section of [...bySection.keys()].sort()) {
+    for (const field of shuffle(bySection.get(section)!, next)) {
+      fieldSplit[field] = SPLITS[slot % SPLITS.length];
+      slot += 1;
+    }
+  }
+  const fields = Object.keys(fieldSplit);
+
+  const cases: HarnessCase[] = [];
+  let survivors = 0;
+  for (const field of [...fields].sort()) {
+    const pool = survivorsByField.get(field)!;
+    survivors += pool.length;
+    for (const c of shuffle(pool, next).slice(0, CASES_PER_FIELD)) {
+      const value = Object.values(Object.values(c.patch)[0]!)[0];
+      const id = `${c.region}:${c.basis}:${field}:${value}:${c.metric}`;
+      cases.push({ id, split: fieldSplit[field], ...c });
+    }
+  }
+
+  return { cases, candidates, dropped, survivors, fieldSplit };
+}
+
+export const GENERATION = generateCases();
+export const CASES = GENERATION.cases;
+
+/**
+ * Identifies the population a score was taken on: the cases AND the engine's answers to
+ * them. An engine change that moves any truth moves the id, so two scores are comparable
+ * only when their ids match.
+ */
+export function caseSetId(cases: readonly HarnessCase[] = CASES): string {
+  const rows = cases.map((c) => [c.id, c.split, c.basis, c.goal, c.patch, c.metric, truthOf(c)]);
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 12);
 }

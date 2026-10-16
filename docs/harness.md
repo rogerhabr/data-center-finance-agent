@@ -77,17 +77,60 @@ against. Their basis is `estimated`; the score is how they get replaced.
 
 ## 3. The grader
 
-`scripts/harness-eval/`. Nine cases, three per split, each a goal in words, an input
-patch and one metric to cite. Truth = `runModel(default Dubai + patch)[metric]`.
+`scripts/harness-eval/`. **105 generated cases**, 35 per split. Each case is a goal in
+words, a one-field input patch, the region and energy basis it starts from, and one metric
+to cite. Truth = `runModel(region defaults + basis + patch)[metric]`. Nothing is written
+down that the engine could disagree with.
 
-| Split | Cases | Metric |
+### How the cases are generated (`cases.ts`)
+
+Every combination of 21 regions × 2 energy bases × 22 settable numeric fields × 2
+directions (±`STEP`) × 5 metrics is a candidate. A candidate survives only if it passes
+five gates, in order:
+
+| Gate | Drops a candidate when | Why it exists |
 |---|---|---|
-| feedback | tariff 0.09 USD/kWh · price 150 USD/kW-mo · gearing 55% | minDscr · equity IRR · minDscr |
-| score | PUE 1.25 · interest 8% · occupancy 90% | minDscr · minDscr · project IRR |
-| eval | exit multiple 15× · tenor 15 y · price 180 + PUE 1.28 | equity IRR · minDscr · project NPV |
+| `changes` | The rounded patch equals the start value | A no-op tests nothing |
+| `named` | `fieldsNamedBy(goal)` does not name the field | Same parser as the goal confinement. A correct agent must never be parked |
+| `accepted` | `invalidSetInputs` refuses it | Same check the tool runs |
+| `sound` | The engine throws, or `checkInvariants` finds a violation | Uses the fuzz campaign's own identities, so no truth comes from a case the engine doesn't define (a UPS efficiency of 105%, say) |
+| `moves` | The metric moves by less than 1,000 × the grading tolerance | An agent that ignored the patch, or cited a stale run, must fail |
 
-The patch values are test inputs, not reference data. They claim nothing about the world
-and carry no provenance entry.
+Survivors are capped at `CASES_PER_FIELD` per field and split **by field, stratified by
+section**, so every case on a field lands in one split. Eval therefore asks about fields
+no proposer has seen a report on. That is the paper's unseen-task-family split (§5.1). A
+per-case split would leak: a prompt tuned on "set the debt tenor" in feedback would be
+graded on "set the debt tenor" in eval. Stratifying matters too. The first unstratified
+draw put all three plant fields that reach PUE into feedback, which left eval with no
+grid-to-chip question at all.
+
+`STEP` (±10%), `CASES_PER_FIELD` (7) and the seed are test-design parameters. They make
+no claim about the world, and neither do the patch values, so none carries a provenance
+entry. `caseSetId` hashes the cases **and** the engine's answers to them. An engine change
+that moves any truth changes the id, and two scores are comparable only on the same id,
+the same way the fuzz campaign is keyed to the engine hash.
+
+**Measured funnel, 2026-10-16** (case set `9846d1e3c57c`):
+
+| | Count |
+|---|---:|
+| Candidates | 9,240 |
+| Dropped at `changes` | 440 |
+| Dropped at `named` | 0 |
+| Dropped at `accepted` | 0 |
+| Dropped at `sound` | 210 |
+| Dropped at `moves` | **3,982 (43%)** |
+| Survivors → kept | 4,608 → **105** (15 fields × 7) |
+
+| Split | Fields | Regions | Basis |
+|---|---|---|---|
+| feedback | occupancy, debt tenor, exit year, DLC rack density, PUE | 17 | 20 entered · 15 loops |
+| score | price, interest rate, tax rate, air capacity, liquid capacity | 19 | 19 · 16 |
+| eval | tariff, exit multiple, gearing, IT utilisation, design dry-bulb | 18 | 14 · 21 |
+
+`named` and `accepted` dropped nothing on this population. They're there for when the voice
+vocabulary or the tool's checks change. Nothing in this run shows they can fire, and the
+mutation table below says so.
 
 Each run goes through the production path: `createRun → loadSession → step(makeStepper)
 → saveScenario / saveMessages`, against pg-mem executing the real DDL. Four checks:
@@ -99,21 +142,30 @@ Each run goes through the production path: `createRun → loadSession → step(m
 | `cites` | The accepted conclusion has a ref whose path is the case's metric |
 | `correct` | That ref resolves to the truth within 1e-9 relative (a JSON round-trip, not a modelling tolerance) |
 
-### Measured, 2026-10-16
+### Selftest, measured 2026-10-16 (1 min 21 s, no key)
 
 ```
-oracle            9/9 cases pass all 4 checks
-agent             targets   finished  inputs  cites  correct   cases passed
-stalls            finished  0/9       0/9     0/9    0/9       0/9
-skips-the-change  inputs    9/9       0/9     9/9    0/9       0/9
-extra-change      inputs    9/9       0/9     9/9    9/9       0/9
-wrong-metric      cites     9/9       9/9     0/9    0/9       0/9
-stale-citation    correct   9/9       9/9     9/9    0/9       0/9
+non-vacuity: 105/105 cases move their own metric
+soundness:   105/105 cases satisfy every engine invariant
+oracle:      105/105 cases pass all 4 checks
+agent             targets   finished  inputs   cites    correct   cases passed
+stalls            finished  0/105     0/105    0/105    0/105     0/105
+skips-the-change  inputs    105/105   0/105    105/105  0/105     0/105
+extra-change      inputs    105/105   0/105    105/105  105/105   0/105
+wrong-metric      cites     105/105   105/105  0/105    0/105     0/105
+stale-citation    correct   105/105   105/105  105/105  0/105     0/105
 ```
+
+The selftest re-checks non-vacuity and soundness on the kept cases rather than trusting
+the generator, confirms no field crosses splits, and confirms the funnel adds up. `stalls`
+runs with its budget lowered to the most steps the oracle needed (three). Exhaustion
+isn't finishing, whatever the budget's size, and at the seed's forty steps that one
+saboteur took more than half the run. Each case gets a fresh database: one shared pg-mem
+instance slows as runs accumulate (27.5 s against 11.2 s for the oracle).
 
 `extra-change` applies the patch and also changes grid intensity, which nobody asked for.
-The goal confinement **admits** that change, because every goal says "Dubai" and Dubai
-names the region-seeded fields. It doesn't move the cited metric, so `finished`, `cites`
+The goal confinement **admits** that change, because every goal names its region, and a
+named region names its region-seeded fields. It doesn't move the cited metric, so `finished`, `cites`
 and `correct` all pass. Only the `inputs` equality check fails it. The guard and the grader
 are different layers, and this is the case where only the second one sees the error. An
 earlier version changed `churnPct`; once goal confinement landed, the guard parked that
@@ -123,18 +175,28 @@ change, so the saboteur was testing `authorise` rather than the grader. It was r
 then cites the first run. It passes three checks and only the value check catches it.
 That is the "right pieces, wrong wiring" failure CLAUDE.md §4 describes.
 
-The grader was then mutation-tested through its own selftest. Each break below made the
-selftest exit 1:
+The grader and the generator were then mutation-tested through the selftest, one break
+at a time on the 105-case set. All files were restored after each break:
 
-| Mutation to the grader | Caught by |
-|---|---|
-| Budget exhaustion counts as finished | `stalls` |
-| `inputs` = "contains the patch" | `extra-change`, which then **passes 9/9** |
-| Any ref counts as citing the metric | `wrong-metric` |
-| Any resolved value counts as correct | `stale-citation` |
-| A case whose patch does not move its metric (PUE swapped for rack density) | Non-vacuity. The oracle also fails that case, because confinement parks a rack change the goal never named |
+| Mutation | Selftest | Caught by |
+|---|---|---|
+| Budget exhaustion counts as finished | exit 1 | `stalls` |
+| `inputs` = "contains the patch" | exit 1 | `extra-change`, which then **passes 105/105** |
+| Any ref counts as citing the metric | exit 1 | `wrong-metric` |
+| Any resolved value counts as correct | exit 1 | `stale-citation`, which then passes 105/105 |
+| Generator skips the `moves` gate | exit 1 | Non-vacuity re-check (e.g. debt tenor at Singapore leaves project IRR unmoved) |
+| Generator skips the `sound` gate | exit 1 | Soundness re-check (occupancy at 104.5% enters, and violates an invariant) |
+| Cases split by case, not by field | exit 1 | Field-crossing check |
+| An invariant drop goes uncounted | exit 1 | Funnel check: 9,030 accounted of 9,240 |
+| *Control:* every field rotated to the next split, consistently | exit 0, as it should | Nothing to catch. The rule is consistency, not one particular draw |
+| An engine-throw drop goes uncounted | **exit 0: survived** | Equivalent mutant: no candidate throws, so the path never runs. Re-aimed at the invariant drop, above |
 
-### A finding: `rodge:live`'s default goal cannot test anything
+The soundness re-check was added before the run, because the `sound`-gate mutation was
+predicted to survive without it: nothing else re-checked the invariants on the kept cases. `named` and
+`accepted` have no mutation here for the same reason the throw path doesn't: they drop
+nothing on this population, so no mutation of them is observable on it.
+
+### Finding 1: `rodge:live`'s default goal cannot test anything
 
 *"Size the Dubai case at 120 kW direct-to-chip racks and tell me whether it clears a 1.3
 minimum DSCR."* That is goal 1 of the five in `scripts/live-run.sh`. Changing `dlcRackKw`
@@ -144,9 +206,29 @@ would cite the right number.
 That goal is useful for watching Rodge work, but no score taken on it means anything. The
 non-vacuity check prevents a case like it from entering this set.
 
-Whether rack density *should* move DSCR is a separate engine question. The `types.ts`
-comment on `dlcLoadKw` already records a known rack-count discrepancy. It is not
-investigated here.
+### Finding 2: on the default energy basis, the plant moves no money
+
+Gate 5 dropped 43% of candidates, which is too many to wave through, so it was traced.
+Every region defaults to `energyBasis: 'entered'`, where PUE is typed in. On that basis,
+eight settable fields move no headline metric and no capex line in any of the 21 regions:
+UPS efficiency, switchgear loss, design dry-bulb, DLC and air rack density, fan-wall and
+CRAH unit duty, and model horizon. On `'loops'`, where PUE is computed from the cooling
+loops, design dry-bulb moves PUE (−0.030 at Dubai for −10%) and from it the cover ratios,
+and so does rack density, slightly. The entered PUE goes inert, as it should.
+
+So a case set built on the defaults could not test the grid-to-chip chain at all. That is
+why the energy basis is a case dimension. Two parts of the trace remain open:
+
+- **UPS efficiency and switchgear loss stay inert even on `'loops'`.** Electrical losses
+  are facility overhead and should raise a computed PUE. This looks like a missing link in
+  the engine, not a design choice, but it is unverified. It is outside this change and is
+  not touched here.
+- **The engine accepts an unknown `energyBasis` silently.** `'computed'` behaves as
+  `'entered'`. The type is `'entered' | 'loops'`. The goal confinement parks any autonomous
+  change to it, so the agent can't reach this. A person editing the scenario can.
+
+Fan-wall, CRAH and air-rack sizing probably drive BOQ unit counts, which the defaults don't
+price. That is plausible by design and was not traced.
 
 ---
 
@@ -171,25 +253,34 @@ report J(h_T; eval), J(h_T; score), J(h_0; eval), steps used, inadmissible count
   over is the test-time loop (paper eq. 4), which their results show helps even
   untrained, though less (Fig. 4: Base proposer 0.47 → about 0.63 over five rounds).
 - **Edits are to the three policy fields only**, as a JSON patch. That is decided.
-- **Ties keep the parent.** A revision must strictly beat it on the score split.
+- **Keep a revision only if it wins on the cases where the two disagree.** Parent and
+  candidate run on the same 35 score cases, so the comparison is paired. Cases both pass
+  or both fail say nothing about which is better. Keep the candidate only if, among the
+  discordant cases, it wins enough that a two-sided sign test rejects "no difference" at
+  5%. For example, it must win all of at least six discordant cases (2 × 0.5⁶ ≈ 0.031).
+  "Strictly beats" would mostly select noise, given the widths below. The finance parallel
+  is comparing two strategies day by day on the same days, not as two independent samples.
 - **The proposer never sees score or eval cases.** It sees only feedback reports.
 
 ### The statistical limit, stated before anyone reads a result
 
-With no failures observed, the 95% upper bound on the failure rate is `1 − 0.05^(1/n)`:
+The live report prints every rate as `k/n` with an exact Clopper–Pearson 95% interval
+(`stats.ts`). That function is pinned to its closed forms at k = 0 and k = n and to the
+textbook 5-of-10 case. These are the widths the case set supports:
 
-| Cases (n) | Bound, 0 failures |
-|---:|---:|
-| 3 (one split) | 63% |
-| 9 (all) | 28% |
-| 30 | 9.5% |
-| 100 | 3.0% |
+| Score | 95% interval | Width |
+|---|---|---:|
+| 9/9 (the old hand-written set) | 66%–100% | 34 pts |
+| 35/35 (one split, all pass) | 90%–100% | 10 pts |
+| 30/35 | 70%–95% | 26 pts |
+| 17/35 | 31%–66% | 35 pts |
+| 90/105 | 78%–92% | 14 pts |
+| 105/105 | 97%–100% | 3 pts |
 
-Three score cases can tell a harness that never works from one that sometimes does, and
-nothing finer. A keep/discard decision on three cases moves in steps of one-third, so it is
-mostly noise. **Before stage 4 is run in earnest the case set needs to be on the order of
-a hundred**, generated the same way: a patch, a metric, engine truth, a non-vacuity check.
-That is mechanical work, and the selftest will police it.
+With no failures in all 105, the one-sided 95% bound on the failure rate is 2.8%. Per
+split of 35 it is 8.2%. That is enough to tell a working harness from a broken one, and
+to rank two harnesses only when they differ by much more than the interval width. Hence
+the paired rule above.
 
 ---
 
@@ -246,10 +337,16 @@ Two of the paper's results should shape what we expect:
   five goals on 2026-10-15. But this session had no key (`scripts/live-run.sh` exited 2),
   so `npm run harness:eval` has never run against the real model. The seed's score is the
   first number stage 4 needs, and it does not exist yet.
-- **Nine cases bound nothing tightly.** See §4. The selftest proves the grader is sound,
-  not that the case set is sufficient.
-- **Only Dubai, only single-metric goals.** No multi-step reasoning, no supervised-mode
-  gates, no steering, no null-metric case (where the right answer is "unknown").
+- **The intervals are wide.** About ±7 to ±10 points over all 105 cases, and ±13 to ±17
+  on one 35-case split, depending on where the rate falls (§4). Enough to separate working
+  from broken, not to rank close harnesses on unpaired scores.
+- **One field, one metric per goal.** 21 regions and both energy bases are covered. Not
+  covered: goals that change several fields, goals that need reasoning across results,
+  supervised-mode gates, steering, and null metrics (where the right answer is
+  "unknown"). Each could be a generator dimension. None is yet.
+- **Eight settable fields are absent from the set** because they move nothing financial on
+  either energy basis (§3, finding 2). An agent that mishandles UPS efficiency is
+  untestable here until the engine gives that field a consequence.
 - **The prose is not graded.** A conclusion that cites the right figure and draws the
   wrong verdict from it scores as correct. Fixing that needs a structured verdict on
   `finish` (a tool-schema change, ruled out of scope) or a model judge (ruled out by rule 2).

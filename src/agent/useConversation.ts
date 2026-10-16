@@ -11,6 +11,7 @@ import {
   interpret,
   respond,
   settableByKey,
+  settleHandoff,
   unreadableLine,
   type Change,
   type Session,
@@ -127,15 +128,12 @@ export function useConversation({
   const settle = useRef<() => void>(() => undefined);
 
 
-  /** Append one thing Rodge said, and speak it. */
-  const rodgeSays = useCallback((text: string, pending: Change | null = null) => {
-    const next: Session = {
-      pending,
-      // An ISO string, as `respond` writes it. A Date here would make two shapes of turn
-      // and the transcript renderer only knows one.
-      turns: [...current.current.turns, { who: 'rodge' as const, text, at: new Date().toISOString() }],
-      interview: current.current.interview,
-    };
+  /**
+   * Settle a handed-off sentence: the answer replaces the turn the parser already wrote for
+   * it, rather than adding a second. See `settleHandoff`.
+   */
+  const rodgeSettles = useCallback((placeholder: string | null, text: string, pending: Change | null = null) => {
+    const next = settleHandoff(current.current, placeholder, text, pending, new Date().toISOString());
     current.current = next;
     setSession(next);
     speak.current(text);
@@ -171,11 +169,11 @@ export function useConversation({
    * it, so there is nothing here the model could have invented.
    */
   const handOff = useCallback(
-    (said: string) => {
-      rodgeSays("That one is past what I can do by voice — I have put it in the panel for you.");
+    (said: string, placeholder: string | null) => {
+      rodgeSettles(placeholder, "That one is past what I can do by voice — I have put it in the panel for you.");
       onHandoff(said);
     },
-    [onHandoff, rodgeSays],
+    [onHandoff, rodgeSettles],
   );
 
   const submit = useCallback(
@@ -264,8 +262,8 @@ export function useConversation({
             const action = actOnConverse(outcome, reply.say);
             if (action.kind === 'say') {
               const spoken = outcome.kind === 'answer' || outcome.kind === 'explain' ? `${action.text}${again}` : action.text;
-              rodgeSays(bounded(spoken), action.pending);
-            } else handOff(reply.handoff as string);
+              rodgeSettles(reply.say, bounded(spoken), action.pending);
+            } else handOff(reply.handoff as string, reply.say);
           })
           .catch((error: unknown) => {
             // A thrown call is the same situation as an unusable answer: say what the
@@ -274,7 +272,7 @@ export function useConversation({
             // left to feel like a parser.
             const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, reply.say);
             const text = action.kind === 'say' ? action.text : reply.say ?? '';
-            rodgeSays(`${noModelNote(error)}${bounded(text)}`, action.kind === 'say' ? action.pending : null);
+            rodgeSettles(reply.say, `${noModelNote(error)}${bounded(text)}`, action.kind === 'say' ? action.pending : null);
           });
         return;
       }
@@ -287,7 +285,7 @@ export function useConversation({
       // stay on "thinking" for it.
       settle.current();
     },
-    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSays],
+    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSettles],
   );
 
   const closeMic = useRef<() => void>(() => undefined);

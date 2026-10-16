@@ -173,8 +173,12 @@ describe('the electrical side is offered, and the case is read back', () => {
     expect(run.said[12]).toBe('The exit year to 0 years — yes or no?');
     expect(run.said[13]).toMatch(/^Done\. I have set the exit year to 0 years\. Power in Abu Dhabi/);
     expect(run.inputs.finance.exitYear).toBe(0);
-    expect(run.session.interview.active).toBe(false);
     expect(run.last).toMatch(/One thing still stops it: lease term/);
+    // The blocking question is opened again, so the answer invited by "you can give it to
+    // me now" is read as its answer. It used to stay closed, and in Roger's Kuwait City
+    // session the figure that followed drew the help line (kuwaitSession.test.ts, stage 2).
+    expect(run.session.interview.active).toBe(true);
+    expect(run.session.interview.confirm).toBe(true);
     // "No" to a pending change drops the change and keeps the interview.
     const dropped = converse(['build me a model', 'Abu Dhabi', 'set the gearing to seventy percent', 'no']);
     expect(dropped.said[3]).toMatch(/^Dropped\. Nothing was changed\. How much IT capacity/);

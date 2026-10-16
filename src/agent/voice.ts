@@ -1,5 +1,5 @@
 import { blankInputs, isBlank } from '../engine/defaults';
-import { FIELD_SECTIONS } from '../engine/ledger';
+import { FIELD_SECTIONS, writeField } from '../engine/ledger';
 import { adviseInputs } from '../engine/advice';
 import {
   INTERVIEW,
@@ -806,10 +806,12 @@ export function parseSpokenNumber(said: string): number | null {
   const body = fraction ? text.slice(0, fraction.index) : text;
 
   // Digits win when present: they are unambiguous and they are what most recognisers emit.
+  // But a recogniser also emits digits and words in one figure — "200 and 5", "1 thousand
+  // and 50" — so the first digit run is extended across what joins it. See `digitGroup`.
   const digits = body.match(/\d+(?:\.\d+)?/);
   if (digits) {
-    const value = Number(digits[0]);
-    return Number.isFinite(value) ? value + extra : null;
+    const value = digitGroup(body, digits);
+    return value === null ? null : value + extra;
   }
   if (fraction) {
     const whole = wordsToNumber(body);
@@ -832,14 +834,106 @@ export function parseSpokenNumber(said: string): number | null {
   return wordsToNumber(text);
 }
 
+/**
+ * The first digit run, extended across what joins it into one figure.
+ *
+ * A live session wrote "200 and 5 dollars" as a price of 200: the recogniser returned
+ * digits and words in one figure and the parser kept only the first run. "1 thousand and
+ * 50" read as 1. The run is now extended, and only across what is unambiguous in speech:
+ *
+ *  - a scale word after it: "1 thousand", "2 million", "1.5 thousand";
+ *  - "and" plus a figure whose place is free: 200 and 5, 100 and 90, a thousand and 50.
+ *    "5 and 7" is not one figure, and is left as before — the first run.
+ *
+ * "5 and 7" is two figures joined, and returns null so the question is asked again: the
+ * old reading kept the first, and the word path summed them to twelve.
+ *
+ * Anything else ends the figure, which is exactly the old reading, so "7 7 years" stays
+ * seven and "6.5 megawatt" stays six and a half.
+ */
+function digitGroup(body: string, first: RegExpMatchArray): number | null {
+  let current = Number(first[0]);
+  if (!Number.isFinite(current)) return null;
+  let total = 0;
+  let rest = body.slice((first.index ?? 0) + first[0].length);
+
+  for (;;) {
+    const scale = rest.match(/^\s+(hundred|thousand|million)\b/);
+    if (scale) {
+      const factor = SCALES[scale[1]];
+      if (factor === 100) current *= 100;
+      else {
+        total += current * factor;
+        current = 0;
+      }
+      rest = rest.slice(scale[0].length);
+      continue;
+    }
+    const joined = rest.match(/^\s+and\s+(\d+(?:\.\d+)?|(?:(?:[a-z]+)(?:[\s-]+|$))+)/);
+    if (joined) {
+      const next = /^\d/.test(joined[1]) ? Number(joined[1]) : wordsToNumber(joined[1]);
+      // The place must be free: a whole hundred takes less than a hundred, a closed
+      // thousand group takes less than a thousand. Otherwise "and" joins two figures.
+      const free =
+        next !== null &&
+        Number.isInteger(next) &&
+        ((current === 0 && total > 0 && next < 1_000) || (current > 0 && current % 100 === 0 && next < 100));
+      // Not a number after "and" ("200 and dollars"): the figure simply ends here.
+      if (next === null) break;
+      // Two numbers joined that cannot be one figure — "5 and 7" — are not read as either:
+      // the answer is ambiguous, and the caller asks again rather than write a guess.
+      if (!free) return null;
+      current += next;
+      // Only the figure is consumed; words after it are not part of it.
+      const used = /^\d/.test(joined[1]) ? joined[1] : joined[1].trim().split(/[\s-]+/).filter((w) => w in UNITS || w in TENS).join(' ');
+      rest = rest.slice(rest.indexOf(used) + used.length);
+      continue;
+    }
+    break;
+  }
+  return total + current;
+}
+
 /** "forty two thousand" → 42000. Null when there is no number in there at all. */
 function wordsToNumber(said: string): number | null {
   const words = said.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  /*
+   * "Two oh five" is 205, said digit by digit, the way prices and room numbers are read
+   * out. Summed, it was seven. Read as digits only when every number word in it is a
+   * single digit and an "oh" says that is what is happening.
+   */
+  const numberWords = words.filter((w) => w === 'oh' || (w in UNITS && UNITS[w] <= 9));
+  if (numberWords.includes('oh') && numberWords.length === words.filter((w) => w === 'oh' || w in UNITS || w in TENS || w in SCALES).length) {
+    return Number(numberWords.map((w) => (w === 'oh' ? '0' : String(UNITS[w]))).join(''));
+  }
   let total = 0;
   let current = 0;
   let saw = false;
 
-  for (const word of words) {
+  // "and" between two number words: legal only where the place is free — "a hundred and
+  // five", "a thousand and fifty". "Five and seven" was summed to twelve and "ten and
+  // fifteen" to twenty-five, each written as if it had been said; now null, and asked again.
+  let joining = false;
+  const placeFree = (next: number) =>
+    (current > 0 && current % 100 === 0 && next < 100) || (current === 0 && total > 0 && next < 1_000);
+
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === 'and') {
+      if (saw) joining = true;
+      continue;
+    }
+    if (joining && (word in UNITS || word in TENS)) {
+      const next = word in UNITS ? UNITS[word] : TENS[word];
+      if (!placeFree(next)) return null;
+      joining = false;
+    }
+    // "A hundred", "a thousand": the article is the one.
+    if (word === 'a' && words[i + 1] in SCALES) {
+      current += 1;
+      saw = true;
+      continue;
+    }
     if (word in UNITS) {
       current += UNITS[word];
       saw = true;
@@ -937,6 +1031,13 @@ const BARE_GO_BACK = /\b(go back|goback|go bak|go bag|step back|take me back|tak
 /** The words between the lead, the question's name and the answer, when one follows. */
 const GO_BACK_FILLER = /^(?:\s*(?:(?:to|the|a|an|is|was|its|it's|it is|should be|should have been|make it|make that|and|please|question|answer|on|of|for)(?![a-z])|[,.:;-])\s*)+/i;
 
+/**
+ * Words that can follow a go-back without being an answer to anything. A remainder made
+ * only of these re-opens the question rather than answering it.
+ */
+const NOT_AN_ANSWER =
+  /^(?:(?:here|there|now|again|please|then|one|quickly|real quick|for a (?:second|moment|sec)|a (?:second|moment|sec)|ok(?:ay)?|thanks?|thank you|bit|part|thing|for me)(?![a-z])[\s,.!?]*)+$/i;
+
 export interface GoBack {
   /** The question to re-open. */
   step: InterviewStep;
@@ -971,6 +1072,9 @@ export function goBackIn(said: string, state: InterviewState): { back: GoBack | 
     }
   }
   rest = rest.replace(GO_BACK_FILLER, '').trim().replace(/[?.!]+$/, '').trim();
+  // "Go back to the exit here": what is left answers nothing, and read as an answer it
+  // drew "Sorry — I missed that" on a question that had only just been asked.
+  if (NOT_AN_ANSWER.test(rest)) rest = '';
   /*
    * "Go back to the chillers" names a question Rodge does not have. Guessing the last one
    * would re-open the wrong question in silence, so it is asked instead. "I meant forty
@@ -1721,12 +1825,15 @@ export function respond(
           const moved = recordAnswer(session.interview, held.stepId);
           const next = currentStep(moved);
           const note = held.note ? ` ${held.note}` : '';
+          // Read off the case with the held change applied, for the same reason as the
+          // first closing: the stops are those of the case that will exist, not the last one.
+          const closing = next ? null : closeOrReopen(moved, withChanges(inputs, held.changes), 'again');
           const tail = next
             ? `Back to where we were: ${askFor(next, { inputs: inputs ?? null, state: moved })}`
-            : 'That is everything again; name another question if something else is wrong.';
+            : closing!.text;
           const say = `Done. I have set ${held.spoken}.${note} ${tail}`;
           return {
-            session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: moved },
+            session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: closing ? closing.interview : moved },
             say,
             apply: held.changes,
             handoff: null,
@@ -2022,13 +2129,18 @@ export function respond(
       const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
       // After a re-opened question, the next unanswered one is where the interview was.
       const resumed = next && INTERVIEW.indexOf(next) !== INTERVIEW.indexOf(step) + 1;
+      // The case the closing line describes is the case once THIS answer lands. Read off
+      // the inputs before it, the line named the exit year as blocking in the same breath
+      // as the answer that cleared it (Kuwait City, 2026-10-16), and sent the session into
+      // the help line asking for a figure it already had.
+      const closing = next ? null : closeOrReopen(moved, withChanges(inputs, outcome.kind === 'change' ? outcome.changes : []), 'first');
       const tail = next
         ? `${resumed ? 'Back to where we were: ' : ''}${askFor(next, { ...ctx, state: moved })}`
-        : `${closingLine(inputs ?? null)}${stopsLine(inputs ?? null)}`;
+        : closing!.text;
       const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);
       return {
         ...out,
-        session: { ...out.session, interview: moved },
+        session: { ...out.session, interview: closing ? closing.interview : moved },
         /*
          * Applied now rather than held pending, and this is a deliberate departure from
          * the rule everywhere else in this file.
@@ -2188,6 +2300,34 @@ export function respond(
   }
 }
 
+/**
+ * Put the answer to a handed-off sentence into the transcript, once.
+ *
+ * When the interview misses an answer, `respond` has already written its reworded question
+ * as Rodge's turn, and offers the sentence to the language layer with that question as the
+ * fallback. Whatever comes back — the model's answer, or the same fallback — used to be
+ * appended as a further turn, so every miss in a live session was said twice (Kuwait City,
+ * 2026-10-16: four doubled lines in thirty-one turns). It now replaces the placeholder the
+ * parser wrote. With no placeholder — a sentence outside the interview, where `respond`
+ * writes no Rodge turn — it is appended, as before.
+ */
+export function settleHandoff(
+  session: Session,
+  placeholder: string | null,
+  text: string,
+  pending: Change | null,
+  at: string,
+): Session {
+  const turns = [...session.turns];
+  const last = turns[turns.length - 1];
+  if (placeholder !== null && last && last.who === 'rodge' && last.text === placeholder) {
+    turns[turns.length - 1] = { ...last, text };
+  } else {
+    turns.push({ who: 'rodge', text, at });
+  }
+  return { pending, turns, interview: session.interview };
+}
+
 /** The figures that are revenue, or struck on it. Meaningless at zero occupancy. */
 // Not the net present value or the margin: on a case with neither cost nor revenue each is a
 // real nought, and the registry's rule that a legitimate zero is never called unknown holds.
@@ -2331,6 +2471,39 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
   return `${capitalise(field.name)} is not something I can read back.`;
 }
 
+/** The case as it will stand once these changes land. */
+function withChanges(inputs: ModelInputs | undefined, changes: readonly Change[]): ModelInputs | null {
+  if (!inputs) return null;
+  let next = inputs;
+  for (const c of changes) next = writeField(next, c.section as never, c.key as never, c.value as never, c.origin);
+  return next;
+}
+
+/**
+ * The end of the questions: the closing, and — when something still stops the case and it
+ * is one of the interview's own questions — that question opened again, so the answer
+ * Rodge has just invited is read as its answer.
+ *
+ * The line used to say "you can give it to me now" with the interview closed, so the
+ * figure that followed reached no question at all and drew the help line instead. Opened
+ * the way "go back to it" opens it: after the questions are done the case is live, so the
+ * answer is read back and held for a yes.
+ */
+function closeOrReopen(
+  state: InterviewState,
+  after: ModelInputs | null,
+  mode: 'first' | 'again',
+): { text: string; interview: InterviewState } {
+  const opening = mode === 'first' ? closingLine(after) : 'That is everything again; name another question if something else is wrong.';
+  const text = `${opening}${stopsLine(after)}`;
+  const blocking = stopsOf(after)
+    .map((a) => INTERVIEW.find((step) => step.id === a.key))
+    .find((step): step is InterviewStep => Boolean(step));
+  if (!blocking) return { text, interview: state };
+  const reopened = revisitStep(state, blocking.id);
+  return { text: `${text} ${askFor(blocking, { inputs: after, state: reopened })}`, interview: reopened };
+}
+
 /**
  * What still stops the case when the questions run out, read off the advice engine.
  *
@@ -2339,11 +2512,15 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
  * stage unsaid. Said here, by field, so the person leaves the interview knowing what is
  * missing rather than finding a negative cover ratio.
  */
-function stopsLine(inputs: ModelInputs | null): string {
-  if (!inputs) return '';
+function stopsOf(inputs: ModelInputs | null) {
+  if (!inputs) return [];
   // The stops, and the one check that turns a finished case into an empty building: a
   // lease that expires before the horizon with no exit set.
-  const stops = adviseInputs(inputs).filter((a) => a.level === 'stop' || (a.level === 'check' && (a.key === 'leaseTermYears' || a.key === 'exitYear')));
+  return adviseInputs(inputs).filter((a) => a.level === 'stop' || (a.level === 'check' && (a.key === 'leaseTermYears' || a.key === 'exitYear')));
+}
+
+function stopsLine(inputs: ModelInputs | null): string {
+  const stops = stopsOf(inputs);
   if (stops.length === 0) return '';
   // First letter down, the rest as written: "average IT utilisation", not "average it utilisation".
   const names = stops.map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1));

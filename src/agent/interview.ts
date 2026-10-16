@@ -631,7 +631,17 @@ const ACCEPTS = /\b(keep|keep it|that'?s fine|thats fine|fine|use that|go with t
 
 export type AnswerOutcome =
   /** One or more values were heard. `note` is said after the read-back when present. */
-  | { kind: 'change'; changes: readonly Change[]; note?: string }
+  | {
+      kind: 'change';
+      changes: readonly Change[];
+      note?: string;
+      /**
+       * Asked before the change is applied, when the answer is valid but unusual enough
+       * that a slip is likelier than intent. The answer is held for a yes, as a correction
+       * to a live case is.
+       */
+      confirm?: string;
+    }
   /** A figure to hold for a later step. Nothing is written to the model. */
   | { kind: 'capture'; key: string; value: number; spoken: string }
   /** Rodge's own offered figure was accepted. Nothing to write; it is already there. */
@@ -745,6 +755,7 @@ export function answerFor(
     let liquid: number;
     let air: number;
     let overlapKw = 0;
+    let deliveryPct: number | null = null;
     if (total === null) {
       // No total to share. Both answers were loads, or nothing was held: write the two
       // loads outright rather than invent a denominator.
@@ -770,6 +781,7 @@ export function answerFor(
       liquid = Math.round(total * (d / 100));
       air = Math.round(total) - liquid;
       overlapKw = Math.round(total * (Math.max(0, -gap) / 100));
+      deliveryPct = Number((d + share).toFixed(1));
     }
     const dlc = convert('dlcLoadKw', `${liquid} kilowatts`);
     const airChange = convert('airLoadKw', `${air} kilowatts`);
@@ -871,6 +883,17 @@ export function answerFor(
         populated,
         ctx.documentsLine?.() ?? null,
       ),
+      /*
+       * Air beyond the air racks is allowed — spare fan walls for a ramp — but it is also
+       * what the same share said twice sounds like. Roger's Kuwait City session answered
+       * "70%" to the liquid share and "70%" to the air share, and bought 2.6 MW of fan walls
+       * nobody had asked about. The question offers the over-provision, so it is not
+       * refused; it is said back as the total it makes and held for a yes.
+       */
+      confirm:
+        overlapKw > 0 && deliveryPct !== null
+          ? `That is ${spokenPct(deliveryPct)} percent of the IT load in cooling delivery: ${formatLoad(overlapKw)} of air beyond the air racks, bought as fan walls for a ramp. Is that what you meant? Say yes to keep it, or give me the air share again.`
+          : undefined,
     };
   }
 

@@ -980,6 +980,19 @@ async function driveResilience(context) {
       /(megawatt|kilowatt|critical load|capacity)/i.test(await page.evaluate(() => window.__spoken.at(-1) ?? '')),
       `spoken: ${await page.evaluate(() => window.__spoken.at(-1))}`,
     );
+    /*
+     * Written down once. The parser records its reworded question as Rodge's turn, and the
+     * hook used to append the fallback again when the model failed: Roger's Kuwait City
+     * session showed every missed answer twice. The unit test proves `settleHandoff`; this
+     * proves the hook calls it.
+     */
+    const rodgeTurns = await page.locator('.voiceTurn.is-rodge').allInnerTexts();
+    const repeats = rodgeTurns.filter((t, i) => i > 0 && t === rodgeTurns[i - 1]).length;
+    check(
+      'and the transcript writes it down once, not twice',
+      rodgeTurns.length >= 3 && repeats === 0,
+      `${rodgeTurns.length} Rodge turns, ${repeats} written twice running; last: ${rodgeTurns.at(-1)?.slice(0, 80)}`,
+    );
     await page.close();
   }
 

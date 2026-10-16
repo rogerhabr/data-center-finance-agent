@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { blankInputs, withDerivedInputs } from '../../engine/defaults';
 import { writeField } from '../../engine/ledger';
 import { runModel } from '../../engine/model';
-import type { ModelInputs } from '../../engine/types';
 import { asksHelp, navigationIn, stageNamedIn } from '../explain';
 import { idleInterview } from '../interview';
-import { actOnConverse, interpret, parseSpokenNumber, respond, settleHandoff, type Reply, type Session } from '../voice';
+import { actOnConverse, interpret, parseSpokenNumber, respond, settleHandoff, type Session } from '../voice';
+import { NOW, replay, SESSION } from './kuwaitSession.fixture';
 
 /**
  * Roger's Kuwait City session, 2026-10-16, and what it exposed.
@@ -19,64 +19,10 @@ import { actOnConverse, interpret, parseSpokenNumber, respond, settleHandoff, ty
  * of those, on the sentence that found it.
  */
 
-export const SESSION: readonly string[] = [
-  'build me a model',
-  'Kuwait City',
-  '6.5 megawatt',
-  '70%',
-  '70%',
-  'for an over 3',
-  'keep',
-  '7 7 years',
-  '200 and 5 Dollars per kilowatt',
-  '100%',
-  '7 years',
-  '100%',
-  'Keep keep it',
-  '80%',
-  'hello',
-  'pavata',
-  '6.5%',
-  'seven years',
-  '15%',
-  'Facebook',
-  'go back',
-  '15%',
-  '7 years',
-  '7 years',
-  'go back to the exit here',
-  '7 years',
-  'yes',
-  'can you tell me what is the topics',
-  'done',
-  'architecture',
-  'go to cast bases',
-];
-
-export interface Replayed {
-  inputs: ModelInputs;
-  session: Session;
-  replies: Reply[];
-}
-
-/** Drive lines through the parser, applying what Rodge writes, as the app does. */
-export function replay(lines: readonly string[]): Replayed {
-  let inputs = withDerivedInputs(blankInputs());
-  let session: Session = { pending: null, turns: [], interview: idleInterview() };
-  const replies: Reply[] = [];
-  for (const line of lines) {
-    const reply = respond(session, interpret(line), runModel(inputs), new Date('2026-10-16T12:00:00Z'), inputs);
-    session = reply.session;
-    for (const c of reply.apply ?? []) inputs = writeField(inputs, c.section as never, c.key as never, c.value as never, c.origin);
-    replies.push(reply);
-  }
-  return { inputs, session, replies };
-}
-
 describe('stage 1: a figure said in digits and words is read whole, or not at all', () => {
   it('reads the price Roger said: "200 and 5" is 205, not 200', () => {
     expect(parseSpokenNumber('200 and 5 Dollars per kilowatt')).toBe(205);
-    const { inputs } = replay(SESSION.slice(0, 9));
+    const { inputs } = replay(NOW.slice(0, 10));
     expect(inputs.commercial.priceUsdPerKwMonth).toBe(205);
   });
 
@@ -112,8 +58,8 @@ describe('stage 1: a figure said in digits and words is read whole, or not at al
 
   it('asks again on an ambiguous figure instead of writing one', () => {
     // At the price question, "5 and 7" must leave the price where the references put it.
-    const before = replay(SESSION.slice(0, 8));
-    const after = replay([...SESSION.slice(0, 8), '150 and 70 dollars']);
+    const before = replay(NOW.slice(0, 9));
+    const after = replay([...NOW.slice(0, 9), '150 and 70 dollars']);
     expect(after.inputs.commercial.priceUsdPerKwMonth).toBe(before.inputs.commercial.priceUsdPerKwMonth);
     expect(after.replies.at(-1)?.say).toMatch(/missed|not getting/i);
   });
@@ -130,7 +76,7 @@ describe('stage 1: a figure said in digits and words is read whole, or not at al
 
 describe('stage 2: the closing reads the case as it will stand, and asks for what still stops it', () => {
   /** Roger's answers up to the exit question, with the misses and the go-back left out. */
-  const TO_EXIT = SESSION.slice(0, 14).concat(['6.5%', 'seven years', '15%']);
+  const TO_EXIT = NOW.slice(0, 15).concat(['6.5%', 'seven years', '15%']);
 
   it('does not name a blocker the last answer has just cleared', () => {
     const { replies, inputs } = replay([...TO_EXIT, '7 years']);
@@ -196,14 +142,14 @@ describe('stage 3: a missed answer is said once', () => {
   const doubled = (session: Session) =>
     session.turns.filter((t, i, all) => i > 0 && t.who === 'rodge' && all[i - 1].who === 'rodge' && all[i - 1].text === t.text);
 
-  it('records no line twice across the whole of Roger\'s session', () => {
-    const session = recorded(SESSION);
+  it('records no line twice across the whole of Roger\'s session, as it runs now', () => {
+    const session = recorded(NOW);
     expect(doubled(session)).toEqual([]);
     // Every one of Roger's thirty-one sentences has exactly one reply after it.
     const rodgeAfterYou = session.turns.filter((t, i, all) => t.who === 'you' && all[i + 1]?.who === 'rodge').length;
-    expect(session.turns.filter((t) => t.who === 'you')).toHaveLength(SESSION.length);
-    expect(rodgeAfterYou).toBe(SESSION.length);
-    expect(session.turns.filter((t) => t.who === 'rodge')).toHaveLength(SESSION.length);
+    expect(session.turns.filter((t) => t.who === 'you')).toHaveLength(NOW.length);
+    expect(rodgeAfterYou).toBe(NOW.length);
+    expect(session.turns.filter((t) => t.who === 'rodge')).toHaveLength(NOW.length);
   });
 
   it('replaces the parser\'s placeholder with a model answer, rather than adding to it', () => {
@@ -242,7 +188,7 @@ describe('stage 3: a missed answer is said once', () => {
 });
 
 describe('stage 4: going back re-opens the question, and only an answer answers it', () => {
-  const FINISHED = SESSION.slice(0, 14).concat(['6.5%', 'seven years', '15%', '7 years']);
+  const FINISHED = NOW.slice(0, 15).concat(['6.5%', 'seven years', '15%', '7 years']);
 
   it('reads "go back to the exit here" as a go-back, not as an answer of "here"', () => {
     const r = replay([...FINISHED, 'go back to the exit here']);
@@ -271,7 +217,7 @@ describe('stage 4: going back re-opens the question, and only an answer answers 
 
 describe('stage 5: a stage is found by a near name, and help by any of its askings', () => {
   it('opens the cost basis for "go to cast bases", as the recogniser wrote it', () => {
-    const r = replay(SESSION);
+    const r = replay(NOW);
     const last = r.replies.at(-1)!;
     expect(last.navigate).toBe('cost');
     expect(last.say).toBe('Opening Cost basis.');
@@ -293,6 +239,8 @@ describe('stage 5: a stage is found by a near name, and help by any of its askin
     expect(navigationIn('go to cast grid')).toBe('grid');
     // Two letters out is not a slip.
     expect(navigationIn('go to financials')).toBeNull();
+    // Both "Cost basis" and "Case grid" are within a slip of every word here: a tie.
+    expect(navigationIn('go to cast grid basis')).toBeNull();
   });
 
   it('still prefers the exact label', () => {
@@ -301,11 +249,96 @@ describe('stage 5: a stage is found by a near name, and help by any of its askin
   });
 
   it('reads "can you tell me what is the topics" as asking for help', () => {
-    const r = replay(SESSION.slice(0, 28));
+    const r = replay(NOW.slice(0, 29));
     expect(r.replies.at(-1)!.handoff).toBeNull();
     expect(r.replies.at(-1)!.say).toMatch(/^I can set a field/);
     expect(asksHelp('what are my options')).toBe(true);
     expect(asksHelp('what is the gearing')).toBe(false);
     expect(asksHelp('set the gearing to sixty')).toBe(false);
+  });
+});
+
+describe('stage 6: the close says whether the debt is covered, and over-provided air is checked', () => {
+  /** Roger's answers to the exit, with a gearing of the caller's choosing. */
+  const closingWith = (gearing: string, occupancy = '100%') => {
+    const lines = [...NOW.slice(0, 15), '6.5%', 'seven years', '15%', '7 years'];
+    lines[14] = gearing;
+    lines[10] = occupancy;
+    return replay(lines);
+  };
+  const runs = (r: ReturnType<typeof replay>) => runModel(r.inputs);
+
+  it('says Roger\'s case does not cover its debt, with the engine\'s own figures', () => {
+    const r = closingWith('80%');
+    const say = r.replies.at(-1)!.say ?? '';
+    const stable = runs(r).minDscrStabilised!;
+    expect(stable).toBeLessThan(1);
+    expect(say).toMatch(/It does not clear its debt covenant: the lowest stabilised cover is 0\.86 times against a covenant of 1\.3\./);
+    expect(say).toContain(`${Number(stable.toFixed(2))} times`);
+    expect(say).toMatch(/below one: the operating cash does not meet the debt service at all/);
+  });
+
+  it('agrees with the Review stage\'s covenant check, which it reads rather than re-derives', async () => {
+    const { runChecks } = await import('../../engine/checks');
+    for (const gearing of ['80%', '60%', '40%']) {
+      const r = closingWith(gearing);
+      const check = runChecks(r.inputs, runs(r)).find((c) => c.id === 'dscr-covenant')!;
+      const say = r.replies.at(-1)!.say ?? '';
+      expect(say.includes('It clears its debt covenant')).toBe(check.status === 'pass');
+      expect(say.includes('It does not clear its debt covenant')).toBe(check.status !== 'pass');
+    }
+  });
+
+  it('says a covered case clears, without the below-one warning', () => {
+    const say = closingWith('40%').replies.at(-1)!.say ?? '';
+    expect(say).toMatch(/It clears its debt covenant: the lowest stabilised cover is 1\.74 times against a covenant of 1\.3\./);
+    expect(say).not.toMatch(/below one/);
+  });
+
+  it('says nothing about cover on an all-equity case', () => {
+    const say = closingWith('0%').replies.at(-1)!.say ?? '';
+    expect(say).not.toMatch(/covenant/);
+  });
+
+  it('calls the cover unknown, not minus a third, when the hall earns nothing', () => {
+    const r = closingWith('80%', '0%');
+    const say = r.replies.at(-1)!.say ?? '';
+    expect(runs(r).minDscrStabilised).toBeLessThan(0);
+    expect(say).toMatch(/cover against the debt covenant is unknown: the stabilised occupancy is nought/);
+    expect(say).not.toMatch(/-0\.\d+ times/);
+  });
+
+  it('holds Roger\'s second "70%" — 140 percent in cooling delivery — for a yes', () => {
+    const asked = replay(SESSION.slice(0, 5));
+    const say = asked.replies.at(-1)!.say ?? '';
+    expect(say).toMatch(/That is 140 percent of the IT load in cooling delivery: 2\.6 MW of air beyond the air racks/);
+    expect(say).toMatch(/Say yes to keep it, or give me the air share again\.$/);
+    expect(asked.replies.at(-1)!.apply).toBeNull();
+    expect(asked.inputs.technical.dlcLoadKw).not.toBe(4_550);
+
+    const kept = replay([...SESSION.slice(0, 5), 'yes']);
+    expect(kept.inputs.technical.dlcLoadKw).toBe(4_550);
+    expect(kept.inputs.technical.airLoadKw).toBe(1_950);
+    // The first pass moves straight on: no "back to where we were" when nobody went back.
+    expect(kept.replies.at(-1)!.say).toMatch(/^Done\. I have set the direct liquid cooled load/);
+    expect(kept.replies.at(-1)!.say).not.toMatch(/Back to where we were/);
+    expect(kept.replies.at(-1)!.say).toMatch(/On the electrical side I have/);
+  });
+
+  it('drops it on a no and asks the air share again, and takes a corrected share outright', () => {
+    const dropped = replay([...SESSION.slice(0, 5), 'no']);
+    expect(dropped.replies.at(-1)!.say).toMatch(/^Dropped\. Nothing was changed\. And how much of the 6\.5 MW is air-cooled\?/);
+    expect(dropped.inputs.technical.dlcLoadKw).not.toBe(4_550);
+
+    const corrected = replay([...SESSION.slice(0, 5), '30%']);
+    expect(corrected.inputs.technical.dlcLoadKw).toBe(4_550);
+    expect(corrected.inputs.technical.airCapacityPct).toBeLessThan(84);
+    expect(corrected.replies.at(-1)!.say).not.toMatch(/cooling delivery/);
+  });
+
+  it('does not ask when the shares add up to the whole', () => {
+    const r = replay([...SESSION.slice(0, 4), 'the rest']);
+    expect(r.replies.at(-1)!.say).not.toMatch(/in cooling delivery/);
+    expect(r.inputs.technical.dlcLoadKw).toBe(4_550);
   });
 });

@@ -1,6 +1,8 @@
 import { blankInputs, isBlank } from '../engine/defaults';
 import { FIELD_SECTIONS, writeField } from '../engine/ledger';
 import { adviseInputs } from '../engine/advice';
+import { runChecks } from '../engine/checks';
+import { runModel } from '../engine/model';
 import {
   INTERVIEW,
   abandonInterview,
@@ -1452,7 +1454,7 @@ export function answerFor(
    * named instead, with the field that would settle it.
    * After the empty-case guard, so an empty case is still called empty, once.
    */
-  if (inputs && EARNS.has(metric.key) && !(inputs.commercial.targetOccupancyPct > 0)) {
+  if (inputs && EARNS.has(metric.key) && earnsNothing(inputs)) {
     return {
       ok: true,
       text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is nought, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
@@ -1828,8 +1830,10 @@ export function respond(
           // Read off the case with the held change applied, for the same reason as the
           // first closing: the stops are those of the case that will exist, not the last one.
           const closing = next ? null : closeOrReopen(moved, withChanges(inputs, held.changes), 'again');
+          // "Back to where we were" only after a re-opened question; a held answer in the
+          // first pass through the questions simply moves on to the next one.
           const tail = next
-            ? `Back to where we were: ${askFor(next, { inputs: inputs ?? null, state: moved })}`
+            ? `${session.interview.confirm ? 'Back to where we were: ' : ''}${askFor(next, { inputs: inputs ?? null, state: moved })}`
             : closing!.text;
           const say = `Done. I have set ${held.spoken}.${note} ${tail}`;
           return {
@@ -2100,10 +2104,11 @@ export function respond(
        * case to overwrite. The first visible change stands in as the pending one so the
        * on-screen Apply and Drop buttons work; the "yes" applies the whole list.
        */
-      if (session.interview.confirm && outcome.kind === 'change') {
+      if (outcome.kind === 'change' && (session.interview.confirm || outcome.confirm)) {
         const visible = outcome.changes.filter((c) => !c.quiet);
         const spoken = visible.map((c) => c.spoken).join(' and ');
-        const say = `${capitalise(spoken)} — yes or no?`;
+        // A question the answer itself raises is asked in place of the bare "yes or no".
+        const say = outcome.confirm ? `${capitalise(spoken)}. ${outcome.confirm}` : `${capitalise(spoken)} — yes or no?`;
         const held = holdAnswer(session.interview, { stepId: step.id, changes: outcome.changes, spoken, note: outcome.note });
         return {
           session: { pending: visible[0] ?? outcome.changes[0], turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: held },
@@ -2328,6 +2333,14 @@ export function settleHandoff(
   return { pending, turns, interview: session.interview };
 }
 
+/**
+ * A hall that earns nothing: every revenue figure, and every ratio struck on revenue, is
+ * then unknown rather than measured. One rule, for the direct answer and the closing line.
+ */
+function earnsNothing(inputs: ModelInputs): boolean {
+  return !(inputs.commercial.targetOccupancyPct > 0);
+}
+
 /** The figures that are revenue, or struck on it. Meaningless at zero occupancy. */
 // Not the net present value or the margin: on a case with neither cost nor revenue each is a
 // real nought, and the registry's rule that a legitimate zero is never called unknown holds.
@@ -2471,6 +2484,40 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
   return `${capitalise(field.name)} is not something I can read back.`;
 }
 
+/** A cover ratio as it is said: two places at most, no trailing nought — "1.3", "0.97". */
+const spokenRatio = (v: number) => String(Number(v.toFixed(2)));
+
+/**
+ * Whether the case clears its debt covenant, said at the close.
+ *
+ * Roger's Kuwait City session closed with "that is me done" on a case whose lowest
+ * stabilised cover was below one: the debt could not be paid from the asset's own cash, and
+ * nothing said so. The verdict is the engine's own `dscr-covenant` check — the stabilised
+ * minimum against the covenant, the figure lenders test — read, not re-derived, so this
+ * line and the Review stage cannot disagree. An all-equity case has no cover to test and
+ * says nothing; a cover the engine could not compute is said to be unknown, never nought.
+ */
+function covenantLine(inputs: ModelInputs | null): string {
+  if (!inputs) return '';
+  const results = runModel(inputs);
+  if (!results.hasDebtService) return '';
+  // Struck on nothing, a cover ratio is not a measurement: the interview's own zero-
+  // occupancy case read minus a third. Unknown, by the same rule as the direct answer.
+  if (earnsNothing(inputs)) {
+    return ' The cover against the debt covenant is unknown: the stabilised occupancy is nought, so the hall earns nothing.';
+  }
+  const stable = results.minDscrStabilised;
+  if (stable === null || !Number.isFinite(stable)) {
+    return ' The cover against the debt covenant is unknown on these figures: the stabilised DSCR could not be worked out.';
+  }
+  const covenant = inputs.finance.dscrCovenant;
+  const verdict = runChecks(inputs, results).find((c) => c.id === 'dscr-covenant');
+  const figures = `the lowest stabilised cover is ${spokenRatio(stable)} times against a covenant of ${spokenRatio(covenant)}`;
+  if (verdict?.status === 'pass') return ` It clears its debt covenant: ${figures}.`;
+  const belowOne = stable < 1 ? ' That is below one: the operating cash does not meet the debt service at all.' : '';
+  return ` It does not clear its debt covenant: ${figures}.${belowOne} The gearing, the interest rate or the tenor has to move — ask me to set any of them.`;
+}
+
 /** The case as it will stand once these changes land. */
 function withChanges(inputs: ModelInputs | undefined, changes: readonly Change[]): ModelInputs | null {
   if (!inputs) return null;
@@ -2495,7 +2542,7 @@ function closeOrReopen(
   mode: 'first' | 'again',
 ): { text: string; interview: InterviewState } {
   const opening = mode === 'first' ? closingLine(after) : 'That is everything again; name another question if something else is wrong.';
-  const text = `${opening}${stopsLine(after)}`;
+  const text = `${opening}${covenantLine(after)}${stopsLine(after)}`;
   const blocking = stopsOf(after)
     .map((a) => INTERVIEW.find((step) => step.id === a.key))
     .find((step): step is InterviewStep => Boolean(step));

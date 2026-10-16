@@ -113,8 +113,8 @@ describe('a question in the interview is a question', () => {
 describe('the electrical side is offered, and the case is read back', () => {
   it('states the arrangement it holds, keeps it on "keep", and replaces it on an arrangement', () => {
     const kept = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'keep']);
-    expect(kept.said[4]).toMatch(/On the electrical side I have N\+1/);
-    expect(kept.said[5]).toMatch(/^Keeping N\+1 on the electrical side\. For losses I will use 96 percent UPS efficiency and 1.2 percent switchgear/);
+    expect(kept.said[4]).toMatch(/On the electrical side I have 5N\/4/);
+    expect(kept.said[5]).toMatch(/^Keeping 5N\/4 on the electrical side\. For losses I will use 96 percent UPS efficiency and 1.2 percent switchgear/);
     const changed = converse(['build me a model', 'Dubai', 'ten megawatts', 'seventy percent', 'the rest', 'two N']);
     expect(changed.inputs.technical.electricalRedundancy).toBe('2N');
     expect(changed.said[5]).toMatch(/^The electrical redundancy to 2N\./);
@@ -200,7 +200,7 @@ describe('the electrical side is offered, and the case is read back', () => {
   it('reads the case back when it is done: the load, its split and the electrical side', () => {
     const { last, inputs } = converse(FULL);
     expect(inputs.technical.itLoadMw).toBe(10);
-    expect(last).toMatch(/10 MW of IT, 7 MW on liquid and 3 MW on air, N\+1 electrical and N\+1 mechanical/);
+    expect(last).toMatch(/10 MW of IT, 7 MW on liquid and 3 MW on air, 5N\/4 electrical and N\+1 mechanical/);
     expect(last).toMatch(/Abu Dhabi/);
   });
 

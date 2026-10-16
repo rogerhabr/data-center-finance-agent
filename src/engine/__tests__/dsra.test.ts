@@ -183,6 +183,11 @@ describe('guidance', () => {
       i.finance.dsraMonthsOfDebtService = 6;
       i.commercial.leaseUpMode = 'absorption';
       i.commercial.leaseUpMonths = 36;
+      // A TEST FIXTURE rent, not a market figure. At the house 5N/4 arrangement the
+      // seeded $165 leaves the reserve short even at run-rate (lowest cover 1.23x), which
+      // is an economic result rather than the ramp behaviour this test is about; $180
+      // gives a case that fills by run-rate, as the shipped case did at N+1.
+      i.commercial.priceUsdPerKwMonth = 180;
     });
     const r = runModel(inputs);
     const rampYears = r.periods.filter((p) => p.year < r.stabilisedYear);

@@ -11,7 +11,7 @@ import { runProcurement } from '../procurement/engine';
 import { buildTarps } from '../procurement/tarps';
 import { standardBoq } from '../procurement/boq';
 import { runPanel } from '../agents/panel';
-import { populateProject } from '../agents/populate';
+import { ECONOMIC_VERDICTS, populateProject } from '../agents/populate';
 import { agentProgress, panelProgress } from '../agents/progress';
 import type { ModelInputs } from '../engine/types';
 
@@ -53,6 +53,14 @@ const TODAY = '2026-02-02';
  * *improving* — every verdict was already at its worst and pinned there, which made
  * three of the panel's own outputs inert under every perturbation. A propagation
  * test needs a base case with room to move in both directions.
+ *
+ * Rented at $180/kW/mo rather than the seeded $165, for the same reason. When the house
+ * electrical arrangement moved from N+1 to 5N/4 (electrical capex +17%), the seeded
+ * rent fell below levelised cost and 56% no longer cleared the covenant, so the
+ * financial verdict pinned at blocked again. $180 is a TEST FIXTURE, not a market
+ * figure: it restores a base that clears with room either side, which is all this
+ * matrix needs. What the reference rent says about a 5N/4 hall is reported as a
+ * finding by the populator, not hidden here.
  */
 function seeded(): ModelInputs {
   const base = defaultInputs('dubai');
@@ -60,6 +68,7 @@ function seeded(): ModelInputs {
     ...base,
     technical: { ...base.technical, startDate: '2026-01-05' },
     finance: { ...base.finance, gearingPct: 56 },
+    commercial: { ...base.commercial, priceUsdPerKwMonth: 180 },
   };
   const results = runModel(withDates);
   return {
@@ -749,8 +758,14 @@ describe('end to end, a brief becomes a case every stage can read', () => {
       expect(agent.findings.length, `${agent.discipline} has no findings`).toBeGreaterThan(0);
     }
 
-    // And the checks the application runs on it raise nothing that fails.
-    expect(runChecks(inputs, results).filter((c) => c.status === 'fail').map((c) => c.id)).toEqual([]);
+    // And the checks the application runs on it raise no consistency failure. An economic
+    // verdict may fail — at the house 5N/4 arrangement the reference rent can sit below
+    // levelised cost — and the populator says so as a finding (see populate.test.ts).
+    expect(
+      runChecks(inputs, results)
+        .filter((c) => c.status === 'fail' && !ECONOMIC_VERDICTS.has(c.id))
+        .map((c) => c.id),
+    ).toEqual([]);
   });
 
   it('carries the brief all the way to the export', () => {

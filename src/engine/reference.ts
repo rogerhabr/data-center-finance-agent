@@ -878,6 +878,47 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
     costFactor: 1.15,
     note: 'N working blocks share one catcher block. Hyperscale favourite: 2N-like resilience at far less installed plant.',
   },
+  /*
+   * 6N/5 and 5N/4: the cost factors are FITTED, not sourced, and labelled estimated.
+   *
+   * The table's cost factors do not follow installed capacity alone — N+2 and 3N/2 both
+   * install 1.5x and cost 1.12 and 1.18 — so a new arrangement cannot be read off it.
+   * The distributed family is fitted instead, as installed capacity plus a charge per
+   * independent system (switchboards, bus ties, paths):
+   *
+   *   cost = c0 + a*(installed / required) + b*(systems)
+   *   4N/3  1.16 = c0 + 1.3333a + 4b
+   *   3N/2  1.18 = c0 + 1.5a    + 3b
+   *   2N    1.32 = c0 + 2a      + 2b
+   *   -> a = 0.36, b = 0.04, c0 = 0.52
+   *   5N/4  0.52 + 0.36*1.25 + 0.04*5 = 1.17
+   *   6N/5  0.52 + 0.36*1.2  + 0.04*6 = 1.192 -> 1.19
+   *
+   * Three equations in three unknowns: it fits by construction, nothing validates it,
+   * and it inherits the estimates it was fitted to. Replace from a BOQ or vendor quote.
+   * Installed capacity is derived exactly: x systems carrying x-1 systems' worth of
+   * load install x/(x-1) of the requirement.
+   */
+  '6N/5': {
+    key: '6N/5',
+    label: '6N/5 — distributed redundancy',
+    factor: 1.2,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.19,
+    note: 'Six systems carry five systems worth of load. Fault tolerant on a fifth more plant; the most systems and bus ties of the distributed family. Cost factor ESTIMATED (fitted).',
+  },
+  '5N/4': {
+    key: '5N/4',
+    label: '5N/4 — distributed redundancy',
+    factor: 1.25,
+    tierLevel: 4,
+    concurrentlyMaintainable: true,
+    faultTolerant: true,
+    costFactor: 1.17,
+    note: 'Five systems carry four systems worth of load. The default arrangement, generators included: fault tolerant on a quarter more plant. Cost factor ESTIMATED (fitted).',
+  },
   '4N/3': {
     key: '4N/3',
     label: '4N/3 — distributed redundancy',
@@ -1012,13 +1053,15 @@ export function tierRedundancyDefaults(tier: 0 | 1 | 2 | 3 | 4): {
   switch (tier) {
     case 1:
       return { electricalRedundancy: 'N', mechanicalRedundancy: 'N' };
+    // 5N/4 is the house electrical arrangement at every tier from II up: it is fault
+    // tolerant, so it also meets a Tier IV target, on a quarter more plant.
     case 2:
     case 3:
-      return { electricalRedundancy: 'N+1', mechanicalRedundancy: 'N+1' };
+      return { electricalRedundancy: '5N/4', mechanicalRedundancy: 'N+1' };
     case 4:
-      return { electricalRedundancy: '2N', mechanicalRedundancy: '2N' };
+      return { electricalRedundancy: '5N/4', mechanicalRedundancy: '2N' };
     default:
-      return { electricalRedundancy: 'N+1', mechanicalRedundancy: 'N+1' };
+      return { electricalRedundancy: '5N/4', mechanicalRedundancy: 'N+1' };
   }
 }
 

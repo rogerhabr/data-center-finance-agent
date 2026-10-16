@@ -107,7 +107,7 @@ describe('inputs sheet', () => {
   it('writes each assumption at the address the formula map expects', () => {
     expect(cachedNumber('Inputs', 'B6')).toBe(inputs.technical.itLoadMw);
     expect(cachedNumber('Inputs', 'B7')).toBe(inputs.technical.pue);
-    expect(cell('Inputs', 'B8').value).toContain('N+1');
+    expect(cell('Inputs', 'B8').value).toContain('5N/4');
     expect(cell('Inputs', 'B9').value).toContain('N+1');
     expect(cachedNumber('Inputs', 'B29')).toBe(inputs.commercial.priceUsdPerKwMonth);
     expect(cachedNumber('Inputs', 'B33')).toBe(inputs.commercial.leaseTermYears);

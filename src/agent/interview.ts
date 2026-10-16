@@ -331,6 +331,8 @@ const NUMBERED_ARRANGEMENTS: Readonly<Record<number, string>> = Object.freeze({
   6: '3N/2',
   7: 'N+2',
   8: 'N',
+  9: '5N/4',
+  10: '6N/5',
 });
 
 /** "Hold", in the ways it is said: no sale within the horizon. */

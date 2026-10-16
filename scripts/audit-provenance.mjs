@@ -25,8 +25,8 @@ const dir = mkdtempSync(join(tmpdir(), 'prov-'));
 const entry = join(dir, 'run.ts');
 writeFileSync(
   entry,
-  `import { COOLING, REGIONS } from '${process.cwd()}/src/engine/reference';
-   import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '${process.cwd()}/src/engine/provenance';
+  `import { COOLING, ELECTRICAL_REDUNDANCY, REGIONS } from '${process.cwd()}/src/engine/reference';
+   import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, ELECTRICAL_REDUNDANCY_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '${process.cwd()}/src/engine/provenance';
    const entries = allProvenance(Object.keys(REGIONS));
    // Every id the tables say must exist. The audit used to tally only what it was
    // handed, so a table with no entries at all passed it — reference.COOLING did, for
@@ -34,6 +34,7 @@ writeFileSync(
    const expected = [
      ...Object.keys(REGIONS).flatMap((k) => REGION_PROVENANCE_FIELDS.map((f) => 'regions.' + k + '.' + f)),
      ...Object.keys(COOLING).flatMap((k) => COOLING_PROVENANCE_FIELDS.map((f) => 'reference.COOLING.' + k + '.' + f)),
+     ...Object.keys(ELECTRICAL_REDUNDANCY).flatMap((k) => ELECTRICAL_REDUNDANCY_PROVENANCE_FIELDS.map((f) => 'reference.ELECTRICAL_REDUNDANCY.' + k + '.' + f)),
    ];
    console.log(JSON.stringify({ entries, expected, tally: tally(entries) }));`,
 );

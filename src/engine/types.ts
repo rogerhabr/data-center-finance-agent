@@ -48,6 +48,8 @@ export type ElectricalRedundancyKey =
   | 'N+1'
   | 'N+2'
   | 'block'
+  | '6N/5'
+  | '5N/4'
   | '4N/3'
   | '3N/2'
   | '2N'

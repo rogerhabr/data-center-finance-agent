@@ -273,7 +273,9 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
     const say = r.replies.at(-1)!.say ?? '';
     const stable = runs(r).minDscrStabilised!;
     expect(stable).toBeLessThan(1);
-    expect(say).toMatch(/It does not clear its debt covenant: the lowest stabilised cover is 0\.86 times against a covenant of 1\.3\./);
+    // The live session read 0.86 at N+1. The replay builds at the house 5N/4 arrangement
+    // (electrical capex +17%), so the same answers now give 0.81.
+    expect(say).toMatch(/It does not clear its debt covenant: the lowest stabilised cover is 0\.81 times against a covenant of 1\.3\./);
     expect(say).toContain(`${Number(stable.toFixed(2))} times`);
     expect(say).toMatch(/below one: the operating cash does not meet the debt service at all/);
   });
@@ -291,7 +293,8 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
 
   it('says a covered case clears, without the below-one warning', () => {
     const say = closingWith('40%').replies.at(-1)!.say ?? '';
-    expect(say).toMatch(/It clears its debt covenant: the lowest stabilised cover is 1\.74 times against a covenant of 1\.3\./);
+    // 1.74 at N+1; 1.65 at the house 5N/4 arrangement.
+    expect(say).toMatch(/It clears its debt covenant: the lowest stabilised cover is 1\.65 times against a covenant of 1\.3\./);
     expect(say).not.toMatch(/below one/);
   });
 

@@ -105,9 +105,12 @@ describe('construction spend curve', () => {
      * share that moment exactly. A reviewer who expects the S-curve to cut IDC
      * is expecting an asymmetric curve.
      */
-    expect(buildCapex(curvedInputs).interestDuringConstruction).toBe(
-      buildCapex(flatInputs).interestDuringConstruction,
-    );
+    // Identical in exact arithmetic; in floating point the two curves sum in a different
+    // order, so it is held to a relative 1e-12 rather than to the last bit. A real change in
+    // the first moment moves IDC by far more than that.
+    const curvedIdc = buildCapex(curvedInputs).interestDuringConstruction;
+    const flatIdc = buildCapex(flatInputs).interestDuringConstruction;
+    expect(Math.abs(curvedIdc - flatIdc) / flatIdc).toBeLessThan(1e-12);
   });
 });
 

@@ -2,30 +2,21 @@
   "ran": 100000,
   "skipped": 9975,
   "scored": 90025,
-  "failing": 92,
-  "rate": 0.001021938350458206,
-  "seconds": 170.53025,
+  "failing": 0,
+  "rate": 0,
+  "seconds": 199.54025,
   "chunks": 4,
   "chunkSize": 25000,
-  "wallSeconds": 171.513,
+  "wallSeconds": 201.224,
   "offset": 1,
-  "mutate": true,
+  "mutate": false,
   "mode": "engine",
   "generator": 11,
-  "bound95": 0.0011971143730434514,
-  "supports": 835,
-  "engine": "cc66eef7aee9dca7",
-  "commit": "515e240f3da3a9c784a1b9c659cedb9367fc7ad1",
-  "head": "515e240f3da3a9c784a1b9c659cedb9367fc7ad1",
-  "at": "2026-10-16T10:25:46.485Z",
-  "byInvariant": {
-    "A5": {
-      "cases": 92,
-      "example": {
-        "seed": "1000",
-        "id": "A5",
-        "detail": "effectivePue 0.5 is below 1"
-      }
-    }
-  }
+  "bound95": 0.000033324076645376286,
+  "supports": 30008,
+  "engine": "48bbda4e68c38af6",
+  "commit": "ec9ddf85b73fa8c1ac61f9a9db5b96c549498686",
+  "head": "ec9ddf85b73fa8c1ac61f9a9db5b96c549498686",
+  "at": "2026-10-16T12:58:46.353Z",
+  "byInvariant": {}
 }

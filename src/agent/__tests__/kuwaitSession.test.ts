@@ -5,7 +5,7 @@ import { runModel } from '../../engine/model';
 import { asksHelp, navigationIn, stageNamedIn } from '../explain';
 import { idleInterview } from '../interview';
 import { actOnConverse, interpret, parseSpokenNumber, respond, settleHandoff, type Session } from '../voice';
-import { NOW, replay, SESSION } from './kuwaitSession.fixture';
+import { NOW, replay } from './kuwaitSession.fixture';
 
 /**
  * Roger's Kuwait City session, 2026-10-16, and what it exposed.
@@ -22,7 +22,7 @@ import { NOW, replay, SESSION } from './kuwaitSession.fixture';
 describe('stage 1: a figure said in digits and words is read whole, or not at all', () => {
   it('reads the price Roger said: "200 and 5" is 205, not 200', () => {
     expect(parseSpokenNumber('200 and 5 Dollars per kilowatt')).toBe(205);
-    const { inputs } = replay(NOW.slice(0, 10));
+    const { inputs } = replay(NOW.slice(0, 11));
     expect(inputs.commercial.priceUsdPerKwMonth).toBe(205);
   });
 
@@ -58,8 +58,8 @@ describe('stage 1: a figure said in digits and words is read whole, or not at al
 
   it('asks again on an ambiguous figure instead of writing one', () => {
     // At the price question, "5 and 7" must leave the price where the references put it.
-    const before = replay(NOW.slice(0, 9));
-    const after = replay([...NOW.slice(0, 9), '150 and 70 dollars']);
+    const before = replay(NOW.slice(0, 10));
+    const after = replay([...NOW.slice(0, 10), '150 and 70 dollars']);
     expect(after.inputs.commercial.priceUsdPerKwMonth).toBe(before.inputs.commercial.priceUsdPerKwMonth);
     expect(after.replies.at(-1)?.say).toMatch(/missed|not getting/i);
   });
@@ -76,7 +76,7 @@ describe('stage 1: a figure said in digits and words is read whole, or not at al
 
 describe('stage 2: the closing reads the case as it will stand, and asks for what still stops it', () => {
   /** Roger's answers up to the exit question, with the misses and the go-back left out. */
-  const TO_EXIT = NOW.slice(0, 15).concat(['6.5%', 'seven years', '15%']);
+  const TO_EXIT = NOW.slice(0, 16).concat(['6.5%', 'seven years', '15%']);
 
   it('does not name a blocker the last answer has just cleared', () => {
     // Five, not seven. The exit counts from first go-live and the 7-year horizon from
@@ -192,7 +192,7 @@ describe('stage 3: a missed answer is said once', () => {
 });
 
 describe('stage 4: going back re-opens the question, and only an answer answers it', () => {
-  const FINISHED = NOW.slice(0, 15).concat(['6.5%', 'seven years', '15%', '7 years']);
+  const FINISHED = NOW.slice(0, 16).concat(['6.5%', 'seven years', '15%', '7 years']);
 
   it('reads "go back to the exit here" as a go-back, not as an answer of "here"', () => {
     const r = replay([...FINISHED, 'go back to the exit here']);
@@ -253,7 +253,7 @@ describe('stage 5: a stage is found by a near name, and help by any of its askin
   });
 
   it('reads "can you tell me what is the topics" as asking for help', () => {
-    const r = replay(NOW.slice(0, 29));
+    const r = replay(NOW.slice(0, 30));
     expect(r.replies.at(-1)!.handoff).toBeNull();
     expect(r.replies.at(-1)!.say).toMatch(/^I can set a field/);
     expect(asksHelp('what are my options')).toBe(true);
@@ -265,9 +265,9 @@ describe('stage 5: a stage is found by a near name, and help by any of its askin
 describe('stage 6: the close says whether the debt is covered, and over-provided air is checked', () => {
   /** Roger's answers to the exit, with a gearing of the caller's choosing. */
   const closingWith = (gearing: string, occupancy = '100%') => {
-    const lines = [...NOW.slice(0, 15), '6.5%', 'seven years', '15%', '7 years'];
-    lines[14] = gearing;
-    lines[10] = occupancy;
+    const lines = [...NOW.slice(0, 16), '6.5%', 'seven years', '15%', '7 years'];
+    lines[15] = gearing;
+    lines[11] = occupancy;
     return replay(lines);
   };
   const runs = (r: ReturnType<typeof replay>) => runModel(r.inputs);
@@ -316,7 +316,7 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
   });
 
   it('holds Roger\'s second "70%" — 140 percent in cooling delivery — for a yes', () => {
-    const asked = replay(SESSION.slice(0, 5));
+    const asked = replay(NOW.slice(0, 6));
     const say = asked.replies.at(-1)!.say ?? '';
     expect(say).toMatch(/The IT load stays at 6\.5 MW\. Liquid cooling is built for up to 70 percent of it and air for up to 70 percent, so 2\.6 MW of air is spare capacity for the ramp, not extra load/);
     // The sum of the two capacities is never said as if it were the facility.
@@ -325,7 +325,7 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
     expect(asked.replies.at(-1)!.apply).toBeNull();
     expect(asked.inputs.technical.dlcLoadKw).not.toBe(4_550);
 
-    const kept = replay([...SESSION.slice(0, 5), 'yes']);
+    const kept = replay([...NOW.slice(0, 6), 'yes']);
     expect(kept.inputs.technical.dlcLoadKw).toBe(4_550);
     expect(kept.inputs.technical.airLoadKw).toBe(1_950);
     // The first pass moves straight on: no "back to where we were" when nobody went back.
@@ -335,18 +335,18 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
   });
 
   it('drops it on a no and asks the air share again, and takes a corrected share outright', () => {
-    const dropped = replay([...SESSION.slice(0, 5), 'no']);
+    const dropped = replay([...NOW.slice(0, 6), 'no']);
     expect(dropped.replies.at(-1)!.say).toMatch(/^Dropped\. Nothing was changed\. And how much of the 6\.5 MW is air-cooled\?/);
     expect(dropped.inputs.technical.dlcLoadKw).not.toBe(4_550);
 
-    const corrected = replay([...SESSION.slice(0, 5), '30%']);
+    const corrected = replay([...NOW.slice(0, 6), '30%']);
     expect(corrected.inputs.technical.dlcLoadKw).toBe(4_550);
     expect(corrected.inputs.technical.airCapacityPct).toBeLessThan(84);
     expect(corrected.replies.at(-1)!.say).not.toMatch(/cooling delivery/);
   });
 
   it('does not ask when the shares add up to the whole', () => {
-    const r = replay([...SESSION.slice(0, 4), 'the rest']);
+    const r = replay([...NOW.slice(0, 5), 'the rest']);
     expect(r.replies.at(-1)!.say).not.toMatch(/spare capacity for the ramp, not extra load/);
     expect(r.inputs.technical.dlcLoadKw).toBe(4_550);
   });

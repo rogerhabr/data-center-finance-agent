@@ -150,10 +150,13 @@ describe('a deep female voice', () => {
     expect(pickVoice([v('Microsoft Hazel - English (United Kingdom)', 'en-GB'), v('Google UK English Female', 'en-GB')])?.name).toBe('Google UK English Female');
   });
 
-  it('is pitched below the default and spoken a little under the default rate', () => {
+  it('is pitched below the default and spoken well under the default rate', () => {
     expect(SPEECH_PITCH).toBeGreaterThanOrEqual(0.5);
     expect(SPEECH_PITCH).toBeLessThan(1);
     expect(SPEECH_RATE).toBeGreaterThan(0.8);
+    // The owner asked for slower speech (2026-10-18); 0.95 read as fast. Pinned so a
+    // tidy-up back towards the default is a deliberate change, not drift.
+    expect(SPEECH_RATE).toBeLessThanOrEqual(0.85);
     expect(SPEECH_RATE).toBeLessThanOrEqual(1);
   });
 });

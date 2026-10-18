@@ -2144,7 +2144,10 @@ export function respond(
         };
       }
 
-      const moved = recordAnswer(session.interview, step.id, outcome.kind === 'accept');
+      // A declined question is kept as it stands, exactly like an accepted offer: it is not
+      // a figure the person gave, so the populator may still fill it. Counting a skip as
+      // given left the design ambient at zero on a voice-built case (2026-10-18).
+      const moved = recordAnswer(session.interview, step.id, outcome.kind === 'accept' || outcome.kind === 'skip');
       const next = currentStep(moved);
       const lead =
         outcome.kind === 'skip'
@@ -2217,7 +2220,7 @@ export function respond(
         `price the build and the running cost, and run the project finance. ` +
         `I ask only for what cannot be derived, derive the rest, and give every figure a basis: published, derived, or an estimate flagged as one. ` +
         `You get a full case, capex, opex, debt cover, returns and exit value, with every assumption traceable, ready for a lender to check. ` +
-        `Answer in your own words and units. ` +
+        `Answer in your own units. ` +
         `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over, and ask me for any figure or term. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };

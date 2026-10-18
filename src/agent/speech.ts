@@ -208,8 +208,11 @@ export function pickVoice(voices: readonly VoiceLike[], lang: string = SPEECH_LA
  */
 export const SPEECH_PITCH = 0.85;
 
-/** Rate, slightly under the default. `estimated`: see `say` in useVoice. */
-export const SPEECH_RATE = 0.95;
+/**
+ * Rate, well under the default: about 128 words a minute at the 150 the estimate assumes.
+ * `estimated`: the owner asked for slower speech (2026-10-18); 0.95 read as fast to him.
+ */
+export const SPEECH_RATE = 0.85;
 
 const DIGIT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const digitWord = (d: string) => DIGIT_WORDS[Number(d)] ?? d;

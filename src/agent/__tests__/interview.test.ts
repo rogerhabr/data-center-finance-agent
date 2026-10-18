@@ -330,6 +330,9 @@ describe('driving the interview', () => {
     let state = beginInterview();
     expect(currentStep(state)!.id).toBe('region');
     state = recordAnswer(state, 'region');
+    // The design ambient is asked second, with the site; the load comes after it.
+    expect(currentStep(state)!.id).toBe('designDryBulbC');
+    state = recordAnswer(state, 'designDryBulbC');
     expect(currentStep(state)!.id).toBe('totalItLoadKw');
   });
 
@@ -359,7 +362,7 @@ describe('driving the interview', () => {
     state = recordAnswer(state, 'region');
     const again = recordAnswer(state, 'region');
     expect(again.answered).toEqual(['region']);
-    expect(currentStep(again)!.id).toBe('totalItLoadKw');
+    expect(currentStep(again)!.id).toBe('designDryBulbC');
   });
 
   it('can be abandoned, keeping what was already answered', () => {
@@ -912,6 +915,36 @@ describe('understanding an answer', () => {
     expect(typeof ask === 'string' ? ask : '').toBe('What is the lease rate, in US dollars per kW per month? Or give the target yield on cost, as a percentage.');
   });
 
+  it('asks the city without listing the cities, and lists them only when asked', () => {
+    const region = step('region');
+    const first = askFor(region, freshCtx());
+    expect(first).toBe('In which city is the data centre built?');
+    const second = askFor(region, freshCtx(noteAttempt(beginInterview())));
+    // No city is volunteered in either wording.
+    for (const label of Object.values(REGIONS).map((r) => r.label)) {
+      expect(first).not.toContain(label);
+      expect(second).not.toContain(label);
+    }
+    const asked = answer('region', 'which cities do you know?');
+    expect(asked.kind).toBe('unclear');
+    if (asked.kind === 'unclear') {
+      expect(asked.why).toMatch(/^The cities I know are /);
+      for (const label of Object.values(REGIONS).map((r) => r.label)) expect(asked.why).toContain(label);
+    }
+  });
+
+  it('asks the design ambient second, plainly, and writes a figure given in degrees', () => {
+    expect(INTERVIEW[1].id).toBe('designDryBulbC');
+    const ask = askFor(step('designDryBulbC'), freshCtx());
+    expect(ask).toBe('What is the maximum ambient temperature the cooling is designed for, in degrees Celsius?');
+    // No figure is volunteered, in either wording.
+    expect(ask).not.toMatch(/\d/);
+    expect(askFor(step('designDryBulbC'), freshCtx(noteAttempt(beginInterview())))).not.toMatch(/\d/);
+    const out = answer('designDryBulbC', 'forty six degrees');
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes[0]).toMatchObject({ section: 'technical', key: 'designDryBulbC', value: 46 });
+  });
+
   it('says what the horizon means once it is given: construction included, IDC from the build', () => {
     const out = answer('horizonYears', 'twenty five', freshCtx());
     if (out.kind !== 'change') throw new Error('expected a change');
@@ -1047,13 +1080,14 @@ describe('the interview through the conversation', () => {
     expect(out.apply![0].key).toBe('region');
     expect(out.apply![0].value).toBe('frankfurt');
     // And it has moved on to the next question rather than repeating itself.
-    expect(out.say).toContain('IT capacity');
+    expect(out.say).toContain('ambient temperature');
   });
 
   it('reads each answer back as it asks the next question', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
     expect(out.say).toContain('Frankfurt');
+    out = say(out.session, 'skip');
     out = say(out.session, '48 megawatts');
     expect(out.say).toMatch(/48/);
   });
@@ -1068,6 +1102,7 @@ describe('the interview through the conversation', () => {
   it('turns a total and a share into both halves of the load', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
+    out = say(out.session, 'skip');
     out = say(out.session, '30 megawatts');
     expect(out.apply).toBeNull(); // held, not written
     out = say(out.session, '70 percent');
@@ -1084,6 +1119,7 @@ describe('the interview through the conversation', () => {
   it('asks again, reworded, and applies nothing when it hears no figure', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
+    out = say(out.session, 'skip');
     const before = out.session.interview.answered.length;
     const firstAsk = out.say;
     out = say(out.session, 'mmm');
@@ -1098,6 +1134,7 @@ describe('the interview through the conversation', () => {
   it('offers a way out after three misses instead of asking forever', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
+    out = say(out.session, 'skip');
     for (let i = 0; i < 3; i += 1) out = say(out.session, 'mmm');
     expect(out.session.interview.attempts).toBe(3);
     expect(out.say).toMatch(/skip/i);
@@ -1108,7 +1145,7 @@ describe('the interview through the conversation', () => {
     out = say(out.session, 'skip');
     expect(out.apply).toBeNull();
     expect(out.session.interview.answered).toEqual(['region']);
-    expect(out.say).toContain('IT capacity');
+    expect(out.say).toContain('ambient temperature');
   });
 
   it('can be stopped, and keeps what was already given', () => {

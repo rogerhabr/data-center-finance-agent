@@ -47,11 +47,12 @@ export const SESSION: readonly string[] = [
 ];
 
 /**
- * The same session as it runs now. Stage 6 holds the second "70%" — 140 percent of the IT
+ * The same session as it runs now. The design ambient is asked second and was not a
+ * question then, so it is skipped here. Stage 6 holds the second "70%" — 140 percent of the IT
  * load in cooling delivery — for a yes; Roger meant it, so the yes is given and every later
  * line answers the question it answered then.
  */
-export const NOW: readonly string[] = [...SESSION.slice(0, 5), 'yes', ...SESSION.slice(5)];
+export const NOW: readonly string[] = [...SESSION.slice(0, 2), 'skip', ...SESSION.slice(2, 5), 'yes', ...SESSION.slice(5)];
 
 export interface Replayed {
   inputs: ModelInputs;

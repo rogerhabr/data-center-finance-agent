@@ -143,10 +143,23 @@ export type ParseNumber = (said: string) => number | null;
 const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   {
     id: 'region',
-    ask: 'Where is this one going?',
-    retry:
-      'I need a city I know — Dubai, Riyadh, Doha, Frankfurt, Dublin, Singapore, Mumbai, ' +
-      'Northern Virginia, and thirteen more. Which is closest?',
+    ask: 'In which city is the data centre built?',
+    // The cities are not read out unless asked for (owner, 2026-10-18): "which cities"
+    // lists them, in answerFor.
+    retry: 'The city, or the nearest one I know. Say "which cities" for the list.',
+  },
+  {
+    /*
+     * The design ambient, asked plainly and second, because it belongs to the site. No
+     * figure is volunteered (owner, 2026-10-18): the published design day for the city is
+     * already on the case from the region, and stays if the question is skipped. A figure
+     * given here is the dry-bulb the chillers are sized to; the engine shifts the site's
+     * whole climate profile by its difference from the published 0.4% value, so it is the
+     * design day that is asked for, not an average maximum.
+     */
+    id: 'designDryBulbC',
+    ask: 'What is the maximum ambient temperature the cooling is designed for, in degrees Celsius?',
+    retry: 'The design ambient dry-bulb in degrees Celsius, the hottest condition the chillers are sized for. Or say "skip" to keep the published design day for the city.',
   },
   {
     id: 'totalItLoadKw',
@@ -323,6 +336,12 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
 ]);
 
+/** Every region's label, read as a list: "Dubai, Riyadh, ... and Dublin". */
+export function listOfCities(): string {
+  const labels = Object.values(REGIONS).map((r) => r.label);
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
 /** The facility a split describes, in words: hybrid only when there is a split. */
 function facilityWords(facility: CoolingKey): string {
   if (facility === 'none') return 'an air-cooled facility, because every rack is on air';
@@ -384,6 +403,7 @@ export const INTERVIEW: readonly InterviewStep[] = QUESTIONS;
  */
 export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   region: ['region', 'where', 'location', 'city', 'site', 'market', 'the first question', 'first question'],
+  designDryBulbC: ['ambient', 'ambient temperature', 'design temperature', 'maximum temperature', 'design day', 'design ambient', 'temperature'],
   totalItLoadKw: ['total', 'it load', 'it capacity', 'capacity', 'size', 'the load', 'load', 'megawatts', 'how big'],
   dlcSharePct: ['dlc', 'direct to chip', 'direct-to-chip', 'liquid', 'liquid share', 'dlc share', 'split', 'cooling', 'cooling split'],
   airSharePct: ['air', 'air share', 'air cooled', 'air-cooled', 'air side'],
@@ -405,6 +425,7 @@ export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.fr
 /** How each question is referred to when Rodge says he is going back to it. */
 export const STEP_LABELS: Readonly<Record<string, string>> = Object.freeze({
   region: 'the region',
+  designDryBulbC: 'the design ambient temperature',
   totalItLoadKw: 'the total IT load',
   dlcSharePct: 'the liquid cooling share',
   airSharePct: 'the air share',
@@ -707,6 +728,10 @@ export function answerFor(
   if (DECLINES.test(said)) return { kind: 'skip' };
 
   if (step.id === 'region') {
+    // The list, only when asked for.
+    if (/\b(which|what)\b[^.]*\b(cities|regions|places|options)\b|\blist\b/i.test(said)) {
+      return { kind: 'unclear', why: `The cities I know are ${listOfCities()}.` };
+    }
     const key = matchRegionName(said);
     if (!key) return { kind: 'unclear' };
     const region: Change = { section: 'technical', key: 'region', value: key, spoken: `the region to ${REGIONS[key].label}` };

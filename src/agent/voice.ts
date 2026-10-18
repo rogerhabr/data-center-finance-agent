@@ -2202,23 +2202,23 @@ export function respond(
       const first = currentStep(started);
       const opening = first ? askFor(first, { inputs: inputs ?? null, state: started }) : '';
       /*
-       * Who is talking and what will happen, before the first question. "Right, let's
-       * build it" arrived with no sense of what was being built or how long it would take,
-       * which is what "confusing how he starts" was. Every count is in words.
-       */
-      /*
-       * Professional, and says what the platform is for before what Rodge will do. The
-       * first version ("I'll ask you sixteen things … then the money") read as a quiz;
-       * Roger asked for the engineering and the financial analysis to be named as such.
-       * Still every count in words, and still under a minute spoken.
+       * The opening narrative: four parts, one or two sentences each, then the first
+       * question. Capabilities (what he sizes, prices and runs), methodology (asks only
+       * for what cannot be derived, and every figure carries a basis), outcomes (the case
+       * a lender checks), and how to interact (the three steering words, and that any
+       * figure or term can be asked for). It does not list the questions: the owner found
+       * the list of categories mechanical, and the conversation-design guidance behind
+       * reports/Rodge opening narrative design.md is one line of expectation, then hand
+       * the turn back. No digit anywhere before the question, and under a minute spoken.
        */
       const say =
-        `I'm Rodge, the engineering and financial analysis assistant on this platform. ` +
-        `It sizes a data centre from its IT load and cooling split, builds the electrical and mechanical plant around it, ` +
-        `prices the capital and operating cost, and runs the project finance on one case. ` +
-        `I will take you through ${countInWords(INTERVIEW.length)} questions — the site, the IT capacity and its cooling, ` +
-        `the electrical arrangement, then the commercial terms and the financing — and fill the rest from the references, labelled as estimates. ` +
-        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over yourself. ${opening}`.trim();
+        `Rodge here. ` +
+        `I size a data centre from its load and cooling, build the electrical and mechanical plant around it, ` +
+        `price the build and the running cost, and run the project finance. ` +
+        `I ask only for what cannot be derived, derive the rest, and give every figure a basis: published, derived, or an estimate flagged as one. ` +
+        `You get a full case, capex, opex, debt cover, returns and exit value, with every assumption traceable, ready for a lender to check. ` +
+        `Answer in your own words and units. ` +
+        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over, and ask me for any figure or term. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }

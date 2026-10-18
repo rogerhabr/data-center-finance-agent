@@ -204,14 +204,16 @@ describe('the electrical side is offered, and the case is read back', () => {
     expect(last).toMatch(/Abu Dhabi/);
   });
 
-  it('opens by saying who is talking, what will be asked and how to get out, with no digit', () => {
+  it('opens with capabilities, method, outcomes and how to interact, with no digit and no question list', () => {
     const { said } = converse(['build me a model']);
-    expect(said[0]).toMatch(/^I'm Rodge, the engineering and financial analysis assistant on this platform\./);
-    // What the platform does, then what he will do, then the three words that steer him.
-    expect(said[0]).toMatch(/sizes a data centre from its IT load and cooling split/);
-    expect(said[0]).toMatch(/runs the project finance on one case/);
-    expect(said[0]).toMatch(/take you through seventeen questions/);
+    expect(said[0]).toMatch(/^Rodge here\. /);
+    // The four parts, in order: what he does, how, what you get, how to steer him.
+    expect(said[0]).toMatch(/I size a data centre from its load and cooling, build the electrical and mechanical plant around it, price the build and the running cost, and run the project finance\./);
+    expect(said[0]).toMatch(/I ask only for what cannot be derived, derive the rest, and give every figure a basis: published, derived, or an estimate flagged as one\./);
+    expect(said[0]).toMatch(/You get a full case, capex, opex, debt cover, returns and exit value, with every assumption traceable, ready for a lender to check\./);
     expect(said[0]).toMatch(/"skip" .* "go back" .* "stop"/);
+    // Not a list of the questions, in any form: no count, no categories, no "I will ask".
+    expect(said[0]).not.toMatch(/questions|the site, the IT|commercial terms|I will ask|take you through/);
     // Roger's two words to avoid, and the opening stays spoken: under a minute at the rate.
     expect(said[0]).not.toMatch(/\bthings\b|\bmoney\b/);
     expect(said[0].split(/\s+/).length).toBeLessThan(120);

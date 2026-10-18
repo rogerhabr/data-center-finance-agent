@@ -207,3 +207,22 @@ conclusion
   I haven't built the case or computed an equity IRR yet. The request gives a total load but not how it divides between direct-to-chip liquid cooling and air cooling. This scenario carries separate loads for each. A total without that split doesn't tell me what to put in either, so I'm not guessing. Please give me the direct-to-chip share and the air share of the requested load. Once I have them, I will set the region to the Kuwait City profile, which the engine lists as kuwait-city, and set both loads. Then I will run the model and report the equity IRR from the engine's output. The scratch scenario is currently a Dubai campus with the default load, so any IRR from it now would not describe a Kuwait case.
 
 ```
+
+## Hand-check — 2026-10-18
+
+**Goal 2, "the blended energy cost is $0 per kWh" — a defect, fixed.** The scenario was
+`defaultInputs()`, whose tariff is $0.085/kWh and whose engine result
+`blendedEnergyCostUsdPerKwh` is $0.0985 (reproduced: `runModel(defaultInputs())`). The
+figure was cited through the no-digit gate as a ref with `format: "usd"`, and that format
+rendered whole dollars — `Math.round(0.0985)` → `$0`. So the number was not an absent
+input printed as zero (the tariff was present and the engine carried it); it was a present
+figure rounded to nothing by the presentation layer. Two changes:
+
+- `usd` in `src/agent/valueRef.ts` now keeps four decimals for a non-zero value below a
+  dollar (`$0.0985`), and whole dollars otherwise; tested, and the test fails against the
+  old formatter (mutation run: 1 of 1 caught).
+- the `finish` tool's description now lists `usdPerUnit` and says a price per kWh takes it.
+
+Everything else in the conclusion checks against the engine on the same scenario: PUE
+1.32 entered, indicative 1.26 with free cooling and 1.29 without, liquid free-cooling
+fraction 0.55, air 0.01, annual energy 462,528 MWh, first stabilised DSCR 1.06.

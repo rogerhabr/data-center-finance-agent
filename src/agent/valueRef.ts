@@ -162,7 +162,14 @@ const FORMATTERS: Record<RefFormat, (v: number) => string> = {
   number: (v) => v.toLocaleString('en-US', { maximumFractionDigits: 2 }),
   integer: (v) => Math.round(v).toLocaleString('en-US'),
   percent: (v) => `${v.toFixed(2)}%`,
-  usd: (v) => `$${Math.round(v).toLocaleString('en-US')}`,
+  /*
+   * Whole dollars, except below a dollar, where whole dollars is a lie. The live run of
+   * 2026-10-18 cited the blended energy cost with this format and said "$0 per kWh" for
+   * $0.0985: a non-zero figure rounded to nothing is the absent-input-as-zero defect by
+   * another route. A unit price belongs under `usdPerUnit`; when the model picks `usd`
+   * anyway, the four decimals are kept rather than the figure being rounded away.
+   */
+  usd: (v) => (v !== 0 && Math.abs(v) < 1 ? `$${v.toFixed(4)}` : `$${Math.round(v).toLocaleString('en-US')}`),
   ratio: (v) => `${v.toFixed(2)}×`,
   mw: (v) => `${v.toFixed(1)} MW`,
   kw: (v) => `${Math.round(v).toLocaleString('en-US')} kW`,

@@ -37,6 +37,8 @@ import { populateEntry } from '../engine/ledger';
 import type { LedgerEntry } from '../engine/types';
 import { spokenDocumentList } from './documents';
 import { asksWorkbook } from './workbookAnswers';
+import { heatCapacityFromLoadShares, loadSharesFromHeatCapacity } from '../engine/coolingDelivery';
+import { captureRateFor } from '../engine/deployment';
 import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stageChoices, stageLabel, stageNamedIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import { STAGES } from '../state';
@@ -2252,7 +2254,7 @@ export function respond(
       }
       const change = session.pending;
       const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}.`);
-      return { ...out, apply: [change] };
+      return { ...out, apply: capacityAsHeat(change, inputs) };
     }
 
     case 'cancel': {
@@ -2525,9 +2527,39 @@ export function unreadableLine(previous: string | null): string {
 }
 
 /** What an input holds now, read off the case. No inputs means it is not known here. */
+/**
+ * A cooling capacity said by a person is a share of the IT LOAD; the field stores a share
+ * of heat. The one conversion (`heatCapacityFromLoadShares`) is applied when the change
+ * lands, with the other path's stated share held, so "liquid capacity seventy percent"
+ * writes what seventy percent of the racks on liquid needs and the screen reads 70 back.
+ */
+function capacityAsHeat(change: Change, inputs?: ModelInputs): Change[] {
+  if (!inputs || change.section !== 'technical' || (change.key !== 'liquidCapacityPct' && change.key !== 'airCapacityPct') || typeof change.value !== 'number') return [change];
+  const t = inputs.technical;
+  const capture = captureRateFor(t);
+  const stated = loadSharesFromHeatCapacity(t.liquidCapacityPct, t.airCapacityPct, capture);
+  const heat = change.key === 'liquidCapacityPct'
+    ? heatCapacityFromLoadShares(change.value, stated.airLoadPct, capture)
+    : heatCapacityFromLoadShares(stated.liquidLoadPct, change.value, capture);
+  const round = (v: number) => Math.round(v * 10) / 10;
+  if (change.key === 'liquidCapacityPct') {
+    return [
+      { ...change, value: round(heat.liquidCapacityPct) },
+      { ...change, key: 'airCapacityPct', value: round(heat.airCapacityPct), spoken: change.spoken, quiet: true },
+    ];
+  }
+  return [{ ...change, value: round(heat.airCapacityPct) }];
+}
+
 function currentLine(field: Settable, inputs?: ModelInputs): string {
   if (!inputs) return `I cannot see the case from here, so I cannot read ${field.name} back.`;
-  const value = (inputs[field.section] as unknown as Record<string, unknown>)[field.key];
+  let value = (inputs[field.section] as unknown as Record<string, unknown>)[field.key];
+  // Read back as the share of the load it was stated as, never the heat share it is stored as.
+  if (field.section === 'technical' && (field.key === 'liquidCapacityPct' || field.key === 'airCapacityPct')) {
+    const t = inputs.technical;
+    const stated = loadSharesFromHeatCapacity(t.liquidCapacityPct, t.airCapacityPct, captureRateFor(t));
+    value = Math.round((field.key === 'liquidCapacityPct' ? stated.liquidLoadPct : stated.airLoadPct) * 10) / 10;
+  }
   // A nullable input left empty is not set, which is not a figure of nought.
   if (value === null || value === undefined) return `${capitalise(field.name)} is not set yet.`;
   if (typeof value === 'number') {

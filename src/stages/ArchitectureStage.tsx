@@ -1,3 +1,4 @@
+import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
 import { DateField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { designDayC } from '../engine/climate';
 import { reviewArchitecture } from '../engine/architecture';
@@ -207,26 +208,34 @@ export function ArchitectureStage({
           ramp, and the sum is allowed — expected — to exceed 100%.
         */}
         <NumberField
-          label="Liquid cooling capacity"
-          value={t.liquidCapacityPct}
-          unit="% of IT"
+          label="Liquid cooling — built for"
+          value={Math.round(coolingDelivery.liquidShareOfLoadPct * 10) / 10}
+          unit="% of IT load"
           step={5}
           min={0}
-          note={`${Math.round(coolingDelivery.liquidCapacityKw).toLocaleString()} kW installed · ${Math.round(coolingDelivery.deployedLiquidKw).toLocaleString()} kW deployed`}
+          note={`${Math.round(coolingDelivery.liquidCapacityKw).toLocaleString()} kW to the liquid loop at ${coolingDelivery.capturePct.toFixed(0)}% capture (${coolingDelivery.captureBasis}) · ${Math.round(coolingDelivery.deployedLiquidKw).toLocaleString()} kW deployed`}
           advice={adviceFor(advice, 'technical', 'liquidCapacityPct')}
           edit={editOn('technical', 'liquidCapacityPct')}
-          onChange={(value) => patch('technical', 'liquidCapacityPct', value)}
+          onChange={(value) => {
+            // Entered as a share of the load; stored as the share of heat the plant is sized on.
+            const heat = heatCapacityFromLoadShares(value, coolingDelivery.airShareOfLoadPct, coolingDelivery.capturePct);
+            patch('technical', 'liquidCapacityPct', Math.round(heat.liquidCapacityPct * 10) / 10);
+            patch('technical', 'airCapacityPct', Math.round(heat.airCapacityPct * 10) / 10);
+          }}
         />
         <NumberField
-          label="Air cooling capacity"
-          value={t.airCapacityPct}
-          unit="% of IT"
+          label="Air cooling — built for"
+          value={Math.round(coolingDelivery.airShareOfLoadPct * 10) / 10}
+          unit="% of IT load"
           step={5}
           min={0}
-          note={`${Math.round(coolingDelivery.airCapacityKw).toLocaleString()} kW installed · ${Math.round(coolingDelivery.deployedAirKw).toLocaleString()} kW deployed`}
+          note={`${Math.round(coolingDelivery.airCapacityKw).toLocaleString()} kW of air delivery, the air racks plus the liquid racks' residual · ${Math.round(coolingDelivery.deployedAirKw).toLocaleString()} kW deployed`}
           advice={adviceFor(advice, 'technical', 'airCapacityPct')}
           edit={editOn('technical', 'airCapacityPct')}
-          onChange={(value) => patch('technical', 'airCapacityPct', value)}
+          onChange={(value) => {
+            const heat = heatCapacityFromLoadShares(coolingDelivery.liquidShareOfLoadPct, value, coolingDelivery.capturePct);
+            patch('technical', 'airCapacityPct', Math.round(heat.airCapacityPct * 10) / 10);
+          }}
         />
         <div className="engField loopImplied">
           {/*

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
+import { runChecks } from '../../engine/checks';
 import { writeField } from '../../engine/ledger';
 import type { ModelInputs } from '../../engine/types';
 import { EXPLAINS, QUESTION_LIKE, explainTerm, helpLine, navigationIn, termIn } from '../explain';
@@ -557,5 +558,25 @@ describe('finishing', () => {
     expect(converse([...TO_ELECTRICAL, 'number three']).inputs.technical.electricalRedundancy).toBe('2N+1');
     // Not a bare number: "for n over 3" carries a digit and is 4N/3, never number three.
     expect(converse([...TO_ELECTRICAL, 'for n over 3']).inputs.technical.electricalRedundancy).toBe('4N/3');
+  });
+});
+
+describe('the owner\'s 6.5 MW case: 70% liquid, 70% air (2026-10-18)', () => {
+  it('shows the hall at its IT load and the shares as stated, with the heat grounded', () => {
+    const { inputs, said } = converse(['build me a model', 'Dubai', 'skip', 'six point five megawatts', 'seventy percent', 'seventy percent', 'yes']);
+    expect(inputs.technical.itLoadMw).toBeCloseTo(6.5, 9);
+    const r = runModel(inputs);
+    const d = r.architecture.coolingDelivery;
+    expect(d.totalItCoolingKw).toBe(6500);
+    expect(d.liquidShareOfLoadPct).toBeCloseTo(70, 6);
+    expect(d.airShareOfLoadPct).toBeCloseTo(70, 6);
+    expect(d.overlapKw).toBeCloseTo(2600, 6);
+    const check = runChecks(inputs, r).find((c) => c.id === 'cooling-capacity-covers-hall')!;
+    expect(check.value).toBe('IT load 6,500 kW · liquid up to 70% · air up to 70%');
+    expect(check.detail).toMatch(/^Shares of the IT load, as entered\. At the 80% capture rate of the liquid cooling \(the topology default, an estimate\) that is 3,640 kW to the liquid loop and 5,460 kW of air delivery/);
+    const last = said[said.length - 1];
+    expect(last).toMatch(/built for up to 70 percent of the IT load on liquid and up to 70 percent on air/);
+    expect(last).toMatch(/At the 80 percent capture rate of the liquid cooling, 910 kW of the liquid racks' heat still goes to air/);
+    expect(last).not.toMatch(/\b56\b|\b84\b/);
   });
 });

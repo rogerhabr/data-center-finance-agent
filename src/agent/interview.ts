@@ -1,3 +1,4 @@
+import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
 import { exitModelYearUncapped } from '../engine/exit';
 import { REGIONS } from '../engine/reference';
 import type { CoolingKey, ModelInputs } from '../engine/types';
@@ -865,20 +866,24 @@ export function answerFor(
     const residualKw = capture === undefined ? 0 : liquid - liquidHeat;
     const airHeat = residualKw + air;
     const totalHeat = liquidHeat + airHeat;
+    // The shares as stated, of the load: liquid as given, air as given including any spare.
+    const statedLiquidPct = totalKw > 0 ? (liquid / totalKw) * 100 : 0;
+    const statedAirPct = totalKw > 0 ? ((air + overlapKw) / totalKw) * 100 : 0;
+    const heat = capture === undefined ? null : heatCapacityFromLoadShares(statedLiquidPct, statedAirPct, capture);
     const capacity: Change[] =
-      capture !== undefined && totalHeat > 0
+      heat !== null && totalHeat > 0
         ? [
             {
               section: 'technical',
               key: 'liquidCapacityPct',
-              value: Number(((liquidHeat / totalHeat) * 100).toFixed(1)),
+              value: Number(heat.liquidCapacityPct.toFixed(1)),
               spoken: 'the liquid cooling capacity',
               quiet: true,
             },
             {
               section: 'technical',
               key: 'airCapacityPct',
-              value: Number((((airHeat + overlapKw) / totalHeat) * 100).toFixed(1)),
+              value: Number(heat.airCapacityPct.toFixed(1)),
               spoken: 'the air cooling capacity',
               quiet: true,
             },
@@ -941,7 +946,7 @@ export function answerFor(
       kind: 'change',
       changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
       note: splitNote(
-        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat, totalLoadKw: totalKw, facility },
+        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat, totalLoadKw: totalKw, facility, statedLiquidPct, statedAirPct, capturePct: capture ?? 0 },
         seeded,
         populated,
         ctx.documentsLine?.() ?? null,
@@ -1079,7 +1084,7 @@ function spokenPct(v: number): string {
  * liquid side, because the invariant it states is the one a reviewer asks about first.
  */
 function splitNote(
-  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number; totalLoadKw: number; facility: CoolingKey },
+  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number; totalLoadKw: number; facility: CoolingKey; statedLiquidPct: number; statedAirPct: number; capturePct: number },
   seededRate: number | null,
   populated: { written: number; estimates: number; fromKnowledge?: number } | null,
   documentsLine: string | null,
@@ -1093,13 +1098,19 @@ function splitNote(
    * because they are what a listener checks the case against, not decoration.
    */
   const parts: string[] = [];
-  const residual =
+  /*
+   * Said in the shares the person gave, of the IT load. The heat behind them is named
+   * once, with the capture rate it rests on, so the figure is grounded rather than
+   * confusing (owner, 2026-10-18: "these so-called heat split figures" were being said
+   * without where they came from).
+   */
+  const grounded =
     split.share > 0 && split.residualKw > 0
-      ? ` The air side carries the air racks plus the ${formatLoad(Math.round(split.residualKw))} the liquid racks still reject to air.`
+      ? ` At the ${spokenPct(split.capturePct)} percent capture rate of the liquid cooling, ${formatLoad(Math.round(split.residualKw))} of the liquid racks' heat still goes to air, and the plant is sized on that.`
       : '';
   parts.push(
     split.sized
-      ? `I have set the cooling technology to ${facilityWords(split.facility)}, and sized the cooling plant to cover the heats exactly.${residual}`
+      ? `I have set the cooling technology to ${facilityWords(split.facility)}, built for up to ${spokenPct(split.statedLiquidPct)} percent of the IT load on liquid and up to ${spokenPct(split.statedAirPct)} percent on air.${grounded}`
       : `I have set the cooling technology to ${facilityWords(split.facility)}, and left the cooling plant capacities where they are for now.`,
   );
   if (split.sized && split.overlapKw > 0) {

@@ -3,6 +3,9 @@ import { present } from './present';
 import { defaultInputs, withDerivedInputs } from '../defaults';
 import {
   DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+  captureBasis,
+  heatCapacityFromLoadShares,
+  loadSharesFromHeatCapacity,
   mechanicalCapacityFactor,
   solveCoolingDelivery,
 } from '../coolingDelivery';
@@ -64,8 +67,14 @@ describe('cooling delivery capacity, and the overlap between the two paths', () 
     const check = runChecks(i, r).find((c) => c.id === 'cooling-capacity-covers-hall')!;
     const itKw = r.architecture.coolingDelivery.totalItCoolingKw;
     expect(itKw).toBeGreaterThan(0);
-    expect(check.value).toBe(`IT load ${Math.round(itKw).toLocaleString()} kW · liquid up to 100% · air up to 60%`);
+    // Said in shares of the LOAD, as a person states them, not the heat shares stored:
+    // 100% of heat to liquid at 80% capture is 125% of the load on liquid racks, and the
+    // 60% of air delivery less the liquid racks' 25-point residual is 35% of air racks.
+    const d = r.architecture.coolingDelivery;
+    expect(d.capturePct).toBe(80);
+    expect(check.value).toBe(`IT load ${Math.round(itKw).toLocaleString()} kW · liquid up to 125% · air up to 35%`);
     expect(check.value).not.toMatch(/160/);
+    expect(check.detail).toMatch(/^Shares of the IT load, as entered\. At the 80% capture rate of the liquid cooling \(the topology default, an estimate\) that is 50,000 kW to the liquid loop and 30,000 kW of air delivery/);
     expect(check.detail).toMatch(/never above it/);
     expect(check.detail).toMatch(/spare delivery plant for the ramp, not load/);
   });
@@ -329,5 +338,46 @@ describe('the air-handler redundancy check, which used to be unable to fail', ()
     // liquid rack's residual.
     expect(verdict(at(64, 40), 'air-handler-redundancy')).toBe('pass');
     expect(verdict(at(64, 60), 'air-handler-redundancy')).toBe('pass');
+  });
+});
+
+/*
+ * The one conversion between the shares a person states (of the load) and the shares
+ * the plant is sized on (of the heat). Both directions, and the round trip, against the
+ * owner's case: 6.5 MW, 70% on liquid, 70% on air, at an 80% capture rate.
+ */
+describe('stated shares of the load against stored shares of heat', () => {
+  it('turns 70/70 of the load into 56/84 of the heat, and back', () => {
+    const heat = heatCapacityFromLoadShares(70, 70, 80);
+    expect(heat.liquidCapacityPct).toBeCloseTo(56, 9);
+    expect(heat.airCapacityPct).toBeCloseTo(84, 9);
+    const back = loadSharesFromHeatCapacity(heat.liquidCapacityPct, heat.airCapacityPct, 80);
+    expect(back.liquidLoadPct).toBeCloseTo(70, 9);
+    expect(back.airLoadPct).toBeCloseTo(70, 9);
+  });
+
+  it('leaves the two statements equal with no liquid loop', () => {
+    expect(heatCapacityFromLoadShares(0, 100, 0)).toEqual({ liquidCapacityPct: 0, airCapacityPct: 100 });
+    expect(loadSharesFromHeatCapacity(0, 100, 0)).toEqual({ liquidLoadPct: 0, airLoadPct: 100 });
+  });
+
+  it('reads the reference case as an 80/20 hall', () => {
+    const i = structuredClone(defaultInputs('dubai'));
+    const d = solveCoolingDelivery(i.technical, resolveDeployment(i.technical));
+    expect(d.liquidShareOfLoadPct).toBeCloseTo(80, 6);
+    expect(d.airShareOfLoadPct).toBeCloseTo(20, 6);
+    expect(d.liquidShareOfLoadPct + d.airShareOfLoadPct).toBeCloseTo(100, 6);
+  });
+
+  it('names where the capture rate came from', () => {
+    const i = structuredClone(defaultInputs('dubai'));
+    expect(captureBasis(i.technical)).toBe('the topology default, an estimate');
+    i.technical.platformId = 'nvidia-gb200-nvl72';
+    expect(captureBasis(i.technical)).toMatch(/^NVIDIA .* datasheet$/);
+  });
+
+  it('a stated capacity never becomes a negative air share', () => {
+    const back = loadSharesFromHeatCapacity(80, 10, 80);
+    expect(back.airLoadPct).toBe(0);
   });
 });

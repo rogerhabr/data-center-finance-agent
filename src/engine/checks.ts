@@ -413,17 +413,24 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * verdict rather than one check that reports whichever broke first.
    */
   const cd = results.architecture.coolingDelivery;
+  /** Shares of the load, then the heats they become, with the capture rate and its basis. */
+  const groundingLine = (d: typeof cd) =>
+    d.capturePct > 0
+      ? `Shares of the IT load, as entered. At the ${d.capturePct.toFixed(0)}% capture rate of the liquid cooling (${d.captureBasis}) that is ${Math.round(d.liquidCapacityKw).toLocaleString()} kW to the liquid loop and ${Math.round(d.airCapacityKw).toLocaleString()} kW of air delivery, which is what the plant is sized on.`
+      : `Shares of the IT load, as entered; with no liquid loop every watt is on air.`;
   if (cd.totalItCoolingKw > 0) {
     checks.push({
       id: 'cooling-capacity-covers-hall',
       label: 'Cooling delivery capacity covers the hall',
       status: cd.coversHall ? 'pass' : 'fail',
-      value: `IT load ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW · liquid up to ${cd.liquidCapacityPct.toFixed(0)}% · air up to ${cd.airCapacityPct.toFixed(0)}%`,
-      detail: cd.coversHall
+      // The shares a person stated, of the IT load; never the heat shares, which rest on
+      // a capture rate the line below names with its basis (owner, 2026-10-18).
+      value: `IT load ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW · liquid up to ${cd.liquidShareOfLoadPct.toFixed(0)}% · air up to ${cd.airShareOfLoadPct.toFixed(0)}%`,
+      detail: `${groundingLine(cd)} ${cd.coversHall
         ? cd.overlapPct > 0
           ? `The hall runs at its IT load of ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW in any mix, never above it. The ${cd.overlapPct.toFixed(0)} points that liquid and air capacity overlap — ${Math.round(cd.overlapKw).toLocaleString()} kW — are spare delivery plant for the ramp, not load: liquid can ramp up and air down without returning to site.`
           : 'Built exactly to the requirement, with no overlap and so no ramp headroom on either path.'
-        : `The two paths together deliver ${cd.deliveryCapacityPct.toFixed(0)}% of the hall's cooling requirement. ${(100 - cd.deliveryCapacityPct).toFixed(0)} points of the load has nothing to cool it.`,
+        : `The two paths together deliver ${cd.deliveryCapacityPct.toFixed(0)}% of the hall's cooling requirement. ${(100 - cd.deliveryCapacityPct).toFixed(0)} points of the load has nothing to cool it.`}`,
     });
 
     checks.push({

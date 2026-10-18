@@ -473,7 +473,8 @@ describe('the total and the split', () => {
     const out = answer('airSharePct', 'the rest', withTotal(30_000));
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.note).toMatch(/chillers are struck on the 30 MW of IT heat and the electrical rooms/);
-    expect(out.note).toMatch(/liquid racks still reject to air/);
+    expect(out.note).toMatch(/of the liquid racks' heat still goes to air/);
+    expect(out.note).toMatch(/At the 80 percent capture rate/);
   });
 
   it('splits the held total into both halves, which sum back to it', () => {
@@ -502,7 +503,7 @@ describe('the total and the split', () => {
     // It still confirms the plant was sized, because it was.
     const out = answer('airSharePct', 'all of it', withTotal(30_000, 0));
     if (out.kind !== 'change') throw new Error('expected a change');
-    expect(out.note).toMatch(/sized the cooling plant/i);
+    expect(out.note).toMatch(/built for up to \d+ percent of the IT load on liquid/i);
     // An all-air hall is an air-cooled facility, never a hybrid one.
     expect(out.note).toMatch(/cooling technology to an air-cooled facility/i);
     expect(out.note).not.toMatch(/hybrid/i);
@@ -534,7 +535,7 @@ describe('the total and the split', () => {
     // The capacities are not.
     expect(keys).not.toContain('liquidCapacityPct');
     expect(keys).not.toContain('airCapacityPct');
-    expect(out.note).not.toMatch(/sized the cooling plant/i);
+    expect(out.note).not.toMatch(/built for up to/i);
     expect(out.note).toMatch(/left the cooling plant capacities/i);
   });
 
@@ -1259,7 +1260,7 @@ describe('the split covers its own cooling duty', () => {
     const spokenAloud = out.changes.filter((c) => !c.quiet).map((c) => c.key);
     expect(spokenAloud).toEqual(['dlcLoadKw', 'airLoadKw']);
     // And the plant is still mentioned, once, in prose.
-    expect(out.note).toMatch(/sized the cooling plant to cover the heats exactly/i);
+    expect(out.note).toMatch(/built for up to 70 percent of the IT load on liquid and up to 30 percent on air/i);
   });
 
   it('still covers the heats when both loads were given outright with no total', () => {

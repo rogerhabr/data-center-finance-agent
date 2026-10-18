@@ -966,3 +966,32 @@ describe('the cooling technology by voice', () => {
     }
   });
 });
+
+describe('a cooling capacity said by voice is a share of the load', () => {
+  // Owner, 2026-10-18: 70% liquid and 70% air must read back as 70 and 70, never as
+  // the 56 and 84 of heat the plant is sized on.
+  it('writes the heat share the stated load share needs, and reads the stated share back', () => {
+    const inputs = full();
+    inputs.technical.coolingType = 'hybrid';
+    inputs.technical.dlcLoadKw = 4550;
+    inputs.technical.airLoadKw = 1950;
+    inputs.technical.liquidCapacityPct = 56;
+    inputs.technical.airCapacityPct = 84;
+    const asked = respond(emptySession(), interpret('what is the liquid cooling capacity'), results(inputs), new Date('2026-10-18T12:00:00Z'), inputs);
+    expect(asked.say).toContain('70');
+    expect(asked.say).not.toContain('56');
+    const air = respond(emptySession(), interpret('what is the air cooling capacity'), results(inputs), new Date('2026-10-18T12:00:00Z'), inputs);
+    expect(air.say).toContain('70');
+    expect(air.say).not.toContain('84');
+
+    let session = emptySession();
+    const heard = respond(session, interpret('set the liquid cooling capacity to 80 percent'), results(inputs), new Date('2026-10-18T12:00:00Z'), inputs);
+    session = heard.session;
+    const done = respond(session, interpret('yes'), results(inputs), new Date('2026-10-18T12:00:00Z'), inputs);
+    const by = Object.fromEntries((done.apply ?? []).map((c) => [c.key, c.value]));
+    // 80% of the load on liquid at 80% capture is 64% of the heat; the air side keeps its
+    // stated 70% plus the liquid racks' 16-point residual.
+    expect(by.liquidCapacityPct).toBeCloseTo(64, 1);
+    expect(by.airCapacityPct).toBeCloseTo(86, 1);
+  });
+});

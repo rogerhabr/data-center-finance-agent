@@ -4,7 +4,7 @@ import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
 import { buildWorkbook } from '../../excel/workbook';
 import { indexWorkbook, type WorkbookIndex } from '../../excel/index';
-import { answerWorkbook, asksWorkbook, cellFor, through, yearIn } from '../workbookAnswers';
+import { answerWorkbook, asksValue, asksWorkbook, cellFor, through, yearIn } from '../workbookAnswers';
 import { interpret, respond, emptySession } from '../voice';
 
 const inputs = withDerivedInputs(defaultInputs());
@@ -106,10 +106,22 @@ describe('answering from the index', () => {
     expect(a.text).not.toMatch(/\$|\d/);
   });
 
-  it('never cites a figure the file does not cache as a number', () => {
+  it('reads a cached zero as zero, never as missing', () => {
+    // `cell.value` drops a falsy cached result; the index reads `cell.result`.
     const a = ask('how is CFADS built up');
-    expect(a.text).not.toMatch(/is blank/);
     expect(a.text).toContain('Increase in working capital in year');
-    expect(a.text).toContain('not cached in the file');
+    expect(a.text).not.toContain('not cached in the file');
+    expect(a.text).not.toMatch(/is blank/);
+  });
+});
+
+describe('a question for a figure, tried on the workbook before any model', () => {
+  it.each(['what is the CFADS in year 6', "what's the IDC", 'how much is the energy cost in year 5', 'how many sheets are there'])('%s', (said) => expect(asksValue(said)).toBe(true));
+  it.each(['set the gearing to sixty percent', 'ten megawatts', 'go back to the exit', 'why is the dscr thin'])('not: %s', (said) => expect(asksValue(said)).toBe(false));
+
+  it('answers the figure from the row, with its cell', () => {
+    const a = ask('what is the CFADS in year 6');
+    expect(a.kind).toBe('value');
+    expect(a.text).toBe(`CFADS in year 6 is $${Math.round(results.periods[5].cfads).toLocaleString('en-US')}, on the Cashflow sheet, cell H25.`);
   });
 });

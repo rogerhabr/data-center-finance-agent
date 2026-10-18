@@ -44,6 +44,14 @@ describe('indexing the delivered workbook', () => {
     expect(tariff.value).toBe(inputs.energy.tariffUsdPerKwh);
   });
 
+  it('finds every formula cell cached: a zero or an empty string is a value, not an absence', () => {
+    // ExcelJS's `cell.value` omits a falsy result, which once read 3,132 cached zeros as
+    // uncached and had Rodge say the file left them blank. `cell.result` keeps them.
+    const uncached = index.cells.filter((c) => c.formula && c.value === null);
+    expect(uncached.map((c) => `${c.sheet}!${c.address}`)).toEqual([]);
+    expect(index.byRef.get('Revenue!C34')!.value).toBe(0);
+  });
+
   it('carries the number format, so a fraction shown as a percent can be read as one', () => {
     expect(index.byRef.get('Returns!C34')!.numFmt).toBe('0.0"%"');
     expect(index.byRef.get('CAPEX!C19')!.numFmt).toBe('0.0000');

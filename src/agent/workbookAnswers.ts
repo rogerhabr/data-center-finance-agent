@@ -26,6 +26,11 @@ const ASKS_WHERE = /\b(where|which (sheet|cell|row)|what (sheet|cell|row))\b/i;
 /** How a figure is arrived at. */
 const ASKS_HOW = /\b(how|why|formulae?|formulas|derivation|derived?|computed?|calculat(?:ed|ion|e)|worked out|built up|feeds into|depends on|made up of|comes? from)\b/i;
 
+/** A question for a figure: "what is the CFADS in year six", "how much is the IDC". Tried on the workbook before any model. */
+export function asksValue(said: string): boolean {
+  return /^\s*(what(?:'s| is| are| was| were)|how (?:much|many|big|high|low)|give me|show me|tell me)\b/i.test(said) && !/\?.*\?/.test(said);
+}
+
 export function asksWorkbook(said: string): boolean {
   return ASKS_WORKBOOK.test(said) || /\b(how|why) (is|are|does|do|was|were) .+ (computed|calculated|derived|worked out|built|arrived at|obtained)\b/i.test(said);
 }

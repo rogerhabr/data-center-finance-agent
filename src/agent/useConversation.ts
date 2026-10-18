@@ -5,7 +5,7 @@ import type { ConversationKnowledge } from '../knowledge/apply';
 import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client';
 import { askFor, currentStep } from './interview';
 import { helpLine, type NavigateTarget } from './explain';
-import { answerWorkbook, type WorkbookAnswer } from './workbookAnswers';
+import { answerWorkbook, asksValue, type WorkbookAnswer } from './workbookAnswers';
 import type { WorkbookIndex } from '../excel/index';
 import {
   METRICS,
@@ -17,6 +17,7 @@ import {
   settleHandoff,
   unreadableLine,
   type Change,
+  type Reply,
   type Session,
 } from './voice';
 
@@ -212,68 +213,9 @@ export function useConversation({
     [inputs, results, workbookIndex],
   );
 
-  const submit = useCallback(
-    (said: string) => {
-      const heard = interpret(said);
-      const reply = respond(current.current, heard, results(), new Date(), inputs(), knowledge?.());
-      current.current = reply.session;
-      setSession(reply.session);
-
-      /*
-       * In order, one at a time, through the same single-field writer.
-       *
-       * One answer can settle more than one field — the interview's split question turns
-       * "seventy percent" into both halves of the load — but `apply` stays per-field so a
-       * spoken change and a typed one remain the same write. `patch` is a functional
-       * update, so the second of two cannot be computed from a state that predates the
-       * first.
-       */
-      if (reply.apply) for (const change of reply.apply) apply(change);
-      if (reply.navigate) onNavigate?.(reply.navigate);
-      /*
-       * Done: the microphone closes and the panel goes, after the farewell is handed to
-       * synthesis — `say` speaks whether or not a session is open, so the last line is
-       * still heard with the panel gone.
-       */
-      if (reply.close) {
-        if (reply.say) speak.current(reply.say);
-        closeMic.current();
-        onClose?.();
-        return;
-      }
-
-      /*
-       * The hybrid, and the reason it is arranged this way.
-       *
-       * `respond` is a parser and stays one: pure, synchronous, no key, no network, which
-       * is the only reason the Web Speech half of this product can be proven at all. It
-       * has already decided it cannot read this sentence, and it has already composed the
-       * reworded question to ask instead — that string is in `reply.say` and is the
-       * fallback.
-       *
-       * What happens here is one attempt at the sentence anyway, before that fallback is
-       * spoken. Nothing is said until the attempt comes back, because saying the reword
-       * and then an answer would be two replies to one utterance. A deployment with no
-       * model configured gets a 501, which lands in the `unclear` branch, and behaves
-       * exactly as it did before this existed.
-       */
-      /*
-       * A question about the workbook is answered from the workbook, not a model. The
-       * grammar held the floor with a line carrying no figure; the answer replaces it.
-       * If the index cannot be built (the writer failed to load), the sentence goes the
-       * way any unanswered one does: to the language layer, then to the panel.
-       */
-      if (reply.workbook) {
-        const said = reply.workbook;
-        void fromWorkbook(said)
-          .then((answer) => {
-            if (answer.kind === 'none') handOff(said, reply.say);
-            else rodgeSettles(reply.say, answer.text);
-          })
-          .catch(() => handOff(said, reply.say));
-        return;
-      }
-
+  /** The language layer, then the panel: the two steps a sentence takes once the grammar and the workbook have passed on it. */
+  const converseOrHandOff = useCallback(
+    (reply: Reply) => {
       if (reply.handoff) {
         const step = currentStep(reply.session.interview);
         const field = step ? settableByKey(step.id) : undefined;
@@ -338,8 +280,93 @@ export function useConversation({
       // stay on "thinking" for it.
       settle.current();
     },
-    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSettles, knowledge, fromWorkbook, handOff],
+    [results, inputs, converse, rodgeSettles, knowledge, handOff, bounded, noModelNote],
   );
+
+  const submit = useCallback(
+    (said: string) => {
+      const heard = interpret(said);
+      const reply = respond(current.current, heard, results(), new Date(), inputs(), knowledge?.());
+      current.current = reply.session;
+      setSession(reply.session);
+
+      /*
+       * In order, one at a time, through the same single-field writer.
+       *
+       * One answer can settle more than one field — the interview's split question turns
+       * "seventy percent" into both halves of the load — but `apply` stays per-field so a
+       * spoken change and a typed one remain the same write. `patch` is a functional
+       * update, so the second of two cannot be computed from a state that predates the
+       * first.
+       */
+      if (reply.apply) for (const change of reply.apply) apply(change);
+      if (reply.navigate) onNavigate?.(reply.navigate);
+      /*
+       * Done: the microphone closes and the panel goes, after the farewell is handed to
+       * synthesis — `say` speaks whether or not a session is open, so the last line is
+       * still heard with the panel gone.
+       */
+      if (reply.close) {
+        if (reply.say) speak.current(reply.say);
+        closeMic.current();
+        onClose?.();
+        return;
+      }
+
+      /*
+       * The hybrid, and the reason it is arranged this way.
+       *
+       * `respond` is a parser and stays one: pure, synchronous, no key, no network, which
+       * is the only reason the Web Speech half of this product can be proven at all. It
+       * has already decided it cannot read this sentence, and it has already composed the
+       * reworded question to ask instead — that string is in `reply.say` and is the
+       * fallback.
+       *
+       * What happens here is one attempt at the sentence anyway, before that fallback is
+       * spoken. Nothing is said until the attempt comes back, because saying the reword
+       * and then an answer would be two replies to one utterance. A deployment with no
+       * model configured gets a 501, which lands in the `unclear` branch, and behaves
+       * exactly as it did before this existed.
+       */
+      /*
+       * A question about the workbook is answered from the workbook, not a model. The
+       * grammar held the floor with a line carrying no figure; the answer replaces it.
+       * If the index cannot be built (the writer failed to load), the sentence goes the
+       * way any unanswered one does: to the language layer, then to the panel.
+       */
+      if (reply.workbook) {
+        const said = reply.workbook;
+        void fromWorkbook(said)
+          .then((answer) => {
+            if (answer.kind === 'none') handOff(said, reply.say);
+            else rodgeSettles(reply.say, answer.text);
+          })
+          .catch(() => handOff(said, reply.say));
+        return;
+      }
+
+      /*
+       * A question for a figure the registry does not name — "what is the CFADS in year
+       * six" — is tried on the workbook before anything else: it either has that row or
+       * it does not, and either way no model is involved. Only a miss goes on to the
+       * language layer below.
+       */
+      if (reply.handoff && asksValue(reply.handoff)) {
+        const said = reply.handoff;
+        const placeholder = reply.say;
+        void fromWorkbook(said)
+          .then((answer) => {
+            if (answer.kind === 'value' || answer.kind === 'where' || answer.kind === 'derive') rodgeSettles(placeholder, answer.text);
+            else converseOrHandOff(reply);
+          })
+          .catch(() => converseOrHandOff(reply));
+        return;
+      }
+      converseOrHandOff(reply);
+    },
+    [results, inputs, apply, onNavigate, onClose, rodgeSettles, fromWorkbook, handOff, converseOrHandOff],
+  );
+
 
   const closeMic = useRef<() => void>(() => undefined);
   const voice = useVoice({

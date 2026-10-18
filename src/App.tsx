@@ -153,6 +153,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [rodgeOpen, setRodgeOpen] = useState(false);
+  const [rodgeGoal, setRodgeGoal] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   /**
@@ -456,10 +457,11 @@ export default function App() {
       // person dictated carries none, and the ledger says so.
       patch(change.section as never, change.key as never, change.value as never, change.origin ?? rodgeEntry());
     },
-    onHandoff: () => {
-      // Deliberately nothing beyond opening the panel. The utterance is already in the
-      // transcript, and answering it would need the agent — which cannot be reached
-      // without a key. Inventing an answer here is the one thing that must not happen.
+    onHandoff: (said) => {
+      // Opens the panel with the sentence as the goal to start from. Nothing is answered
+      // here: the agent answers it, with a key, or the person sees it unanswered. Inventing
+      // an answer here is the one thing that must not happen.
+      setRodgeGoal(said);
       setRodgeOpen(true);
     },
     // "Take me back to the projects" and "open the cost basis", by voice. The same two
@@ -1106,7 +1108,7 @@ export default function App() {
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
       ) : null}
       {rodgeOpen ? (
-        <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} />
+        <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} initialGoal={rodgeGoal} />
       ) : null}
       {historyOpen ? (
         <VersionHistory

@@ -19,6 +19,8 @@ import type { MetricDelta, ScenarioDiff } from './scenarioDiff';
 
 interface Props {
   onClose: () => void;
+  /** A question Rodge's grammar and the workbook could not answer, handed over as the goal to start from. */
+  initialGoal?: string | null;
   /** Injectable so the panel can be driven without a server. */
   client?: RodgeClient;
   /**
@@ -47,9 +49,13 @@ type Mode = RunView['mode'];
  * honest about being derived rather than stated — Rodge does not yet declare intent before
  * acting, so this shows what it did and says so.
  */
-export function RodgePanel({ onClose, client = httpClient, conversation }: Props) {
+export function RodgePanel({ onClose, client = httpClient, conversation, initialGoal = null }: Props) {
   const [mode, setMode] = useState<Mode>('supervised');
-  const [goal, setGoal] = useState('');
+  const [goal, setGoal] = useState(initialGoal ?? '');
+  // A later hand-off replaces the goal only while nothing has been started from it.
+  useEffect(() => {
+    if (initialGoal) setGoal(initialGoal);
+  }, [initialGoal]);
   const [run, setRun] = useState<RunView | null>(null);
   const [entries, setEntries] = useState<RunEntryView[]>([]);
   const [problem, setProblem] = useState<{ message: string; unconfigured: boolean } | null>(null);

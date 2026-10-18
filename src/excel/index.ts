@@ -135,7 +135,10 @@ export function indexWorkbook(wb: ExcelJS.Workbook): WorkbookIndex {
       const scalarRow = yearHeaded && valued === 1 && !(row.getCell(4).value !== null && row.getCell(4).value !== undefined && typeof row.getCell(4).value === 'number');
       row.eachCell((cell, col) => {
         const formula = formulaOf(cell);
-        const value = asValue(cell.value);
+        // `cell.value` drops a falsy cached result (ExcelJS copies only truthy keys), so a
+        // cached zero or "" read as uncached: 3,132 cells on the reference case. `cell.result`
+        // carries it; undefined there is the genuinely uncached cell.
+        const value = formula ? asValue(cell.result) : asValue(cell.value);
         if (formula === null && value === null) return;
         // Labels, units and notes are the row's description, not figures on it.
         if (typeof value === 'string' && formula === null && (col === 1 || (col === 2 && parts.unit === value && sheet !== 'Inputs' && sheet !== 'Cover') || (col === 3 && sheet === 'Inputs') || (col === 4 && parts.note === value))) return;
@@ -294,7 +297,8 @@ export function tokens(text: string): string[] {
   return t
     .replace(/[^a-z0-9%+/ ]+/g, ' ')
     .split(/\s+/)
-    .filter((w) => w && !STOP.has(w))
+    // A bare number is a year or a count being asked for, not part of a label.
+    .filter((w) => w && !STOP.has(w) && !/^\d+$/.test(w))
     .map((w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w));
 }
 

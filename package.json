@@ -47,6 +47,7 @@
     "@anthropic-ai/sdk": "^0.131.0",
     "@azure/msal-browser": "^5.18.0",
     "exceljs": "^4.4.0",
+    "fast-formula-parser": "^1.0.19",
     "jose": "^6.2.8",
     "jszip": "^3.10.1",
     "pg": "^8.22.0",

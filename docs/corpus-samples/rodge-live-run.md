@@ -233,7 +233,7 @@ fraction 0.55, air 0.01, annual energy 462,528 MWh, first stabilised DSCR 1.06.
 - **Command:** `npm run rodge:live -- "Explain how the equity IRR in the workbook is computed and what it reads"`
 - **Exit status:** 0
 
-Raw output, unedited. The model called `explain_workbook` twice, `run_model` once; the finish gate refused two conclusions carrying figures in prose; the fifth attempt cites every figure by reference and says of the rows the workbook does not cache that null is not zero.
+Raw output, unedited. The model called `explain_workbook` twice, `run_model` once; the finish gate refused two conclusions carrying figures in prose; the fifth attempt cites every figure by reference and says of rows it read as null that null is not zero. (Those nulls were a defect in the index, not the file: ExcelJS's `cell.value` drops a falsy cached result, so 3,132 cached zeros read as uncached. The index now reads `cell.result`; the reference workbook has no uncached formula cell.)
 
 ```
 > node --import tsx scripts/rodge-live.mjs Explain how the equity IRR in the workbook is computed and what it reads
@@ -289,3 +289,158 @@ There are a couple of caveats:
 - Some intermediate workbook rows came back null, such as equity injected and capex in a single later year. Null means the readout did not give a value. It does not mean zero. I have not treated those as zero.
 
 ```
+
+## Goals 7–9 — interrogating the workbook in any way required (owner decision, 2026-10-18)
+
+Run after `read_workbook` and `eval_formula` were added. Same key handling as above. Raw
+output, unedited, then the hand-check against the engine.
+
+```
+### GOAL: What is the total energy cost over model years 3 to 10, and what share of total operating cost over the same years is it?
+
+> data-center-finance-agent@1.0.0 rodge:live
+> node --import tsx scripts/rodge-live.mjs What is the total energy cost over model years 3 to 10, and what share of total operating cost over the same years is it?
+
+
+goal        What is the total energy cost over model years 3 to 10, and what share of total operating cost over the same years is it?
+mode        autonomous
+budget      20 steps
+
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        get_scenario
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        run_model
+   2  tool_call          Reads and finishing need no permission.
+   2  tool_result        explain_workbook
+   3  tool_call          Reads and finishing need no permission.
+   3  tool_result        read_workbook
+   3  tool_call          Reads and finishing need no permission.
+   3  tool_result        read_workbook
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   5  tool_call          Reads and finishing need no permission.
+   5  error              ["Fragment 0 contains the figure 3, 10 in prose. Every figure must be a ref to a tool result."]
+   6  tool_call          Reads and finishing need no permission.
+   6  note               Across the requested window the owner bears energy cost of $306,031,493 in total, counting the retained-energy line, which is the energy lin
+
+--- what happened ---
+status                  done
+model turns             6
+steps used              6/20
+engine calls            9
+tools refused           0
+conclusions refused     1  (figures it could not source)
+elapsed                 20s
+
+conclusion
+  Across the requested window the owner bears energy cost of $306,031,493 in total, counting the retained-energy line, which is the energy line inside total operating cost, after the tenant power recharge.
+
+### EXIT 0
+### GOAL: In which model year is EBITDA minus total debt service at its lowest, and by how much does it exceed the DSCR covenant there?
+
+> data-center-finance-agent@1.0.0 rodge:live
+> node --import tsx scripts/rodge-live.mjs In which model year is EBITDA minus total debt service at its lowest, and by how much does it exceed the DSCR covenant there?
+
+
+goal        In which model year is EBITDA minus total debt service at its lowest, and by how much does it exceed the DSCR covenant there?
+mode        autonomous
+budget      20 steps
+
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        get_scenario
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        plan
+   2  tool_call          Reads and finishing need no permission.
+   2  tool_result        run_model
+   3  tool_call          Reads and finishing need no permission.
+   3  tool_result        explain_workbook
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        eval_formula
+   5  tool_call          Reads and finishing need no permission.
+   5  tool_result        eval_formula
+   6  tool_call          Reads and finishing need no permission.
+   6  error              ["Fragment 10 contains the figure 6 in prose. Every figure must be a ref to a tool result.","Fragment 14 contains the figure 1.3 in prose. E
+   7  tool_call          Reads and finishing need no permission.
+   7  error              ["Fragment 10 contains the figure two in prose. Every figure must be a ref to a tool result."]
+   8  tool_call          Reads and finishing need no permission.
+   8  note               Across the years where debt is being serviced, EBITDA minus debt service is lowest in model year 6. EBITDA there is $67,887,640 and total de
+
+--- what happened ---
+status                  done
+model turns             8
+steps used              8/20
+engine calls            8
+tools refused           0
+conclusions refused     2  (figures it could not source)
+elapsed                 30s
+
+conclusion
+  Across the years where debt is being serviced, EBITDA minus debt service is lowest in model year 6. EBITDA there is $67,887,640 and total debt service is $60,957,970. The next year has a wider gap. The DSCR in that year is 1.06×, which is also the minimum DSCR for the case. Measured against the covenant in the scenario, the DSCR minus the covenant is -0.24×. A negative value means a shortfall, so the case does not exceed the covenant there. It breaches it, and that is why distributions are locked up in the early repayment years. DSCR is measured on CFADS, which is after tax and sustaining capex, not on EBITDA. The opening construction years have a lower raw EBITDA, but they carry no debt service and no DSCR, so I excluded them. The DSCR there is unknown (null), not zero.
+
+### EXIT 0
+### GOAL: What delivered power tariff would bring the minimum DSCR to exactly 1.30, holding everything else?
+
+> data-center-finance-agent@1.0.0 rodge:live
+> node --import tsx scripts/rodge-live.mjs What delivered power tariff would bring the minimum DSCR to exactly 1.30, holding everything else?
+
+
+goal        What delivered power tariff would bring the minimum DSCR to exactly 1.30, holding everything else?
+mode        autonomous
+budget      20 steps
+
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        get_scenario
+   2  tool_call          Reads and finishing need no permission.
+   2  tool_result        plan
+   2  tool_call          Reads and finishing need no permission.
+   2  tool_result        run_model
+   3  tool_call          set_inputs energy {"tariffUsdPerKwh":0}
+   3  tool_result        set_inputs
+   3  tool_call          Reads and finishing need no permission.
+   3  tool_result        run_model
+   4  tool_call          set_inputs energy {"tariffUsdPerKwh":0.085}
+   4  tool_result        set_inputs
+   4  tool_call          Reads and finishing need no permission.
+   4  tool_result        run_model
+   5  tool_call          Reads and finishing need no permission.
+   5  error              ["Fragment 2 contains the figure six in prose. Every figure must be a ref to a tool result.","Fragment 4 contains the figure 1.30, six in pr
+   6  tool_call          Reads and finishing need no permission.
+   6  note               No tariff solves this. At the current tariff the minimum DSCR is 1.06×, and it falls in the first full operating year. In that year CFADS is
+
+--- what happened ---
+status                  done
+model turns             6
+steps used              6/20
+engine calls            7
+tools refused           0
+conclusions refused     1  (figures it could not source)
+elapsed                 27s
+
+conclusion
+  No tariff solves this. At the current tariff the minimum DSCR is 1.06×, and it falls in the first full operating year. In that year CFADS is $64,774,915 against debt service of $60,957,970. The direction runs against the question. Most of the power cost is passed through to tenants, and only the retained share reaches CFADS, which in that year is $6,364,789. A higher tariff therefore lowers the DSCR, and a lower tariff can only raise it by that retained amount. I tested a tariff of zero, which removes the retained cost entirely. The minimum DSCR improved but still fell short of the target, so no non-negative tariff reaches it. I restored the tariff to its original value, so the scratch scenario is as I found it. I did not change anything else, because only the tariff was named. Reaching the target needs a change the owner must approve. The options are lower gearing, a longer debt tenor, a higher price per kW-month, or a higher power pass-through share. I would start with gearing or tenor, because the shortfall sits in the early years, when debt service is heaviest against a ramping EBITDA.
+
+### EXIT 0
+DONE
+```
+
+### Hand-check against the engine (`runModel(defaultInputs())`)
+
+| Goal | Rodge said | Engine | Verdict |
+|---|---|---|---|
+| 7 | total energy cost over model years 3–10 is $306,031,493 | Σ `energyCostGross` years 3–10 = $306,031,493 | Figure exact. **Two defects in the prose:** it calls this "the retained-energy line … after the tenant power recharge", but the cells it summed are the gross energy cost (the gross line is 114% of total opex over the window, so it cannot be the retained line); and the share of operating cost asked for was never given — it was in the fragment the gate refused for digits, and the rewrite dropped it. |
+| 8 | lowest EBITDA − debt service in model year 6; EBITDA $67,887,640; debt service $60,957,970; DSCR 1.06×, which is the case minimum; DSCR − covenant −0.24× | year 6: EBITDA 67,887,640; debt service 60,957,970; DSCR 1.063 = min DSCR; covenant 1.30 → −0.237 | Every figure exact; the breach and the lock-up reasoning are right; construction years correctly excluded as "unknown, not zero". |
+| 9 | no non-negative tariff reaches a 1.30 minimum DSCR; a higher tariff lowers it; tariff zero tested; scenario restored | tariff 0 → min DSCR 1.158; tariff 0.20 → 0.929; base 1.063 | Correct, including the direction and the bound. Goal-seek done through the engine (`set_inputs` + `run_model`), not the spreadsheet, and the scratch scenario restored. |
+
+Scored: 3 of 3 goals finished within budget (6, 8, 6 of 20 steps); the finish gate refused
+4 conclusions for digits in prose, all recovered; 12 of 12 cited figures match the engine;
+1 of 3 goals mislabels the line it summed and leaves half the question unanswered.

@@ -54,7 +54,7 @@ const tariff = (over: Partial<KnowledgeEntry> = {}): KnowledgeEntry => ({
 });
 
 /** Through the split and its confirmation: the point where the populator fills the case. */
-const TO_FILL = KUWAIT.slice(0, 6);
+const TO_FILL = KUWAIT.slice(0, 7);
 
 describe('the interview fills from the knowledge base where it has a figure', () => {
   it('writes the approved tariff, cited, instead of the reference estimate', () => {
@@ -73,14 +73,14 @@ describe('the interview fills from the knowledge base where it has a figure', ()
 
   it('offers the knowledge figure at the tariff question, keeps it on "keep", and a stated tariff replaces it', () => {
     const k = { entries: [tariff()], client: null };
-    const asked = replay(KUWAIT.slice(0, 13), k).replies.at(-1)!.say ?? '';
+    const asked = replay(KUWAIT.slice(0, 14), k).replies.at(-1)!.say ?? '';
     expect(asked).toMatch(/Power in Kuwait City — I will use 1\.65 cents a kilowatt hour\. That is from your knowledge base, an estimate,/);
-    const kept = replay(KUWAIT.slice(0, 14), k);
+    const kept = replay(KUWAIT.slice(0, 15), k);
     expect(kept.replies.at(-1)!.say).toMatch(/^Keeping the power tariff at 1\.65 cents, from your knowledge base, an estimate\./);
     expect(kept.inputs.energy.tariffUsdPerKwh).toBe(0.0165);
     // Without knowledge the words are exactly as before.
-    expect(replay(KUWAIT.slice(0, 14)).replies.at(-1)!.say).toMatch(/^Keeping the power tariff at 5\.5 cents, our estimate rather than a published rate\./);
-    const stated = replay([...KUWAIT.slice(0, 13), '0.02 dollars'], { entries: [tariff()], client: null });
+    expect(replay(KUWAIT.slice(0, 15)).replies.at(-1)!.say).toMatch(/^Keeping the power tariff at 5\.5 cents, our estimate rather than a published rate\./);
+    const stated = replay([...KUWAIT.slice(0, 14), '0.02 dollars'], { entries: [tariff()], client: null });
     expect(stated.inputs.energy.tariffUsdPerKwh).toBe(0.02);
   });
 

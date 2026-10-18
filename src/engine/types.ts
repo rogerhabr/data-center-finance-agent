@@ -179,6 +179,16 @@ export interface TechnicalInputs {
    *
    * Entered, not derived. Only the client's deployment roadmap sets it, and the model
    * has no way to infer it. A check tests that the two together cover the hall.
+   *
+   * Owner rule (2026-10-18). The IT load is the 100% every cooling system caters for.
+   * Heat rejection — chillers with free cooling on a hybrid or liquid-cooled facility,
+   * without it on a strictly air-cooled one — carries the full IT load plus the
+   * electrical rooms through the CRAHs, whatever these two say. The overlap between
+   * them is delivery plant inside the halls that lets the operator ramp liquid up and air
+   * down by hand: liquid runs between (100 − air share) and its own share, air likewise,
+   * and at all times liquid delivered + air delivered = the IT load. Stored here as a
+   * share of HEAT; shown and spoken as the share of LOAD a person states, through
+   * `loadSharesFromHeatCapacity`.
    */
   liquidCapacityPct: number;
   /**

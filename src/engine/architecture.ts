@@ -61,6 +61,9 @@ export function deriveArchitecture(
   const thermal = solveThermal({
     itLoadKw: deployment.totalItKw,
     liquidHeatShare: deployment.liquidHeatSharePct / 100,
+    // Owner rule: free cooling only where there is a liquid loop; a strictly air-cooled
+    // facility rejects on compressors all year.
+    freeCooling: t.coolingType !== 'none',
     tcsSupplyTempC: t.tcsSupplyTempC,
     tcsReturnTempC: t.tcsReturnTempC,
     fwsLiquidSupplyTempC: t.fwsLiquidSupplyTempC,

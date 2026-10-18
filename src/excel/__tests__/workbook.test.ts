@@ -1481,3 +1481,30 @@ describe('flows excluding exit when the case is held to the horizon', () => {
     }
   });
 });
+
+describe('the cooling capacities on the Inputs sheet, in both statements', () => {
+  it('labels the stored rows as heat and writes the stated shares as formulas that recalculate', async () => {
+    const { indexWorkbook } = await import('../index');
+    const { evaluateFormula } = await import('../evaluate');
+    const raw = defaultInputs('dubai');
+    raw.technical.coolingType = 'hybrid';
+    raw.technical.dlcLoadKw = 4550;
+    raw.technical.airLoadKw = 1950;
+    raw.technical.liquidCapacityPct = 56;
+    raw.technical.airCapacityPct = 84;
+    const i = withDerivedInputs(raw);
+    const r = runModel(i);
+    const wb = buildWorkbook(i, r, runChecks(i, r));
+    const idx = indexWorkbook(wb);
+    expect(idx.byRef.get('Inputs!B120')!.label).toBe('Liquid cooling capacity (share of IT heat)');
+    expect(idx.byRef.get('Inputs!B136')!.value).toBe(80);
+    const liquid = idx.byRef.get('Inputs!B137')!;
+    const air = idx.byRef.get('Inputs!B138')!;
+    expect(liquid.label).toBe('Liquid cooling — built for (share of IT load)');
+    expect(liquid.value).toBeCloseTo(70, 9);
+    expect(air.value).toBeCloseTo(70, 9);
+    // Recalculated from the formulas, not read from the cache.
+    expect(evaluateFormula(idx, liquid.formula!, 'Inputs').value).toBeCloseTo(70, 9);
+    expect(evaluateFormula(idx, air.formula!, 'Inputs').value).toBeCloseTo(70, 9);
+  });
+});

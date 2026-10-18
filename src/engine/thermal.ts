@@ -15,6 +15,7 @@
 
 import {
   freeCoolingHours,
+  noFreeCooling,
   meanAmbientAbove,
   type ClimateProfile,
   type FreeCoolingHours,
@@ -437,6 +438,14 @@ export interface CoolingSplitInput {
    * the PUE.
    */
   liquidHeatShare: number;
+  /**
+   * Whether the facility's heat rejection has an economiser at all.
+   *
+   * Owner rule (2026-10-18): chillers WITH free cooling for hybrid and liquid-cooled
+   * facilities, WITHOUT free cooling for a strictly air-cooled one. False puts both
+   * loops on compressors every hour of the year.
+   */
+  freeCooling: boolean;
   tcsSupplyTempC: number;
   tcsReturnTempC: number;
   fwsLiquidSupplyTempC: number;
@@ -540,16 +549,12 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
   // Counted against the ASHRAE distribution, using both loop temperatures: the
   // supply sets when the chillers can stop, the return sets when the economiser
   // stops helping at all.
-  const liquidFreeCooling = freeCoolingHours(
-    input.climate,
-    input.fwsLiquidSupplyTempC,
-    input.fwsLiquidReturnTempC,
-  );
-  const airFreeCooling = freeCoolingHours(
-    input.climate,
-    input.fwsAirSupplyTempC,
-    input.fwsAirReturnTempC,
-  );
+  const liquidFreeCooling = input.freeCooling
+    ? freeCoolingHours(input.climate, input.fwsLiquidSupplyTempC, input.fwsLiquidReturnTempC)
+    : noFreeCooling(input.climate, input.fwsLiquidReturnTempC);
+  const airFreeCooling = input.freeCooling
+    ? freeCoolingHours(input.climate, input.fwsAirSupplyTempC, input.fwsAirReturnTempC)
+    : noFreeCooling(input.climate, input.fwsAirReturnTempC);
 
   /**
    * The ambient each loop's compressors actually see.

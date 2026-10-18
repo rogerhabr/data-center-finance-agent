@@ -715,9 +715,12 @@ const COOLING_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
       'quote for cold plates on the accelerators and CPUs with memory, NICs and switch ' +
       'gear left on air; never 100 for immersion because switch gear stays on air. Replaced ' +
       'by the platform\'s own figure whenever a platform is selected. Settled by a vendor ' +
-      'cold-plate coverage statement for a named rack.',
+      'cold-plate coverage statement for a named rack. A 2026-10-18 web search surfaced ' +
+      '"132 kW per rack, 115 kW liquid cooled and 17 kW air cooled" attributed to HPE\'s ' +
+      'GB200 NVL72 page (87% to liquid), but buy.hpe.com and docs.nvidia.com are refused ' +
+      'by the sandbox, so the page was not read and the figure is NOT adopted here.',
     verified: false,
-    verifyAt: 'NVIDIA GB200 NVL72 cooling requirements (liquid-cooled share); CoolIT / Motivair cold-plate coverage statements',
+    verifyAt: 'https://buy.hpe.com/us/en/compute/rack-scale-system/nvidia-nvl-system/nvidia-gb200-nvl72-by-hpe/p/1014890104 (quote the kW split); https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html',
   },
   {
     field: 'typicalTcs',

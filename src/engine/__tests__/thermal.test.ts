@@ -63,6 +63,7 @@ describe('chiller performance', () => {
 describe('hybrid split', () => {
   const base = {
     itLoadKw: 10_000,
+    freeCooling: true,
     tcsSupplyTempC: 32,
     tcsReturnTempC: 42,
     fwsLiquidSupplyTempC: 27,
@@ -470,6 +471,7 @@ describe('what free cooling actually saves', () => {
   // loop, 89% of the heat to liquid.
   const abuDhabi = {
     itLoadKw: 10_000,
+    freeCooling: true,
     liquidHeatShare: 0.89,
     tcsSupplyTempC: 42,
     tcsReturnTempC: 52,

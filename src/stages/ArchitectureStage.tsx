@@ -258,7 +258,7 @@ export function ArchitectureStage({
               : !coolingDelivery.coversHall
                 ? `Below 100%: ${(100 - coolingDelivery.deliveryCapacityPct).toFixed(0)} points of the hall has nothing to cool it.`
                 : coolingDelivery.overlapPct > 0
-                  ? `Liquid up to ${coolingDelivery.liquidCapacityPct.toFixed(0)}% and air up to ${coolingDelivery.airCapacityPct.toFixed(0)}% of the IT load: any mix, never above 100%. The ${coolingDelivery.overlapPct.toFixed(0)} points they overlap are spare delivery plant for the ramp, not load; heat rejection, electrical and shell stay at the IT load.`
+                  ? `Liquid built for up to ${coolingDelivery.liquidShareOfLoadPct.toFixed(0)}% and air for up to ${coolingDelivery.airShareOfLoadPct.toFixed(0)}% of the IT load. In operation they deliver exactly the IT load between them — liquid from ${Math.max(0, 100 - Math.min(100, coolingDelivery.airShareOfLoadPct)).toFixed(0)}% to ${Math.min(100, coolingDelivery.liquidShareOfLoadPct).toFixed(0)}%, air from ${Math.max(0, 100 - Math.min(100, coolingDelivery.liquidShareOfLoadPct)).toFixed(0)}% to ${Math.min(100, coolingDelivery.airShareOfLoadPct).toFixed(0)}%, moved by hand. The ${coolingDelivery.overlapPct.toFixed(0)} points of overlap are extra delivery plant in the halls for that range, never extra load or extra rejection.`
                   : 'Built exactly to the requirement, so neither path has ramp headroom.'}
           </span>
         </div>

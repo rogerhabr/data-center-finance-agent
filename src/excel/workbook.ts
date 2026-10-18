@@ -31,6 +31,8 @@ import type { SensitivityRequest } from '../engine/sensitivity';
 import { scenarioMatrix } from '../engine/scenarios';
 import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
+import { loadSharesFromHeatCapacity } from '../engine/coolingDelivery';
+import { captureRateFor } from '../engine/deployment';
 import {
   HYBRID_LABEL,
   HYBRID_LIQUID_DONOR,
@@ -2344,7 +2346,33 @@ function deliveryRatioRows(inputs: ModelInputs, results: ModelResults): InputRow
   const fA = local(IN.airDeliveryCostFactor);
   const c = `${local(IN.liquidDonorCapturePct)}/100`;
   const used = inputs.technical.coolingType === 'hybrid' ? 'Read by the mechanical plant line because this case is hybrid.' : 'Not read by this case: it is a fixed technology, whose overlap is priced at one blended rate.';
+  const inUse = `${local(IN.liquidCaptureInUsePct)}/100`;
+  const stated = loadSharesFromHeatCapacity(inputs.technical.liquidCapacityPct, inputs.technical.airCapacityPct, captureRateFor(inputs.technical));
   return [
+    {
+      row: 136,
+      label: 'Liquid capture rate in use',
+      value: captureRateFor(inputs.technical),
+      unit: '%',
+      fmt: FMT.pct1,
+      note: `DERIVED: the share of a liquid rack's heat the cold plates take to the loop. ${inputs.technical.platformId ? 'The selected platform\'s figure.' : 'The topology default, an ESTIMATE until a vendor capture statement is read.'} Converts the two heat shares above into the shares of IT load a person states.`,
+    },
+    {
+      row: 137,
+      label: 'Liquid cooling — built for (share of IT load)',
+      value: { formula: `IF(${inUse}>0,${local(IN.liquidCapacityPct)}/(${inUse}),${local(IN.liquidCapacityPct)})`, result: stated.liquidLoadPct },
+      unit: '% of IT load',
+      fmt: FMT.pct1,
+      note: 'The liquid capacity as stated: the share of the IT load the liquid path is built for. Formula from the heat share and the capture rate in use.',
+    },
+    {
+      row: 138,
+      label: 'Air cooling — built for (share of IT load)',
+      value: { formula: `MAX(0,${local(IN.airCapacityPct)}-${local(IN.liquidShareOfLoadPct)}*(1-${inUse}))`, result: stated.airLoadPct },
+      unit: '% of IT load',
+      fmt: FMT.pct1,
+      note: 'The air capacity as stated. Together the two may exceed 100%: the overlap is spare delivery plant for a ramp; in operation the two deliver exactly the IT load.',
+    },
     {
       row: 127,
       label: 'Deployed heat to liquid',
@@ -3096,17 +3124,17 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       // it on the branch, and two values in one Inputs cell is a workbook that
       // contradicts itself with no error anywhere. The cell map moved with them.
       row: 120,
-      label: 'Liquid cooling capacity',
+      label: 'Liquid cooling capacity (share of IT heat)',
       value: t.liquidCapacityPct,
-      unit: '% of IT',
+      unit: '% of IT heat',
       fmt: FMT.pct1,
       note: 'Liquid delivery capacity installed, as a share of the total IT cooling requirement. Not the load split: this is what the path is built to carry. With the air figure below it may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.',
     },
     {
       row: 121,
-      label: 'Air cooling capacity',
+      label: 'Air cooling capacity (share of IT heat)',
       value: t.airCapacityPct,
-      unit: '% of IT',
+      unit: '% of IT heat',
       fmt: FMT.pct1,
       note: 'Air delivery capacity installed, as a share of the total IT cooling requirement. Heat rejection stays at 100% of the IT load however these two are set, because the heat leaving the building does not care which loop brought it to the plant room.',
     },

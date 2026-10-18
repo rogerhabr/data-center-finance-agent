@@ -191,6 +191,11 @@ export const IN = {
   calibrationDeliverySharePct: 'Inputs!$B$133',
   airDeliveryCostFactor: 'Inputs!$B$134',
   liquidDeliveryCostFactor: 'Inputs!$B$135',
+  /** The capture rate the case runs on: the platform's where one is selected, else the topology's. */
+  liquidCaptureInUsePct: 'Inputs!$B$136',
+  /** The capacities as a person states them, shares of the IT load. Formulas from the heat shares above. */
+  liquidShareOfLoadPct: 'Inputs!$B$137',
+  airShareOfLoadPct: 'Inputs!$B$138',
 } as const;
 
 /**

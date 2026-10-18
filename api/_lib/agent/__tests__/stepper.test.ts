@@ -3,6 +3,7 @@ import { defaultInputs } from '../../../../src/engine/defaults.js';
 import { runModel } from '../../../../src/engine/model.js';
 import type { RecordedCall } from '../../../../src/agent/valueRef.js';
 import { authorise } from '../authorise.js';
+import { applyTool, evalOutcome, freshScenario } from '../tools.js';
 import type { AgentRun, NewEntry, StepOutcome } from '../runStore.js';
 import { makeStepper, type ModelBlock, type ModelCall, type ModelMessage } from '../stepper.js';
 
@@ -569,5 +570,82 @@ describe('a field the engine derives', () => {
     const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean }>;
     expect(result.ok).toBe(false);
     expect(d.scenario.technical.pue).toBe(pue);
+  });
+});
+
+describe('explain_workbook, the derivation tool', () => {
+  it.each(['supervised', 'autonomous'] as const)('is a read, allowed when %s', (mode) => {
+    expect(authorise({ tool: 'explain_workbook', args: { query: 'equity irr' }, mode }).decision).toBe('allow');
+  });
+
+  it('returns the cell, the formula in words and the rows it reads, as data the model can cite', () => {
+    const ctx = { scenario: freshScenario() };
+    const r = applyTool(ctx, 'explain_workbook', { query: 'equity irr', depth: 1 });
+    expect(r.ok).toBe(true);
+    const hit = (r.result as { hits: Array<Record<string, unknown>> }).hits[0];
+    expect(hit.label).toBe('Levered IRR (with TV)');
+    expect(hit.where).toBe('Returns!C34');
+    expect(hit.value).toBeCloseTo(runModel(ctx.scenario).equityIrrWithTvPct!, 6);
+    expect(hit.inWords).toContain('[Equity cash flow including exit, year 1 to year 25]');
+    expect((hit.reads as Array<{ label: string }>).map((x) => x.label)).toEqual(['Equity cash flow including exit']);
+  });
+
+  it('lists the sheets, and refuses a label no row carries', () => {
+    const ctx = { scenario: freshScenario() };
+    const sheets = applyTool(ctx, 'explain_workbook', { query: 'sheets' });
+    expect(sheets.ok).toBe(true);
+    expect((sheets.result as { sheets: unknown[] }).sheets).toHaveLength(13);
+    const none = applyTool(ctx, 'explain_workbook', { query: 'plover' });
+    expect(none.ok).toBe(false);
+    expect((none.result as { error: string }).error).toContain('No row in the workbook');
+  });
+});
+
+describe('read_workbook and eval_formula, the interrogation tools', () => {
+  it.each(['supervised', 'autonomous'] as const)('are reads, allowed when %s', (mode) => {
+    expect(authorise({ tool: 'read_workbook', args: { label: 'CFADS' }, mode }).decision).toBe('allow');
+    expect(authorise({ tool: 'eval_formula', args: { formula: 'SUM(Energy!E14:L14)' }, mode }).decision).toBe('allow');
+  });
+
+  it('reads a row by label and a range by address, with labels, years and values', () => {
+    const ctx = { scenario: freshScenario() };
+    const byLabel = applyTool(ctx, 'read_workbook', { label: 'CFADS' });
+    expect(byLabel.ok).toBe(true);
+    const rows = (byLabel.result as { rows: Array<{ sheet: string; label: string; cells: Array<{ year: string | null; value: unknown }> }> }).rows;
+    expect(rows[0].label).toBe('CFADS');
+    expect(rows[0].cells.find((c) => c.year === 'year 6')?.value).toBeCloseTo(runModel(ctx.scenario).periods[5].cfads, 3);
+    const byRange = applyTool(ctx, 'read_workbook', { sheet: 'Inputs', range: 'B38' });
+    expect(byRange.ok).toBe(true);
+    expect((byRange.result as { cells: Array<{ label: string; value: number }> }).cells[0]).toMatchObject({ label: 'Delivered power tariff', value: ctx.scenario.energy.tariffUsdPerKwh });
+    expect(applyTool(ctx, 'read_workbook', { sheet: 'Nowhere', range: 'A1' }).ok).toBe(false);
+    expect(applyTool(ctx, 'read_workbook', {}).ok).toBe(false);
+  });
+
+  it('evaluates a formula across cells and returns what it read', () => {
+    const ctx = { scenario: freshScenario() };
+    const r = applyTool(ctx, 'eval_formula', { formula: 'SUM(Energy!E14:L14)' });
+    expect(r.ok).toBe(true);
+    const out = r.result as { value: number; read: Array<{ label: string }>; cellsRead: number };
+    expect(out.value).toBeCloseTo(runModel(ctx.scenario).periods.slice(2, 10).reduce((a, p) => a + p.energyCostGross, 0), 3);
+    expect(out.cellsRead).toBe(8);
+    expect(out.read[0].label).toBe('Energy cost');
+    const bad = applyTool(ctx, 'eval_formula', { formula: 'PLOVER(1)' });
+    expect(bad.ok).toBe(false);
+  });
+
+  it('refuses a figure that read a cell the file does not cache', () => {
+    const e = { formula: 'Z99+1', value: 2, error: null, read: [{ ref: 'Returns!Z99', label: 'Synthetic', header: null, value: null }], uncached: ['Returns!Z99'] };
+    const r = evalOutcome(e);
+    expect(r.ok).toBe(false);
+    expect((r.result as { error: string }).error).toContain('does not cache');
+    expect(evalOutcome({ ...e, uncached: [] }).ok).toBe(true);
+  });
+
+  it('follows the scenario: a changed input changes the evaluated figure', () => {
+    const ctx = { scenario: freshScenario() };
+    const before = (applyTool(ctx, 'eval_formula', { formula: 'Energy!G14' }).result as { value: number }).value;
+    applyTool(ctx, 'set_inputs', { section: 'energy', values: { tariffUsdPerKwh: ctx.scenario.energy.tariffUsdPerKwh! * 2 }, why: 'test' });
+    const after = (applyTool(ctx, 'eval_formula', { formula: 'Energy!G14' }).result as { value: number }).value;
+    expect(after).toBeCloseTo(before * 2, 3);
   });
 });

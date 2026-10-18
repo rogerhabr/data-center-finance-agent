@@ -1,3 +1,4 @@
+import { exitModelYearUncapped } from './exit';
 import { AIR_COOLING_DESIGN, COOLING_FIELD_LABEL, REGIONS } from './reference';
 import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
 import { resolveDeployment } from './deployment';
@@ -220,7 +221,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   if (t.dlcLoadKw > 0 && cooling.maxRackDensityKw <= 0) {
     add({
       section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'stop',
-      message: `${(t.dlcLoadKw / 1000).toFixed(1)} MW is on direct-to-chip racks but the topology is "${cooling.label}", which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`,
+      message: `${(t.dlcLoadKw / 1000).toFixed(1)} MW is on liquid-cooled racks but the topology is "${cooling.label}", which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`,
       basis: 'the DLC load needs a liquid loop to reject into',
     });
   } else if (cooling.maxRackDensityKw > 0 && t.dlcRackKw > cooling.maxRackDensityKw) {
@@ -256,8 +257,15 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
   } else if (t.coolingType === 'hybrid' && t.dlcLoadKw <= 0 && t.airLoadKw > 0) {
     add({
       section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'check',
-      message: 'Hybrid with nothing on liquid racks resolves to the all-air figures. That is correct, but "None — all heat to air" says it plainly.',
+      message: 'Hybrid means air and liquid racks together. With nothing on liquid racks this is an air-cooled facility, not a hybrid one: choose "None — all heat to air".',
       basis: 'no liquid load to weight by',
+    });
+  } else if (t.coolingType === 'hybrid' && t.airLoadKw <= 0 && t.dlcLoadKw > 0) {
+    // The mirror case (owner, 2026-10-16): with no air racks there is no hybrid.
+    add({
+      section: 'technical', key: 'coolingType', label: COOLING_FIELD_LABEL, level: 'check',
+      message: 'Hybrid means air and liquid racks together. With every rack on liquid cooling this is a liquid-cooled facility, not a hybrid one: choose "Liquid cooling — cold plate (DLC)".',
+      basis: 'no air racks',
     });
   }
   if (t.airLoadKw > 0 && t.airRackKw <= 0) {
@@ -585,11 +593,15 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 10, basis: 'typical hurdle for a contracted asset',
     });
   }
-  if (f.exitYear >= 1 && f.exitYear > t.horizonYears) {
+  // The exit counts from the first phase going live and the horizon from contract
+  // closing, so the comparison is made in model years, construction included.
+  const exitModel = exitModelYearUncapped(inputs);
+  if (exitModel > t.horizonYears) {
+    const lastExit = Math.max(1, Math.floor((t.horizonYears * 12 - Math.max(0, t.constructionMonths)) / 12));
     add({
       section: 'finance', key: 'exitYear', label: 'Exit year', level: 'check',
-      message: `The exit is set beyond the ${t.horizonYears}-year horizon, so the model holds to the horizon instead and the exit year you entered is never reached.`,
-      recommended: t.horizonYears, basis: 'exit at the end of the modelled period',
+      message: `Exit year ${f.exitYear}, counted from the first phase going live, falls in model year ${exitModel}, beyond the ${t.horizonYears}-year horizon, which is counted from contract closing and includes construction. The model holds to the horizon instead, so the exit year you entered is never reached.`,
+      recommended: lastExit, basis: 'the last exit year inside the horizon, after construction',
     });
   }
   // A tenor that cannot amortise inside the horizon leaves a balance nothing

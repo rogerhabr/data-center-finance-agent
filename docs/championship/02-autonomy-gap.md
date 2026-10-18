@@ -63,7 +63,7 @@ rung is a capability a reviewer could test, not a label.
 | 9 | Delegation | **Missing in Rodge** | Six sub-agent definitions exist in `.claude/agents/` and Rodge cannot call any of them |
 | 10 | Self-triggering | **Missing** | Cron exists and drives nothing agentic |
 | 11 | Budgeted | **Partial** | Step budget enforced. No token budget, no money budget, nothing displayed |
-| 12 | Evaluated | **Missing** | 1,736 tests prove the machinery. Not one measures whether Rodge is any good |
+| 12 | Evaluated | **Instrumented, unscored** | `npm run harness:eval`: 105 generated cases across 21 regions and both energy bases, each with engine-computed truth; a grader proven able to fail (oracle + 5 saboteurs, `docs/harness.md`). Not yet run against the real model; the 2026-10-15 live runs were hand-judged |
 | 13 | Usable | **Missing entirely** | No UI. Not a button |
 
 **Seven of thirteen done, two partial, four missing, and the last one missing is fatal for

@@ -90,9 +90,10 @@ export const IDLE_CLOSE_MS = 30_000;
  * So engagement decays on a pause rather than on a reply. Speak within this window and you
  * are still talking to him; pause longer and the microphone goes back to needing his name,
  * which is what keeps room conversation out. `estimated`: a judgement about the length of
- * a natural gap between turns, not a measurement.
+ * a natural gap between turns, not a measurement. Twenty seconds, from twelve: the owner
+ * asked for patience (2026-10-18), and a figure is often looked up before it is said.
  */
-export const ENGAGE_HOLD_MS = 12_000;
+export const ENGAGE_HOLD_MS = 20_000;
 
 /** Where the session is. Distinct from `VoiceState`, which is what the mark is doing. */
 export type SessionPhase = 'off' | 'armed' | 'engaged';

@@ -240,18 +240,18 @@ describe('returns', () => {
     const early = runModel(clone((i) => (i.finance.exitYear = 7)));
     const late = runModel(clone((i) => (i.finance.exitYear = 15)));
     expect(early.exitEnterpriseValue).toBeCloseTo(
-      early.periods[6].ebitda * base.finance.exitEbitdaMultiple,
+      early.periods[early.exitModelYear - 1].ebitda * base.finance.exitEbitdaMultiple,
       6,
     );
     expect(late.exitEnterpriseValue).toBeCloseTo(
-      late.periods[14].ebitda * base.finance.exitEbitdaMultiple,
+      late.periods[late.exitModelYear - 1].ebitda * base.finance.exitEbitdaMultiple,
       6,
     );
     expect(late.exitEnterpriseValue).toBeGreaterThan(early.exitEnterpriseValue);
   });
 
   it('taxes the exit before repaying debt out of the proceeds', () => {
-    const exit = results.periods[base.finance.exitYear - 1];
+    const exit = results.periods[results.exitModelYear - 1];
     expect(results.terminalValueEbitda).toBeCloseTo(exit.ebitda, 6);
     expect(results.exitEnterpriseValue).toBeCloseTo(
       exit.ebitda * base.finance.exitEbitdaMultiple,
@@ -457,12 +457,16 @@ describe('lease term', () => {
           i.finance.exitYear = 7;
         }),
       );
-    const seven = atExit(7);
+    // Eight years, not seven. The exit counts from first go-live, and the model steps in
+    // whole years, so exit year 7 lands at the end of model year 9 (month 108) while a
+    // seven-year lease on the first phase ends at month 106: it would expire two months
+    // before the sale and change the exit earnings, which is not the property under test.
+    const seven = atExit(8);
     const fifteen = atExit(15);
 
     // Both still let on the day of sale, which is what the old assertion rested on.
-    expect(seven.periods[6].contractedMw).toBeGreaterThan(0);
-    expect(fifteen.periods[6].contractedMw).toBeGreaterThan(0);
+    expect(seven.periods[seven.exitModelYear - 1].contractedMw).toBeGreaterThan(0);
+    expect(fifteen.periods[fifteen.exitModelYear - 1].contractedMw).toBeGreaterThan(0);
     // And the same earnings, so nothing but the unexpired term can separate them.
     expect(seven.terminalValueEbitda).toBeCloseTo(fifteen.terminalValueEbitda, 6);
 

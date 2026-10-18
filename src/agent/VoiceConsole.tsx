@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RodgeMark } from './RodgeMark';
+import { forReading } from './speech';
 import type { Conversation } from './useConversation';
 import { METRICS, SETTABLE } from './voice';
 
@@ -180,7 +181,7 @@ export function VoiceConsole({ conversation, agentConfigured }: Props) {
           session.turns.map((turn, i) => (
             <li key={`${turn.at}-${i}`} className={`voiceTurn is-${turn.who}`}>
               <b>{turn.who === 'you' ? 'You' : 'Rodge'}</b>
-              <span>{turn.text}</span>
+              <span>{turn.who === 'rodge' ? forReading(turn.text) : turn.text}</span>
             </li>
           ))
         )}

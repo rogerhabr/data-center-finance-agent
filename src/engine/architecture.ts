@@ -61,6 +61,9 @@ export function deriveArchitecture(
   const thermal = solveThermal({
     itLoadKw: deployment.totalItKw,
     liquidHeatShare: deployment.liquidHeatSharePct / 100,
+    // Owner rule: free cooling only where there is a liquid loop; a strictly air-cooled
+    // facility rejects on compressors all year.
+    freeCooling: t.coolingType !== 'none',
     tcsSupplyTempC: t.tcsSupplyTempC,
     tcsReturnTempC: t.tcsReturnTempC,
     fwsLiquidSupplyTempC: t.fwsLiquidSupplyTempC,
@@ -216,7 +219,7 @@ export function reviewArchitecture(
     alignment = 'not-aligned';
     headline = 'Architecture is not deliverable as configured';
     summary = noLiquidLoop
-      ? `${(a.deployment.dlcLoadKw / 1000).toFixed(1)} MW sits on direct-to-chip racks but the topology is ${cooling.label}, which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`
+      ? `${(a.deployment.dlcLoadKw / 1000).toFixed(1)} MW sits on liquid-cooled racks but the topology is ${cooling.label}, which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`
       : densityBreach
         ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
         : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +

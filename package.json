@@ -36,14 +36,18 @@
     "verify:cockpit": "node scripts/verify-cockpit.mjs",
     "verify:grid": "node scripts/verify-grid.mjs",
     "verify:voice": "node scripts/verify-voice.mjs",
+    "verify:knowledge": "node scripts/verify-knowledge.mjs",
     "verify:rodge-mark": "node scripts/verify-rodge-mark.mjs",
     "audit:eval": "npx tsx scripts/audit-eval/run.ts",
-    "audit:eval:selftest": "npx tsx scripts/audit-eval/run.ts --selftest"
+    "audit:eval:selftest": "npx tsx scripts/audit-eval/run.ts --selftest",
+    "harness:eval": "npx tsx scripts/harness-eval/run.ts",
+    "harness:eval:selftest": "npx tsx scripts/harness-eval/run.ts --selftest"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@azure/msal-browser": "^5.18.0",
     "exceljs": "^4.4.0",
+    "fast-formula-parser": "^1.0.19",
     "jose": "^6.2.8",
     "jszip": "^3.10.1",
     "pg": "^8.22.0",

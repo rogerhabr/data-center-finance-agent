@@ -413,17 +413,38 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * verdict rather than one check that reports whichever broke first.
    */
   const cd = results.architecture.coolingDelivery;
+  /** Shares of the load, then the heats they become, with the capture rate and its basis. */
+  /**
+   * What the overlap means in operation (owner, 2026-10-18): the two paths together
+   * always deliver exactly the IT load; the overlap is delivery plant that lets the
+   * operator move the mix by hand between liquid at most its set share and at least
+   * what the air share leaves, and the same for air.
+   */
+  const rangeLine = (d: typeof cd) => {
+    if (!d.coversHall || d.totalItCoolingKw <= 0) return '';
+    const liquidMax = Math.min(100, d.liquidShareOfLoadPct);
+    const liquidMin = Math.max(0, 100 - Math.min(100, d.airShareOfLoadPct));
+    const airMax = Math.min(100, d.airShareOfLoadPct);
+    const airMin = Math.max(0, 100 - liquidMax);
+    return ` In operation the two paths deliver exactly the IT load between them: liquid anywhere from ${liquidMin.toFixed(0)}% to ${liquidMax.toFixed(0)}% of it and air from ${airMin.toFixed(0)}% to ${airMax.toFixed(0)}%, moved by hand; the overlap is the extra delivery plant in the halls that allows that range, never extra load or extra rejection.`;
+  };
+  const groundingLine = (d: typeof cd) =>
+    d.capturePct > 0
+      ? `Shares of the IT load, as entered. At the ${d.capturePct.toFixed(0)}% capture rate of the liquid cooling (${d.captureBasis}) that is ${Math.round(d.liquidCapacityKw).toLocaleString()} kW to the liquid loop and ${Math.round(d.airCapacityKw).toLocaleString()} kW of air delivery, which is what the plant is sized on.`
+      : `Shares of the IT load, as entered; with no liquid loop every watt is on air.`;
   if (cd.totalItCoolingKw > 0) {
     checks.push({
       id: 'cooling-capacity-covers-hall',
       label: 'Cooling delivery capacity covers the hall',
       status: cd.coversHall ? 'pass' : 'fail',
-      value: `${cd.liquidCapacityPct.toFixed(0)}% liquid + ${cd.airCapacityPct.toFixed(0)}% air = ${cd.deliveryCapacityPct.toFixed(0)}%`,
-      detail: cd.coversHall
+      // The shares a person stated, of the IT load; never the heat shares, which rest on
+      // a capture rate the line below names with its basis (owner, 2026-10-18).
+      value: `IT load ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW · liquid up to ${cd.liquidShareOfLoadPct.toFixed(0)}% · air up to ${cd.airShareOfLoadPct.toFixed(0)}%`,
+      detail: `${groundingLine(cd)}${rangeLine(cd)} ${cd.coversHall
         ? cd.overlapPct > 0
-          ? `${cd.overlapPct.toFixed(0)} points of overlap — ${Math.round(cd.overlapKw).toLocaleString()} kW of delivery capacity beyond the hall's requirement, which is what buys the freedom to ramp liquid up and air down without returning to site.`
+          ? `The hall runs at its IT load of ${Math.round(cd.totalItCoolingKw).toLocaleString()} kW in any mix, never above it. The ${cd.overlapPct.toFixed(0)} points that liquid and air capacity overlap — ${Math.round(cd.overlapKw).toLocaleString()} kW — are spare delivery plant for the ramp, not load: liquid can ramp up and air down without returning to site.`
           : 'Built exactly to the requirement, with no overlap and so no ramp headroom on either path.'
-        : `The two paths together deliver ${cd.deliveryCapacityPct.toFixed(0)}% of the hall's cooling requirement. ${(100 - cd.deliveryCapacityPct).toFixed(0)} points of the load has nothing to cool it.`,
+        : `The two paths together deliver ${cd.deliveryCapacityPct.toFixed(0)}% of the hall's cooling requirement. ${(100 - cd.deliveryCapacityPct).toFixed(0)} points of the load has nothing to cool it.`}`,
     });
 
     checks.push({
@@ -763,7 +784,7 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
           ? 'no IRR on either basis'
           : `${pct(noTv)} vs ${pct(withTv)} with TV`,
       detail: carriedByExit
-        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on selling in year ${f.exitYear}` +
+        ? `Operating cash alone returns ${pct(noTv)}, below the ${irrHurdle.toFixed(1)}% hurdle. The case depends on the terminal value at exit year ${f.exitYear} from first go-live (model year ${results.exitModelYear})` +
           // Quote the multiple the sale actually represents, which is the one
           // entered on a multiple basis and the one implied on an entered value.
           // Reading a stale multiple field back at someone who priced the exit

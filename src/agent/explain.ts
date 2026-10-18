@@ -95,10 +95,48 @@ export type NavigateTarget = 'landing' | Stage;
 const TO_LANDING = /\b(back to|go to|take me to|open|show me|return to)\b.*\b(projects?|landing|home|start|saved (?:cases|models)|front page|main page)\b|\b(go home|go back home|close (?:the |this )?(?:model|case|project))\b/i;
 const GOES = /\b(go to|take me to|open|show me|switch to|jump to|back to)\b/i;
 
-/** Where a sentence asks to go, or null. The projects page, or a stage by its rail label. */
-export function navigationIn(said: string): NavigateTarget | null {
-  if (TO_LANDING.test(said)) return 'landing';
-  if (!GOES.test(said)) return null;
+/** Levenshtein distance, stopped early: all that is asked is whether it is at most one. */
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (a.length > b.length) i += 1;
+    else if (b.length > a.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+/** Singular, so "sensitivities" meets "sensitivity" and "quantity" meets "quantities". */
+const stem = (w: string) => w.replace(/ies$/, 'y').replace(/(?<!s)s$/, '');
+
+/** Words that carry no part of a stage's name. */
+const LINKING = new Set(['of', 'the', 'a', 'an', 'and']);
+
+/**
+ * The stage a sentence names: by its rail label exactly, else within one letter a word.
+ *
+ * "Go to cast bases" was heard for "go to cost basis" in a live session and reached no
+ * stage, so it drew the help line. A label now also matches when each of its words is in
+ * the sentence within one edit — cast/cost, bases/basis — for words of four letters or
+ * more, where a single slip cannot turn one stage word into another. Exact wins; a close
+ * match is used only when exactly one stage is close, because "cast" is one letter from
+ * both "cost" and "case", and a tie is a guess.
+ */
+function stageIn(said: string): Stage | null {
   const text = said.toLowerCase();
   let best: Stage | null = null;
   let bestLength = 0;
@@ -109,7 +147,21 @@ export function navigationIn(said: string): NavigateTarget | null {
       bestLength = label.length;
     }
   }
-  return best;
+  if (best) return best;
+
+  const words = text.replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const close = STAGES.filter((stage) => {
+    const parts = stage.label.toLowerCase().split(/\s+/).filter((w) => !LINKING.has(w));
+    return parts.every((part) => words.some((w) => (part.length >= 4 && w.length >= 4 ? withinOneEdit(stem(w), stem(part)) : w === part)));
+  });
+  return close.length === 1 ? close[0].key : null;
+}
+
+/** Where a sentence asks to go, or null. The projects page, or a stage by its rail label. */
+export function navigationIn(said: string): NavigateTarget | null {
+  if (TO_LANDING.test(said)) return 'landing';
+  if (!GOES.test(said)) return null;
+  return stageIn(said);
 }
 
 /**
@@ -118,17 +170,7 @@ export function navigationIn(said: string): NavigateTarget | null {
  */
 export function stageNamedIn(said: string): NavigateTarget | null {
   if (/\b(projects?|landing|home|front page|main page|saved (?:cases|models))\b/i.test(said)) return 'landing';
-  const text = said.toLowerCase();
-  let best: Stage | null = null;
-  let bestLength = 0;
-  for (const stage of STAGES) {
-    const label = stage.label.toLowerCase();
-    if (label.length > bestLength && text.includes(label)) {
-      best = stage.key;
-      bestLength = label.length;
-    }
-  }
-  return best;
+  return stageIn(said);
 }
 
 /** The stages, by name, for the question. */
@@ -146,9 +188,17 @@ export function stageLabel(target: NavigateTarget): string {
 /* ------------------------------------------------------------------------------ help */
 
 const ASKS_HELP = /^\s*(help|what can you do|what can i (?:say|ask)|what do you (?:do|understand)|how does this work)\b/i;
+/*
+ * Asking what there is to talk about, anywhere in the sentence: "can you tell me what is
+ * the topics" drew the help line only because it fell through everything else. Phrases
+ * that only ever mean "what can you do" — never an instruction — so they are safe to read
+ * wherever they sit.
+ */
+const ASKS_TOPICS =
+  /\b(?:what (?:are|is) (?:the |your )?(?:topics?|options?|commands?)|what (?:topics?|options?|commands?)|which (?:topics?|commands?)|what can (?:you|i) (?:help (?:me )?with|talk about)|what do you know about|list (?:the |your )?(?:topics|commands|options)|what are my options)\b/i;
 
 export function asksHelp(said: string): boolean {
-  return ASKS_HELP.test(said);
+  return ASKS_HELP.test(said) || ASKS_TOPICS.test(said);
 }
 
 /**
@@ -160,6 +210,7 @@ export function helpLine(): string {
   return (
     'I can set a field — say "set the gearing to sixty percent" or "use two N on the electrical side" — ' +
     'answer a figure, like "what is the minimum DSCR", explain a term, like "what is PUE", ' +
+    'read the workbook, like "how is the equity IRR computed" or "which sheet has the IDC", ' +
     'build a case from scratch and go back to any of its questions — "go back to the total" — ' +
     'or take you to a stage or back to the projects page.'
   );

@@ -1,6 +1,6 @@
 # DEWA tariff table — live extraction
 
-- **Run:** 2026-10-15T07:29Z, branch `claude/project-data-center-finance-hav8la` at `a8f2df6`, key read from `RODGE_API_KEY`
+- **Run:** 2026-10-18T11:02Z, branch `claude/project-data-center-finance-hav8la` at `de79553`, key read from `RODGE_API_KEY`
 - **Command:** `npx tsx scripts/extract-live.ts utility-tariff docs/corpus-samples/dewa-tariff-table.png`
 - **Exit status:** 0
 
@@ -9,7 +9,7 @@ in a later commit; nothing below has been scored yet.
 
 ```
 
-Utility electricity tariff schedule — dewa-tariff-table.png (35 KB, image/png) read in 5.0 s
+Utility electricity tariff schedule — dewa-tariff-table.png (35 KB, image/png) read in 5.6 s
 
 FOUND     energy.tariffUsdPerKwh
           value 0.38 AED/kWh  page 1
@@ -19,21 +19,20 @@ not found energy.tariffEscalationPct
 1 of 2 fields found. Check each quote against the page before applying.
 ```
 
-## Hand-check against the image
+## Hand-check — 2026-10-18, against the image
 
-| Finding | Quote verbatim | Value matches | Note |
-|---|---|---|---|
-| `energy.tariffUsdPerKwh` = 0.38 AED/kWh, page 1 | yes, with one insertion | yes | "6,001+ kWh" and "AED 0.380 / kWh (38 fils)" are the last row of the table as printed. The pipe between them is the model's column separator, not ink on the page. The document's own unit was reported, as the prompt instructs. |
-| `energy.tariffEscalationPct` = not found | — | — | Correct. The image carries four consumption slabs and nothing about escalation. No figure was invented. |
+| Finding | Image says | Verdict |
+|---|---|---|
+| `energy.tariffUsdPerKwh` = 0.38, unit `AED/kWh`, page 1, quote "6,001+ kWh \| AED 0.380 / kWh (38 fils)" | Row 4 of the table: "6,001+ kWh" — "AED 0.380 / kWh (38 fils)" | Quote verbatim, value and unit correct. The extractor reported the document's own unit, as instructed, and did not convert. |
+| `energy.tariffEscalationPct` not found | The table carries no escalation | Correct refusal. |
 
-Two things the output does not say:
+The unit is the point to check, and it holds: the finding carries `AED/kWh` into a field
+stored in USD per kWh, and `applyBlocker` (src/agent/extraction.ts) refuses it —
+"0.38 AED/kWh; the field is USD per kWh. Convert before applying." — so the Apply
+button in the documents checklist is disabled with that reason, and `changesFromFindings`
+proposes nothing for it. The 0.38 cannot reach the scenario as dollars.
 
-- **The slab was chosen silently.** Four rates are on the page. The top slab is the right one
-  for a load far above six thousand kilowatt hours a month, but the finding records one row
-  and no reason the other three were passed over.
-- **The unit does not match the field, and nothing stops Apply.** The field is stored in USD
-  per kWh. `changesFromFindings` (src/agent/extraction.ts) copies `f.value` and ignores
-  `f.unit`, so pressing Apply writes 0.38 into a USD field: against 0.1035 USD/kWh at the
-  3.6725 AED/USD peg that is an overstatement of 3.67×, recorded in the ledger as published
-  with a correct quote. The extractor did what it was told; the gate that should refuse a
-  unit mismatch does not exist yet.
+Limitation of the sample, not the extractor: the image is DEWA's residential/commercial
+slab tariff, and the extractor took the top slab. A data centre is on a different tariff
+category with a demand charge and the fuel surcharge; this page does not carry it. Scored:
+1 of 1 found figure correct, 1 of 1 not-found correct, 1 of 1 unit mismatch blocked.

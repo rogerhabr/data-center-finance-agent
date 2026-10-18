@@ -249,6 +249,60 @@ CREATE TABLE IF NOT EXISTS agent_run_messages (
 
 CREATE UNIQUE INDEX IF NOT EXISTS agent_messages_uuid_idx ON agent_run_messages (run_id, uuid);
 CREATE INDEX IF NOT EXISTS agent_messages_run_idx ON agent_run_messages (run_id, seq);
+
+-- The client a case belongs to, for knowledge isolation. A column, not a field in
+-- \`inputs\`: collaborators write \`inputs\`, and a collaborator who could re-tag a case
+-- could read another client's knowledge. Only the owner sets it. NULL is unassigned.
+ALTER TABLE models ADD COLUMN IF NOT EXISTS client TEXT;
+
+-- The knowledge base. See src/knowledge/types.ts for the two layers. The CHECKs are the
+-- rules that must hold however a row is written: a client entry names its client, and
+-- nothing captured from a case is ever shared. src/knowledge/rules.ts applies the same
+-- rules with reasons a submitter can act on; these make them true of the table itself.
+CREATE TABLE IF NOT EXISTS knowledge_entries (
+  id               BIGSERIAL PRIMARY KEY,
+  kind             TEXT NOT NULL CHECK (kind IN ('figure', 'statement')),
+  title            TEXT NOT NULL,
+  scope_kind       TEXT NOT NULL CHECK (scope_kind IN ('shared', 'client')),
+  client           TEXT,
+  origin_kind      TEXT NOT NULL CHECK (origin_kind IN ('direct', 'case')),
+  origin_model_id  TEXT,
+  region           TEXT,
+  path             TEXT,
+  value            DOUBLE PRECISION,
+  unit             TEXT,
+  statement        TEXT,
+  topics           JSONB NOT NULL DEFAULT '[]'::jsonb,
+  basis            TEXT NOT NULL CHECK (basis IN ('published', 'derived', 'estimated')),
+  derivation       TEXT,
+  source           JSONB NOT NULL,
+  valid_until      TIMESTAMPTZ NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'approved', 'rejected', 'superseded')),
+  submitted_by     TEXT NOT NULL,
+  submitted_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_by       TEXT,
+  decided_at       TIMESTAMPTZ,
+  decision_note    TEXT,
+  superseded_by    BIGINT,
+  CHECK (scope_kind = 'shared' OR (client IS NOT NULL AND client <> '')),
+  CHECK (scope_kind = 'client' OR client IS NULL),
+  CHECK (origin_kind = 'direct' OR scope_kind = 'client')
+);
+
+CREATE INDEX IF NOT EXISTS knowledge_status_path_idx ON knowledge_entries (status, path);
+CREATE INDEX IF NOT EXISTS knowledge_client_idx ON knowledge_entries (client);
+
+-- Every submission and decision, append-only: who did what to which entry, and why.
+CREATE TABLE IF NOT EXISTS knowledge_events (
+  seq        BIGSERIAL PRIMARY KEY,
+  entry_id   BIGINT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actor      TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  note       TEXT
+);
+
+CREATE INDEX IF NOT EXISTS knowledge_events_entry_idx ON knowledge_events (entry_id, seq);
 `;
 
 let ready: Promise<void> | null = null;

@@ -22,7 +22,7 @@ export const FIELD_HINTS: Readonly<Record<string, FieldHint>> = Object.freeze({
   'cost.landUsd': { label: 'Land cost', unit: 'USD', hint: 'The purchase price or premium for the plot.' },
   'opex.landLeaseUsdPerYear': { label: 'Land lease', unit: 'USD per year', hint: 'The annual rent for the plot.' },
   'technical.targetTierLevel': { label: 'Availability tier', unit: 'tier (1 to 4)', hint: 'The Uptime Institute tier or equivalent the design targets.' },
-  'technical.electricalRedundancy': { label: 'Electrical redundancy', unit: 'one of N, N+1, N+2, 2N, 2N+1, 2(N+1), 4N/3, 3N/2', hint: 'The electrical topology the basis of design states, as an arrangement name rather than a number.' },
+  'technical.electricalRedundancy': { label: 'Electrical redundancy', unit: 'one of N, N+1, N+2, 2N, 2N+1, 2(N+1), 6N/5, 5N/4, 4N/3, 3N/2', hint: 'The electrical topology the basis of design states, as an arrangement name rather than a number.' },
   'technical.mechanicalRedundancy': { label: 'Mechanical redundancy', unit: 'one of N, N+1, N+2, 2N, 2(N+1), 3N/2', hint: 'The cooling plant topology the basis of design states, as an arrangement name.' },
   'technical.pue': { label: 'Design PUE', unit: 'ratio', hint: 'The design or annualised power usage effectiveness.' },
   'technical.dlcRackKw': { label: 'Liquid rack power', unit: 'kW per rack', hint: 'Rated power per rack for the liquid-cooled platform.' },

@@ -15,6 +15,7 @@ const calls: RecordedCall[] = [
     tool: 'run_model',
     result: {
       returns: { equityIrrPct: 14.237, npvUsd: 48_210_900, dscrMin: 1.42 },
+      blendedEnergyCostUsdPerKwh: 0.0985,
       architecture: { coolingLoadTons: null, facilityLoadMw: 13.2 },
       label: 'Dubai 10 MW',
     },
@@ -138,6 +139,16 @@ describe('resolving a reference', () => {
     if (!asUsd.ok || !asNumber.ok) return;
     expect(asUsd.value).toBe(asNumber.value);
     expect(asUsd.rendered).toBe('$48,210,900');
+  });
+
+  it('never rounds a sub-dollar price to nothing under usd', () => {
+    // The live run of 2026-10-18 said "$0 per kWh" for a blended cost of $0.0985.
+    const r = resolveRef({ call: 'call_1', path: 'blendedEnergyCostUsdPerKwh', format: 'usd' }, calls);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.rendered).toBe('$0.0985');
+    const whole = resolveRef({ call: 'call_1', path: 'returns.npvUsd', format: 'usd' }, calls);
+    expect(whole.ok && whole.rendered).toBe('$48,210,900');
   });
 
   it('appends a unit as a label', () => {

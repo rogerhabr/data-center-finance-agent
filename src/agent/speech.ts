@@ -208,11 +208,36 @@ export function pickVoice(voices: readonly VoiceLike[], lang: string = SPEECH_LA
  */
 export const SPEECH_PITCH = 0.85;
 
-/** Rate, slightly under the default. `estimated`: see `say` in useVoice. */
-export const SPEECH_RATE = 0.95;
+/**
+ * Rate, well under the default: about 128 words a minute at the 150 the estimate assumes.
+ * `estimated`: the owner asked for slower speech (2026-10-18); 0.95 read as fast to him.
+ */
+export const SPEECH_RATE = 0.85;
 
-const DIGIT_WORDS = ['nought', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const DIGIT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const digitWord = (d: string) => DIGIT_WORDS[Number(d)] ?? d;
+
+/**
+ * The reply as it should be read in the transcript.
+ *
+ * Rodge's lines are written with spaced em dashes and semicolons, which read as one long
+ * breath on screen. Roger: work more on the natural punctuation in the written
+ * transcript. A pair of dashes around an aside becomes a pair of commas; a lone dash
+ * becomes a comma; a semicolon ends the sentence. Unspaced dashes are left alone,
+ * because "35–45" is a range, not a pause. Applied to what the transcript displays only:
+ * the stored text, the tests and the voice are unchanged.
+ */
+export function forReading(text: string): string {
+  return (
+    text
+      .replace(/\s+[—–]\s+/g, ', ')
+      .replace(/;\s+([a-z])/g, (_, c: string) => `. ${c.toUpperCase()}`)
+      .replace(/;\s+/g, '. ')
+      // A comma meeting other punctuation is the dash's leftover, not a pause.
+      .replace(/,\s*([.,:?!])/g, '$1')
+      .replace(/:\s*,\s*/g, ': ')
+  );
+}
 
 /**
  * The reply as it should be spoken, which is not as it is written.

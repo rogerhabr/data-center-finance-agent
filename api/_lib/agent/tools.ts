@@ -1,8 +1,15 @@
 import { runChecks } from '../../../src/engine/checks.js';
 import { DERIVED_INPUTS, defaultInputs } from '../../../src/engine/defaults.js';
+import { buildWorkbook } from '../../../src/excel/workbook.js';
+import { cellsOf, colNumber, derive, findRows, indexWorkbook, type Derivation, type IndexedCell, type WorkbookIndex } from '../../../src/excel/index.js';
+import { evaluateFormula, type Evaluation } from '../../../src/excel/evaluate.js';
+import { cellFor, through } from '../../../src/agent/workbookAnswers.js';
 import { runModel } from '../../../src/engine/model.js';
 import { REGIONS } from '../../../src/engine/reference.js';
 import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
+import { fieldLabel } from '../../../src/grid/labels.js';
+import { isExpired, ledgerEntryFor, resolveFigure } from '../../../src/knowledge/rules.js';
+import type { KnowledgeEntry } from '../../../src/knowledge/types.js';
 
 /**
  * Everything the agent is allowed to do to a case, and nothing else.
@@ -20,6 +27,52 @@ import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
 export interface ToolContext {
   /** The run's scratch inputs. Mutated only through set_inputs. */
   scenario: ModelInputs;
+  /** The approved knowledge this run may draw on: its case's client's and the shared. */
+  knowledge?: RunKnowledge;
+}
+
+/**
+ * What a run knows beyond the reference tables. Loaded by the route from the knowledge
+ * base for the run's case — the client read from the case after an access check, never
+ * from the run's own say-so. Absent, get_reference answers as it always has.
+ */
+export interface RunKnowledge {
+  entries: readonly KnowledgeEntry[];
+  client: string | null;
+  at: Date;
+}
+
+/**
+ * The knowledge that applies to a region, in the shape get_reference returns it: each
+ * figure the case would use (most specific first, as resolveFigure decides) with its
+ * citation, and the judgements on record. Figures sit in the result so a conclusion can
+ * cite them by ref, like any figure the engine returned.
+ */
+function knowledgeFor(k: RunKnowledge, region: RegionKey) {
+  const live = k.entries.filter((e) => !isExpired(e, k.at) && (e.region === null || e.region === region));
+  const paths = [...new Set(live.filter((e) => e.kind === 'figure').map((e) => e.path as string))].sort();
+  const figures = paths
+    .map((path) => resolveFigure(k.entries as KnowledgeEntry[], { path, client: k.client, region, at: k.at }))
+    .filter((e): e is KnowledgeEntry => e !== null)
+    .map((e) => ({
+      path: e.path,
+      label: fieldLabel(e.path as string)?.label ?? e.path,
+      value: e.value,
+      unit: e.unit,
+      basis: e.basis,
+      citation: ledgerEntryFor(e, k.at).source,
+      validUntil: e.validUntil.slice(0, 10),
+    }));
+  const statements = live
+    .filter((e) => e.kind === 'statement')
+    .map((e) => ({
+      title: e.title,
+      statement: e.statement,
+      basis: e.basis,
+      citation: ledgerEntryFor(e, k.at).source,
+      validUntil: e.validUntil.slice(0, 10),
+    }));
+  return { figures, statements };
 }
 
 export interface ToolResult {
@@ -85,9 +138,51 @@ export const TOOL_SCHEMAS = [
     },
   },
   {
+    name: 'explain_workbook',
+    description:
+      'Read the delivered Excel workbook for the current scenario: where a figure sits (sheet, row, cell), the formula that computes it with every referenced row named, the rows it reads with their values, and for an input its recorded basis. Ask by the row label a reader would use, e.g. "equity IRR", "interest during construction", "CFADS year 6". Returns the derivation as data: cite its figures by path (hits[0].value, hits[0].reads[n].value). Set which to "sheets" to list the sheets. This is the only source for how the workbook computes a figure; do not describe a formula from memory.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The row label, or words from it. "sheets" lists the sheets.' },
+        year: { type: 'integer', description: 'The model year to read on a schedule row. Default: the first stabilised year.' },
+        depth: { type: 'integer', description: 'How many levels of referenced rows to expand, 0 to 2. Default 1.' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'read_workbook',
+    description:
+      'Read cells of the delivered Excel workbook for the current scenario, by sheet and range (e.g. sheet "Cashflow", range "C25:AA25") or by row label (label "CFADS", which returns the whole row). Each cell comes back with its label, model year, formula and cached value. Use explain_workbook to find where a figure is; use this to read a region; use eval_formula to compute across cells.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        sheet: { type: 'string', description: 'One of the workbook sheets. Required with range.' },
+        range: { type: 'string', description: 'An A1 range on that sheet, e.g. "C8:AA8" or "B38".' },
+        label: { type: 'string', description: 'A row label, or words from it; returns the matching row(s) on every sheet.' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'eval_formula',
+    description:
+      'Evaluate an Excel formula against the delivered workbook for the current scenario, e.g. "SUM(Energy!E14:L14)", "Cashflow!J8-Debt!J15", "IRR(Returns!C24:AA24)*100", "MAX(Cashflow!C25:AA25)". Unqualified references read the sheet given (default Returns). The result comes back with every cell the formula read, their labels and values, so a figure you compute is "this formula over these cells" and can be cited as result.value. SUM, AVERAGE, MIN, MAX, IF, IRR, NPV, XIRR, XNPV, PMT, PV, FV and the usual arithmetic are available; an unknown function is an error, not a guess. A result that read an uncached cell is refused.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        formula: { type: 'string', description: 'The formula, with or without a leading =.' },
+        sheet: { type: 'string', description: 'The sheet unqualified references are read on. Default Returns.' },
+        why: { type: 'string', description: 'One sentence on what this computes, for the reader.' },
+      },
+      required: ['formula'],
+    },
+  },
+  {
     name: 'finish',
     description:
-      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues.',
+      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|usdPerUnit|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "usd" is whole dollars; a price per kWh or per unit takes "usdPerUnit", which keeps four decimals. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues.',
     input_schema: {
       type: 'object',
       properties: { fragments: { type: 'array' }, headline: { type: 'string' } },
@@ -198,6 +293,48 @@ export function applyTool(
       return { ok: true, result: { checks: runChecks(ctx.scenario, results) } };
     }
 
+    case 'read_workbook': {
+      const { index } = workbookFor(ctx.scenario);
+      const label = typeof args.label === 'string' ? args.label.trim() : '';
+      const sheet = typeof args.sheet === 'string' ? args.sheet.trim() : '';
+      const range = typeof args.range === 'string' ? args.range.trim().replace(/\$/g, '').toUpperCase() : '';
+      const shape = (c: IndexedCell) => ({ ref: `${c.sheet}!${c.address}`, label: c.label, year: c.header, unit: c.unit, formula: c.formula, value: c.value });
+      if (label) {
+        const rows = findRows(index, label, 4);
+        if (rows.length === 0) return { ok: false, result: { error: `No row in the workbook has "${label}" in its label.` } };
+        return { ok: true, result: { rows: rows.map((r) => ({ sheet: r.sheet, row: r.row, label: r.label, unit: r.unit, cells: r.cells.slice(0, 60).map(shape) })) } };
+      }
+      if (!sheet || !range) return { ok: false, result: { error: 'read_workbook needs a label, or a sheet and a range.', sheets: index.sheets.map((s) => s.name) } };
+      if (!index.sheets.some((s) => s.name === sheet)) return { ok: false, result: { error: `No sheet "${sheet}".`, sheets: index.sheets.map((s) => s.name) } };
+      const m = range.match(/^([A-Z]{1,3})(\d+)(?::([A-Z]{1,3})(\d+))?$/);
+      if (!m) return { ok: false, result: { error: `"${range}" is not an A1 range.` } };
+      const cells = cellsOf(index, { sheet, col: colNumber(m[1]), row: Number(m[2]), toCol: m[3] ? colNumber(m[3]) : undefined, toRow: m[4] ? Number(m[4]) : undefined }, 400);
+      return { ok: true, result: { sheet, range, cells: cells.map(shape) } };
+    }
+
+    case 'eval_formula': {
+      const formula = typeof args.formula === 'string' ? args.formula.trim() : '';
+      if (!formula) return { ok: false, result: { error: 'eval_formula needs a formula.' } };
+      const { index } = workbookFor(ctx.scenario);
+      const sheet = typeof args.sheet === 'string' && args.sheet.trim() ? args.sheet.trim() : 'Returns';
+      return evalOutcome(evaluateFormula(index, formula, sheet));
+    }
+
+    case 'explain_workbook': {
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) return { ok: false, result: { error: 'explain_workbook needs a query: the row label, or "sheets".' } };
+      const depth = Math.min(2, Math.max(0, Number.isInteger(args.depth) ? (args.depth as number) : 1));
+      const { index, results } = workbookFor(ctx.scenario);
+      if (/^sheets?$/i.test(query)) return { ok: true, result: { sheets: index.sheets } };
+      const year = Number.isInteger(args.year) ? (args.year as number) : null;
+      const hits = findRows(index, query, 3).map((hit) => {
+        const cell = through(index, cellFor(hit, year, Math.max(1, results.stabilisedYear)));
+        return { ...flatten(derive(index, cell, depth), depth), unit: cell.unit, where: `${cell.sheet}!${cell.address}` };
+      });
+      if (hits.length === 0) return { ok: false, result: { error: `No row in the workbook has "${query}" in its label.` } };
+      return { ok: true, result: { query, hits } };
+    }
+
     case 'get_reference': {
       const region = typeof args.region === 'string' ? args.region : '';
       const profile = (REGIONS as Record<string, unknown>)[region];
@@ -207,12 +344,49 @@ export function applyTool(
           result: { error: `No region "${region}".`, available: Object.keys(REGIONS) },
         };
       }
-      return { ok: true, result: profile };
+      return { ok: true, result: ctx.knowledge ? { ...(profile as object), knowledge: knowledgeFor(ctx.knowledge, region as RegionKey) } : profile };
     }
 
     default:
       return { ok: false, result: { error: `No tool called "${tool}".` } };
   }
+}
+
+/*
+ * The workbook, built and indexed once per scenario state. Building takes about two
+ * seconds; a run reads it several times between changes. Keyed by the scenario's content,
+ * because set_inputs mutates the scenario object in place.
+ */
+let built: { key: string; index: WorkbookIndex; results: ReturnType<typeof runModel> } | null = null;
+function workbookFor(scenario: ModelInputs): { index: WorkbookIndex; results: ReturnType<typeof runModel> } {
+  const key = JSON.stringify(scenario);
+  if (built && built.key === key) return built;
+  const results = runModel(scenario);
+  const index = indexWorkbook(buildWorkbook(scenario, results, runChecks(scenario, results)));
+  built = { key, index, results };
+  return built;
+}
+
+/** What eval_formula hands back: never a figure that read a cell the file does not cache. */
+export function evalOutcome(e: Evaluation): ToolResult {
+  if (e.error) return { ok: false, result: { formula: e.formula, error: e.error, read: e.read.slice(0, 60) } };
+  if (e.uncached.length) return { ok: false, result: { formula: e.formula, error: `The workbook does not cache ${e.uncached.length} of the cells this reads, so the figure cannot be computed from the file.`, uncached: e.uncached.slice(0, 20) } };
+  return { ok: true, result: { formula: e.formula, value: e.value, read: e.read.slice(0, 120), cellsRead: e.read.length } };
+}
+
+/** A derivation as data the model can cite: label, cell, value, formula in words, and what it reads. */
+function flatten(d: Derivation, depth: number): Record<string, unknown> {
+  const c = d.cell;
+  return {
+    label: c.label,
+    sheet: c.sheet,
+    cell: c.address,
+    year: c.header,
+    value: c.value,
+    formula: c.formula,
+    inWords: d.inWords,
+    reads: depth > 0 ? d.reads.slice(0, 8).map((r) => flatten(r, depth - 1)) : [],
+  };
 }
 
 /** A fresh scratch scenario when a run was started without one. */

@@ -191,6 +191,11 @@ export const IN = {
   calibrationDeliverySharePct: 'Inputs!$B$133',
   airDeliveryCostFactor: 'Inputs!$B$134',
   liquidDeliveryCostFactor: 'Inputs!$B$135',
+  /** The capture rate the case runs on: the platform's where one is selected, else the topology's. */
+  liquidCaptureInUsePct: 'Inputs!$B$136',
+  /** The capacities as a person states them, shares of the IT load. Formulas from the heat shares above. */
+  liquidShareOfLoadPct: 'Inputs!$B$137',
+  airShareOfLoadPct: 'Inputs!$B$138',
 } as const;
 
 /**
@@ -226,6 +231,7 @@ export const FMT = {
   pct2: '0.00"%"',
   num: '#,##0',
   num2: '0.00',
+  num4: '0.0000',
   text: '@',
 } as const;
 
@@ -247,3 +253,12 @@ export function colLetter(index: number): string {
 export function yearCol(year: number): string {
   return colLetter(FIRST_YEAR_COL + year - 1);
 }
+
+/**
+ * The exit as a model year, as a live formula: the spreadsheet twin of `exitModelYear`
+ * in src/engine/exit.ts. The exit year on Inputs counts from the first phase going live;
+ * the sheets index years from contract closing, so it is placed at
+ * ROUNDUP((construction months + 12 x exit year) / 12), capped at the horizon, zero on a
+ * hold. One string, so the three sheets that read it cannot disagree.
+ */
+export const EXIT_MODEL_YEAR = `IF(ROUND(${IN.exitYear},0)>=1,MIN(${IN.horizonYears},ROUNDUP((MAX(0,${IN.constructionMonths})+12*ROUND(${IN.exitYear},0))/12,0)),0)`;

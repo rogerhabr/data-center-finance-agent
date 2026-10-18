@@ -277,7 +277,7 @@ describe('the workbook, which is the copy that leaves the building', () => {
   it('writes the words for the blended energy cost, not a nought', () => {
     const summary = textOf(unpricedBook, 'Cover');
     expect(summary).toMatch(/no tariff entered/i);
-    expect(summary).toMatch(/unknown, not nought/i);
+    expect(summary).toMatch(/unknown, not zero/i);
   });
 
   it('writes the figure for it on a priced case', () => {

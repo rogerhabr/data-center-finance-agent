@@ -66,7 +66,7 @@ const EXTRA: Readonly<Record<string, FieldLabel>> = Object.freeze({
   'finance.discountRateBasis': { label: 'Discount rate basis', unit: 'wacc or entered' },
   'finance.coverDenominator': { label: 'Cover ratio denominator', unit: '' },
   'finance.discountRatePct': { label: 'Discount rate', unit: '% per year' },
-  'finance.exitYear': { label: 'Exit year', unit: 'year of operation' },
+  'finance.exitYear': { label: 'Exit year', unit: 'years from first go-live' },
   'finance.terminalValueBasis': { label: 'Terminal value basis', unit: '' },
   'finance.exitEbitdaMultiple': { label: 'Exit EBITDA multiple', unit: '×' },
   'finance.terminalValueUsd': { label: 'Terminal value', unit: 'USD' },

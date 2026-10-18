@@ -12,6 +12,8 @@ import { runModel } from '../model';
 import { reseedFromReference } from '../../state';
 import type { ElectricalRedundancyKey, MechanicalRedundancyKey } from '../types';
 import { COOLING } from '../reference';
+import { coolingProfileFor } from '../coolingProfile';
+import { resolveDeployment } from '../deployment';
 
 const electricalKeys = Object.keys(ELECTRICAL_REDUNDANCY) as ElectricalRedundancyKey[];
 const mechanicalKeys = Object.keys(MECHANICAL_REDUNDANCY) as MechanicalRedundancyKey[];
@@ -253,11 +255,11 @@ describe('tier is a target, not a result', () => {
       mechanicalRedundancy: 'N',
     });
     expect(tierRedundancyDefaults(3)).toEqual({
-      electricalRedundancy: 'N+1',
+      electricalRedundancy: '5N/4',
       mechanicalRedundancy: 'N+1',
     });
     expect(tierRedundancyDefaults(4)).toEqual({
-      electricalRedundancy: '2N',
+      electricalRedundancy: '5N/4',
       mechanicalRedundancy: '2N',
     });
     // The seed meets its own tier, so the starting point is never already short.
@@ -298,5 +300,41 @@ describe('optimising a tier', () => {
     expect(overallTierLevel('2N', '2N')).toBe(4);
     expect(overallTierLevel('4N/3', '3N/2')).toBe(4);
     expect(distributed.capex.total).toBeLessThan(conventional.capex.total);
+  });
+});
+
+describe('the fitted distributed arrangements', () => {
+  /*
+   * 5N/4 and 6N/5 carry cost factors fitted through 4N/3, 3N/2 and 2N (reference.ts).
+   * Re-solved here from the table itself, so editing any of the three anchors without
+   * refitting the two fails this test instead of leaving them silently stale.
+   */
+  const point = (k: '4N/3' | '3N/2' | '2N', systems: number) => ({ m: ELECTRICAL_REDUNDANCY[k].factor, s: systems, c: ELECTRICAL_REDUNDANCY[k].costFactor });
+  const [p4, p3, p2] = [point('4N/3', 4), point('3N/2', 3), point('2N', 2)];
+  // cost = c0 + a*m + b*s, solved exactly through the three anchors.
+  const det = (p4.m - p3.m) * (p3.s - p2.s) - (p3.m - p2.m) * (p4.s - p3.s);
+  const a = ((p4.c - p3.c) * (p3.s - p2.s) - (p3.c - p2.c) * (p4.s - p3.s)) / det;
+  const b = ((p4.m - p3.m) * (p3.c - p2.c) - (p3.m - p2.m) * (p4.c - p3.c)) / det;
+  const c0 = p2.c - a * p2.m - b * p2.s;
+
+  it('fits the anchors it was solved through', () => {
+    for (const p of [p4, p3, p2]) expect(c0 + a * p.m + b * p.s).toBeCloseTo(p.c, 9);
+  });
+
+  it('carries 5N/4 and 6N/5 at the fit, to two places', () => {
+    expect(ELECTRICAL_REDUNDANCY['5N/4'].costFactor).toBeCloseTo(c0 + a * 1.25 + b * 5, 2);
+    expect(ELECTRICAL_REDUNDANCY['6N/5'].costFactor).toBeCloseTo(c0 + a * 1.2 + b * 6, 2);
+  });
+
+  it('installs x/(x-1) of the requirement', () => {
+    expect(ELECTRICAL_REDUNDANCY['5N/4'].factor).toBe(5 / 4);
+    expect(ELECTRICAL_REDUNDANCY['6N/5'].factor).toBe(6 / 5);
+  });
+
+  it('is the house default, and prices the reference case at the arrangement it declares', () => {
+    const i = defaultInputs('dubai');
+    expect(i.technical.electricalRedundancy).toBe('5N/4');
+    const priced = derivedCostBasis('dubai', coolingProfileFor(i.technical, resolveDeployment(i.technical)), '5N/4', i.technical.mechanicalRedundancy);
+    expect(i.cost.electricalUsdPerMw).toBe(priced.electricalUsdPerMw);
   });
 });

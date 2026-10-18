@@ -1,4 +1,15 @@
 import { launchChromium } from './lib/browser.mjs';
+import { readFileSync } from 'node:fs';
+
+/**
+ * The engagement hold, read off the source rather than copied here. The checks below
+ * step the page's clock past it to reach `armed`; a copy of the figure drifted once
+ * (12 s here against 20 s in useVoice.ts) and reported a regression that was not one.
+ */
+const ENGAGE_HOLD_MS = Number(
+  (readFileSync(new URL('../src/agent/useVoice.ts', import.meta.url), 'utf8').match(/ENGAGE_HOLD_MS = ([\d_]+)/) ?? [, '0'])[1].replace(/_/g, ''),
+);
+if (!(ENGAGE_HOLD_MS > 0)) throw new Error('could not read ENGAGE_HOLD_MS from src/agent/useVoice.ts');
 
 /**
  * Does talking to Rodge actually work on screen, and does the mark change colour?
@@ -665,7 +676,7 @@ async function drive(page) {
    * Engagement decays on a pause, not on a reply, so `armed` is only reachable by
    * letting time pass. Advanced rather than waited out.
    */
-  await page.clock.fastForward(13_000);
+  await page.clock.fastForward(ENGAGE_HOLD_MS + 1_000);
   await page.waitForTimeout(400);
 
   const armedColour = await markColour(page);
@@ -798,7 +809,7 @@ async function drive(page) {
     await openRodge(long);
     await long.getByRole('button', { name: /talk to rodge/i }).click();
     await long.waitForTimeout(200);
-    for (const said of ['build me a model', 'Abu Dhabi', 'thirty megawatts', 'eighty percent']) {
+    for (const said of ['build me a model', 'Abu Dhabi', 'skip', 'thirty megawatts', 'eighty percent']) {
       await long.evaluate((text) => window.__say(text), said);
       await long.waitForTimeout(150);
       await long.evaluate(() => window.__finishSpeaking());
@@ -879,12 +890,12 @@ async function drive(page) {
     /*
      * --------------------------------------- 13. a question waits longer than the hold
      *
-     * Rodge has just asked about the UPS efficiency. Fifteen seconds pass on the page's
-     * clock — longer than the engagement hold — and the answer comes without his name.
+     * Rodge has just asked about the UPS efficiency. Longer than the engagement hold
+     * passes on the page's clock, and the answer comes without his name.
      * A question he asked is not a pause; Roger read the electrical options, answered,
      * and was not heard.
      */
-    await long.clock.runFor(15_000);
+    await long.clock.runFor(ENGAGE_HOLD_MS + 3_000);
     await long.waitForTimeout(200);
     const beforeLate = await long.locator('.voiceTurn').count();
     await long.evaluate(() => window.__say('keep'));
@@ -979,6 +990,19 @@ async function driveResilience(context) {
       'and it is the parser\'s own reworded question, not an invented answer',
       /(megawatt|kilowatt|critical load|capacity)/i.test(await page.evaluate(() => window.__spoken.at(-1) ?? '')),
       `spoken: ${await page.evaluate(() => window.__spoken.at(-1))}`,
+    );
+    /*
+     * Written down once. The parser records its reworded question as Rodge's turn, and the
+     * hook used to append the fallback again when the model failed: Roger's Kuwait City
+     * session showed every missed answer twice. The unit test proves `settleHandoff`; this
+     * proves the hook calls it.
+     */
+    const rodgeTurns = await page.locator('.voiceTurn.is-rodge').allInnerTexts();
+    const repeats = rodgeTurns.filter((t, i) => i > 0 && t === rodgeTurns[i - 1]).length;
+    check(
+      'and the transcript writes it down once, not twice',
+      rodgeTurns.length >= 3 && repeats === 0,
+      `${rodgeTurns.length} Rodge turns, ${repeats} written twice running; last: ${rodgeTurns.at(-1)?.slice(0, 80)}`,
     );
     await page.close();
   }
@@ -1091,6 +1115,9 @@ async function driveResilience(context) {
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
     await page.evaluate(() => window.__say('Abu Dhabi'));
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.__finishSpeaking());
+    await page.evaluate(() => window.__say('skip'));
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
     await page.evaluate(() => window.__say('ten megawatts'));

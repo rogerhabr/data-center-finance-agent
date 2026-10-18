@@ -246,10 +246,15 @@ describe('what the model is standing on', () => {
     // Then 272 to 274: the mechanical cost factor decomposed into rejection and delivery.
     // One estimate — the common rejection factor the decomposition is anchored on — and
     // one derived entry for the delivery factors and shares back-solved from it.
-    expect(t.total).toBe(274);
+    //
+    // Then 274 to 296: the electrical arrangement table, which carried a cost factor and an
+    // installed multiple per arrangement with no entry at all. Eighteen estimates that were
+    // already being used, now disclosed (every cost factor, and the multiples that depend on
+    // a module count), and four derived multiples for the xN/(x-1) family.
+    expect(t.total).toBe(296);
     expect(t.published).toBe(42);
-    expect(t.derived).toBe(26);
-    expect(t.estimated).toBe(206);
+    expect(t.derived).toBe(30);
+    expect(t.estimated).toBe(224);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

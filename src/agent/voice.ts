@@ -1,6 +1,8 @@
 import { blankInputs, isBlank } from '../engine/defaults';
-import { FIELD_SECTIONS } from '../engine/ledger';
+import { FIELD_SECTIONS, writeField } from '../engine/ledger';
 import { adviseInputs } from '../engine/advice';
+import { runChecks } from '../engine/checks';
+import { runModel } from '../engine/model';
 import {
   INTERVIEW,
   abandonInterview,
@@ -24,6 +26,7 @@ import {
   type InterviewStep,
 } from './interview';
 import { REGION_SEEDED } from './named';
+import { withKnowledge, type ConversationKnowledge } from '../knowledge/apply';
 import { FIELD_HINTS } from './fieldHints';
 import { fieldLabel } from '../grid/labels';
 import { captureRate } from '../engine/deployment';
@@ -33,6 +36,9 @@ import { populateProject } from '../agents/populate';
 import { populateEntry } from '../engine/ledger';
 import type { LedgerEntry } from '../engine/types';
 import { spokenDocumentList } from './documents';
+import { asksWorkbook } from './workbookAnswers';
+import { heatCapacityFromLoadShares, loadSharesFromHeatCapacity } from '../engine/coolingDelivery';
+import { captureRateFor } from '../engine/deployment';
 import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stageChoices, stageLabel, stageNamedIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import { STAGES } from '../state';
@@ -504,7 +510,7 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     },
     optionLabel: {
       none: 'none, all heat to air',
-      'liquid-dlc': 'direct-to-chip liquid',
+      'liquid-dlc': 'liquid cooling, cold plate',
       immersion: 'single-phase immersion',
       hybrid: 'hybrid, DLC plus air',
     },
@@ -748,6 +754,8 @@ export type Heard =
   | { kind: 'question'; metric: MetricQuery; said: string }
   /** Asking what a term means. Answered from the lexicon, no model needed. */
   | { kind: 'explain'; explanation: Explanation; said: string }
+  /** Asking about the workbook, a formula, or how a figure is arrived at. Answered from the workbook's own index, no model needed. */
+  | { kind: 'workbook'; said: string }
   /** Asking to be taken somewhere: the projects page or a stage. */
   | { kind: 'navigate'; target: NavigateTarget; said: string }
   /** Asking what Rodge can do. */
@@ -806,10 +814,12 @@ export function parseSpokenNumber(said: string): number | null {
   const body = fraction ? text.slice(0, fraction.index) : text;
 
   // Digits win when present: they are unambiguous and they are what most recognisers emit.
+  // But a recogniser also emits digits and words in one figure — "200 and 5", "1 thousand
+  // and 50" — so the first digit run is extended across what joins it. See `digitGroup`.
   const digits = body.match(/\d+(?:\.\d+)?/);
   if (digits) {
-    const value = Number(digits[0]);
-    return Number.isFinite(value) ? value + extra : null;
+    const value = digitGroup(body, digits);
+    return value === null ? null : value + extra;
   }
   if (fraction) {
     const whole = wordsToNumber(body);
@@ -820,26 +830,130 @@ export function parseSpokenNumber(said: string): number | null {
   const point = text.match(/\b([a-z\s-]+?)\s+point\s+([a-z\s-]+)\b/);
   if (point) {
     const whole = wordsToNumber(point[1]);
-    const decimals = point[2]
-      .trim()
-      .split(/[\s-]+/)
-      .map((w) => UNITS[w]);
-    if (whole !== null && decimals.length && decimals.every((d) => d !== undefined)) {
-      return Number(`${whole}.${decimals.join('')}`);
+    /*
+     * Only the digit words after "point" are decimals; whatever follows them is a unit or
+     * the rest of the sentence. The decimals used to be required to run to the end of the
+     * text, so "six point five megawatts" matched nothing here and fell through to the
+     * word summer, which read it as six plus five: an 11 MW hall from a 6.5 MW one.
+     */
+    const after = point[2].trim().split(/[\s-]+/);
+    const decimals: number[] = [];
+    for (const w of after) {
+      const d = UNITS[w];
+      if (d === undefined || d > 9) break;
+      decimals.push(d);
+    }
+    if (whole !== null && decimals.length) {
+      const value = Number(`${whole}.${decimals.join('')}`);
+      // "two point seven five million": a scale word right after the decimals scales them.
+      const scale = SCALES[after[decimals.length] ?? ''];
+      return scale ? value * scale : value;
     }
   }
 
   return wordsToNumber(text);
 }
 
+/**
+ * The first digit run, extended across what joins it into one figure.
+ *
+ * A live session wrote "200 and 5 dollars" as a price of 200: the recogniser returned
+ * digits and words in one figure and the parser kept only the first run. "1 thousand and
+ * 50" read as 1. The run is now extended, and only across what is unambiguous in speech:
+ *
+ *  - a scale word after it: "1 thousand", "2 million", "1.5 thousand";
+ *  - "and" plus a figure whose place is free: 200 and 5, 100 and 90, a thousand and 50.
+ *    "5 and 7" is not one figure, and is left as before — the first run.
+ *
+ * "5 and 7" is two figures joined, and returns null so the question is asked again: the
+ * old reading kept the first, and the word path summed them to twelve.
+ *
+ * Anything else ends the figure, which is exactly the old reading, so "7 7 years" stays
+ * seven and "6.5 megawatt" stays six and a half.
+ */
+function digitGroup(body: string, first: RegExpMatchArray): number | null {
+  let current = Number(first[0]);
+  if (!Number.isFinite(current)) return null;
+  let total = 0;
+  let rest = body.slice((first.index ?? 0) + first[0].length);
+
+  for (;;) {
+    const scale = rest.match(/^\s+(hundred|thousand|million)\b/);
+    if (scale) {
+      const factor = SCALES[scale[1]];
+      if (factor === 100) current *= 100;
+      else {
+        total += current * factor;
+        current = 0;
+      }
+      rest = rest.slice(scale[0].length);
+      continue;
+    }
+    const joined = rest.match(/^\s+and\s+(\d+(?:\.\d+)?|(?:(?:[a-z]+)(?:[\s-]+|$))+)/);
+    if (joined) {
+      const next = /^\d/.test(joined[1]) ? Number(joined[1]) : wordsToNumber(joined[1]);
+      // The place must be free: a whole hundred takes less than a hundred, a closed
+      // thousand group takes less than a thousand. Otherwise "and" joins two figures.
+      const free =
+        next !== null &&
+        Number.isInteger(next) &&
+        ((current === 0 && total > 0 && next < 1_000) || (current > 0 && current % 100 === 0 && next < 100));
+      // Not a number after "and" ("200 and dollars"): the figure simply ends here.
+      if (next === null) break;
+      // Two numbers joined that cannot be one figure — "5 and 7" — are not read as either:
+      // the answer is ambiguous, and the caller asks again rather than write a guess.
+      if (!free) return null;
+      current += next;
+      // Only the figure is consumed; words after it are not part of it.
+      const used = /^\d/.test(joined[1]) ? joined[1] : joined[1].trim().split(/[\s-]+/).filter((w) => w in UNITS || w in TENS).join(' ');
+      rest = rest.slice(rest.indexOf(used) + used.length);
+      continue;
+    }
+    break;
+  }
+  return total + current;
+}
+
 /** "forty two thousand" → 42000. Null when there is no number in there at all. */
 function wordsToNumber(said: string): number | null {
   const words = said.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  /*
+   * "Two oh five" is 205, said digit by digit, the way prices and room numbers are read
+   * out. Summed, it was seven. Read as digits only when every number word in it is a
+   * single digit and an "oh" says that is what is happening.
+   */
+  const numberWords = words.filter((w) => w === 'oh' || (w in UNITS && UNITS[w] <= 9));
+  if (numberWords.includes('oh') && numberWords.length === words.filter((w) => w === 'oh' || w in UNITS || w in TENS || w in SCALES).length) {
+    return Number(numberWords.map((w) => (w === 'oh' ? '0' : String(UNITS[w]))).join(''));
+  }
   let total = 0;
   let current = 0;
   let saw = false;
 
-  for (const word of words) {
+  // "and" between two number words: legal only where the place is free — "a hundred and
+  // five", "a thousand and fifty". "Five and seven" was summed to twelve and "ten and
+  // fifteen" to twenty-five, each written as if it had been said; now null, and asked again.
+  let joining = false;
+  const placeFree = (next: number) =>
+    (current > 0 && current % 100 === 0 && next < 100) || (current === 0 && total > 0 && next < 1_000);
+
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === 'and') {
+      if (saw) joining = true;
+      continue;
+    }
+    if (joining && (word in UNITS || word in TENS)) {
+      const next = word in UNITS ? UNITS[word] : TENS[word];
+      if (!placeFree(next)) return null;
+      joining = false;
+    }
+    // "A hundred", "a thousand": the article is the one.
+    if (word === 'a' && words[i + 1] in SCALES) {
+      current += 1;
+      saw = true;
+      continue;
+    }
     if (word in UNITS) {
       current += UNITS[word];
       saw = true;
@@ -937,6 +1051,13 @@ const BARE_GO_BACK = /\b(go back|goback|go bak|go bag|step back|take me back|tak
 /** The words between the lead, the question's name and the answer, when one follows. */
 const GO_BACK_FILLER = /^(?:\s*(?:(?:to|the|a|an|is|was|its|it's|it is|should be|should have been|make it|make that|and|please|question|answer|on|of|for)(?![a-z])|[,.:;-])\s*)+/i;
 
+/**
+ * Words that can follow a go-back without being an answer to anything. A remainder made
+ * only of these re-opens the question rather than answering it.
+ */
+const NOT_AN_ANSWER =
+  /^(?:(?:here|there|now|again|please|then|one|quickly|real quick|for a (?:second|moment|sec)|a (?:second|moment|sec)|ok(?:ay)?|thanks?|thank you|bit|part|thing|for me)(?![a-z])[\s,.!?]*)+$/i;
+
 export interface GoBack {
   /** The question to re-open. */
   step: InterviewStep;
@@ -971,6 +1092,9 @@ export function goBackIn(said: string, state: InterviewState): { back: GoBack | 
     }
   }
   rest = rest.replace(GO_BACK_FILLER, '').trim().replace(/[?.!]+$/, '').trim();
+  // "Go back to the exit here": what is left answers nothing, and read as an answer it
+  // drew "Sorry — I missed that" on a question that had only just been asked.
+  if (NOT_AN_ANSWER.test(rest)) rest = '';
   /*
    * "Go back to the chillers" names a question Rodge does not have. Guessing the last one
    * would re-open the wrong question in silence, so it is asked instead. "I meant forty
@@ -1086,6 +1210,9 @@ export function interpret(said: string): Heard {
    * figure out of the sentence. "What is PUE" with no figure in it used to fall through
    * to the hand-off. "What is the PUE", with "the", is the figure and stays a question.
    */
+  // Before the lexicon and the metric registry: "how is the equity IRR computed" wants
+  // the formula, not the definition and not the figure.
+  if (asksWorkbook(text)) return { kind: 'workbook', said };
   const explanation = explainTerm(text);
   if (explanation && !/\bwhat(?:'s| is| are) the\b/.test(text)) return { kind: 'explain', explanation, said };
 
@@ -1348,10 +1475,10 @@ export function answerFor(
    * named instead, with the field that would settle it.
    * After the empty-case guard, so an empty case is still called empty, once.
    */
-  if (inputs && EARNS.has(metric.key) && !(inputs.commercial.targetOccupancyPct > 0)) {
+  if (inputs && EARNS.has(metric.key) && earnsNothing(inputs)) {
     return {
       ok: true,
-      text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is nought, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
+      text: `${capitalise(readable(metric.key))} is unknown: the stabilised occupancy is zero, so the hall earns nothing. Tell me the occupancy, or set it on the Assumptions stage.`,
     };
   }
 
@@ -1484,6 +1611,8 @@ export interface Reply {
   apply: readonly Change[] | null;
   /** An utterance to hand to the agent, because this file could not answer it. */
   handoff: string | null;
+  /** A question about the workbook, for the hook to answer from the workbook's index once it is built. */
+  workbook?: string | null;
 }
 
 /* ------------------------------------------------------- the language layer's answer */
@@ -1607,6 +1736,8 @@ export function respond(
   results: ModelResults,
   now: Date = new Date(),
   inputs?: ModelInputs,
+  /** Approved knowledge for this case's client and the shared base; overlaid where the populator fills. */
+  knowledge?: ConversationKnowledge,
 ): Reply {
   const at = now.toISOString();
   const withYou = (text: string): Turn[] => [...session.turns, { who: 'you', text, at }];
@@ -1721,12 +1852,17 @@ export function respond(
           const moved = recordAnswer(session.interview, held.stepId);
           const next = currentStep(moved);
           const note = held.note ? ` ${held.note}` : '';
+          // Read off the case with the held change applied, for the same reason as the
+          // first closing: the stops are those of the case that will exist, not the last one.
+          const closing = next ? null : closeOrReopen(moved, withChanges(inputs, held.changes), 'again');
+          // "Back to where we were" only after a re-opened question; a held answer in the
+          // first pass through the questions simply moves on to the next one.
           const tail = next
-            ? `Back to where we were: ${askFor(next, { inputs: inputs ?? null, state: moved })}`
-            : 'That is everything again; name another question if something else is wrong.';
+            ? `${session.interview.confirm ? 'Back to where we were: ' : ''}${askFor(next, { inputs: inputs ?? null, state: moved })}`
+            : closing!.text;
           const say = `Done. I have set ${held.spoken}.${note} ${tail}`;
           return {
-            session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: moved },
+            session: { pending: null, turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: closing ? closing.interview : moved },
             say,
             apply: held.changes,
             handoff: null,
@@ -1786,7 +1922,7 @@ export function respond(
       if (heard.kind === 'resume') {
         return reply(withYou(heard.said), `Where we were: ${askFor(step, { inputs: inputs ?? null, state: session.interview })}`);
       }
-      const aside = heard.kind === 'question' || heard.kind === 'explain' || heard.kind === 'navigate' || heard.kind === 'help' || heard.kind === 'unknowns' || heard.kind === 'current';
+      const aside = heard.kind === 'question' || heard.kind === 'explain' || heard.kind === 'workbook' || heard.kind === 'navigate' || heard.kind === 'help' || heard.kind === 'unknowns' || heard.kind === 'current';
       if (aside || (QUESTION_LIKE.test(heard.said) && heard.kind === 'handoff')) {
         const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
         if (heard.kind === 'navigate') {
@@ -1860,7 +1996,14 @@ export function respond(
                   changes.push({ section, key, value: clean, spoken: f?.label ?? key, quiet: true, origin });
                 }
               }
-              return { changes, written: changes.length, estimates: changes.filter((c) => c.origin?.basis === 'estimated').length };
+              // Approved knowledge replaces the populator's figure where one applies, cited.
+              const known = withKnowledge(changes, knowledge, { region: inputs.technical.region, given, at: now });
+              return {
+                changes: known.changes,
+                written: known.changes.length,
+                estimates: known.changes.filter((c) => c.origin?.basis === 'estimated').length,
+                fromKnowledge: known.supplied,
+              };
             }
           : undefined,
         documentsLine: () => (inputs ? spokenDocumentList(inputs) : null),
@@ -1902,10 +2045,26 @@ export function respond(
                 changes.push({ section: section as Change['section'], key, value, spoken: spokenLabel(path), quiet: true, origin });
               }
               if (changes.length === 0) return null;
-              const names = changes.map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
+              // The new region's approved knowledge, where it has any, in place of its estimates.
+              const known = withKnowledge(changes, knowledge, { region, given, at: now });
+              const names = known.changes.map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
               const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
               const stood = [...given].length ? ' The figures you gave me stand.' : '';
-              return { changes, note: `The ${list} now follow ${REGIONS[region].label}, as estimates.${stood}` };
+              const fromKnowledge = known.supplied ? ` ${known.supplied === 1 ? 'One is' : `${known.supplied} are`} from your knowledge base, cited.` : '';
+              /*
+               * Which of them are estimates, said truly. This read "as estimates" for all of
+               * them, while the grid intensity re-seeded with them is Ember's published figure
+               * — and a cited knowledge figure may be published or derived too.
+               */
+              const firm = known.changes.filter((c) => c.origin?.basis !== 'estimated').map((c) => spokenLabel(`${c.section}.${c.key}`).toLowerCase());
+              const firmList = firm.length > 1 ? `${firm.slice(0, -1).join(', ')} and ${firm[firm.length - 1]}` : firm[0];
+              const bases =
+                firm.length === 0
+                  ? ', as estimates.'
+                  : firm.length === known.changes.length
+                    ? ', each from a published or derived source.'
+                    : `. The ${firmList} ${firm.length === 1 ? 'rests' : 'rest'} on a published or derived source; the rest are estimates.`;
+              return { changes: known.changes, note: `The ${list} now follow ${REGIONS[region].label}${bases}${fromKnowledge}${stood}` };
             }
           : undefined,
         seedMechanicalRate: inputs
@@ -1993,10 +2152,11 @@ export function respond(
        * case to overwrite. The first visible change stands in as the pending one so the
        * on-screen Apply and Drop buttons work; the "yes" applies the whole list.
        */
-      if (session.interview.confirm && outcome.kind === 'change') {
+      if (outcome.kind === 'change' && (session.interview.confirm || outcome.confirm)) {
         const visible = outcome.changes.filter((c) => !c.quiet);
         const spoken = visible.map((c) => c.spoken).join(' and ');
-        const say = `${capitalise(spoken)} — yes or no?`;
+        // A question the answer itself raises is asked in place of the bare "yes or no".
+        const say = outcome.confirm ? `${capitalise(spoken)}. ${outcome.confirm}` : `${capitalise(spoken)} — yes or no?`;
         const held = holdAnswer(session.interview, { stepId: step.id, changes: outcome.changes, spoken, note: outcome.note });
         return {
           session: { pending: visible[0] ?? outcome.changes[0], turns: [...withYou(heard.said), { who: 'rodge', text: say, at }], interview: held },
@@ -2006,7 +2166,10 @@ export function respond(
         };
       }
 
-      const moved = recordAnswer(session.interview, step.id, outcome.kind === 'accept');
+      // A declined question is kept as it stands, exactly like an accepted offer: it is not
+      // a figure the person gave, so the populator may still fill it. Counting a skip as
+      // given left the design ambient at zero on a voice-built case (2026-10-18).
+      const moved = recordAnswer(session.interview, step.id, outcome.kind === 'accept' || outcome.kind === 'skip');
       const next = currentStep(moved);
       const lead =
         outcome.kind === 'skip'
@@ -2022,13 +2185,18 @@ export function respond(
       const note = outcome.kind === 'change' && outcome.note ? ` ${outcome.note}` : '';
       // After a re-opened question, the next unanswered one is where the interview was.
       const resumed = next && INTERVIEW.indexOf(next) !== INTERVIEW.indexOf(step) + 1;
+      // The case the closing line describes is the case once THIS answer lands. Read off
+      // the inputs before it, the line named the exit year as blocking in the same breath
+      // as the answer that cleared it (Kuwait City, 2026-10-16), and sent the session into
+      // the help line asking for a figure it already had.
+      const closing = next ? null : closeOrReopen(moved, withChanges(inputs, outcome.kind === 'change' ? outcome.changes : []), 'first');
       const tail = next
         ? `${resumed ? 'Back to where we were: ' : ''}${askFor(next, { ...ctx, state: moved })}`
-        : `${closingLine(inputs ?? null)}${stopsLine(inputs ?? null)}`;
+        : closing!.text;
       const out = reply(withYou(heard.said), `${lead}${note} ${tail}`);
       return {
         ...out,
-        session: { ...out.session, interview: moved },
+        session: { ...out.session, interview: closing ? closing.interview : moved },
         /*
          * Applied now rather than held pending, and this is a deliberate departure from
          * the rule everywhere else in this file.
@@ -2059,23 +2227,23 @@ export function respond(
       const first = currentStep(started);
       const opening = first ? askFor(first, { inputs: inputs ?? null, state: started }) : '';
       /*
-       * Who is talking and what will happen, before the first question. "Right, let's
-       * build it" arrived with no sense of what was being built or how long it would take,
-       * which is what "confusing how he starts" was. Every count is in words.
-       */
-      /*
-       * Professional, and says what the platform is for before what Rodge will do. The
-       * first version ("I'll ask you sixteen things … then the money") read as a quiz;
-       * Roger asked for the engineering and the financial analysis to be named as such.
-       * Still every count in words, and still under a minute spoken.
+       * The opening narrative: four parts, one or two sentences each, then the first
+       * question. Capabilities (what he sizes, prices and runs), methodology (asks only
+       * for what cannot be derived, and every figure carries a basis), outcomes (the case
+       * a lender checks), and how to interact (the three steering words, and that any
+       * figure or term can be asked for). It does not list the questions: the owner found
+       * the list of categories mechanical, and the conversation-design guidance behind
+       * reports/Rodge opening narrative design.md is one line of expectation, then hand
+       * the turn back. No digit anywhere before the question, and under a minute spoken.
        */
       const say =
-        `I'm Rodge, the engineering and financial analysis assistant on this platform. ` +
-        `It sizes a data centre from its IT load and cooling split, builds the electrical and mechanical plant around it, ` +
-        `prices the capital and operating cost, and runs the project finance on one case. ` +
-        `I will take you through ${countInWords(INTERVIEW.length)} questions — the site, the IT capacity and its cooling, ` +
-        `the electrical arrangement, then the commercial terms and the financing — and fill the rest from the references, labelled as estimates. ` +
-        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over yourself. ${opening}`.trim();
+        `Rodge here. ` +
+        `I size a data centre from its load and cooling, build the electrical and mechanical plant around it, ` +
+        `price the build and the running cost, and run the project finance. ` +
+        `I ask only for what cannot be derived, derive the rest, and give every figure a basis: published, derived, or an estimate flagged as one. ` +
+        `You get a full case, capex, opex, debt cover, returns and exit value, with every assumption traceable, ready for a lender to check. ` +
+        `Answer in your own units. ` +
+        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over, and ask me for any figure, term or formula. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }
@@ -2086,7 +2254,7 @@ export function respond(
       }
       const change = session.pending;
       const out = reply(withYou(heard.said), `Done. I have set ${change.spoken}.`);
-      return { ...out, apply: [change] };
+      return { ...out, apply: capacityAsHeat(change, inputs) };
     }
 
     case 'cancel': {
@@ -2135,6 +2303,14 @@ export function respond(
         apply: null,
         handoff: null,
       };
+    }
+
+    case 'workbook': {
+      // The answer needs the workbook built and indexed, which the hook does; this turn
+      // only records the question and holds the floor with a line that carries no figure.
+      const say = 'Let me read that off the workbook.';
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null, workbook: heard.said };
     }
 
     case 'explain': {
@@ -2186,6 +2362,42 @@ export function respond(
       };
     }
   }
+}
+
+/**
+ * Put the answer to a handed-off sentence into the transcript, once.
+ *
+ * When the interview misses an answer, `respond` has already written its reworded question
+ * as Rodge's turn, and offers the sentence to the language layer with that question as the
+ * fallback. Whatever comes back — the model's answer, or the same fallback — used to be
+ * appended as a further turn, so every miss in a live session was said twice (Kuwait City,
+ * 2026-10-16: four doubled lines in thirty-one turns). It now replaces the placeholder the
+ * parser wrote. With no placeholder — a sentence outside the interview, where `respond`
+ * writes no Rodge turn — it is appended, as before.
+ */
+export function settleHandoff(
+  session: Session,
+  placeholder: string | null,
+  text: string,
+  pending: Change | null,
+  at: string,
+): Session {
+  const turns = [...session.turns];
+  const last = turns[turns.length - 1];
+  if (placeholder !== null && last && last.who === 'rodge' && last.text === placeholder) {
+    turns[turns.length - 1] = { ...last, text };
+  } else {
+    turns.push({ who: 'rodge', text, at });
+  }
+  return { pending, turns, interview: session.interview };
+}
+
+/**
+ * A hall that earns nothing: every revenue figure, and every ratio struck on revenue, is
+ * then unknown rather than measured. One rule, for the direct answer and the closing line.
+ */
+function earnsNothing(inputs: ModelInputs): boolean {
+  return !(inputs.commercial.targetOccupancyPct > 0);
 }
 
 /** The figures that are revenue, or struck on it. Meaningless at zero occupancy. */
@@ -2315,9 +2527,39 @@ export function unreadableLine(previous: string | null): string {
 }
 
 /** What an input holds now, read off the case. No inputs means it is not known here. */
+/**
+ * A cooling capacity said by a person is a share of the IT LOAD; the field stores a share
+ * of heat. The one conversion (`heatCapacityFromLoadShares`) is applied when the change
+ * lands, with the other path's stated share held, so "liquid capacity seventy percent"
+ * writes what seventy percent of the racks on liquid needs and the screen reads 70 back.
+ */
+function capacityAsHeat(change: Change, inputs?: ModelInputs): Change[] {
+  if (!inputs || change.section !== 'technical' || (change.key !== 'liquidCapacityPct' && change.key !== 'airCapacityPct') || typeof change.value !== 'number') return [change];
+  const t = inputs.technical;
+  const capture = captureRateFor(t);
+  const stated = loadSharesFromHeatCapacity(t.liquidCapacityPct, t.airCapacityPct, capture);
+  const heat = change.key === 'liquidCapacityPct'
+    ? heatCapacityFromLoadShares(change.value, stated.airLoadPct, capture)
+    : heatCapacityFromLoadShares(stated.liquidLoadPct, change.value, capture);
+  const round = (v: number) => Math.round(v * 10) / 10;
+  if (change.key === 'liquidCapacityPct') {
+    return [
+      { ...change, value: round(heat.liquidCapacityPct) },
+      { ...change, key: 'airCapacityPct', value: round(heat.airCapacityPct), spoken: change.spoken, quiet: true },
+    ];
+  }
+  return [{ ...change, value: round(heat.airCapacityPct) }];
+}
+
 function currentLine(field: Settable, inputs?: ModelInputs): string {
   if (!inputs) return `I cannot see the case from here, so I cannot read ${field.name} back.`;
-  const value = (inputs[field.section] as unknown as Record<string, unknown>)[field.key];
+  let value = (inputs[field.section] as unknown as Record<string, unknown>)[field.key];
+  // Read back as the share of the load it was stated as, never the heat share it is stored as.
+  if (field.section === 'technical' && (field.key === 'liquidCapacityPct' || field.key === 'airCapacityPct')) {
+    const t = inputs.technical;
+    const stated = loadSharesFromHeatCapacity(t.liquidCapacityPct, t.airCapacityPct, captureRateFor(t));
+    value = Math.round((field.key === 'liquidCapacityPct' ? stated.liquidLoadPct : stated.airLoadPct) * 10) / 10;
+  }
   // A nullable input left empty is not set, which is not a figure of nought.
   if (value === null || value === undefined) return `${capitalise(field.name)} is not set yet.`;
   if (typeof value === 'number') {
@@ -2331,6 +2573,73 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
   return `${capitalise(field.name)} is not something I can read back.`;
 }
 
+/** A cover ratio as it is said: two places at most, no trailing nought — "1.3", "0.97". */
+const spokenRatio = (v: number) => String(Number(v.toFixed(2)));
+
+/**
+ * Whether the case clears its debt covenant, said at the close.
+ *
+ * Roger's Kuwait City session closed with "that is me done" on a case whose lowest
+ * stabilised cover was below one: the debt could not be paid from the asset's own cash, and
+ * nothing said so. The verdict is the engine's own `dscr-covenant` check — the stabilised
+ * minimum against the covenant, the figure lenders test — read, not re-derived, so this
+ * line and the Review stage cannot disagree. An all-equity case has no cover to test and
+ * says nothing; a cover the engine could not compute is said to be unknown, never nought.
+ */
+function covenantLine(inputs: ModelInputs | null): string {
+  if (!inputs) return '';
+  const results = runModel(inputs);
+  if (!results.hasDebtService) return '';
+  // Struck on nothing, a cover ratio is not a measurement: the interview's own zero-
+  // occupancy case read minus a third. Unknown, by the same rule as the direct answer.
+  if (earnsNothing(inputs)) {
+    return ' The cover against the debt covenant is unknown: the stabilised occupancy is zero, so the hall earns nothing.';
+  }
+  const stable = results.minDscrStabilised;
+  if (stable === null || !Number.isFinite(stable)) {
+    return ' The cover against the debt covenant is unknown on these figures: the stabilised DSCR could not be worked out.';
+  }
+  const covenant = inputs.finance.dscrCovenant;
+  const verdict = runChecks(inputs, results).find((c) => c.id === 'dscr-covenant');
+  const figures = `the lowest stabilised cover is ${spokenRatio(stable)} times against a covenant of ${spokenRatio(covenant)}`;
+  if (verdict?.status === 'pass') return ` It clears its debt covenant: ${figures}.`;
+  const belowOne = stable < 1 ? ' That is below one: the operating cash does not meet the debt service at all.' : '';
+  return ` It does not clear its debt covenant: ${figures}.${belowOne} The gearing, the interest rate or the tenor has to move — ask me to set any of them.`;
+}
+
+/** The case as it will stand once these changes land. */
+function withChanges(inputs: ModelInputs | undefined, changes: readonly Change[]): ModelInputs | null {
+  if (!inputs) return null;
+  let next = inputs;
+  for (const c of changes) next = writeField(next, c.section as never, c.key as never, c.value as never, c.origin);
+  return next;
+}
+
+/**
+ * The end of the questions: the closing, and — when something still stops the case and it
+ * is one of the interview's own questions — that question opened again, so the answer
+ * Rodge has just invited is read as its answer.
+ *
+ * The line used to say "you can give it to me now" with the interview closed, so the
+ * figure that followed reached no question at all and drew the help line instead. Opened
+ * the way "go back to it" opens it: after the questions are done the case is live, so the
+ * answer is read back and held for a yes.
+ */
+function closeOrReopen(
+  state: InterviewState,
+  after: ModelInputs | null,
+  mode: 'first' | 'again',
+): { text: string; interview: InterviewState } {
+  const opening = mode === 'first' ? closingLine(after) : 'That is everything again; name another question if something else is wrong.';
+  const text = `${opening}${covenantLine(after)}${stopsLine(after)}`;
+  const blocking = stopsOf(after)
+    .map((a) => INTERVIEW.find((step) => step.id === a.key))
+    .find((step): step is InterviewStep => Boolean(step));
+  if (!blocking) return { text, interview: state };
+  const reopened = revisitStep(state, blocking.id);
+  return { text: `${text} ${askFor(blocking, { inputs: after, state: reopened })}`, interview: reopened };
+}
+
 /**
  * What still stops the case when the questions run out, read off the advice engine.
  *
@@ -2339,11 +2648,15 @@ function currentLine(field: Settable, inputs?: ModelInputs): string {
  * stage unsaid. Said here, by field, so the person leaves the interview knowing what is
  * missing rather than finding a negative cover ratio.
  */
-function stopsLine(inputs: ModelInputs | null): string {
-  if (!inputs) return '';
+function stopsOf(inputs: ModelInputs | null) {
+  if (!inputs) return [];
   // The stops, and the one check that turns a finished case into an empty building: a
   // lease that expires before the horizon with no exit set.
-  const stops = adviseInputs(inputs).filter((a) => a.level === 'stop' || (a.level === 'check' && (a.key === 'leaseTermYears' || a.key === 'exitYear')));
+  return adviseInputs(inputs).filter((a) => a.level === 'stop' || (a.level === 'check' && (a.key === 'leaseTermYears' || a.key === 'exitYear')));
+}
+
+function stopsLine(inputs: ModelInputs | null): string {
+  const stops = stopsOf(inputs);
   if (stops.length === 0) return '';
   // First letter down, the rest as written: "average IT utilisation", not "average it utilisation".
   const names = stops.map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1));

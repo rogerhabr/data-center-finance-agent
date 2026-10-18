@@ -133,6 +133,21 @@ interface FlexSpec {
  */
 const FLEXES: FlexSpec[] = [
   { name: 'gearing0', section: 'finance', key: 'gearingPct', cell: 'gearingPct', value: () => 0 },
+  /*
+   * The exit year counts from first go-live and the sheets place it in model years with
+   * EXIT_MODEL_YEAR (src/excel/cells.ts). Moving the exit, and moving construction under a
+   * fixed exit, are the two flexes that prove the formula follows both of its inputs: the
+   * base case agrees with the engine even if the formula ignored either one.
+   */
+  {
+    name: 'exit+3',
+    section: 'finance',
+    key: 'exitYear',
+    cell: 'exitYear',
+    value: (i) => i.finance.exitYear + 3,
+    applies: (i) => i.finance.exitYear > 0,
+  },
+
   { name: 'gearing80', section: 'finance', key: 'gearingPct', cell: 'gearingPct', value: () => 80 },
   { name: 'rate+200bp', section: 'finance', key: 'interestRatePct', cell: 'interestRatePct', value: (i) => i.finance.interestRatePct + 2 },
   { name: 'fee+1pt', section: 'finance', key: 'arrangementFeePct', cell: 'arrangementFeePct', value: (i) => i.finance.arrangementFeePct + 1 },

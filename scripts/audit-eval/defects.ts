@@ -128,6 +128,10 @@ export const CONTROLS: Defect[] = [
   { id: 'tariff-minus-30', what: 'Tariff −30%', expect: [], inputs: (i) => { i.energy.tariffUsdPerKwh = (i.energy.tariffUsdPerKwh ?? 0) * 0.7; } },
   { id: 'capex-minus-15', what: 'Capex per MW −15%', expect: [], inputs: (i) => { for (const k of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw'] as const) i.cost[k]! *= 0.85; } },
   { id: 'occupancy-94-net', what: '95% occupancy, 1% churn', expect: [], inputs: (i) => { i.commercial.targetOccupancyPct = 95; i.commercial.churnPct = 1; } },
-  { id: 'dsra-9-months', what: 'Nine-month reserve', expect: [], inputs: (i) => { i.finance.dsraMonthsOfDebtService = 9; } },
+  // Eight months, not nine. When the exit year moved to count from first go-live the bases'
+  // exit fell two years later and Riyadh's equity IRR dropped to 0.88 points over its 15%
+  // hurdle; nine months of reserve then put it inside the hurdle's watch band, a true
+  // reading rather than a false alarm, so nine stopped being a near miss. Eight still is.
+  { id: 'dsra-8-months', what: 'Eight-month reserve', expect: [], inputs: (i) => { i.finance.dsraMonthsOfDebtService = 8; } },
   { id: 'escalation-1pt-gap', what: 'Price 3.5%/yr against cost 2.5%/yr', expect: [], inputs: (i) => { i.commercial.priceEscalationPct = 3.5; i.opex.opexEscalationPct = 2.5; } },
 ];

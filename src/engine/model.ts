@@ -46,6 +46,7 @@ import {
   xirr,
 } from './finance';
 import { priceForYieldOnCost, yieldOnCostPct } from './pricing';
+import { exitModelYear } from './exit';
 import type {
   CapexBreakdown,
   CapexCurve,
@@ -817,7 +818,8 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   // Exit. Proceeds are taxed before debt is repaid, which is the convention a
   // sale-of-asset terminal value follows: the seller pays tax on the disposal and
   // the lender is repaid out of what is left.
-  const exitYear = clamp(Math.round(f.exitYear), 0, horizon);
+  // Entered from the first phase going live; placed here in model years (exit.ts).
+  const exitYear = exitModelYear(inputs);
   let terminalValueEbitda = 0;
   /**
    * The WALE-aware breakdown behind the exit, kept so the result can report the yields
@@ -976,6 +978,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
       : null;
 
   return {
+    exitModelYear: exitYear,
     architecture,
     // Solved once here, against the architecture this run derived, so the rubric and the
     // checks read the same bill the capex did.
@@ -983,6 +986,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     capex,
     periods,
     monthly: monthlyOut,
+    monthlyToHorizon: monthly,
     waccPct,
     discountRatePctUsed,
     peakDsraBalance: dsra.peak,

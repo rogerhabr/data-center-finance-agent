@@ -1,3 +1,4 @@
+import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
 import { DateField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { designDayC } from '../engine/climate';
 import { reviewArchitecture } from '../engine/architecture';
@@ -207,33 +208,48 @@ export function ArchitectureStage({
           ramp, and the sum is allowed — expected — to exceed 100%.
         */}
         <NumberField
-          label="Liquid cooling capacity"
-          value={t.liquidCapacityPct}
-          unit="% of IT"
+          label="Liquid cooling — built for"
+          value={Math.round(coolingDelivery.liquidShareOfLoadPct * 10) / 10}
+          unit="% of IT load"
           step={5}
           min={0}
-          note={`${Math.round(coolingDelivery.liquidCapacityKw).toLocaleString()} kW installed · ${Math.round(coolingDelivery.deployedLiquidKw).toLocaleString()} kW deployed`}
+          note={`${Math.round(coolingDelivery.liquidCapacityKw).toLocaleString()} kW to the liquid loop at ${coolingDelivery.capturePct.toFixed(0)}% capture (${coolingDelivery.captureBasis}) · ${Math.round(coolingDelivery.deployedLiquidKw).toLocaleString()} kW deployed`}
           advice={adviceFor(advice, 'technical', 'liquidCapacityPct')}
           edit={editOn('technical', 'liquidCapacityPct')}
-          onChange={(value) => patch('technical', 'liquidCapacityPct', value)}
+          onChange={(value) => {
+            // Entered as a share of the load; stored as the share of heat the plant is sized on.
+            const heat = heatCapacityFromLoadShares(value, coolingDelivery.airShareOfLoadPct, coolingDelivery.capturePct);
+            patch('technical', 'liquidCapacityPct', Math.round(heat.liquidCapacityPct * 10) / 10);
+            patch('technical', 'airCapacityPct', Math.round(heat.airCapacityPct * 10) / 10);
+          }}
         />
         <NumberField
-          label="Air cooling capacity"
-          value={t.airCapacityPct}
-          unit="% of IT"
+          label="Air cooling — built for"
+          value={Math.round(coolingDelivery.airShareOfLoadPct * 10) / 10}
+          unit="% of IT load"
           step={5}
           min={0}
-          note={`${Math.round(coolingDelivery.airCapacityKw).toLocaleString()} kW installed · ${Math.round(coolingDelivery.deployedAirKw).toLocaleString()} kW deployed`}
+          note={`${Math.round(coolingDelivery.airCapacityKw).toLocaleString()} kW of air delivery, the air racks plus the liquid racks' residual · ${Math.round(coolingDelivery.deployedAirKw).toLocaleString()} kW deployed`}
           advice={adviceFor(advice, 'technical', 'airCapacityPct')}
           edit={editOn('technical', 'airCapacityPct')}
-          onChange={(value) => patch('technical', 'airCapacityPct', value)}
+          onChange={(value) => {
+            const heat = heatCapacityFromLoadShares(coolingDelivery.liquidShareOfLoadPct, value, coolingDelivery.capturePct);
+            patch('technical', 'airCapacityPct', Math.round(heat.airCapacityPct * 10) / 10);
+          }}
         />
         <div className="engField loopImplied">
-          <span>Delivery capacity · overlap</span>
+          {/*
+            The IT load is the figure, never the sum of the two capacities. A hall built
+            for up to 70% liquid and up to 70% air is still a hall of its IT load: it runs
+            any mix of the two up to 100% and never above, and the 40 points they overlap
+            are spare delivery plant for the ramp. Headlining the sum (140%) read as a
+            facility declared at 140% of its load.
+          */}
+          <span>IT load · spare for the ramp</span>
           <div>
-            <b>{coolingDelivery.deliveryCapacityPct.toFixed(0)}%</b>
+            <b>{Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW</b>
             {coolingDelivery.overlapPct > 0 ? (
-              <span> · +{coolingDelivery.overlapPct.toFixed(0)} pts</span>
+              <span> · {Math.round(coolingDelivery.overlapKw).toLocaleString()} kW spare</span>
             ) : null}
           </div>
           <span className="fieldNote">
@@ -242,7 +258,7 @@ export function ArchitectureStage({
               : !coolingDelivery.coversHall
                 ? `Below 100%: ${(100 - coolingDelivery.deliveryCapacityPct).toFixed(0)} points of the hall has nothing to cool it.`
                 : coolingDelivery.overlapPct > 0
-                  ? `${Math.round(coolingDelivery.overlapKw).toLocaleString()} kW of delivery plant beyond the hall's requirement, so liquid can ramp up and air down without returning to site. Heat rejection stays at ${Math.round(coolingDelivery.totalItCoolingKw).toLocaleString()} kW either way.`
+                  ? `Liquid built for up to ${coolingDelivery.liquidShareOfLoadPct.toFixed(0)}% and air for up to ${coolingDelivery.airShareOfLoadPct.toFixed(0)}% of the IT load. In operation they deliver exactly the IT load between them — liquid from ${Math.max(0, 100 - Math.min(100, coolingDelivery.airShareOfLoadPct)).toFixed(0)}% to ${Math.min(100, coolingDelivery.liquidShareOfLoadPct).toFixed(0)}%, air from ${Math.max(0, 100 - Math.min(100, coolingDelivery.liquidShareOfLoadPct)).toFixed(0)}% to ${Math.min(100, coolingDelivery.airShareOfLoadPct).toFixed(0)}%, moved by hand. The ${coolingDelivery.overlapPct.toFixed(0)} points of overlap are extra delivery plant in the halls for that range, never extra load or extra rejection.`
                   : 'Built exactly to the requirement, so neither path has ramp headroom.'}
           </span>
         </div>
@@ -411,7 +427,7 @@ export function ArchitectureStage({
           and the note says so, because the screen previously implied the opposite: the
           options read as a mutually exclusive air-or-liquid choice, and they sit in a
           later section than the two load fields the split is actually derived from. Every
-          option but "none" is already a hybrid — direct-to-chip captures about 80% of
+          option but "none" is already a hybrid — cold-plate liquid cooling captures about 80% of
           heat to water and immersion about 95%, never 100%, because switchgear and
           ancillaries stay on air.
         */}

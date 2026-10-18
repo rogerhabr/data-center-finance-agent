@@ -1,3 +1,4 @@
+import { exitModelYear } from '../exit';
 import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../defaults';
 import { runModel } from '../model';
@@ -751,9 +752,13 @@ describe('the lease book at the exit', () => {
   });
 
   it('lengthens with the lease term, one year for one year', () => {
-    const ten = book(10).waleYearsAtExit ?? 0;
-    const fifteen = book(15).waleYearsAtExit ?? 0;
-    const twenty = book(20).waleYearsAtExit ?? 0;
+    // Terms long enough that every phase is still let at the exit. Exit year 10 counts
+    // from first go-live (month 22), so the sale falls at month 144, and a ten-year lease
+    // on the first phase has already ended at month 142 — the average would then be over
+    // a different set of leases, which is a different property.
+    const ten = book(12).waleYearsAtExit ?? 0;
+    const fifteen = book(17).waleYearsAtExit ?? 0;
+    const twenty = book(22).waleYearsAtExit ?? 0;
     expect(fifteen - ten).toBeCloseTo(5, 6);
     expect(twenty - fifteen).toBeCloseTo(5, 6);
   });
@@ -778,11 +783,14 @@ describe('the lease book at the exit', () => {
     expect(partial.contractedAtExitPct ?? 0).toBeLessThan(100);
 
     // Reconstruct it by hand from the phase schedule, which is what a reviewer would do.
-    const t = defaultInputs('dubai').technical;
+    const d = defaultInputs('dubai');
+    const t = d.technical;
+    // The sale month, from the engine's own placement of exit year 10 (from first go-live).
+    const exitMonth = exitModelYear({ technical: t, finance: { ...d.finance, exitYear: 10 } }) * 12;
     const remaining: number[] = [];
     for (let phase = 0; phase < phases; phase += 1) {
       const codMonth = t.constructionMonths + phase * t.phaseSpacingMonths;
-      const left = (codMonth + 8 * 12 - 10 * 12) / 12;
+      const left = (codMonth + 8 * 12 - exitMonth) / 12;
       if (left > 0) remaining.push(left);
     }
     expect(remaining.length).toBeGreaterThan(0);

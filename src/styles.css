@@ -2967,6 +2967,107 @@ i {
   border-color: var(--mint);
 }
 
+/* ---------------------------------------------------------- knowledge base */
+/* Built on the help overlay and the share list; only the form grid and the problem
+   list are new, and they use the existing tokens, so no literal colour is added. */
+.knowledgeClient {
+  margin: 0 0 12px;
+}
+
+.knowledgeForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px 16px;
+  margin: 12px 0 16px;
+}
+
+.knowledgeForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.knowledgeForm label > span {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.knowledgeForm input,
+.knowledgeForm select,
+.knowledgeForm textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.knowledgeForm .is-wide {
+  grid-column: 1 / -1;
+}
+
+.knowledgeList li {
+  align-items: flex-start;
+}
+
+.knowledgeList li.is-idle {
+  opacity: 0.72;
+}
+
+.knowledgeBody {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.knowledgeWhy {
+  color: var(--cyan) !important;
+}
+
+.knowledgeProblems {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--coral);
+}
+
+.knowledgeDecide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+}
+
+.knowledgeDecide input,
+.knowledgeDecide select {
+  min-width: 0;
+  padding: 5px 8px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+}
+
+.knowledgePick {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+@media (max-width: 640px) {
+  .knowledgeList li {
+    flex-direction: column;
+  }
+}
+
 /* --------------------------------------------------- TCS hydraulics rubric */
 
 .hydRows {

@@ -6,6 +6,7 @@ import {
   DEPENDANTS,
   FIELD_STEPS,
   INTERVIEW,
+  horizonNote,
   STEP_LABELS,
   STEP_NAMES,
   abandonInterview,
@@ -329,6 +330,9 @@ describe('driving the interview', () => {
     let state = beginInterview();
     expect(currentStep(state)!.id).toBe('region');
     state = recordAnswer(state, 'region');
+    // The design ambient is asked second, with the site; the load comes after it.
+    expect(currentStep(state)!.id).toBe('designDryBulbC');
+    state = recordAnswer(state, 'designDryBulbC');
     expect(currentStep(state)!.id).toBe('totalItLoadKw');
   });
 
@@ -358,7 +362,7 @@ describe('driving the interview', () => {
     state = recordAnswer(state, 'region');
     const again = recordAnswer(state, 'region');
     expect(again.answered).toEqual(['region']);
-    expect(currentStep(again)!.id).toBe('totalItLoadKw');
+    expect(currentStep(again)!.id).toBe('designDryBulbC');
   });
 
   it('can be abandoned, keeping what was already answered', () => {
@@ -453,6 +457,9 @@ describe('the total and the split', () => {
     expect(s.airCapacityPct - e.airCapacityPct).toBeCloseTo(20, 0);
     expect(s.liquidCapacityPct + s.airCapacityPct).toBeCloseTo(120, 0);
     expect(spare.note).toMatch(/6 MW of air you gave beyond the air racks is fan-wall capacity only/);
+    // The IT load is said as the figure; the overlap is spare, never a bigger hall.
+    expect(spare.note).toMatch(/The IT load stays at 30 MW\. /);
+    expect(spare.note).toMatch(/never more than the IT load/);
     expect(exact.note).not.toMatch(/beyond the air racks/);
   });
 
@@ -466,7 +473,8 @@ describe('the total and the split', () => {
     const out = answer('airSharePct', 'the rest', withTotal(30_000));
     if (out.kind !== 'change') throw new Error('expected a change');
     expect(out.note).toMatch(/chillers are struck on the 30 MW of IT heat and the electrical rooms/);
-    expect(out.note).toMatch(/liquid racks still reject to air/);
+    expect(out.note).toMatch(/of the liquid racks' heat still goes to air/);
+    expect(out.note).toMatch(/At the 80 percent capture rate/);
   });
 
   it('splits the held total into both halves, which sum back to it', () => {
@@ -495,8 +503,10 @@ describe('the total and the split', () => {
     // It still confirms the plant was sized, because it was.
     const out = answer('airSharePct', 'all of it', withTotal(30_000, 0));
     if (out.kind !== 'change') throw new Error('expected a change');
-    expect(out.note).toMatch(/sized the cooling plant/i);
-    expect(out.note).toMatch(/cooling technology to hybrid/i);
+    expect(out.note).toMatch(/built for up to \d+ percent of the IT load on liquid/i);
+    // An all-air hall is an air-cooled facility, never a hybrid one.
+    expect(out.note).toMatch(/cooling technology to an air-cooled facility/i);
+    expect(out.note).not.toMatch(/hybrid/i);
     expect(out.note).not.toMatch(/reject to air|chillers/i);
   });
 
@@ -525,7 +535,7 @@ describe('the total and the split', () => {
     // The capacities are not.
     expect(keys).not.toContain('liquidCapacityPct');
     expect(keys).not.toContain('airCapacityPct');
-    expect(out.note).not.toMatch(/sized the cooling plant/i);
+    expect(out.note).not.toMatch(/built for up to/i);
     expect(out.note).toMatch(/left the cooling plant capacities/i);
   });
 
@@ -535,17 +545,24 @@ describe('the total and the split', () => {
    * liquid figures. Quiet, like the capacities; said once in the note; and at every share,
    * since hybrid at 0% is the air profile and at 100% is DLC's own figures exactly.
    */
-  it('sets the cooling technology to hybrid with the split, and says so once', () => {
-    for (const [dlc, said] of [[70, 'the rest'], [0, 'all of it'], [100, 'none']] as const) {
+  it('sets hybrid only for a split: all air is air-cooled, all liquid is liquid-cooled', () => {
+    // Hybrid means air racks and liquid racks together (owner, 2026-10-16).
+    const cases = [
+      [70, 'the rest', 'hybrid', /cooling technology to hybrid, air and liquid racks together/i],
+      [0, 'all of it', 'none', /cooling technology to an air-cooled facility, because every rack is on air/i],
+      [100, 'none', 'liquid-dlc', /cooling technology to a liquid-cooled facility, because every rack is on liquid cooling/i],
+    ] as const;
+    for (const [dlc, said, key, words] of cases) {
       const out = answer('airSharePct', said, withTotal(10_000, dlc));
       if (out.kind !== 'change') throw new Error(`expected a change for "${said}"`);
       const tech = out.changes.find((c) => c.key === 'coolingType');
-      expect(tech?.value, said).toBe('hybrid');
+      expect(tech?.value, said).toBe(key);
       expect(tech?.quiet, said).toBe(true);
       expect(tech?.section, said).toBe('technical');
-      expect(out.note, said).toMatch(/cooling technology to hybrid/i);
-      // Once: the phrase is not repeated by the spoken read-back of the loads.
-      expect((out.note?.match(/hybrid/gi) ?? []).length, said).toBe(1);
+      expect(out.note, said).toMatch(words);
+      // Hybrid is named only where there is one, and never more than once.
+      expect((out.note?.match(/hybrid/gi) ?? []).length, said).toBe(key === 'hybrid' ? 1 : 0);
+      expect(out.note, said).not.toMatch(/immersion/i);
     }
   });
 
@@ -869,7 +886,81 @@ describe('understanding an answer', () => {
   it('known limitation: an incidental number word inside a sentence is read as a number', () => {
     const out = answer('priceUsdPerKwMonth', 'the one on the left');
     expect(out.kind).toBe('change');
-    if (out.kind === 'change') expect(out.changes[0].value).toBe(1);
+    if (out.kind === 'change') expect(out.changes.find((c) => c.key === 'priceUsdPerKwMonth')?.value).toBe(1);
+  });
+
+  it('takes the price as a lease rate, and writes the pricing basis with it', () => {
+    const out = answer('priceUsdPerKwMonth', 'one hundred and sixty five dollars');
+    if (out.kind !== 'change') throw new Error('expected a change');
+    const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value]));
+    expect(by.pricingMode).toBe('price');
+    expect(by.priceUsdPerKwMonth).toBe(165);
+    expect(by.targetYieldOnCostPct).toBeUndefined();
+  });
+
+  it('takes the price as a yield on cost when a percentage or the term is said', () => {
+    for (const said of ['twelve percent', '12%', 'a yield on cost of twelve', 'YoC 12']) {
+      const out = answer('priceUsdPerKwMonth', said);
+      if (out.kind !== 'change') throw new Error(`expected a change for "${said}"`);
+      const by = Object.fromEntries(out.changes.map((c) => [c.key, c.value]));
+      expect(by.pricingMode, said).toBe('yield');
+      expect(by.targetYieldOnCostPct, said).toBe(12);
+      expect(by.priceUsdPerKwMonth, said).toBeUndefined();
+    }
+    // A yield of a hundred percent or more is not a yield anyone agrees; asked again.
+    expect(answer('priceUsdPerKwMonth', '150 percent').kind).toBe('unclear');
+  });
+
+  it('asks for the price formally, in either form', () => {
+    const ask = step('priceUsdPerKwMonth').ask;
+    expect(typeof ask === 'string' ? ask : '').toBe('What is the lease rate, in US dollars per kW per month? Or give the target yield on cost, as a percentage.');
+  });
+
+  it('asks the city without listing the cities, and lists them only when asked', () => {
+    const region = step('region');
+    const first = askFor(region, freshCtx());
+    expect(first).toBe('In which city is the data centre built?');
+    const second = askFor(region, freshCtx(noteAttempt(beginInterview())));
+    // No city is volunteered in either wording.
+    for (const label of Object.values(REGIONS).map((r) => r.label)) {
+      expect(first).not.toContain(label);
+      expect(second).not.toContain(label);
+    }
+    const asked = answer('region', 'which cities do you know?');
+    expect(asked.kind).toBe('unclear');
+    if (asked.kind === 'unclear') {
+      expect(asked.why).toMatch(/^The cities I know are /);
+      for (const label of Object.values(REGIONS).map((r) => r.label)) expect(asked.why).toContain(label);
+    }
+  });
+
+  it('asks the design ambient second, plainly, and writes a figure given in degrees', () => {
+    expect(INTERVIEW[1].id).toBe('designDryBulbC');
+    const ask = askFor(step('designDryBulbC'), freshCtx());
+    expect(ask).toBe('What is the maximum ambient temperature the cooling is designed for, in degrees Celsius?');
+    // No figure is volunteered, in either wording.
+    expect(ask).not.toMatch(/\d/);
+    expect(askFor(step('designDryBulbC'), freshCtx(noteAttempt(beginInterview())))).not.toMatch(/\d/);
+    const out = answer('designDryBulbC', 'forty six degrees');
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes[0]).toMatchObject({ section: 'technical', key: 'designDryBulbC', value: 46 });
+  });
+
+  it('says what the horizon means once it is given: construction included, IDC from the build', () => {
+    const out = answer('horizonYears', 'twenty five', freshCtx());
+    if (out.kind !== 'change') throw new Error('expected a change');
+    expect(out.changes[0].value).toBe(25);
+    expect(out.note).toBe(horizonNote(25, freshCtx().inputs));
+    const i = defaultInputs('dubai');
+    expect(horizonNote(25, i)).toBe(
+      'The horizon includes construction, because it is counted from contract closing. With a 22-month build, that is about 23 years of operation. Interest during construction depends on the construction period, not the horizon.',
+    );
+  });
+
+  it('never says "nought": every question and retry says zero', () => {
+    for (const s of INTERVIEW) {
+      for (const text of [typeof s.ask === 'string' ? s.ask : '', s.retry ?? '']) expect(text, s.id).not.toMatch(/\bnought\b/i);
+    }
   });
 
   it('treats declining as declining, and never as a number', () => {
@@ -922,6 +1013,16 @@ describe('finishing', () => {
     expect(struck).not.toMatch(/\d/);
     // And an empty case reads back no load at all rather than a load of nought.
     expect(closingLine(blankInputs())).not.toMatch(/of IT/);
+  });
+
+  it('reads an overlap back as spare air against the IT load, not as a bigger hall', () => {
+    const inputs = defaultInputs('dubai');
+    inputs.technical.itLoadMw = 10;
+    inputs.technical.liquidCapacityPct = 70;
+    inputs.technical.airCapacityPct = 70;
+    const line = closingLine(inputs);
+    expect(line).toContain('The IT load is 10 MW; air delivery is built 4 MW beyond the air heat, as spare fan walls for the ramp only');
+    expect(line).not.toMatch(/14 MW|140/);
   });
 
   /*
@@ -980,13 +1081,14 @@ describe('the interview through the conversation', () => {
     expect(out.apply![0].key).toBe('region');
     expect(out.apply![0].value).toBe('frankfurt');
     // And it has moved on to the next question rather than repeating itself.
-    expect(out.say).toContain('IT capacity');
+    expect(out.say).toContain('ambient temperature');
   });
 
   it('reads each answer back as it asks the next question', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
     expect(out.say).toContain('Frankfurt');
+    out = say(out.session, 'skip');
     out = say(out.session, '48 megawatts');
     expect(out.say).toMatch(/48/);
   });
@@ -1001,11 +1103,12 @@ describe('the interview through the conversation', () => {
   it('turns a total and a share into both halves of the load', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
+    out = say(out.session, 'skip');
     out = say(out.session, '30 megawatts');
     expect(out.apply).toBeNull(); // held, not written
     out = say(out.session, '70 percent');
     expect(out.apply).toBeNull(); // the direct-to-chip share is held too
-    expect(out.say).toMatch(/70 percent on direct-to-chip, 21 MW\. And how much of the 30 MW is air-cooled\? The rest is 30 percent/);
+    expect(out.say).toMatch(/70 percent on liquid cooling, 21 MW\. And how much of the 30 MW is air-cooled\? The rest is 30 percent/);
     out = say(out.session, 'the rest');
     expect(out.apply).not.toBeNull();
     const by = Object.fromEntries(out.apply!.map((c) => [c.key, c.value as number]));
@@ -1017,6 +1120,7 @@ describe('the interview through the conversation', () => {
   it('asks again, reworded, and applies nothing when it hears no figure', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
+    out = say(out.session, 'skip');
     const before = out.session.interview.answered.length;
     const firstAsk = out.say;
     out = say(out.session, 'mmm');
@@ -1031,6 +1135,7 @@ describe('the interview through the conversation', () => {
   it('offers a way out after three misses instead of asking forever', () => {
     let out = say(emptySession(), 'build me a model');
     out = say(out.session, 'Frankfurt');
+    out = say(out.session, 'skip');
     for (let i = 0; i < 3; i += 1) out = say(out.session, 'mmm');
     expect(out.session.interview.attempts).toBe(3);
     expect(out.say).toMatch(/skip/i);
@@ -1041,7 +1146,7 @@ describe('the interview through the conversation', () => {
     out = say(out.session, 'skip');
     expect(out.apply).toBeNull();
     expect(out.session.interview.answered).toEqual(['region']);
-    expect(out.say).toContain('IT capacity');
+    expect(out.say).toContain('ambient temperature');
   });
 
   it('can be stopped, and keeps what was already given', () => {
@@ -1155,7 +1260,7 @@ describe('the split covers its own cooling duty', () => {
     const spokenAloud = out.changes.filter((c) => !c.quiet).map((c) => c.key);
     expect(spokenAloud).toEqual(['dlcLoadKw', 'airLoadKw']);
     // And the plant is still mentioned, once, in prose.
-    expect(out.note).toMatch(/sized the cooling plant to cover the heats exactly/i);
+    expect(out.note).toMatch(/built for up to 70 percent of the IT load on liquid and up to 30 percent on air/i);
   });
 
   it('still covers the heats when both loads were given outright with no total', () => {
@@ -1274,7 +1379,7 @@ describe('going back to a question', () => {
     state = captureValue(state, 'totalItLoadKw', 40_000);
     state = recordAnswer(state, 'totalItLoadKw');
     const ask = askFor(currentStep(state)!, { inputs: INPUTS, state });
-    expect(ask).toMatch(/40 MW is direct-to-chip now/);
+    expect(ask).toMatch(/40 MW is on liquid cooling now/);
     expect(ask).toMatch(/Last time it was 80 percent/);
   });
 
@@ -1285,7 +1390,7 @@ describe('going back to a question', () => {
     expect(out.kind).toBe('capture');
     if (out.kind !== 'capture') return;
     expect(out.value).toBe(80);
-    expect(out.spoken).toBe('80 percent on direct-to-chip, 32 MW');
+    expect(out.spoken).toBe('80 percent on liquid cooling, 32 MW');
   });
 
   it('"keep" is not an answer to a first-time direct-to-chip question', () => {

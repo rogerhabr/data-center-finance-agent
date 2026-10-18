@@ -1,5 +1,47 @@
-import type { DeploymentResult } from './deployment';
+import { captureRateFor, type DeploymentResult } from './deployment';
+import { findPlatform } from './platforms';
 import type { TechnicalInputs } from './types';
+
+/**
+ * The two ways a cooling capacity is stated, and the one constant between them.
+ *
+ * A person states the split of the IT LOAD: "70% on liquid, 70% on air" means liquid
+ * racks drawing 70% of the hall and air delivery built for 70% of it. The plant is sized
+ * on HEAT: liquid racks put only their captured share into the loop and the rest on air,
+ * so the same hall is 56% of its heat to liquid and 84% on air at an 80% capture rate.
+ * `technical.liquidCapacityPct` and `airCapacityPct` store the heat shares, as every
+ * consumer of them always has. These two functions are the only conversion between the
+ * two statements; both are exported so the screen, the checks and Rodge all say the
+ * shares a person stated and never the heat shares, which were being shown without the
+ * capture rate they rest on (owner, 2026-10-18).
+ *
+ *   liquid heat share = liquid load share × c
+ *   air heat share    = air load share + liquid load share × (1 − c)
+ *
+ * where c is the capture rate as a fraction. With no liquid loop (c = 0) the two
+ * statements coincide.
+ */
+export function heatCapacityFromLoadShares(liquidLoadPct: number, airLoadPct: number, capturePct: number): { liquidCapacityPct: number; airCapacityPct: number } {
+  const c = Math.min(100, Math.max(0, capturePct)) / 100;
+  const liquid = Math.max(0, liquidLoadPct);
+  const air = Math.max(0, airLoadPct);
+  return { liquidCapacityPct: liquid * c, airCapacityPct: air + liquid * (1 - c) };
+}
+
+export function loadSharesFromHeatCapacity(liquidCapacityPct: number, airCapacityPct: number, capturePct: number): { liquidLoadPct: number; airLoadPct: number } {
+  const c = Math.min(100, Math.max(0, capturePct)) / 100;
+  const liquidHeat = Math.max(0, liquidCapacityPct);
+  const airHeat = Math.max(0, airCapacityPct);
+  const liquidLoadPct = c > 0 ? liquidHeat / c : liquidHeat;
+  return { liquidLoadPct, airLoadPct: Math.max(0, airHeat - liquidLoadPct * (1 - c)) };
+}
+
+/** Where the capture rate came from, for the line that quotes it. */
+export function captureBasis(t: TechnicalInputs): string {
+  const platform = t.platformId ? findPlatform(t.platformId) : undefined;
+  if (platform) return `${platform.vendor} ${platform.label} datasheet`;
+  return 'the topology default, an estimate';
+}
 
 /**
  * How much cooling delivery plant the hall is built with, against how much it needs.
@@ -62,6 +104,17 @@ export interface CoolingDelivery {
   liquidShortOfDeployed: boolean;
   /** True where the air path is built under the air heat already deployed. */
   airShortOfDeployed: boolean;
+  /** The capture rate the heat shares rest on, %. Zero with no liquid loop. */
+  capturePct: number;
+  /** Where that rate came from: a platform datasheet, or the topology default. */
+  captureBasis: string;
+  /**
+   * The capacities as a person states them: shares of the IT LOAD each path is built
+   * for. These are what the screen, the checks and Rodge say; the heat shares above are
+   * what the plant is sized on. See `loadSharesFromHeatCapacity`.
+   */
+  liquidShareOfLoadPct: number;
+  airShareOfLoadPct: number;
 }
 
 export function solveCoolingDelivery(
@@ -86,8 +139,14 @@ export function solveCoolingDelivery(
   const airCapacityKw = (totalItCoolingKw * airCapacityPct) / 100;
   const deliveryCapacityPct = liquidCapacityPct + airCapacityPct;
   const overlapPct = Math.max(0, deliveryCapacityPct - 100);
+  const capturePct = captureRateFor(t);
+  const shares = loadSharesFromHeatCapacity(liquidCapacityPct, airCapacityPct, capturePct);
 
   return {
+    capturePct,
+    captureBasis: captureBasis(t),
+    liquidShareOfLoadPct: shares.liquidLoadPct,
+    airShareOfLoadPct: shares.airLoadPct,
     totalItCoolingKw,
     liquidCapacityPct,
     airCapacityPct,

@@ -1,4 +1,4 @@
-import { COOLING } from './reference';
+import { COOLING, ELECTRICAL_REDUNDANCY } from './reference';
 import { nvidiaProvenance } from './nvidia/requirements';
 import { scenarioProvenance } from './scenarios';
 /**
@@ -715,9 +715,12 @@ const COOLING_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
       'quote for cold plates on the accelerators and CPUs with memory, NICs and switch ' +
       'gear left on air; never 100 for immersion because switch gear stays on air. Replaced ' +
       'by the platform\'s own figure whenever a platform is selected. Settled by a vendor ' +
-      'cold-plate coverage statement for a named rack.',
+      'cold-plate coverage statement for a named rack. A 2026-10-18 web search surfaced ' +
+      '"132 kW per rack, 115 kW liquid cooled and 17 kW air cooled" attributed to HPE\'s ' +
+      'GB200 NVL72 page (87% to liquid), but buy.hpe.com and docs.nvidia.com are refused ' +
+      'by the sandbox, so the page was not read and the figure is NOT adopted here.',
     verified: false,
-    verifyAt: 'NVIDIA GB200 NVL72 cooling requirements (liquid-cooled share); CoolIT / Motivair cold-plate coverage statements',
+    verifyAt: 'https://buy.hpe.com/us/en/compute/rack-scale-system/nvidia-nvl-system/nvidia-gb200-nvl72-by-hpe/p/1014890104 (quote the kW split); https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html',
   },
   {
     field: 'typicalTcs',
@@ -827,7 +830,9 @@ const FINANCE: Provenance[] = [
     basis: 'estimated',
     source: 'Turner & Townsend; Arcadis; published data centre build cost benchmarks',
     method:
-      'A structured estimate scaled by cooling topology and redundancy. The $7-15M/MW ' +
+      'A structured estimate scaled by cooling topology and redundancy. Electrical ' +
+      'includes the standby generators, scaled by the electrical arrangement like the ' +
+      'rest of the electrical plant (owner, 2026-10-16). The $7-15M/MW ' +
       'turnkey band the model checks against is widely quoted in market reports, so the ' +
       'band is better supported than the point figure inside it.',
     verified: false,
@@ -1038,8 +1043,66 @@ const PROGRAMME: Provenance[] = [
 ];
 
 /** Every provenance entry the model claims. */
+/** The figures each electrical arrangement carries that move capex and plant. */
+export const ELECTRICAL_REDUNDANCY_PROVENANCE_FIELDS: readonly string[] = ['factor', 'costFactor'];
+
+/** How many systems a distributed `xN/(x-1)` arrangement has, or null for any other. */
+const distributedSystems = (key: string): number | null => {
+  const m = key.match(/^(\d)N\/(\d)$/);
+  return m && Number(m[1]) - Number(m[2]) === 1 ? Number(m[1]) : null;
+};
+
+/**
+ * One entry per arrangement per figure, quoting the value carried so the registry cannot
+ * drift from the table.
+ *
+ * Installed capacity is derived for the distributed family — x systems carrying x-1
+ * systems' worth of load install x/(x-1) — and estimated for the rest, whose multiple
+ * depends on a module count the model does not hold. Every cost factor is estimated:
+ * none is sourced, and 6N/5 and 5N/4 are fitted to three of the others (reference.ts).
+ */
+function electricalRedundancyEntries(): Provenance[] {
+  return Object.values(ELECTRICAL_REDUNDANCY).flatMap((r) => {
+    const x = distributedSystems(r.key);
+    const fitted = r.key === '5N/4' || r.key === '6N/5';
+    return [
+      x !== null
+        ? {
+            id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.factor`,
+            label: `${r.label} — installed capacity multiple`,
+            basis: 'derived' as const,
+            source: 'Definition of the arrangement',
+            method: `${x} systems carry ${x - 1} systems' worth of load, so installed / required = ${x}/${x - 1} = ${(x / (x - 1)).toFixed(4)}. Value carried: ${r.factor}.`,
+            verified: false,
+            verifyAt: 'Checkable by hand from the arrangement name; confirm the system count on the single-line diagram',
+          }
+        : {
+            id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.factor`,
+            label: `${r.label} — installed capacity multiple`,
+            basis: 'estimated' as const,
+            source: 'Typical module count for the arrangement',
+            method: `Depends on how many modules make up N, which the model does not hold. Value carried: ${r.factor}. Settle from the single-line diagram.`,
+            verified: false,
+            verifyAt: 'The project single-line diagram',
+          },
+      {
+        id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.costFactor`,
+        label: `${r.label} — electrical capex multiple on N+1`,
+        basis: 'estimated' as const,
+        source: fitted ? 'Fitted to the 4N/3, 3N/2 and 2N cost factors' : 'Structured estimate',
+        method: fitted
+          ? `cost = 0.52 + 0.36 x installed multiple + 0.04 x systems, solved exactly through 4N/3 (1.16), 3N/2 (1.18) and 2N (1.32), which are themselves estimates. Value carried: ${r.costFactor}. Fits by construction and is validated by nothing; replace from a BOQ or vendor quote.`
+          : `Relative electrical capex against N+1 at 1.00, generators included. Not sourced. Value carried: ${r.costFactor}.`,
+        verified: false,
+        verifyAt: 'Electrical BOQ priced for each arrangement; Turner & Townsend data centre cost index',
+      },
+    ];
+  });
+}
+
 export function allProvenance(regionKeys: readonly string[]): Provenance[] {
   return [
+    ...electricalRedundancyEntries(),
     ...THERMAL,
     ...LOSSES,
     ...FINANCE,

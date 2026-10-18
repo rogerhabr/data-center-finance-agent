@@ -28,7 +28,7 @@ export interface Authorisation {
  * change nothing — and `plan` in particular grants no authority: stating an intention
  * does not pre-approve it, and every step in a plan is authorised again when taken.
  */
-const READ_ONLY = new Set(['run_model', 'run_checks', 'get_reference', 'get_scenario', 'plan']);
+const READ_ONLY = new Set(['run_model', 'run_checks', 'get_reference', 'get_scenario', 'plan', 'explain_workbook', 'read_workbook', 'eval_formula']);
 
 /** Tools that change the scratch scenario. The only thing the two modes disagree about. */
 const WRITES = new Set(['set_inputs']);

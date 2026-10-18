@@ -8,7 +8,7 @@ import { buildBaseline } from '../../pmo/baseline';
 import { runProcurement } from '../../procurement/engine';
 import { buildTarps } from '../../procurement/tarps';
 import { provenanceFor } from '../../engine/provenance';
-import { populateProject, type ProjectBrief } from '../populate';
+import { ECONOMIC_VERDICTS, populateProject, type ProjectBrief } from '../populate';
 import { gearingForCovenant } from '../../engine/debtSizing';
 import type { RegionKey } from '../../engine/types';
 import { coolingProfileFor } from '../../engine/coolingProfile';
@@ -126,13 +126,15 @@ describe('what it derives from the four things it is told', () => {
     expect(inputs.cost.mechanicalUsdPerMw).toBeGreaterThan(0);
   });
 
-  it('picks the cheapest redundancy that reaches the tier asked for', () => {
+  it('picks the house electrical arrangement, or the cheapest that reaches the tier', () => {
     const t1 = populateProject(brief({ targetTierLevel: 1 })).inputs.technical;
     const t3 = populateProject(brief({ targetTierLevel: 3 })).inputs.technical;
     const t4 = populateProject(brief({ targetTierLevel: 4 })).inputs.technical;
     expect(t1.electricalRedundancy).toBe('N');
-    expect(t3.electricalRedundancy).toBe('N+1');
-    expect(t4.electricalRedundancy).toBe('2N');
+    // 5N/4 is the owner's house arrangement and is fault tolerant, so it serves Tier III
+    // and Tier IV alike; Tier I still gets N.
+    expect(t3.electricalRedundancy).toBe('5N/4');
+    expect(t4.electricalRedundancy).toBe('5N/4');
     expect(t4.mechanicalRedundancy).toBe('2N');
     // And the tier it was asked for is the tier it records.
     expect(t4.targetTierLevel).toBe(4);
@@ -324,12 +326,31 @@ describe('what it produces is a case the rest of the application can run', () =>
     expect(tarps.rows.length).toBe(result.inputs.procurement.packages.length);
   });
 
-  it('raises no engine check that fails on its own output', () => {
+  it('raises no consistency check that fails on its own output', () => {
     const model = runModel(result.inputs);
-    const failures = runChecks(result.inputs, model).filter((c) => c.status === 'fail');
+    const failures = runChecks(result.inputs, model).filter((c) => c.status === 'fail' && !ECONOMIC_VERDICTS.has(c.id));
     // A populate agent whose own case fails the application's checks is worse
     // than no populate agent: it teaches the user to ignore the checks.
     expect(failures.map((f) => `${f.id}: ${f.detail}`)).toEqual([]);
+  });
+
+  it('lets only the four deal verdicts fail, and each names a real check', () => {
+    // Pinned exactly: a consistency check slipped into this set would let the populator
+    // ship a case that is built wrong and call it a finding.
+    expect([...ECONOMIC_VERDICTS].sort()).toEqual(['dscr-covenant', 'irr-vs-hurdle', 'price-vs-levelised-cost', 'return-without-terminal-value']);
+    const ids = new Set(runChecks(result.inputs, runModel(result.inputs)).map((c) => c.id));
+    for (const id of ECONOMIC_VERDICTS) expect(ids.has(id), id).toBe(true);
+  });
+
+  it('says every economic verdict its case fails, first, in the engine\'s words', () => {
+    const model = runModel(result.inputs);
+    const verdicts = runChecks(result.inputs, model).filter((c) => c.status === 'fail' && ECONOMIC_VERDICTS.has(c.id));
+    // Not vacuous: at the house 5N/4 arrangement this case's rent is below its levelised
+    // cost, so there is a verdict to say. If that stops being true the test says so.
+    expect(verdicts.map((v) => v.id)).toContain('price-vs-levelised-cost');
+    verdicts.forEach((v, i) => {
+      expect(result.questions[i]).toBe(`Finding — ${v.label} fails (${v.value}). ${v.detail}`);
+    });
   });
 
   it('populates every region without producing a case that stops', { timeout: 120_000 }, () => {
@@ -490,8 +511,11 @@ describe('the debt sizing search', () => {
   };
 
   it('returns the ceiling untouched when the ceiling already clears', () => {
-    // A covenant of 1.0 is cleared by almost anything.
-    expect(gearingForCovenant(caseFor(1.0), 65)).toBe(65);
+    // A covenant of 0.9 is cleared at the full ceiling. It read 1.0 "cleared by almost
+    // anything" until the house arrangement moved to 5N/4: at 65% gearing this case's
+    // lowest cover now sits just under 1.0x, so 1.0 sizes it to 64.5% and no longer
+    // exercises the branch this test is for.
+    expect(gearingForCovenant(caseFor(0.9), 65)).toBe(65);
     expect(gearingForCovenant(caseFor(0.5), 40)).toBe(40);
   });
 

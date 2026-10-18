@@ -3,6 +3,9 @@ import { present } from './present';
 import { defaultInputs, withDerivedInputs } from '../defaults';
 import {
   DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
+  captureBasis,
+  heatCapacityFromLoadShares,
+  loadSharesFromHeatCapacity,
   mechanicalCapacityFactor,
   solveCoolingDelivery,
 } from '../coolingDelivery';
@@ -55,6 +58,25 @@ describe('cooling delivery capacity, and the overlap between the two paths', () 
     expect(d.coversHall).toBe(false);
     expect(d.overlapPct).toBe(0);
     expect(verdict(at(50, 20), 'cooling-capacity-covers-hall')).toBe('fail');
+  });
+
+  it('states the hall at its IT load, never at the sum of the two capacities', () => {
+    // Up to 100% liquid and up to 60% air: any mix up to the IT load, 60 points spare.
+    const i = at(100, 60);
+    const r = runModel(i);
+    const check = runChecks(i, r).find((c) => c.id === 'cooling-capacity-covers-hall')!;
+    const itKw = r.architecture.coolingDelivery.totalItCoolingKw;
+    expect(itKw).toBeGreaterThan(0);
+    // Said in shares of the LOAD, as a person states them, not the heat shares stored:
+    // 100% of heat to liquid at 80% capture is 125% of the load on liquid racks, and the
+    // 60% of air delivery less the liquid racks' 25-point residual is 35% of air racks.
+    const d = r.architecture.coolingDelivery;
+    expect(d.capturePct).toBe(80);
+    expect(check.value).toBe(`IT load ${Math.round(itKw).toLocaleString()} kW · liquid up to 125% · air up to 35%`);
+    expect(check.value).not.toMatch(/160/);
+    expect(check.detail).toMatch(/^Shares of the IT load, as entered\. At the 80% capture rate of the liquid cooling \(the topology default, an estimate\) that is 50,000 kW to the liquid loop and 30,000 kW of air delivery/);
+    expect(check.detail).toMatch(/never above it/);
+    expect(check.detail).toMatch(/spare delivery plant for the ramp, not load/);
   });
 
   it('treats an empty case as uncovered-by-nothing rather than as a failure', () => {
@@ -316,5 +338,90 @@ describe('the air-handler redundancy check, which used to be unable to fail', ()
     // liquid rack's residual.
     expect(verdict(at(64, 40), 'air-handler-redundancy')).toBe('pass');
     expect(verdict(at(64, 60), 'air-handler-redundancy')).toBe('pass');
+  });
+});
+
+/*
+ * The one conversion between the shares a person states (of the load) and the shares
+ * the plant is sized on (of the heat). Both directions, and the round trip, against the
+ * owner's case: 6.5 MW, 70% on liquid, 70% on air, at an 80% capture rate.
+ */
+describe('stated shares of the load against stored shares of heat', () => {
+  it('turns 70/70 of the load into 56/84 of the heat, and back', () => {
+    const heat = heatCapacityFromLoadShares(70, 70, 80);
+    expect(heat.liquidCapacityPct).toBeCloseTo(56, 9);
+    expect(heat.airCapacityPct).toBeCloseTo(84, 9);
+    const back = loadSharesFromHeatCapacity(heat.liquidCapacityPct, heat.airCapacityPct, 80);
+    expect(back.liquidLoadPct).toBeCloseTo(70, 9);
+    expect(back.airLoadPct).toBeCloseTo(70, 9);
+  });
+
+  it('leaves the two statements equal with no liquid loop', () => {
+    expect(heatCapacityFromLoadShares(0, 100, 0)).toEqual({ liquidCapacityPct: 0, airCapacityPct: 100 });
+    expect(loadSharesFromHeatCapacity(0, 100, 0)).toEqual({ liquidLoadPct: 0, airLoadPct: 100 });
+  });
+
+  it('reads the reference case as an 80/20 hall', () => {
+    const i = structuredClone(defaultInputs('dubai'));
+    const d = solveCoolingDelivery(i.technical, resolveDeployment(i.technical));
+    expect(d.liquidShareOfLoadPct).toBeCloseTo(80, 6);
+    expect(d.airShareOfLoadPct).toBeCloseTo(20, 6);
+    expect(d.liquidShareOfLoadPct + d.airShareOfLoadPct).toBeCloseTo(100, 6);
+  });
+
+  it('names where the capture rate came from', () => {
+    const i = structuredClone(defaultInputs('dubai'));
+    expect(captureBasis(i.technical)).toBe('the topology default, an estimate');
+    i.technical.platformId = 'nvidia-gb200-nvl72';
+    expect(captureBasis(i.technical)).toMatch(/^NVIDIA .* datasheet$/);
+  });
+
+  it('a stated capacity never becomes a negative air share', () => {
+    const back = loadSharesFromHeatCapacity(80, 10, 80);
+    expect(back.airLoadPct).toBe(0);
+  });
+});
+
+/*
+ * Owner rules of 2026-10-18 on what the overlap means and where free cooling applies.
+ */
+describe('the overlap is an operating range inside the halls, and free cooling follows the loop', () => {
+  const hall = (coolingType: 'none' | 'hybrid' | 'liquid-dlc', region = 'dublin') => {
+    const i = structuredClone(defaultInputs(region as never));
+    i.technical.coolingType = coolingType;
+    i.technical.dlcLoadKw = coolingType === 'none' ? 0 : coolingType === 'hybrid' ? 4550 : 6500;
+    i.technical.airLoadKw = coolingType === 'liquid-dlc' ? 0 : coolingType === 'hybrid' ? 1950 : 6500;
+    const heat = heatCapacityFromLoadShares(coolingType === 'none' ? 0 : 70, coolingType === 'liquid-dlc' ? 30 : coolingType === 'hybrid' ? 70 : 100, coolingType === 'none' ? 0 : 80);
+    i.technical.liquidCapacityPct = heat.liquidCapacityPct;
+    i.technical.airCapacityPct = heat.airCapacityPct;
+    return withDerivedInputs(i);
+  };
+
+  it('says the range the overlap allows: liquid 30% to 70%, air 30% to 70%, always summing to the IT load', () => {
+    const i = hall('hybrid');
+    const check = runChecks(i, runModel(i)).find((c) => c.id === 'cooling-capacity-covers-hall')!;
+    expect(check.value).toBe('IT load 6,500 kW · liquid up to 70% · air up to 70%');
+    expect(check.detail).toContain('liquid anywhere from 30% to 70% of it and air from 30% to 70%, moved by hand');
+    expect(check.detail).toContain('never extra load or extra rejection');
+  });
+
+  it('a strictly air-cooled facility rejects on compressors all year; a hybrid or liquid one has free cooling', () => {
+    const air = runModel(hall('none')).architecture.thermal;
+    expect(air.airFreeCooling.fraction).toBe(0);
+    expect(air.airFreeCooling.mechanicalHours).toBe(8760);
+    expect(air.indicativePue).toBeCloseTo(air.pueNoEconomiser, 9);
+    const hybrid = runModel(hall('hybrid')).architecture.thermal;
+    expect(hybrid.airFreeCooling.fraction).toBeGreaterThan(0.3);
+    expect(hybrid.liquidFreeCooling.fraction).toBeGreaterThan(0.9);
+    expect(hybrid.indicativePue).toBeLessThan(hybrid.pueNoEconomiser);
+    const liquid = runModel(hall('liquid-dlc')).architecture.thermal;
+    expect(liquid.liquidFreeCooling.fraction).toBeGreaterThan(0.9);
+  });
+
+  it('heat rejection is the IT load whatever the overlap', () => {
+    const tight = hall('hybrid');
+    const wide = structuredClone(tight);
+    wide.technical.airCapacityPct = 100;
+    expect(runModel(wide).architecture.coolingLoadTons).toBeCloseTo(runModel(tight).architecture.coolingLoadTons!, 9);
   });
 });

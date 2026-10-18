@@ -16,6 +16,7 @@ import { captureRate, heatSplit } from '../engine/deployment';
 import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
 import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference';
 import { buildCapex, runModel } from '../engine/model';
+import { runChecks } from '../engine/checks';
 import { sizeDebt } from '../engine/debtSizing';
 import { standardBoq } from '../procurement/boq';
 import { deriveArchitecture } from '../engine/architecture';
@@ -114,6 +115,17 @@ export interface PopulateResult {
   summary: string;
 }
 
+/**
+ * Checks that judge whether the deal is a good one rather than whether the case is built
+ * consistently. A populated case may fail these, and says so; it may fail no other.
+ */
+export const ECONOMIC_VERDICTS: ReadonlySet<string> = new Set([
+  'price-vs-levelised-cost',
+  'dscr-covenant',
+  'irr-vs-hurdle',
+  'return-without-terminal-value',
+]);
+
 /** The cheapest redundancy that reaches a tier, on each side. */
 function redundancyForTier(tier: 1 | 2 | 3 | 4): {
   electrical: ElectricalRedundancyKey;
@@ -121,7 +133,9 @@ function redundancyForTier(tier: 1 | 2 | 3 | 4): {
 } {
   // Read off the tier level each profile carries rather than hardcoded here, so
   // a change to the reference table moves this with it.
-  const electrical = (['N', 'N+1', '2N'] as ElectricalRedundancyKey[]).find(
+  // 5N/4 is the house electrical arrangement; it is fault tolerant, so it reaches every
+  // tier above I and the populator stops there rather than at N+1.
+  const electrical = (['N', '5N/4', '2N'] as ElectricalRedundancyKey[]).find(
     (k) => ELECTRICAL_REDUNDANCY[k].tierLevel >= tier,
   );
   const mechanical = (['N', 'N+1', '2N'] as MechanicalRedundancyKey[]).find(
@@ -785,6 +799,20 @@ export function populateProject(brief: ProjectBrief, writtenAt: string = new Dat
       'Which compute platform? It sets rack power, the liquid capture share and the hall layout, and ' +
         'nothing else in the case can substitute for it.',
     );
+  }
+
+  /*
+   * Whether the deal works is a finding, not a defect. The case written here must never
+   * fail a consistency check — that would teach the person to ignore the checks — but a
+   * case that is internally sound can still be a poor deal at the reference rent, and
+   * hiding that would be worse. So a failing economic verdict is said, as the first
+   * question, with the engine's own words.
+   */
+  const verdicts = runChecks(inputs, runModel(inputs)).filter(
+    (c) => c.status === 'fail' && ECONOMIC_VERDICTS.has(c.id),
+  );
+  for (const v of verdicts.reverse()) {
+    questions.unshift(`Finding — ${v.label} fails (${v.value}). ${v.detail}`);
   }
 
   fields.sort((a, b) => BASIS_ORDER[a.basis] - BASIS_ORDER[b.basis] || a.path.localeCompare(b.path));

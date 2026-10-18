@@ -285,6 +285,30 @@ export interface FreeCoolingHours {
 }
 
 /**
+ * A loop with no economiser: the chillers run every hour of the year.
+ *
+ * Owner rule (2026-10-18): heat rejection is chillers WITH free cooling for hybrid and
+ * liquid-cooled facilities, and WITHOUT free cooling for a strictly air-cooled facility.
+ * The thresholds are kept so the compressor-ambient mean is still struck over the hours
+ * the machines run, which with no economiser is all of them.
+ */
+export function noFreeCooling(climate: ClimateProfile, fwsReturnTempC: number, approachC: number = DRY_COOLER_APPROACH_C): FreeCoolingHours {
+  // One degree below the coldest hour on record: no hour counts as free, so the
+  // compressor-ambient mean is struck over the whole year. Finite, so the invariant
+  // that every result is a number still holds.
+  const coldest = curve(climate)[0].tempC - 1;
+  return {
+    fullHours: 0,
+    partialHours: 0,
+    mechanicalHours: HOURS_PER_YEAR,
+    effectiveHours: 0,
+    fraction: 0,
+    fullThresholdC: coldest,
+    partialThresholdC: Math.min(coldest, fwsReturnTempC - approachC),
+  };
+}
+
+/**
  * Annual free-cooling hours for a chiller bank serving one loop.
  *
  * Across the partial band the economiser offsets a share of load that falls

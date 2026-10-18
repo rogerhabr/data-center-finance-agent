@@ -164,6 +164,15 @@ export function defaultProcurement(): ModelInputs['procurement'] {
   };
 }
 
+/**
+ * The house arrangements. Electrical is 5N/4, generators included: the electrical rate
+ * covers the standby plant, which `architecture.ts` sizes at facility load times this
+ * arrangement's installed multiple. Its cost factor is fitted and estimated
+ * (reference.ts, ELECTRICAL_REDUNDANCY).
+ */
+export const DEFAULT_ELECTRICAL_REDUNDANCY: ElectricalRedundancyKey = '5N/4';
+export const DEFAULT_MECHANICAL_REDUNDANCY: MechanicalRedundancyKey = 'N+1';
+
 export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
   const r = REGIONS[region];
   const itLoadMw = 50;
@@ -184,7 +193,13 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
     (referenceDlcKw * referenceCapture) / referenceTotalKw,
     referenceDlcKw / referenceTotalKw,
   );
-  const basis = derivedCostBasis(region, referenceProfile, 'N+1', 'N+1');
+  /*
+   * Priced on the arrangement the case declares, from one constant. This read a literal
+   * 'N+1', 'N+1' while the case declared its own arrangement further down: two copies of
+   * one quantity, which agreed only while both said N+1. Moving the default to 5N/4
+   * left the case priced at N+1 and benchmarked at 5N/4, 6.8% apart.
+   */
+  const basis = derivedCostBasis(region, referenceProfile, DEFAULT_ELECTRICAL_REDUNDANCY, DEFAULT_MECHANICAL_REDUNDANCY);
   // Held before the return so the pre-sizing gearing can be the gearing covenant
   // itself rather than a second copy of it.
   const criteria = defaultCriteria();
@@ -237,8 +252,8 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       pue: 1.32,
       energyBasis: 'entered',
       targetTierLevel: 3,
-      electricalRedundancy: 'N+1',
-      mechanicalRedundancy: 'N+1',
+      electricalRedundancy: DEFAULT_ELECTRICAL_REDUNDANCY,
+      mechanicalRedundancy: DEFAULT_MECHANICAL_REDUNDANCY,
       coolingType: 'hybrid',
       // The station's own 0.4% cooling dry-bulb, so a seeded case runs on the
       // published curve with no translation applied to it at all.
@@ -410,8 +425,8 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       pue: 0,
       energyBasis: 'entered',
       targetTierLevel: 0,
-      electricalRedundancy: 'N+1',
-      mechanicalRedundancy: 'N+1',
+      electricalRedundancy: DEFAULT_ELECTRICAL_REDUNDANCY,
+      mechanicalRedundancy: DEFAULT_MECHANICAL_REDUNDANCY,
       coolingType: 'none',
       designDryBulbC: 0,
       // Loop temperatures start at zero like every other number. Picking a

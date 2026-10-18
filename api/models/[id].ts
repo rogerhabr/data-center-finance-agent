@@ -2,7 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AuthError, authenticate } from '../_lib/auth.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { accessToModel } from '../_lib/access.js';
-import { handler, json, methodNotAllowed } from '../_lib/http.js';
+import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
+import { normaliseClient } from '../../src/knowledge/rules.js';
 
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const principal = await authenticate(req.headers.authorization);
@@ -27,6 +28,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         inputs: rows[0].inputs as unknown,
         role: access.role,
         ownerEmail: access.ownerEmail,
+        client: access.client,
       },
     });
     return;
@@ -45,5 +47,21 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     return;
   }
 
-  methodNotAllowed(res, ['GET', 'DELETE']);
+  if (req.method === 'PATCH') {
+    /*
+     * The client the case belongs to, which decides whose knowledge it may see. The owner
+     * only: a collaborator who could re-tag a case could read another client's knowledge.
+     * Empty clears it to unassigned.
+     */
+    const access = await accessToModel(principal, id);
+    if (access.role !== 'owner') throw new AuthError(403, 'Only the owner can say which client a case belongs to.');
+    const body = readJsonBody(req);
+    if (typeof body.client !== 'string') throw new AuthError(400, 'client must be a string; empty to unassign.');
+    const client = normaliseClient(body.client).slice(0, 120) || null;
+    await db().query(`UPDATE models SET client = $2 WHERE id = $1 AND owner_oid = $3`, [id, client, principal.oid]);
+    json(res, 200, { id, client });
+    return;
+  }
+
+  methodNotAllowed(res, ['GET', 'PATCH', 'DELETE']);
 });

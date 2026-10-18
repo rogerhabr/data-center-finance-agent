@@ -64,6 +64,8 @@ import {
   type Version,
 } from './autosave';
 import { useAutosave } from './useAutosave';
+import { useKnowledge } from './knowledge/useKnowledge';
+import { KnowledgePanel } from './knowledge/KnowledgePanel';
 import {
   PHASES,
   STAGES,
@@ -151,7 +153,9 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [rodgeOpen, setRodgeOpen] = useState(false);
+  const [rodgeGoal, setRodgeGoal] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   /**
    * Unsaved work found on arrival, read once.
    *
@@ -423,8 +427,14 @@ export default function App() {
   latestResults.current = results;
   const latestInputs = useRef(inputs);
   latestInputs.current = inputs;
+  // Approved knowledge for the open case's client and the shared base; Rodge reads the
+  // latest when he fills a case, as he reads the latest inputs.
+  const knowledge = useKnowledge(openModel?.id ?? null);
+  const latestKnowledge = useRef(knowledge);
+  latestKnowledge.current = knowledge;
 
   const conversation = useConversation({
+    knowledge: () => latestKnowledge.current,
     results: () => latestResults.current,
     inputs: () => latestInputs.current,
     /*
@@ -447,10 +457,11 @@ export default function App() {
       // person dictated carries none, and the ledger says so.
       patch(change.section as never, change.key as never, change.value as never, change.origin ?? rodgeEntry());
     },
-    onHandoff: () => {
-      // Deliberately nothing beyond opening the panel. The utterance is already in the
-      // transcript, and answering it would need the agent — which cannot be reached
-      // without a key. Inventing an answer here is the one thing that must not happen.
+    onHandoff: (said) => {
+      // Opens the panel with the sentence as the goal to start from. Nothing is answered
+      // here: the agent answers it, with a key, or the person sees it unanswered. Inventing
+      // an answer here is the one thing that must not happen.
+      setRodgeGoal(said);
       setRodgeOpen(true);
     },
     // "Take me back to the projects" and "open the cost basis", by voice. The same two
@@ -696,6 +707,18 @@ export default function App() {
         onOpen={open}
         onDelete={remove}
         corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}
+        knowledge={
+          remoteEnabled ? (
+            <>
+              <section className="loginKnowledge">
+                <button type="button" className="outlineButton" onClick={() => setKnowledgeOpen(true)}>
+                  Knowledge base
+                </button>
+              </section>
+              {knowledgeOpen ? <KnowledgePanel modelId={null} onClose={() => setKnowledgeOpen(false)} onChanged={knowledge.refresh} /> : null}
+            </>
+          ) : null
+        }
         recovery={
           recovery ? (
             <RecoveryBanner recovery={recovery} onRestore={restoreDraft} onDiscard={discardDraft} />
@@ -806,6 +829,12 @@ export default function App() {
             <b>§</b>
             Sources
           </button>
+          {/* What the organisation has learned, across every case: outside the sequence for
+              the same reason as the sources are — it is consulted, not passed through. */}
+          <button type="button" className="helpButton" onClick={() => setKnowledgeOpen(true)}>
+            <b>≡</b>
+            Knowledge
+          </button>
           {/* Rodge is first among the three, because it is the one that does
               something rather than explains something. */}
           <button type="button" className="helpButton" onClick={() => setRodgeOpen(true)}>
@@ -881,6 +910,7 @@ export default function App() {
             patch={patch}
               inputs={inputs}
               onPopulate={(next) => setInputs(next)}
+              knowledge={knowledge}
               onDone={() => setStage('grid')}
             />
           ) : null}
@@ -1071,11 +1101,14 @@ export default function App() {
         </div>
       </div>
       {helpOpen ? <HelpPanel onClose={() => setHelpOpen(false)} /> : null}
+      {knowledgeOpen ? (
+        <KnowledgePanel modelId={openModel?.id ?? null} onClose={() => setKnowledgeOpen(false)} onChanged={knowledge.refresh} />
+      ) : null}
       {provenanceOpen ? (
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
       ) : null}
       {rodgeOpen ? (
-        <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} />
+        <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} initialGoal={rodgeGoal} />
       ) : null}
       {historyOpen ? (
         <VersionHistory

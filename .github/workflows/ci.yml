@@ -162,6 +162,13 @@ jobs:
         # repository has been caught by before. Blinding every layer must take it to zero,
         # and at least one layer must catch something the others miss.
         run: npm run audit:eval:selftest
+      - name: Prove the harness evaluation can fail
+        # Rodge's grader (docs/harness.md). No key, no model, about a minute and a half:
+        # 105 generated cases, each re-checked to move its own metric and to satisfy the
+        # engine's invariants; a scripted oracle must pass all of them, and each of five
+        # saboteurs must fail the one check it targets on all of them. The live score needs
+        # a key and is not run here.
+        run: npm run harness:eval:selftest
       - name: Build
         run: npm run build
 
@@ -303,6 +310,23 @@ jobs:
             echo "the grid audit caught ${found:-no} of its 4 deliberate breaks"
             exit 1
           fi
+      - name: Prove the knowledge panel check still discriminates
+        # The panel opens from the case header, says plainly that this build has no
+        # sign-in, closes on Escape, logs no error and fits a phone. The selftest plants an
+        # overflow and a console error at both widths and requires all four caught.
+        shell: bash
+        run: |
+          set -o pipefail
+          npx vite preview --port 4331 --strictPort &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4331/ && break; sleep 0.5; done
+          PORT=4331 npm run verify:knowledge 2>&1 | tee knowledge.log
+          SELFTEST=1 PORT=4331 npm run verify:knowledge 2>&1 | tee knowledge-selftest.log
+          found=$(grep -oP '(?<=SELFTEST findings: )\d+' knowledge-selftest.log | tail -1)
+          echo "selftest findings: ${found:-none}"
+          if [ -z "${found}" ] || [ "${found}" -lt 4 ]; then
+            echo "the knowledge panel check caught ${found:-no} of its 4 deliberate breaks"
+            exit 1
+          fi
       - name: Prove the autosave audit still discriminates
         shell: bash
         run: |
@@ -357,6 +381,15 @@ jobs:
         run: npx tsx scripts/flex-parity/build.ts --out parity-out
       - name: Recalculate in LibreOffice and compare
         run: npx tsx scripts/flex-parity/recalc-lo.ts parity-out
+      - name: Prove the exit-year formula matches the engine, and can fail
+        # The exit year counts from first go-live; EXIT_MODEL_YEAR places it in model years.
+        # The flex harness cannot move construction, so the formula is checked on its own
+        # over a grid of builds, exits and horizons, and its SELFTEST plants the old formula.
+        shell: bash
+        run: |
+          set -o pipefail
+          npx tsx scripts/flex-parity/exit-formula-lo.ts
+          SELFTEST=1 npx tsx scripts/flex-parity/exit-formula-lo.ts
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4

@@ -126,7 +126,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
           : `$${results.blendedEnergyCostUsdPerKwh.toFixed(3)}`,
       detail:
         results.blendedEnergyCostUsdPerKwh === null
-          ? `no tariff entered, so the cost of power is unknown rather than nought · ${num(stabilised?.energyMwh ?? 0)} MWh`
+          ? `no tariff entered, so the cost of power is unknown rather than zero · ${num(stabilised?.energyMwh ?? 0)} MWh`
           : `/kWh · ${num(stabilised?.energyMwh ?? 0)} MWh`,
     },
     {
@@ -225,7 +225,7 @@ export function ReviewStage({ inputs, results, checks }: Props) {
       <EquityWaterfall
         periods={results.periods}
         exitEquityValue={results.exitEquityValue}
-        exitYear={inputs.finance.exitYear}
+        exitYear={results.exitModelYear}
       />
     </>
   );

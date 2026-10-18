@@ -18,7 +18,8 @@ import {
   liquidPathKey,
 } from '../engine/reference';
 import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
-import { FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
+import { EXIT_MODEL_YEAR, FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
+import { exitModelYear } from '../engine/exit';
 import { buildCovenantSheet } from './covenantSheet';
 import { buildScenarioSheet } from './scenarioSheet';
 import { buildSensitivitySheet } from './sensitivitySheet';
@@ -30,6 +31,8 @@ import type { SensitivityRequest } from '../engine/sensitivity';
 import { scenarioMatrix } from '../engine/scenarios';
 import { resolvePack } from '../engine/sensitivityPack';
 import { SHEET_NAMES } from './sheets';
+import { loadSharesFromHeatCapacity } from '../engine/coolingDelivery';
+import { captureRateFor } from '../engine/deployment';
 import {
   HYBRID_LABEL,
   HYBRID_LIQUID_DONOR,
@@ -709,12 +712,15 @@ export function buildWorkbook(
   // The rate interest during construction is actually charged at, which is zero
   // when the build-up already carries financing cost. Written as a row rather
   // than folded into the formulas below so a reader can see why IDC is nil.
+  // A fraction, because the IDC formula below multiplies by it. It was written under the
+  // literal-percent format, so Excel showed 0.0725 as "0.07%": a reader saw a rate a
+  // hundred times too small on the row that explains the IDC.
   const rowIdcRate = capexSheet.scalar(
     'Rate charged on construction drawings',
-    '%',
+    'fraction',
     `IF(${IN.capexIncludesFinancingCosts}="Yes",0,${pct(IN.interestRatePct)})`,
     inputs.cost.capexIncludesFinancingCosts ? 0 : inputs.finance.interestRatePct / 100,
-    { fmt: FMT.pct2 },
+    { fmt: FMT.num4 },
   );
   // Interest during construction is charged on debt, debt is a share of funded
   // cost, and funded cost includes the interest. The loop gain is what one
@@ -1470,16 +1476,20 @@ export function buildWorkbook(
   // cached values written here have to use the same clamped year: reading
   // periods[exitYear - 1] raw walked off the end of the array and took the whole
   // export down with "Cannot read properties of undefined".
-  const exitYear = Math.max(0, Math.min(horizon, Math.round(inputs.finance.exitYear)));
+  // The model year the exit lands in: entered from first go-live, placed from closing.
+  const exitYear = exitModelYear(inputs);
   // Clamped in the formula, not just in the engine: an exit set beyond the
   // horizon is a hold to the horizon, and every truncation below keys off this
   // cell. Reading the raw input here let the sheet run past its own last column.
   const rowExitYear = returns.scalar(
-    'Exit year',
+    'Exit, model year',
     'year',
-    `MIN(${IN.horizonYears},MAX(0,${IN.exitYear}))`,
+    EXIT_MODEL_YEAR,
     exitYear,
-    { fmt: FMT.num, note: 'Held to the model horizon if a later year is entered.' },
+    {
+      fmt: FMT.num,
+      note: 'The exit year on Inputs counts from the first phase going live; this places it in model years from contract closing, after construction. Held to the horizon if it falls later.',
+    },
   );
   // Noted rather than hidden. On an entered basis this cell is inert, and left
   // bare it sits on the sheet next to an implied multiple that disagrees with
@@ -1723,9 +1733,19 @@ export function buildWorkbook(
    */
   const irrStage = (range: string, guess: string) =>
     `IF(IRR(${range}${guess})>-1,IRR(${range}${guess})*100,NA())`;
+  /*
+   * The engine's bracket, applied first (finance.ts, irr): a rate is reported only when
+   * the NPV changes sign between -95% and +1000%. A series that turns negative again —
+   * leases expiring before an exit moved later — can have two roots or none inside that
+   * bracket; the engine reports no IRR, and Excel's IRR, left to itself, would pick one
+   * (-0.58% on lease-10y-absorption with the exit three years later). Excel's NPV
+   * discounts one period more than the engine's, a positive factor above -100%, so the
+   * sign test is the same test.
+   */
   const irrChain = (range: string, rate: number | null | undefined) =>
+    `IF(NPV(-0.95,${range})*NPV(10,${range})>0,"n/a",` +
     `IFERROR(${irrStage(range, guessOf(rate))},IFERROR(${irrStage(range, ',-0.5')},` +
-    `IFERROR(${irrStage(range, ',-0.7')},IFERROR(${irrStage(range, ',-0.9')},IFERROR(${irrStage(range, '')},"n/a")))))`;
+    `IFERROR(${irrStage(range, ',-0.7')},IFERROR(${irrStage(range, ',-0.9')},IFERROR(${irrStage(range, '')},"n/a"))))))`;
 
   const projRangeNoTv = `$C$${rowProjFlowNoTv}:$${last}$${rowProjFlowNoTv}`;
   const eqRangeNoTv = `$C$${rowEqFlowNoTv}:$${last}$${rowEqFlowNoTv}`;
@@ -1761,7 +1781,9 @@ export function buildWorkbook(
   // equal months and books everything at the year end; XIRR weights each flow by
   // its actual day count. Through a construction draw and a lease-up ramp the two
   // genuinely differ, and the gap is the timing assumption made visible.
-  const monthlyLast = MONTHLY_FIRST_ROW + Math.max(0, results.monthly.length - 1);
+  // To the horizon, not to the generation exit: the held flag and the exit proceeds on the
+  // Monthly sheet follow the exit cell, and the months after a sale carry zero cash.
+  const monthlyLast = MONTHLY_FIRST_ROW + Math.max(0, results.monthlyToHorizon.length - 1);
   const monthlyDates = `Monthly!$${monthlyCol('date')}$${MONTHLY_FIRST_ROW}:$${monthlyCol('date')}$${monthlyLast}`;
   /**
    * XIRR is given a starting guess, and it has to be.
@@ -1823,7 +1845,7 @@ export function buildWorkbook(
   // headline minimum on a case the financing criteria read as comfortably covered.
   // OFFSET from the first year column, one row high and as many columns wide as the
   // years held — the exit year when one is set, the whole horizon when none is.
-  const yearsHeld = `IF(${IN.exitYear}>=1,MIN(${IN.exitYear},${horizon}),${horizon})`;
+  const yearsHeld = `IF(${EXIT_MODEL_YEAR}>=1,${EXIT_MODEL_YEAR},${horizon})`;
   const dscrRange = `OFFSET(Cashflow!$C$${rowDscr},0,0,1,${yearsHeld})`;
   const rowMetricMinDscr = returns.scalar(
     'Minimum DSCR',
@@ -1999,6 +2021,7 @@ export function buildWorkbook(
     dsraMovement: rowDsraMovement,
     lockupMovement: rowLockMovement,
     exitYear,
+    exitYearRow: rowExitYear,
     exitEquity: rowExitEquity,
     exitEvPostTax: rowExitEvPostTax,
   });
@@ -2323,7 +2346,33 @@ function deliveryRatioRows(inputs: ModelInputs, results: ModelResults): InputRow
   const fA = local(IN.airDeliveryCostFactor);
   const c = `${local(IN.liquidDonorCapturePct)}/100`;
   const used = inputs.technical.coolingType === 'hybrid' ? 'Read by the mechanical plant line because this case is hybrid.' : 'Not read by this case: it is a fixed technology, whose overlap is priced at one blended rate.';
+  const inUse = `${local(IN.liquidCaptureInUsePct)}/100`;
+  const stated = loadSharesFromHeatCapacity(inputs.technical.liquidCapacityPct, inputs.technical.airCapacityPct, captureRateFor(inputs.technical));
   return [
+    {
+      row: 136,
+      label: 'Liquid capture rate in use',
+      value: captureRateFor(inputs.technical),
+      unit: '%',
+      fmt: FMT.pct1,
+      note: `DERIVED: the share of a liquid rack's heat the cold plates take to the loop. ${inputs.technical.platformId ? 'The selected platform\'s figure.' : 'The topology default, an ESTIMATE until a vendor capture statement is read.'} Converts the two heat shares above into the shares of IT load a person states.`,
+    },
+    {
+      row: 137,
+      label: 'Liquid cooling — built for (share of IT load)',
+      value: { formula: `IF(${inUse}>0,${local(IN.liquidCapacityPct)}/(${inUse}),${local(IN.liquidCapacityPct)})`, result: stated.liquidLoadPct },
+      unit: '% of IT load',
+      fmt: FMT.pct1,
+      note: 'The liquid capacity as stated: the share of the IT load the liquid path is built for. Formula from the heat share and the capture rate in use.',
+    },
+    {
+      row: 138,
+      label: 'Air cooling — built for (share of IT load)',
+      value: { formula: `MAX(0,${local(IN.airCapacityPct)}-${local(IN.liquidShareOfLoadPct)}*(1-${inUse}))`, result: stated.airLoadPct },
+      unit: '% of IT load',
+      fmt: FMT.pct1,
+      note: 'The air capacity as stated. Together the two may exceed 100%: the overlap is spare delivery plant for a ramp; in operation the two deliver exactly the IT load.',
+    },
     {
       row: 127,
       label: 'Deployed heat to liquid',
@@ -2451,6 +2500,7 @@ function unentered(spec: {
 const MONTHLY_COLUMNS = [
   { key: 'month', label: 'Model month', fmt: FMT.num, width: 12 },
   { key: 'date', label: 'Date', fmt: 'yyyy-mm-dd', width: 13 },
+  { key: 'held', label: 'Held (1 to the exit month)', fmt: FMT.num, width: 12 },
   { key: 'capex', label: 'Capex', fmt: FMT.usd, width: 16 },
   { key: 'debtDrawn', label: 'Debt drawn', fmt: FMT.usd, width: 16 },
   { key: 'revenue', label: 'Revenue', fmt: FMT.usd, width: 16 },
@@ -2512,6 +2562,8 @@ interface MonthlyRefs {
   dsraMovement: number;
   lockupMovement: number;
   exitYear: number;
+  /** Row of the Returns cell holding the exit model year, which the held flag reads. */
+  exitYearRow: number;
   exitEquity: number;
   exitEvPostTax: number;
 }
@@ -2556,11 +2608,13 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults, refs: MonthlyRe
   const finalCod = results.architecture.finalCodMonth;
   const codYear = Math.max(1, Math.ceil(finalCod / 12));
   const nrcMonth = Math.min(finalCod, codYear * 12 - 1);
-  const lastIndex = results.monthly.length - 1;
-  const hasExit = refs.exitYear >= 1;
+  // The exit month the generation case used, for the cached values only; the formulas read
+  // the exit from Returns, so editing the exit year moves the flag and the proceeds.
+  const exitMonth = refs.exitYear >= 1 ? refs.exitYear * 12 - 1 : -1;
+  const exitCell = `Returns!$C$${refs.exitYearRow}`;
   const sum = (sheet: string, rows: number[], Y: string) => rows.map((r) => `${sheet}!${Y}${r}`).join('+');
 
-  results.monthly.forEach((flow, index) => {
+  results.monthlyToHorizon.forEach((flow, index) => {
     const row = MONTHLY_FIRST_ROW + index;
     const year = Math.floor(flow.month / 12) + 1;
     const Y = yearCol(year);
@@ -2579,8 +2633,9 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults, refs: MonthlyRe
     }
     const at = (key: (typeof MONTHLY_COLUMNS)[number]['key']) => `${monthlyCol(key)}${row}`;
     const sh = (key: (typeof MONTHLY_SHARE_COLUMNS)[number]['key']) => `$${shareCol(key)}${row}`;
-    const exitEq = hasExit && index === lastIndex ? `+Returns!$C$${refs.exitEquity}` : '';
-    const exitEv = hasExit && index === lastIndex ? `+Returns!$C$${refs.exitEvPostTax}` : '';
+    const held = exitMonth < 0 || flow.month <= exitMonth ? 1 : 0;
+    const atExit = flow.month === exitMonth;
+    const sale = (row: number) => `+IF(AND(${exitCell}>=1,${at('month')}=${exitCell}*12-1),Returns!$C$${row},0)`;
     const formulas: Partial<Record<(typeof MONTHLY_COLUMNS)[number]['key'], string>> = {
       capex: `CAPEX!${Y}${refs.capex}*${sh('capex')}`,
       debtDrawn: `${at('capex')}*${pct(IN.gearingPct)}`,
@@ -2598,14 +2653,22 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults, refs: MonthlyRe
       workingCapitalOutflow: `Cashflow!${Y}${refs.workingCapital}/12`,
       debtService: `Cashflow!${Y}${refs.debtService}/12`,
       financingFees: `Cashflow!${Y}${refs.fees}/12`,
+      held: `IF(OR(${exitCell}<1,${at('month')}<=${exitCell}*12-1),1,0)`,
+      // Cash in the months held, nothing after the sale (it is the buyer's), and the sale
+      // proceeds in the month the exit cell places them.
       projectCashFlow:
-        `-${at('capex')}+${at('revenue')}-${at('opex')}` +
+        `(-${at('capex')}+${at('revenue')}-${at('opex')}` +
         `-${yearEnd ? `Cashflow!${Y}${refs.unleveredTax}` : '0'}` +
-        `-${at('sustainingCapex')}-${at('workingCapitalOutflow')}${exitEv}`,
+        `-${at('sustainingCapex')}-${at('workingCapitalOutflow')})*${at('held')}${sale(refs.exitEvPostTax)}`,
       equityCashFlow:
-        `-(${at('capex')}-${at('debtDrawn')})+${at('revenue')}-${at('opex')}-${at('tax')}` +
+        `(-(${at('capex')}-${at('debtDrawn')})+${at('revenue')}-${at('opex')}-${at('tax')}` +
         `-${at('sustainingCapex')}-${at('workingCapitalOutflow')}-${at('debtService')}-${at('financingFees')}` +
-        `-Cashflow!${Y}${refs.dsraMovement}/12-Cashflow!${Y}${refs.lockupMovement}/12${exitEq}`,
+        `-Cashflow!${Y}${refs.dsraMovement}/12-Cashflow!${Y}${refs.lockupMovement}/12)*${at('held')}${sale(refs.exitEquity)}`,
+    };
+    const cached: Partial<Record<(typeof MONTHLY_COLUMNS)[number]['key'], number>> = {
+      held,
+      projectCashFlow: flow.projectCashFlow * held + (atExit ? results.exitEnterpriseValuePostTax : 0),
+      equityCashFlow: flow.equityCashFlow * held + (atExit ? results.exitEquityValue : 0),
     };
     MONTHLY_COLUMNS.forEach((col, i) => {
       const cell = ws.getCell(`${colLetter(i + 1)}${row}`);
@@ -2616,8 +2679,8 @@ function buildMonthlySheet(ws: Worksheet, results: ModelResults, refs: MonthlyRe
         col.key === 'date'
           ? new Date(`${flow.date}T00:00:00Z`)
           : formula
-            ? { formula, result: flow[col.key] }
-            : flow[col.key];
+            ? { formula, result: cached[col.key] ?? (flow as unknown as Record<string, number>)[col.key] }
+            : (flow as unknown as Record<string, number>)[col.key];
       cell.numFmt = col.fmt;
       if (index % 12 === 11) cell.border = { bottom: { style: 'hair', color: { argb: 'FFD5DDE5' } } };
     });
@@ -2810,7 +2873,7 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     { row: 59, label: 'Shell depreciation life', value: f.shellDepreciationYears, unit: 'years', fmt: FMT.num },
     { row: 60, label: 'M&E depreciation life', value: f.meDepreciationYears, unit: 'years', fmt: FMT.num },
     { row: 61, label: 'Discount rate for NPV', value: f.discountRatePct, unit: '%', fmt: FMT.pct2 },
-    { row: 62, label: 'Exit year', value: f.exitYear, unit: 'model year', fmt: FMT.num },
+    { row: 62, label: 'Exit year', value: f.exitYear, unit: 'years from first go-live', fmt: FMT.num },
     { row: 63, label: 'Exit EBITDA multiple', value: f.exitEbitdaMultiple, unit: 'x', fmt: FMT.ratio },
     {
       row: 65,
@@ -3061,17 +3124,17 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
       // it on the branch, and two values in one Inputs cell is a workbook that
       // contradicts itself with no error anywhere. The cell map moved with them.
       row: 120,
-      label: 'Liquid cooling capacity',
+      label: 'Liquid cooling capacity (share of IT heat)',
       value: t.liquidCapacityPct,
-      unit: '% of IT',
+      unit: '% of IT heat',
       fmt: FMT.pct1,
       note: 'Liquid delivery capacity installed, as a share of the total IT cooling requirement. Not the load split: this is what the path is built to carry. With the air figure below it may exceed 100% — that overlap is what lets liquid ramp up and air ramp down as racks deploy.',
     },
     {
       row: 121,
-      label: 'Air cooling capacity',
+      label: 'Air cooling capacity (share of IT heat)',
       value: t.airCapacityPct,
-      unit: '% of IT',
+      unit: '% of IT heat',
       fmt: FMT.pct1,
       note: 'Air delivery capacity installed, as a share of the total IT cooling requirement. Heat rejection stays at 100% of the IT load however these two are set, because the heat leaving the building does not care which loop brought it to the plant room.',
     },
@@ -3308,7 +3371,7 @@ function buildCoverSheet(
    * the exact failure this change exists to close.
    */
   if (results.blendedEnergyCostUsdPerKwh === null) {
-    line('Blended energy cost', null, 'no tariff entered', FMT.text, 'unknown, not nought — see the Assumptions tariff');
+    line('Blended energy cost', null, 'no tariff entered', FMT.text, 'unknown, not zero — see the Assumptions tariff');
   } else {
     line(
       'Blended energy cost',

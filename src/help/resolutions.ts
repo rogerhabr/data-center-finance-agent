@@ -70,14 +70,14 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
     step(
       `Or change the ${COOLING_FIELD_LABEL} to one rated for it`,
       ARCHITECTURE,
-      'Each topology carries its own density ceiling and its own capture share. Single-phase immersion takes densities direct-to-chip cannot, and it changes the whole mechanical scope with it.',
+      'Each topology carries its own density ceiling and its own capture share. Single-phase immersion takes densities cold-plate liquid cooling cannot, and it changes the whole mechanical scope with it.',
     ),
   ],
   'liquid-fraction-vs-topology': () => [
     step(
       'Move load between the DLC and air-cooled entries',
       ARCHITECTURE,
-      'The split you entered implies a liquid capture share the topology does not achieve. Direct-to-chip leaves a real air load behind — network, storage and management — and the residue has to be carried on the air side rather than assumed away.',
+      'The split you entered implies a liquid capture share the topology does not achieve. Cold-plate liquid cooling leaves a real air load behind — network, storage and management — and the residue has to be carried on the air side rather than assumed away.',
     ),
     step(
       'Or select the platform and let it set the split',
@@ -195,7 +195,7 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
     step(
       'Enter the electrical room CRAH duty',
       ARCHITECTURE,
-      `The UPS and switchgear rooms reject ${inputs.technical.upsEfficiencyPct > 0 ? 'conversion and distribution losses' : 'losses the model cannot yet size, because UPS efficiency is not set'} — heat that is not IT load and that no amount of liquid cooling removes. A hall with every rack on direct-to-chip still has UPS rooms to cool. Without a CRAH duty the model reports nothing installed against that load rather than inventing a unit size.`,
+      `The UPS and switchgear rooms reject ${inputs.technical.upsEfficiencyPct > 0 ? 'conversion and distribution losses' : 'losses the model cannot yet size, because UPS efficiency is not set'} — heat that is not IT load and that no amount of liquid cooling removes. A hall with every rack on liquid cooling still has UPS rooms to cool. Without a CRAH duty the model reports nothing installed against that load rather than inventing a unit size.`,
     ),
     step(
       'Then check the UPS efficiency and the switchgear loss',

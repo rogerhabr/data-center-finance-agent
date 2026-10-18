@@ -41,6 +41,7 @@ const AGENT_COPY: Record<LedgerAgent, string> = {
   rodge: 'Rodge',
   hand: 'by hand',
   reference: 'the reference',
+  knowledge: 'the knowledge base',
 };
 
 /** A probe's reading, written for the strip and the moves cell. Null is the word, never a nought. */

@@ -48,6 +48,8 @@ export type ElectricalRedundancyKey =
   | 'N+1'
   | 'N+2'
   | 'block'
+  | '6N/5'
+  | '5N/4'
   | '4N/3'
   | '3N/2'
   | '2N'
@@ -177,6 +179,16 @@ export interface TechnicalInputs {
    *
    * Entered, not derived. Only the client's deployment roadmap sets it, and the model
    * has no way to infer it. A check tests that the two together cover the hall.
+   *
+   * Owner rule (2026-10-18). The IT load is the 100% every cooling system caters for.
+   * Heat rejection — chillers with free cooling on a hybrid or liquid-cooled facility,
+   * without it on a strictly air-cooled one — carries the full IT load plus the
+   * electrical rooms through the CRAHs, whatever these two say. The overlap between
+   * them is delivery plant inside the halls that lets the operator ramp liquid up and air
+   * down by hand: liquid runs between (100 − air share) and its own share, air likewise,
+   * and at all times liquid delivered + air delivered = the IT load. Stored here as a
+   * share of HEAT; shown and spoken as the share of LOAD a person states, through
+   * `loadSharesFromHeatCapacity`.
    */
   liquidCapacityPct: number;
   /**
@@ -605,7 +617,12 @@ export interface FinanceInputs {
   costOfEquityPct: number;
   /** Discount rate used when the basis is `entered`, %. */
   discountRatePct: number;
-  /** Year in which the asset is assumed sold. 0 disables the exit. */
+  /**
+   * Exit year, counted in years from the first phase going live: the start of the first
+   * lease, never contract closing (owner, 2026-10-16). The terminal value is taken at the
+   * end of that lease year, placed in model years by `exitModelYear` (exit.ts). 0 is a
+   * hold: no exit and no terminal value within the horizon.
+   */
   exitYear: number;
   /**
    * Where the terminal value comes from.
@@ -738,7 +755,7 @@ export interface DocumentsSection {
 }
 
 /** Who wrote a field on a case. */
-export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference';
+export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference' | 'knowledge';
 
 /**
  * Where one input on a case came from. See `ledger.ts` for why a case needs this beside
@@ -1026,6 +1043,12 @@ export interface UnpricedLine {
 
 export interface ModelResults {
   /**
+   * The model year, counted from contract closing, in which the terminal value is taken.
+   * Derived from `finance.exitYear`, which is entered in years from the first phase going
+   * live (exit.ts). Zero on a hold. Every reader that indexes the periods uses this.
+   */
+  exitModelYear: number;
+  /**
    * The bill of quantities as it stands: quantities from the architecture, rates from
    * the user, and how much of it is priced.
    *
@@ -1039,6 +1062,13 @@ export interface ModelResults {
   periods: PeriodResult[];
   /** Dated monthly cash, contract closing to the exit. */
   monthly: MonthlyFlow[];
+  /**
+   * The same series run to the horizon, before the exit truncates it and with no sale
+   * proceeds in it. The workbook writes every month from this, so an exit year edited in
+   * the spreadsheet moves its dated XIRR: written only to the exit the generation case
+   * used, the Monthly sheet ended there and an exit moved later was never reached.
+   */
+  monthlyToHorizon: MonthlyFlow[];
   /**
    * Weighted average cost of capital implied by the case's own capital
    * structure. Always published, whichever basis is in use, so the entered rate

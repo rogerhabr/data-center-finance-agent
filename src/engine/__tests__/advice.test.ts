@@ -77,10 +77,23 @@ describe('advice never recommends a value that breaks the model', () => {
     expect(on(architecture('hybrid', 9_000, 230), 'coolingType')).toBeUndefined();
   });
 
-  it('says a hybrid with no liquid racks is really the air profile', () => {
+  it('says a hybrid with no liquid racks is an air-cooled facility', () => {
     const a = on(architecture('hybrid', 0, 0), 'coolingType');
     expect(a?.level).toBe('check');
-    expect(a?.message).toMatch(/all-air/);
+    expect(a?.message).toMatch(/Hybrid means air and liquid racks together/);
+    expect(a?.message).toMatch(/air-cooled facility, not a hybrid one/);
+  });
+
+  it('says a hybrid with every rack on liquid is a liquid-cooled facility', () => {
+    const i = architecture('hybrid', 9_000, 120);
+    i.technical.airLoadKw = 0;
+    const a = on(i, 'coolingType');
+    expect(a?.level).toBe('check');
+    expect(a?.message).toMatch(/liquid-cooled facility, not a hybrid one/);
+    expect(a?.message).not.toMatch(/immersion/i);
+    // And a real split raises neither message.
+    const split = architecture('hybrid', 9_000, 120);
+    expect(on(split, 'coolingType')?.message ?? '').not.toMatch(/not a hybrid one/);
   });
 
   it('keeps the density warning when the hybrid check also applies', () => {
@@ -336,5 +349,22 @@ describe('the cooling coverage stop names the short path', () => {
   it('raises nothing on a hall that covers both paths', () => {
     expect(stops(hall(80, 20))).toHaveLength(0);
     expect(stops(hall(90, 40))).toHaveLength(0);
+  });
+});
+
+describe('an exit past the horizon, counted the way each is counted', () => {
+  it('flags an exit that fits the horizon as a number but not once construction is added', () => {
+    // Horizon 10 years from closing, 22-month build, exit 9 years from first go-live:
+    // model year 11, past the horizon, although 9 is less than 10.
+    const i = defaultInputs('dubai');
+    i.technical.horizonYears = 10;
+    i.finance.exitYear = 9;
+    const a = adviseInputs(i).find((x) => x.key === 'exitYear');
+    expect(a?.message).toMatch(/falls in model year 11, beyond the 10-year horizon/);
+    // The last exit that fits: (120 - 22) / 12, rounded down.
+    expect(a?.recommended).toBe(8);
+    // And an exit that does fit raises nothing.
+    i.finance.exitYear = 8;
+    expect(adviseInputs(i).find((x) => x.key === 'exitYear')).toBeUndefined();
   });
 });

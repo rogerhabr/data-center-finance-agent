@@ -17,5 +17,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["api"]
+  "include": ["api", "src/fast-formula-parser.d.ts"]
 }

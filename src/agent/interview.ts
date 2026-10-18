@@ -1,5 +1,7 @@
+import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
+import { exitModelYearUncapped } from '../engine/exit';
 import { REGIONS } from '../engine/reference';
-import type { ModelInputs } from '../engine/types';
+import type { CoolingKey, ModelInputs } from '../engine/types';
 import type { Change } from './voice';
 
 /**
@@ -61,7 +63,7 @@ export interface AskContext {
    * figures the person actually said are the ones that stand. Returns the number of
    * fields written alongside the changes, for the note.
    */
-  populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number } | null;
+  populate?: (dlcLoadKw: number, airLoadKw: number) => { changes: Change[]; written: number; estimates: number; fromKnowledge?: number } | null;
   /** What Rodge says about the documents still to provide, or null when none. Injected. */
   documentsLine?: () => string | null;
   /**
@@ -142,10 +144,23 @@ export type ParseNumber = (said: string) => number | null;
 const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   {
     id: 'region',
-    ask: 'Where is this one going?',
-    retry:
-      'I need a city I know — Dubai, Riyadh, Doha, Frankfurt, Dublin, Singapore, Mumbai, ' +
-      'Northern Virginia, and thirteen more. Which is closest?',
+    ask: 'In which city is the data centre built?',
+    // The cities are not read out unless asked for (owner, 2026-10-18): "which cities"
+    // lists them, in answerFor.
+    retry: 'The city, or the nearest one I know. Say "which cities" for the list.',
+  },
+  {
+    /*
+     * The design ambient, asked plainly and second, because it belongs to the site. No
+     * figure is volunteered (owner, 2026-10-18): the published design day for the city is
+     * already on the case from the region, and stays if the question is skipped. A figure
+     * given here is the dry-bulb the chillers are sized to; the engine shifts the site's
+     * whole climate profile by its difference from the published 0.4% value, so it is the
+     * design day that is asked for, not an average maximum.
+     */
+    id: 'designDryBulbC',
+    ask: 'What is the maximum ambient temperature the cooling is designed for, in degrees Celsius?',
+    retry: 'The design ambient dry-bulb in degrees Celsius, the hottest condition the chillers are sized for. Or say "skip" to keep the published design day for the city.',
   },
   {
     id: 'totalItLoadKw',
@@ -171,9 +186,9 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
       // Re-asked after the total changed: the old share is offered, never assumed.
       const before = capturedShare(ctx.state, 'dlcSharePct');
       if (before !== null && !ctx.state.answered.includes('dlcSharePct')) {
-        return `How much${size} is direct-to-chip now? Last time it was ${spokenPct(before)} percent; say "keep" for the same share, or give me another.`;
+        return `How much${size} is on liquid cooling now? Last time it was ${spokenPct(before)} percent; say "keep" for the same share, or give me another.`;
       }
-      return `How much${size} is direct-to-chip? A percentage, or the load itself.`;
+      return `How much${size} is on liquid cooling? A percentage, or the load itself.`;
     },
     retry:
       'The liquid-cooled racks, as a share of the total — "seventy percent", or "twenty one megawatts", or "none" if every rack is on air.',
@@ -231,13 +246,14 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'horizonYears',
-    ask: 'How many years should I run it out to?',
-    retry: 'A number of years for the model to cover — ten, fifteen, twenty.',
+    // Short, because it is spoken; the construction and IDC point is said with the answer.
+    ask: 'What is the project horizon, in years from contract closing?',
+    retry: 'The project horizon in years, counted from contract closing with construction included, for example twenty or twenty five.',
   },
   {
     id: 'priceUsdPerKwMonth',
-    ask: 'What are you getting for it, per kilowatt per month?',
-    retry: 'The colocation rate, in dollars per kilowatt per month.',
+    ask: 'What is the lease rate, in US dollars per kW per month? Or give the target yield on cost, as a percentage.',
+    retry: 'Either the lease rate in US dollars per kW per month, for example one hundred and sixty five dollars, or the target yield on cost as a percentage, for example twelve percent.',
   },
   /*
    * The three answers without which the case earns nothing.
@@ -261,8 +277,8 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
   },
   {
     id: 'leaseTermYears',
-    ask: 'How long are the leases, in years? Nought if it is a rolling book with no expiry.',
-    retry: 'The contract term in years; nought is a real answer and means no expiry.',
+    ask: 'What is the lease term, in years from each phase going live? Say zero for a rolling book with no expiry.',
+    retry: 'The lease term in years. Zero is a real answer and means a rolling book with no expiry.',
   },
   {
     id: 'itUtilisationPct',
@@ -283,8 +299,7 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
       if (!offer) return 'What is the power tariff, in dollars per kilowatt hour?';
       return (
         `Power in ${offer.region} — I will use ${offer.cents} cents a kilowatt hour. ` +
-        'That is our own estimate, not a rate I have read off the utility, so say a number ' +
-        'if you have a better one.'
+        `That is ${offer.basis}, so say a number if you have a better one.`
       );
     },
     retry: 'Dollars per kilowatt hour — or say "keep" and I will use the estimate.',
@@ -316,11 +331,44 @@ const QUESTIONS: readonly InterviewStep[] = Object.freeze([
    */
   {
     id: 'exitYear',
-    ask: 'Last one: do you sell, and in which year of operation? Say the year — ten, fifteen — or "hold" to run to the end of the horizon.',
+    ask: 'Last one: what is the exit year? It is counted in years from the first phase going live, the start of the first lease, not from contract closing. The terminal value is taken at the end of that year, for example ten or fifteen. Say "hold" for no exit within the horizon.',
     retry:
-      'The exit as a year of operation, counted from the first year of revenue — ten, fifteen — not a calendar year. Or "hold" for no sale.',
+      'The exit year, for example ten or fifteen, not a calendar year. Or "hold" for no exit and no terminal value within the horizon.',
   },
 ]);
+
+/** Every region's label, read as a list: "Dubai, Riyadh, ... and Dublin". */
+export function listOfCities(): string {
+  const labels = Object.values(REGIONS).map((r) => r.label);
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
+/** The facility a split describes, in words: hybrid only when there is a split. */
+function facilityWords(facility: CoolingKey): string {
+  if (facility === 'none') return 'an air-cooled facility, because every rack is on air';
+  if (facility === 'liquid-dlc') return 'a liquid-cooled facility, because every rack is on liquid cooling';
+  return 'hybrid, air and liquid racks together, so the plant is priced at that split';
+}
+
+/** What a horizon means for this case, said once it is given. */
+export function horizonNote(years: number, inputs: ModelInputs | null): string {
+  const months = inputs?.technical.constructionMonths ?? 0;
+  const operating =
+    months > 0
+      ? ` With a ${months}-month build, that is about ${Math.max(0, years - Math.ceil(months / 12))} years of operation.`
+      : ' The years of operation are the horizon less the construction period.';
+  return `The horizon includes construction, because it is counted from contract closing.${operating} Interest during construction depends on the construction period, not the horizon.`;
+}
+
+/**
+ * The exit read back: the year as given, from first go-live, and where it lands in the
+ * model, which counts from contract closing. Placed by the engine's own derivation.
+ */
+function exitSpoken(years: number, inputs: ModelInputs | null): string {
+  if (!inputs) return `the exit year to ${years} years from first go-live, where the terminal value is taken`;
+  const model = exitModelYearUncapped({ technical: inputs.technical, finance: { ...inputs.finance, exitYear: years } });
+  return `the exit year to ${years} years from first go-live, model year ${model}, where the terminal value is taken`;
+}
 
 /** The arrangements by number, for when no recogniser form of the name gets through. */
 const NUMBERED_ARRANGEMENTS: Readonly<Record<number, string>> = Object.freeze({
@@ -332,6 +380,8 @@ const NUMBERED_ARRANGEMENTS: Readonly<Record<number, string>> = Object.freeze({
   6: '3N/2',
   7: 'N+2',
   8: 'N',
+  9: '5N/4',
+  10: '6N/5',
 });
 
 /** "Hold", in the ways it is said: no sale within the horizon. */
@@ -354,13 +404,14 @@ export const INTERVIEW: readonly InterviewStep[] = QUESTIONS;
  */
 export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   region: ['region', 'where', 'location', 'city', 'site', 'market', 'the first question', 'first question'],
+  designDryBulbC: ['ambient', 'ambient temperature', 'design temperature', 'maximum temperature', 'design day', 'design ambient', 'temperature'],
   totalItLoadKw: ['total', 'it load', 'it capacity', 'capacity', 'size', 'the load', 'load', 'megawatts', 'how big'],
   dlcSharePct: ['dlc', 'direct to chip', 'direct-to-chip', 'liquid', 'liquid share', 'dlc share', 'split', 'cooling', 'cooling split'],
   airSharePct: ['air', 'air share', 'air cooled', 'air-cooled', 'air side'],
   electricalRedundancy: ['electrical', 'electrical side', 'electrical arrangement', 'arrangement', 'redundancy', 'topology'],
   upsEfficiencyPct: ['ups', 'ups efficiency', 'losses', 'efficiency'],
   horizonYears: ['horizon', 'model horizon', 'how many years', 'years to run'],
-  priceUsdPerKwMonth: ['price', 'pricing', 'revenue', 'colocation rate', 'per kilowatt per month', 'rent'],
+  priceUsdPerKwMonth: ['price', 'pricing', 'revenue', 'colocation rate', 'per kilowatt per month', 'rent', 'lease rate', 'yield on cost', 'yoc'],
   targetOccupancyPct: ['occupancy', 'how full', 'lease up', 'lease-up'],
   leaseTermYears: ['lease', 'lease term', 'leases', 'contract', 'contract term'],
   itUtilisationPct: ['utilisation', 'utilization', 'how hard the racks run'],
@@ -375,13 +426,14 @@ export const STEP_NAMES: Readonly<Record<string, readonly string[]>> = Object.fr
 /** How each question is referred to when Rodge says he is going back to it. */
 export const STEP_LABELS: Readonly<Record<string, string>> = Object.freeze({
   region: 'the region',
+  designDryBulbC: 'the design ambient temperature',
   totalItLoadKw: 'the total IT load',
-  dlcSharePct: 'the direct-to-chip share',
+  dlcSharePct: 'the liquid cooling share',
   airSharePct: 'the air share',
   electricalRedundancy: 'the electrical side',
   upsEfficiencyPct: 'the UPS efficiency',
   horizonYears: 'the horizon',
-  priceUsdPerKwMonth: 'the price',
+  priceUsdPerKwMonth: 'the lease rate or yield on cost',
   targetOccupancyPct: 'the occupancy',
   leaseTermYears: 'the lease term',
   itUtilisationPct: 'the utilisation',
@@ -631,7 +683,17 @@ const ACCEPTS = /\b(keep|keep it|that'?s fine|thats fine|fine|use that|go with t
 
 export type AnswerOutcome =
   /** One or more values were heard. `note` is said after the read-back when present. */
-  | { kind: 'change'; changes: readonly Change[]; note?: string }
+  | {
+      kind: 'change';
+      changes: readonly Change[];
+      note?: string;
+      /**
+       * Asked before the change is applied, when the answer is valid but unusual enough
+       * that a slip is likelier than intent. The answer is held for a yes, as a correction
+       * to a live case is.
+       */
+      confirm?: string;
+    }
   /** A figure to hold for a later step. Nothing is written to the model. */
   | { kind: 'capture'; key: string; value: number; spoken: string }
   /** Rodge's own offered figure was accepted. Nothing to write; it is already there. */
@@ -667,6 +729,10 @@ export function answerFor(
   if (DECLINES.test(said)) return { kind: 'skip' };
 
   if (step.id === 'region') {
+    // The list, only when asked for.
+    if (/\b(which|what)\b[^.]*\b(cities|regions|places|options)\b|\blist\b/i.test(said)) {
+      return { kind: 'unclear', why: `The cities I know are ${listOfCities()}.` };
+    }
     const key = matchRegionName(said);
     if (!key) return { kind: 'unclear' };
     const region: Change = { section: 'technical', key: 'region', value: key, spoken: `the region to ${REGIONS[key].label}` };
@@ -695,23 +761,23 @@ export function answerFor(
         kind: 'capture',
         key: step.id,
         value: before,
-        spoken: `${spokenPct(before)} percent on direct-to-chip, ${formatLoad(Math.round(total * (before / 100)))}`,
+        spoken: `${spokenPct(before)} percent on liquid cooling, ${formatLoad(Math.round(total * (before / 100)))}`,
       };
     }
     if (total === null) {
       if (stated === null) return { kind: 'unclear' };
-      return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on direct-to-chip` };
+      return { kind: 'capture', key: 'dlcLoadKw', value: stated, spoken: `${formatLoad(stated)} on liquid cooling` };
     }
     const share = stated !== null ? (stated / total) * 100 : parseShare(said, parseNumber);
     if (share === null) return { kind: 'unclear' };
     if (share > 100) {
-      return { kind: 'unclear', why: `${formatLoad(total * (share / 100))} on direct-to-chip is more than the ${formatLoad(total)} in total.` };
+      return { kind: 'unclear', why: `${formatLoad(total * (share / 100))} on liquid cooling is more than the ${formatLoad(total)} in total.` };
     }
     return {
       kind: 'capture',
       key: step.id,
       value: Number(share.toFixed(1)),
-      spoken: `${spokenPct(Number(share.toFixed(1)))} percent on direct-to-chip, ${formatLoad(Math.round(total * (share / 100)))}`,
+      spoken: `${spokenPct(Number(share.toFixed(1)))} percent on liquid cooling, ${formatLoad(Math.round(total * (share / 100)))}`,
     };
   }
 
@@ -745,6 +811,7 @@ export function answerFor(
     let liquid: number;
     let air: number;
     let overlapKw = 0;
+    let ramp: { liquidPct: number; airPct: number; itKw: number } | null = null;
     if (total === null) {
       // No total to share. Both answers were loads, or nothing was held: write the two
       // loads outright rather than invent a denominator.
@@ -764,12 +831,13 @@ export function answerFor(
       if (gap > 0.5) {
         return {
           kind: 'unclear',
-          why: `${spokenPct(d)} percent on direct-to-chip and ${spokenPct(Number(share.toFixed(1)))} percent on air leaves ${formatLoad(Math.round(total * (gap / 100)))} on neither. Say the air share again, or "the rest".`,
+          why: `${spokenPct(d)} percent on liquid cooling and ${spokenPct(Number(share.toFixed(1)))} percent on air leaves ${formatLoad(Math.round(total * (gap / 100)))} on neither. Say the air share again, or "the rest".`,
         };
       }
       liquid = Math.round(total * (d / 100));
       air = Math.round(total) - liquid;
       overlapKw = Math.round(total * (Math.max(0, -gap) / 100));
+      ramp = { liquidPct: d, airPct: Number(share.toFixed(1)), itKw: Math.round(total) };
     }
     const dlc = convert('dlcLoadKw', `${liquid} kilowatts`);
     const airChange = convert('airLoadKw', `${air} kilowatts`);
@@ -798,20 +866,24 @@ export function answerFor(
     const residualKw = capture === undefined ? 0 : liquid - liquidHeat;
     const airHeat = residualKw + air;
     const totalHeat = liquidHeat + airHeat;
+    // The shares as stated, of the load: liquid as given, air as given including any spare.
+    const statedLiquidPct = totalKw > 0 ? (liquid / totalKw) * 100 : 0;
+    const statedAirPct = totalKw > 0 ? ((air + overlapKw) / totalKw) * 100 : 0;
+    const heat = capture === undefined ? null : heatCapacityFromLoadShares(statedLiquidPct, statedAirPct, capture);
     const capacity: Change[] =
-      capture !== undefined && totalHeat > 0
+      heat !== null && totalHeat > 0
         ? [
             {
               section: 'technical',
               key: 'liquidCapacityPct',
-              value: Number(((liquidHeat / totalHeat) * 100).toFixed(1)),
+              value: Number(heat.liquidCapacityPct.toFixed(1)),
               spoken: 'the liquid cooling capacity',
               quiet: true,
             },
             {
               section: 'technical',
               key: 'airCapacityPct',
-              value: Number((((airHeat + overlapKw) / totalHeat) * 100).toFixed(1)),
+              value: Number(heat.airCapacityPct.toFixed(1)),
               spoken: 'the air cooling capacity',
               quiet: true,
             },
@@ -826,10 +898,18 @@ export function answerFor(
      * because it is a consequence of the split rather than a figure the person gave — and
      * stated once in the note so it is not a silent write either.
      */
+    /*
+     * Hybrid only when there is a split. Every rack on air is an air-cooled facility and
+     * every rack on liquid a liquid-cooled one (owner, 2026-10-16): the figures are the same
+     * either way, but "hybrid" misdescribes the hall to whoever reads it, and an all-air
+     * hybrid trips the liquid-fraction check. Hybrid means air racks and liquid racks
+     * together; with either side empty there is no hybrid.
+     */
+    const facility: CoolingKey = share <= 0 ? 'none' : share >= 100 ? 'liquid-dlc' : 'hybrid';
     const technology: Change = {
       section: 'technical',
       key: 'coolingType',
-      value: 'hybrid',
+      value: facility,
       spoken: 'the cooling technology',
       quiet: true,
     };
@@ -866,30 +946,82 @@ export function answerFor(
       kind: 'change',
       changes: [...filled, dlc, airChange, technology, ...capacity, ...rate],
       note: splitNote(
-        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat },
+        { share, sized: capacity.length > 0, residualKw, overlapKw, totalHeatKw: totalHeat, totalLoadKw: totalKw, facility, statedLiquidPct, statedAirPct, capturePct: capture ?? 0 },
         seeded,
         populated,
         ctx.documentsLine?.() ?? null,
       ),
+      /*
+       * Air beyond the air racks is allowed — spare fan walls for a ramp — but it is also
+       * what the same share said twice sounds like. Roger's Kuwait City session answered
+       * "70%" to the liquid share and "70%" to the air share, and bought 2.6 MW of fan walls
+       * nobody had asked about. The question offers the over-provision, so it is not
+       * refused; it is said back as the total it makes and held for a yes.
+       */
+      confirm:
+        overlapKw > 0 && ramp !== null
+          ? `The IT load stays at ${formatLoad(ramp.itKw)}. Liquid cooling is built for up to ${spokenPct(ramp.liquidPct)} percent of it and air for up to ${spokenPct(ramp.airPct)} percent, so ${formatLoad(overlapKw)} of air is spare capacity for the ramp, not extra load: any mix of the two, never more than the ${formatLoad(ramp.itKw)}. Is that what you meant? Say yes to keep it, or give me the air share again.`
+          : undefined,
     };
   }
 
   if (step.id === 'exitYear') {
     if (HOLDS.test(said) && parseNumber(said) === null) {
-      return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: 0, spoken: 'the exit to a hold, no sale within the horizon' }] };
+      return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: 0, spoken: 'the exit year to hold, so no terminal value is taken within the horizon' }] };
     }
     const n = parseNumber(said);
     if (n === null) return { kind: 'unclear' };
     // A calendar year is not a year of operation, and storing 2035 would exit in year 2035.
     if (n >= 1900) {
-      return { kind: 'unclear', why: `${n} is a calendar year. I need the year of operation, counted from the first year of revenue — ten, fifteen.` };
+      return { kind: 'unclear', why: `${n} is a calendar year. I need the exit year, for example ten or fifteen.` };
     }
     // "Twenty thirty five" sums to fifty-five in the number parser: not a year anyone runs to.
     if (n > 50) {
-      return { kind: 'unclear', why: `${n} is past any horizon I run. I need the year of operation, counted from the first year of revenue — ten, fifteen.` };
+      return { kind: 'unclear', why: `${n} is past any horizon I run. I need the exit year, for example ten or fifteen.` };
     }
     if (n < 0 || !Number.isInteger(n)) return { kind: 'unclear' };
-    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit to a hold, no sale within the horizon' : `the exit in year ${n} of operation` }] };
+    return { kind: 'change', changes: [{ section: 'finance', key: 'exitYear', value: n, spoken: n === 0 ? 'the exit year to hold, so no terminal value is taken within the horizon' : exitSpoken(n, ctx.inputs) }] };
+  }
+
+  /*
+   * The price, in either of the forms it is agreed in. A percentage, or the words "yield on
+   * cost", is a target yield on cost: the engine derives the lease rate from it and the
+   * capex. Anything else is a lease rate in US dollars per kW per month. The pricing basis
+   * is written with the figure, because a rate entered while the case is priced on yield
+   * would be silently ignored, and the other way round.
+   */
+  /*
+   * The horizon, with what it means said back. It is counted from contract closing, so it
+   * includes construction and the years of operation are fewer than the number given.
+   * Interest during construction follows the construction period, not the horizon
+   * (measured on the reference case: 25 against 20 years leaves IDC at $60.46M; 22 against
+   * 30 months of build takes it to $71.43M).
+   */
+  if (step.id === 'horizonYears') {
+    const change = convert(step.id, said);
+    if (!change || typeof change.value !== 'number') return { kind: 'unclear' };
+    return { kind: 'change', changes: [change], note: horizonNote(change.value, ctx.inputs) };
+  }
+
+  if (step.id === 'priceUsdPerKwMonth') {
+    const onYield = /\b(yield|yoc)\b|%|\bper ?cent\b/i.test(said);
+    if (onYield) {
+      const pct = parseNumber(said);
+      if (pct === null || !(pct > 0) || pct >= 100) return { kind: 'unclear' };
+      return {
+        kind: 'change',
+        changes: [
+          { section: 'commercial', key: 'pricingMode', value: 'yield', spoken: 'the pricing basis to yield on cost', quiet: true },
+          { section: 'commercial', key: 'targetYieldOnCostPct', value: pct, spoken: `the target yield on cost to ${pct} percent` },
+        ],
+      };
+    }
+    const rate = convert(step.id, said);
+    if (!rate) return { kind: 'unclear' };
+    return {
+      kind: 'change',
+      changes: [{ section: 'commercial', key: 'pricingMode', value: 'price', spoken: 'the pricing basis to a lease rate', quiet: true }, rate],
+    };
   }
 
   const change = convert(step.id, said);
@@ -909,7 +1041,12 @@ export function answerFor(
 function acceptedLine(step: InterviewStep, ctx: AskContext): string {
   if (step.id === 'tariffUsdPerKwh') {
     const offer = tariffOffer(ctx.inputs);
-    return offer ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate` : 'that one as it stands';
+    if (!offer) return 'that one as it stands';
+    // The usual case keeps its words; a tariff from the knowledge base or already on the case
+    // is read back with the basis it actually has.
+    return offer.basis.startsWith('our own estimate')
+      ? `the power tariff at ${offer.cents} cents, our estimate rather than a published rate`
+      : `the power tariff at ${offer.cents} cents, ${offer.basis}`;
   }
   if (step.id === 'electricalRedundancy') {
     const held = ctx.inputs?.technical.electricalRedundancy;
@@ -947,9 +1084,9 @@ function spokenPct(v: number): string {
  * liquid side, because the invariant it states is the one a reviewer asks about first.
  */
 function splitNote(
-  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number },
+  split: { share: number; sized: boolean; residualKw: number; overlapKw: number; totalHeatKw: number; totalLoadKw: number; facility: CoolingKey; statedLiquidPct: number; statedAirPct: number; capturePct: number },
   seededRate: number | null,
-  populated: { written: number; estimates: number } | null,
+  populated: { written: number; estimates: number; fromKnowledge?: number } | null,
   documentsLine: string | null,
 ): string | undefined {
   /*
@@ -961,18 +1098,24 @@ function splitNote(
    * because they are what a listener checks the case against, not decoration.
    */
   const parts: string[] = [];
-  const residual =
+  /*
+   * Said in the shares the person gave, of the IT load. The heat behind them is named
+   * once, with the capture rate it rests on, so the figure is grounded rather than
+   * confusing (owner, 2026-10-18: "these so-called heat split figures" were being said
+   * without where they came from).
+   */
+  const grounded =
     split.share > 0 && split.residualKw > 0
-      ? ` The air side carries the air racks plus the ${formatLoad(Math.round(split.residualKw))} the liquid racks still reject to air.`
+      ? ` At the ${spokenPct(split.capturePct)} percent capture rate of the liquid cooling, ${formatLoad(Math.round(split.residualKw))} of the liquid racks' heat still goes to air, and the plant is sized on that.`
       : '';
   parts.push(
     split.sized
-      ? `I have set the cooling technology to hybrid, so the plant is priced at that split, and sized the cooling plant to cover the heats exactly.${residual}`
-      : 'I have set the cooling technology to hybrid, so the plant is priced at that split, and left the cooling plant capacities where they are for now.',
+      ? `I have set the cooling technology to ${facilityWords(split.facility)}, built for up to ${spokenPct(split.statedLiquidPct)} percent of the IT load on liquid and up to ${spokenPct(split.statedAirPct)} percent on air.${grounded}`
+      : `I have set the cooling technology to ${facilityWords(split.facility)}, and left the cooling plant capacities where they are for now.`,
   );
   if (split.sized && split.overlapKw > 0) {
     parts.push(
-      `The ${formatLoad(split.overlapKw)} of air you gave beyond the air racks is fan-wall capacity only, for a ramp.`,
+      `The IT load stays at ${formatLoad(Math.round(split.totalLoadKw))}. The ${formatLoad(split.overlapKw)} of air you gave beyond the air racks is fan-wall capacity only, spare for the ramp: any mix of liquid and air, never more than the IT load.`,
     );
   }
   if (split.sized && split.share > 0) {
@@ -987,7 +1130,9 @@ function splitNote(
   }
   if (populated) {
     parts.push(
-      `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.`,
+      `I have filled the rest of the case from the regional references — ${countWord(populated.written)} fields, ${countWord(populated.estimates)} of them estimates, each tagged with the document that would settle it.${
+        populated.fromKnowledge ? ` ${countWord(populated.fromKnowledge).replace(/^./, (c) => c.toUpperCase())} of them came from your knowledge base instead, each cited to the entry it came from.` : ''
+      }`,
     );
     if (documentsLine) parts.push(documentsLine);
   }
@@ -1092,14 +1237,31 @@ function formatLoad(kw: number): string {
  */
 export function tariffOffer(
   inputs: ModelInputs | null,
-): { region: string; usdPerKwh: number; cents: string } | null {
+): { region: string; usdPerKwh: number; cents: string; basis: string } | null {
   const key = inputs?.technical?.region;
   const region = key ? REGIONS[key] : undefined;
-  if (!region) return null;
+  if (!region || !inputs) return null;
+  /*
+   * The tariff the case holds, not the region's reference row. This read the reference
+   * row, so a case filled from the knowledge base — or a tariff typed on the Assumptions
+   * stage — was offered and "kept" at a figure it did not hold. The basis is said as the
+   * ledger records it, never asserted.
+   */
+  const held = inputs.energy?.tariffUsdPerKwh;
+  const usdPerKwh = typeof held === 'number' && held > 0 ? held : region.tariffUsdPerKwh;
+  const ledger = typeof held === 'number' && held > 0 ? inputs.ledger?.entries?.['energy.tariffUsdPerKwh'] : undefined;
+  const kind = ledger?.basis === 'published' ? 'a published rate' : ledger?.basis === 'derived' ? 'a derived rate' : 'an estimate';
+  const basis =
+    ledger?.agent === 'knowledge'
+      ? `from your knowledge base, ${kind}`
+      : ledger && ledger.agent !== 'populate' && ledger.agent !== 'reference'
+        ? `the figure already on the case, ${kind}`
+        : 'our own estimate, not a rate I have read off the utility';
   return {
     region: region.label,
-    usdPerKwh: region.tariffUsdPerKwh,
-    cents: (region.tariffUsdPerKwh * 100).toFixed(1).replace(/\.0$/, ''),
+    usdPerKwh,
+    cents: String(Number((usdPerKwh * 100).toFixed(2))),
+    basis,
   };
 }
 
@@ -1144,7 +1306,7 @@ export function closingLine(inputs: ModelInputs | null, documentsLine: string | 
   const overlapPct = t ? Math.max(0, t.liquidCapacityPct + t.airCapacityPct - 100) : 0;
   const overlap =
     t && t.itLoadMw > 0 && overlapPct > 0.05
-      ? ` Air delivery is built ${formatLoad(Math.round(t.itLoadMw * 1000 * (overlapPct / 100)))} beyond the air heat, as fan walls only; the chillers are struck on the full IT load.`
+      ? ` The IT load is ${formatLoad(Math.round(t.itLoadMw * 1000))}; air delivery is built ${formatLoad(Math.round(t.itLoadMw * 1000 * (overlapPct / 100)))} beyond the air heat, as spare fan walls for the ramp only, and the chillers are struck on the IT load.`
       : '';
   const rooms = t && t.itLoadMw > 0
     ? t.electricalRoomsOnCentralPlant

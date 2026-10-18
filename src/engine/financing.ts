@@ -1,3 +1,4 @@
+import { exitModelYear } from './exit';
 import type { CriteriaInputs, ModelInputs, ModelResults, PeriodResult,
   CoverDenominator,
 } from './types';
@@ -248,7 +249,8 @@ export function runFinancing(inputs: ModelInputs, results: ModelResults): Financ
   const f = inputs.finance;
   const periods = results.periods;
   const horizon = periods.length;
-  const exit = Math.max(0, Math.round(f.exitYear));
+  // A model-year index, derived from the exit year entered from first go-live (exit.ts).
+  const exit = exitModelYear(inputs);
   const projectEndYear = exit >= 1 && exit <= horizon ? exit : horizon;
 
   const cover = coverSeries(periods, f.interestRatePct, projectEndYear, f.coverDenominator);

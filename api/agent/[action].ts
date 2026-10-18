@@ -15,6 +15,9 @@ import { converse, type OutstandingQuestion } from '../_lib/agent/converse.js';
 import { loadSession, saveMessages, saveScenario } from '../_lib/agent/session.js';
 import { makeStepper } from '../_lib/agent/stepper.js';
 import { step } from '../_lib/agent/runStore.js';
+import { accessToModel } from '../_lib/access.js';
+import { runKnowledge } from '../_lib/knowledge/run.js';
+import { knowledgeRoute } from '../_lib/knowledge/route.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import { extract, type ExtractDocument, type ExtractField } from '../_lib/agent/extract.js';
@@ -92,6 +95,17 @@ function parseFields(raw: unknown): ExtractField[] {
 }
 
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
+  /*
+   * The knowledge base rides on this function rather than taking a thirteenth (see
+   * api/_lib/knowledge/route.ts). Handed over before anything here runs, so it does its
+   * own authentication and its own errors exactly as it would on a route of its own.
+   */
+  const asked = typeof req.query.action === 'string' ? req.query.action : '';
+  if (asked.startsWith('knowledge-')) {
+    req.query.action = asked.slice('knowledge-'.length);
+    await knowledgeRoute(req, res);
+    return;
+  }
   const principal = await authenticate(req.headers.authorization);
   await ensureSchema();
   const pool = db();
@@ -116,12 +130,19 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         throw new AuthError(400, 'Mode must be "supervised" or "autonomous".');
       }
 
+      /*
+       * A run tied to a case may draw on that case's client's knowledge, so the caller must
+       * be able to open the case. Unchecked, naming another client's case id here would
+       * have been a way to read that client's knowledge through Rodge.
+       */
+      const modelId = typeof body.modelId === 'string' && body.modelId ? body.modelId : null;
+      if (modelId) await accessToModel(principal, modelId);
       const run = await createRun(pool, {
         ownerOid: principal.oid,
         ownerEmail: principal.email,
         goal,
         mode: mode as RunMode,
-        modelId: typeof body.modelId === 'string' ? body.modelId : null,
+        modelId,
         scenario: body.scenario,
         stepBudget: typeof body.stepBudget === 'number' ? body.stepBudget : undefined,
         // Recorded so a run's numbers can be tied to the build that produced
@@ -232,6 +253,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     // `decide` is what makes the change land against the scenario as it stands now.
     const session = await loadSession(pool, before);
     const messagesBefore = session.messages.length;
+    const knowledge = await runKnowledge(pool, principal, before.modelId, new Date());
 
     const result = await step(
       pool,
@@ -242,6 +264,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         scenario: session.scenario,
         recorded: session.recorded,
         messages: session.messages,
+        knowledge,
       }),
     );
 

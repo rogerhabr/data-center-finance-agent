@@ -828,12 +828,24 @@ export function parseSpokenNumber(said: string): number | null {
   const point = text.match(/\b([a-z\s-]+?)\s+point\s+([a-z\s-]+)\b/);
   if (point) {
     const whole = wordsToNumber(point[1]);
-    const decimals = point[2]
-      .trim()
-      .split(/[\s-]+/)
-      .map((w) => UNITS[w]);
-    if (whole !== null && decimals.length && decimals.every((d) => d !== undefined)) {
-      return Number(`${whole}.${decimals.join('')}`);
+    /*
+     * Only the digit words after "point" are decimals; whatever follows them is a unit or
+     * the rest of the sentence. The decimals used to be required to run to the end of the
+     * text, so "six point five megawatts" matched nothing here and fell through to the
+     * word summer, which read it as six plus five: an 11 MW hall from a 6.5 MW one.
+     */
+    const after = point[2].trim().split(/[\s-]+/);
+    const decimals: number[] = [];
+    for (const w of after) {
+      const d = UNITS[w];
+      if (d === undefined || d > 9) break;
+      decimals.push(d);
+    }
+    if (whole !== null && decimals.length) {
+      const value = Number(`${whole}.${decimals.join('')}`);
+      // "two point seven five million": a scale word right after the decimals scales them.
+      const scale = SCALES[after[decimals.length] ?? ''];
+      return scale ? value * scale : value;
     }
   }
 

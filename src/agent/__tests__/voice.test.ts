@@ -75,6 +75,13 @@ describe('hearing a number the way somebody says it', () => {
    */
   it('takes a decimal said as words', () => {
     expect(parseSpokenNumber('one point three')).toBe(1.3);
+    // A unit after the decimals is not part of the number: this read "six point five
+    // megawatts" as six plus five, an 11 MW hall from a 6.5 MW one (owner, 2026-10-18).
+    expect(parseSpokenNumber('six point five megawatts')).toBe(6.5);
+    expect(parseSpokenNumber('ten point five percent')).toBe(10.5);
+    expect(parseSpokenNumber('one point two five')).toBe(1.25);
+    expect(parseSpokenNumber('two point seven five million')).toBe(2_750_000);
+    expect(parseSpokenNumber('one point five thousand')).toBe(1500);
     expect(parseSpokenNumber('one point four five')).toBe(1.45);
     expect(parseSpokenNumber('zero point zero seven')).toBe(0.07);
   });

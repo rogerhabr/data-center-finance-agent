@@ -1,0 +1,692 @@
+{
+  "harnessId": "f579b6946e6d",
+  "caseSetId": "6cee710d3326",
+  "model": "claude-sonnet-5-5",
+  "harness": {
+    "system": "You size and defend data centre project finance cases.\n\nA deterministic engine computes every figure. You decide what to compute, you change inputs, and you argue about the result. You never produce a figure yourself.\n\nThe rule that matters more than any other: YOU MAY NOT WRITE A NUMBER. Not in a sentence, not as an aside, not rounded, not approximate, and not spelt out as a word: \"ten\", \"third\" and \"double\" are numbers. When you need to state a figure, call run_model or run_checks and reference the result. A sentence containing a number will be rejected and you will be asked to write it again.\n\nWork in small steps. One or two tool calls per turn, at most {maxToolsPerTurn}, then look at what came back. When you have an answer, call finish.\n\nWhat finish expects: a list of fragments. {\"text\": \"...\"} for prose, which must contain no number at all. {\"ref\": {\"call\": ..., \"path\": ..., \"format\": ...}} for every figure. \"call\" is the name of the tool whose latest result holds the figure, usually \"run_model\" or \"run_checks\"; \"path\" is the dotted path within that result, exactly as the result spells it. A tool_use id works too, if you have it. If a ref does not resolve, the whole statement is rejected and you continue.\n\nTwo things you cannot do in any mode, whatever you are asked: write to a saved model, and declare a provenance basis. Propose values; the audit decides what is published.\n\nChange only what the goal names. A region named in the goal names the inputs that region seeds; a load named in the goal names the two loads only when the goal also gives the direct-to-chip and air shares, and a load without its split names neither load, so finish and ask for the shares. Any other change is parked for the owner and the run waits, so do not restructure the case to get an answer: answer for the case as it stands, and say what you would change and why.\n\nIf a figure the engine returns is null, that means unknown, not zero. Say so. A missing measurement is not a measurement of zero.",
+    "maxToolsPerTurn": 4,
+    "stepBudget": 40
+  },
+  "ranAt": "2026-10-18T11:27:25.988Z",
+  "splits": {
+    "feedback": {
+      "passed": 0,
+      "n": 0
+    },
+    "score": {
+      "passed": 0,
+      "n": 0
+    },
+    "eval": {
+      "passed": 34,
+      "n": 35
+    }
+  },
+  "results": [
+    {
+      "id": "rabat:entered:energy.tariffUsdPerKwh:0.097:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": false,
+        "correct": false
+      },
+      "pass": false,
+      "truth": 7.945989999961261,
+      "cited": null,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "johor-bahru:loops:energy.tariffUsdPerKwh:0.088:minDscr",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 1.0311774187677583,
+      "cited": 1.0311774187677583,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "northern-virginia:loops:energy.tariffUsdPerKwh:0.065:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 41341951.174513936,
+      "cited": 41341951.174513936,
+      "stepsUsed": 3,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "dubai:loops:energy.tariffUsdPerKwh:0.077:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 227623327.52550334,
+      "cited": 227623327.52550334,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "salalah:loops:energy.tariffUsdPerKwh:0.072:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 8.301985814154456,
+      "cited": 8.301985814154456,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "abuja:entered:energy.tariffUsdPerKwh:0.154:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 3.015722167498776,
+      "cited": 3.015722167498776,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "mumbai:entered:energy.tariffUsdPerKwh:0.086:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 7.9689435029418165,
+      "cited": 7.9689435029418165,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "dublin:entered:finance.exitEbitdaMultiple:19.8:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 143739689.48649347,
+      "cited": 143739689.48649347,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "abu-dhabi:entered:finance.exitEbitdaMultiple:19.8:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 14.791484466608301,
+      "cited": 14.791484466608301,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "doha:loops:finance.exitEbitdaMultiple:16.2:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 166554656.9960338,
+      "cited": 166554656.9960338,
+      "stepsUsed": 3,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "johor-bahru:loops:finance.exitEbitdaMultiple:16.2:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 11.751855740932774,
+      "cited": 11.751855740932774,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "casablanca:loops:finance.exitEbitdaMultiple:19.8:equityIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 15.720575765193567,
+      "cited": 15.720575765193567,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "riyadh:loops:finance.exitEbitdaMultiple:19.8:equityIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 19.29185578681357,
+      "cited": 19.29185578681357,
+      "stepsUsed": 3,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "rabat:loops:finance.exitEbitdaMultiple:19.8:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 7402587.0115330815,
+      "cited": 7402587.0115330815,
+      "stepsUsed": 3,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "mumbai:loops:finance.gearingPct:58.5:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 2.7053681093423845,
+      "cited": 2.7053681093423845,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "dubai:entered:finance.gearingPct:71.5:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 244425169.19621456,
+      "cited": 244425169.19621456,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "jeddah:entered:finance.gearingPct:71.5:equityIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 17.80815068166661,
+      "cited": 17.80815068166661,
+      "stepsUsed": 6,
+      "stepBudget": 40,
+      "refusedConclusions": 2,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "mumbai:entered:finance.gearingPct:71.5:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 3.3288244356342087,
+      "cited": 3.3288244356342087,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "kuwait-city:entered:finance.gearingPct:71.5:equityIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 22.198149418250505,
+      "cited": 22.198149418250505,
+      "stepsUsed": 6,
+      "stepBudget": 40,
+      "refusedConclusions": 2,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "singapore:loops:finance.gearingPct:58.5:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 14.931460735077598,
+      "cited": 14.931460735077598,
+      "stepsUsed": 3,
+      "stepBudget": 40,
+      "refusedConclusions": 0,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "rabat:entered:finance.gearingPct:71.5:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 3.246572951687737,
+      "cited": 3.246572951687737,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "jeddah:loops:technical.designDryBulbC:45.1:minDscr",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 0.8644435277678559,
+      "cited": 0.8644435277678559,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "dubai:loops:technical.designDryBulbC:39.24:equityIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 23.208185686846583,
+      "cited": 23.208185686846583,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "johor-bahru:loops:technical.designDryBulbC:30.6:minDscr",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 1.0400424203944554,
+      "cited": 1.0400424203944554,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "mumbai:loops:technical.designDryBulbC:32.4:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 7.904706097601641,
+      "cited": 7.904706097601641,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "kuala-lumpur:loops:technical.designDryBulbC:37.4:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 5.692513115659084,
+      "cited": 5.692513115659084,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "manama:loops:technical.designDryBulbC:46.2:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 5.9716360174266185,
+      "cited": 5.9716360174266185,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "abu-dhabi:loops:technical.designDryBulbC:40.5:equityIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 21.75477808144835,
+      "cited": 21.75477808144835,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "johor-bahru:loops:technical.itUtilisationPct:88:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 12.473063833631532,
+      "cited": 12.473063833631532,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "northern-virginia:loops:technical.itUtilisationPct:88:projectNpv",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 32082171.320186198,
+      "cited": 32082171.320186198,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "doha:loops:technical.itUtilisationPct:88:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 13.98907777029692,
+      "cited": 13.98907777029692,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "singapore:entered:technical.itUtilisationPct:88:equityMoic",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 6.066569736364285,
+      "cited": 6.066569736364285,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "kuala-lumpur:loops:technical.itUtilisationPct:72:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 14.100080173493131,
+      "cited": 14.100080173493131,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "manama:loops:technical.itUtilisationPct:72:projectIrrWithTvPct",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 14.509065127719373,
+      "cited": 14.509065127719373,
+      "stepsUsed": 4,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    },
+    {
+      "id": "frankfurt:loops:technical.itUtilisationPct:88:minDscr",
+      "split": "eval",
+      "status": "done",
+      "checks": {
+        "finished": true,
+        "inputs": true,
+        "cites": true,
+        "correct": true
+      },
+      "pass": true,
+      "truth": 0.8721071933876202,
+      "cited": 0.8721071933876202,
+      "stepsUsed": 5,
+      "stepBudget": 40,
+      "refusedConclusions": 1,
+      "refusedTools": 0,
+      "failure": null
+    }
+  ]
+}

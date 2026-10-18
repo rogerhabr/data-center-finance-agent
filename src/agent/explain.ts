@@ -210,6 +210,7 @@ export function helpLine(): string {
   return (
     'I can set a field — say "set the gearing to sixty percent" or "use two N on the electrical side" — ' +
     'answer a figure, like "what is the minimum DSCR", explain a term, like "what is PUE", ' +
+    'read the workbook, like "how is the equity IRR computed" or "which sheet has the IDC", ' +
     'build a case from scratch and go back to any of its questions — "go back to the total" — ' +
     'or take you to a stage or back to the projects page.'
   );

@@ -1,5 +1,8 @@
 import { runChecks } from '../../../src/engine/checks.js';
 import { DERIVED_INPUTS, defaultInputs } from '../../../src/engine/defaults.js';
+import { buildWorkbook } from '../../../src/excel/workbook.js';
+import { derive, findRows, indexWorkbook, type Derivation } from '../../../src/excel/index.js';
+import { cellFor, through } from '../../../src/agent/workbookAnswers.js';
 import { runModel } from '../../../src/engine/model.js';
 import { REGIONS } from '../../../src/engine/reference.js';
 import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
@@ -134,6 +137,20 @@ export const TOOL_SCHEMAS = [
     },
   },
   {
+    name: 'explain_workbook',
+    description:
+      'Read the delivered Excel workbook for the current scenario: where a figure sits (sheet, row, cell), the formula that computes it with every referenced row named, the rows it reads with their values, and for an input its recorded basis. Ask by the row label a reader would use, e.g. "equity IRR", "interest during construction", "CFADS year 6". Returns the derivation as data: cite its figures by path (hits[0].value, hits[0].reads[n].value). Set which to "sheets" to list the sheets. This is the only source for how the workbook computes a figure; do not describe a formula from memory.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The row label, or words from it. "sheets" lists the sheets.' },
+        year: { type: 'integer', description: 'The model year to read on a schedule row. Default: the first stabilised year.' },
+        depth: { type: 'integer', description: 'How many levels of referenced rows to expand, 0 to 2. Default 1.' },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'finish',
     description:
       'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|usdPerUnit|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "usd" is whole dollars; a price per kWh or per unit takes "usdPerUnit", which keeps four decimals. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues.',
@@ -247,6 +264,22 @@ export function applyTool(
       return { ok: true, result: { checks: runChecks(ctx.scenario, results) } };
     }
 
+    case 'explain_workbook': {
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) return { ok: false, result: { error: 'explain_workbook needs a query: the row label, or "sheets".' } };
+      const depth = Math.min(2, Math.max(0, Number.isInteger(args.depth) ? (args.depth as number) : 1));
+      const results = runModel(ctx.scenario);
+      const index = indexWorkbook(buildWorkbook(ctx.scenario, results, runChecks(ctx.scenario, results)));
+      if (/^sheets?$/i.test(query)) return { ok: true, result: { sheets: index.sheets } };
+      const year = Number.isInteger(args.year) ? (args.year as number) : null;
+      const hits = findRows(index, query, 3).map((hit) => {
+        const cell = through(index, cellFor(hit, year, Math.max(1, results.stabilisedYear)));
+        return { ...flatten(derive(index, cell, depth), depth), unit: cell.unit, where: `${cell.sheet}!${cell.address}` };
+      });
+      if (hits.length === 0) return { ok: false, result: { error: `No row in the workbook has "${query}" in its label.` } };
+      return { ok: true, result: { query, hits } };
+    }
+
     case 'get_reference': {
       const region = typeof args.region === 'string' ? args.region : '';
       const profile = (REGIONS as Record<string, unknown>)[region];
@@ -262,6 +295,21 @@ export function applyTool(
     default:
       return { ok: false, result: { error: `No tool called "${tool}".` } };
   }
+}
+
+/** A derivation as data the model can cite: label, cell, value, formula in words, and what it reads. */
+function flatten(d: Derivation, depth: number): Record<string, unknown> {
+  const c = d.cell;
+  return {
+    label: c.label,
+    sheet: c.sheet,
+    cell: c.address,
+    year: c.header,
+    value: c.value,
+    formula: c.formula,
+    inWords: d.inWords,
+    reads: depth > 0 ? d.reads.slice(0, 8).map((r) => flatten(r, depth - 1)) : [],
+  };
 }
 
 /** A fresh scratch scenario when a run was started without one. */

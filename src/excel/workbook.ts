@@ -710,12 +710,15 @@ export function buildWorkbook(
   // The rate interest during construction is actually charged at, which is zero
   // when the build-up already carries financing cost. Written as a row rather
   // than folded into the formulas below so a reader can see why IDC is nil.
+  // A fraction, because the IDC formula below multiplies by it. It was written under the
+  // literal-percent format, so Excel showed 0.0725 as "0.07%": a reader saw a rate a
+  // hundred times too small on the row that explains the IDC.
   const rowIdcRate = capexSheet.scalar(
     'Rate charged on construction drawings',
-    '%',
+    'fraction',
     `IF(${IN.capexIncludesFinancingCosts}="Yes",0,${pct(IN.interestRatePct)})`,
     inputs.cost.capexIncludesFinancingCosts ? 0 : inputs.finance.interestRatePct / 100,
-    { fmt: FMT.pct2 },
+    { fmt: FMT.num4 },
   );
   // Interest during construction is charged on debt, debt is a share of funded
   // cost, and funded cost includes the interest. The loop gain is what one

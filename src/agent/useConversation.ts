@@ -5,6 +5,8 @@ import type { ConversationKnowledge } from '../knowledge/apply';
 import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client';
 import { askFor, currentStep } from './interview';
 import { helpLine, type NavigateTarget } from './explain';
+import { answerWorkbook, type WorkbookAnswer } from './workbookAnswers';
+import type { WorkbookIndex } from '../excel/index';
 import {
   METRICS,
   actOnConverse,
@@ -180,6 +182,36 @@ export function useConversation({
     [onHandoff, rodgeSettles],
   );
 
+  /*
+   * The workbook, indexed, for questions about it.
+   *
+   * Built from the same writer the Export stage downloads through, so the formula Rodge
+   * reads out is the one in the file. The writer is a lazy chunk (it carries ExcelJS), so
+   * the first question waits for it; the index is then kept for as long as the results it
+   * was built from are the current ones, and rebuilt when they change.
+   */
+  const indexed = useRef<{ of: ModelResults; index: WorkbookIndex } | null>(null);
+  const workbookIndex = useCallback(async (): Promise<WorkbookIndex> => {
+    const now = results();
+    if (indexed.current && indexed.current.of === now) return indexed.current.index;
+    const [{ buildWorkbook }, { indexWorkbook }, { runChecks }] = await Promise.all([
+      import('../excel/workbook'),
+      import('../excel/index'),
+      import('../engine/checks'),
+    ]);
+    const index = indexWorkbook(buildWorkbook(inputs(), now, runChecks(inputs(), now)));
+    indexed.current = { of: now, index };
+    return index;
+  }, [inputs, results]);
+
+  const fromWorkbook = useCallback(
+    async (said: string): Promise<WorkbookAnswer> => {
+      const index = await workbookIndex();
+      return answerWorkbook(index, said, { inputs: inputs(), defaultYear: Math.max(1, results().stabilisedYear), depth: 1 });
+    },
+    [inputs, results, workbookIndex],
+  );
+
   const submit = useCallback(
     (said: string) => {
       const heard = interpret(said);
@@ -225,6 +257,23 @@ export function useConversation({
        * model configured gets a 501, which lands in the `unclear` branch, and behaves
        * exactly as it did before this existed.
        */
+      /*
+       * A question about the workbook is answered from the workbook, not a model. The
+       * grammar held the floor with a line carrying no figure; the answer replaces it.
+       * If the index cannot be built (the writer failed to load), the sentence goes the
+       * way any unanswered one does: to the language layer, then to the panel.
+       */
+      if (reply.workbook) {
+        const said = reply.workbook;
+        void fromWorkbook(said)
+          .then((answer) => {
+            if (answer.kind === 'none') handOff(said, reply.say);
+            else rodgeSettles(reply.say, answer.text);
+          })
+          .catch(() => handOff(said, reply.say));
+        return;
+      }
+
       if (reply.handoff) {
         const step = currentStep(reply.session.interview);
         const field = step ? settableByKey(step.id) : undefined;
@@ -289,7 +338,7 @@ export function useConversation({
       // stay on "thinking" for it.
       settle.current();
     },
-    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSettles, knowledge],
+    [results, inputs, apply, onHandoff, onNavigate, onClose, converse, rodgeSettles, knowledge, fromWorkbook, handOff],
   );
 
   const closeMic = useRef<() => void>(() => undefined);

@@ -333,10 +333,16 @@ Two of the paper's results should shape what we expect:
 
 ## 7. What this does not establish
 
-- **Rodge has not been scored by this grader.** He has run live, and was hand-judged on
-  five goals on 2026-10-15. But this session had no key (`scripts/live-run.sh` exited 2),
-  so `npm run harness:eval` has never run against the real model. The seed's score is the
-  first number stage 4 needs, and it does not exist yet.
+- **Rodge has been scored by this grader once, on the eval split only.** On 2026-10-18,
+  with the owner's key passed inline, `npm run harness:eval -- --split eval` ran the seed
+  harness (`f579b6946e6d`, case set `6cee710d3326`, `claude-sonnet-5-5`, step budget 40)
+  on the 35 held-out cases: **34 of 35 passed (97%, 95% CI 85%–100%)**; finished 35/35,
+  inputs 35/35, cites 34/35, correct 34/35. The one failure,
+  `rabat:entered:energy.tariffUsdPerKwh:0.097:projectIrrWithTvPct`, finished in four
+  steps with the input set but cited no figure in its conclusion, so it could not be
+  correct. Raw result: `docs/harness-eval/harness-eval-f579b6946e6d-6cee710d3326.json`.
+  The feedback and score splits were not run (0/0), so no revision has a baseline on them
+  yet; the interval on 35 cases is the ±13 to ±17 points §4 warns of.
 - **The intervals are wide.** About ±7 to ±10 points over all 105 cases, and ±13 to ±17
   on one 35-case split, depending on where the rate falls (§4). Enough to separate working
   from broken, not to rank close harnesses on unpaired scores.

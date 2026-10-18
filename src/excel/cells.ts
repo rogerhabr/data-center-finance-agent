@@ -226,6 +226,7 @@ export const FMT = {
   pct2: '0.00"%"',
   num: '#,##0',
   num2: '0.00',
+  num4: '0.0000',
   text: '@',
 } as const;
 

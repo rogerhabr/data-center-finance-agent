@@ -36,6 +36,7 @@ import { populateProject } from '../agents/populate';
 import { populateEntry } from '../engine/ledger';
 import type { LedgerEntry } from '../engine/types';
 import { spokenDocumentList } from './documents';
+import { asksWorkbook } from './workbookAnswers';
 import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stageChoices, stageLabel, stageNamedIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
 import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
 import { STAGES } from '../state';
@@ -751,6 +752,8 @@ export type Heard =
   | { kind: 'question'; metric: MetricQuery; said: string }
   /** Asking what a term means. Answered from the lexicon, no model needed. */
   | { kind: 'explain'; explanation: Explanation; said: string }
+  /** Asking about the workbook, a formula, or how a figure is arrived at. Answered from the workbook's own index, no model needed. */
+  | { kind: 'workbook'; said: string }
   /** Asking to be taken somewhere: the projects page or a stage. */
   | { kind: 'navigate'; target: NavigateTarget; said: string }
   /** Asking what Rodge can do. */
@@ -1193,6 +1196,9 @@ export function interpret(said: string): Heard {
    * figure out of the sentence. "What is PUE" with no figure in it used to fall through
    * to the hand-off. "What is the PUE", with "the", is the figure and stays a question.
    */
+  // Before the lexicon and the metric registry: "how is the equity IRR computed" wants
+  // the formula, not the definition and not the figure.
+  if (asksWorkbook(text)) return { kind: 'workbook', said };
   const explanation = explainTerm(text);
   if (explanation && !/\bwhat(?:'s| is| are) the\b/.test(text)) return { kind: 'explain', explanation, said };
 
@@ -1591,6 +1597,8 @@ export interface Reply {
   apply: readonly Change[] | null;
   /** An utterance to hand to the agent, because this file could not answer it. */
   handoff: string | null;
+  /** A question about the workbook, for the hook to answer from the workbook's index once it is built. */
+  workbook?: string | null;
 }
 
 /* ------------------------------------------------------- the language layer's answer */
@@ -1900,7 +1908,7 @@ export function respond(
       if (heard.kind === 'resume') {
         return reply(withYou(heard.said), `Where we were: ${askFor(step, { inputs: inputs ?? null, state: session.interview })}`);
       }
-      const aside = heard.kind === 'question' || heard.kind === 'explain' || heard.kind === 'navigate' || heard.kind === 'help' || heard.kind === 'unknowns' || heard.kind === 'current';
+      const aside = heard.kind === 'question' || heard.kind === 'explain' || heard.kind === 'workbook' || heard.kind === 'navigate' || heard.kind === 'help' || heard.kind === 'unknowns' || heard.kind === 'current';
       if (aside || (QUESTION_LIKE.test(heard.said) && heard.kind === 'handoff')) {
         const again = askFor(step, { inputs: inputs ?? null, state: session.interview });
         if (heard.kind === 'navigate') {
@@ -2221,7 +2229,7 @@ export function respond(
         `I ask only for what cannot be derived, derive the rest, and give every figure a basis: published, derived, or an estimate flagged as one. ` +
         `You get a full case, capex, opex, debt cover, returns and exit value, with every assumption traceable, ready for a lender to check. ` +
         `Answer in your own units. ` +
-        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over, and ask me for any figure or term. ${opening}`.trim();
+        `Say "skip" to pass a question, "go back" to change an answer, or "stop" to take over, and ask me for any figure, term or formula. ${opening}`.trim();
       const out = reply(withYou(heard.said), say);
       return { ...out, session: { ...out.session, interview: started } };
     }
@@ -2281,6 +2289,14 @@ export function respond(
         apply: null,
         handoff: null,
       };
+    }
+
+    case 'workbook': {
+      // The answer needs the workbook built and indexed, which the hook does; this turn
+      // only records the question and holds the floor with a line that carries no figure.
+      const say = 'Let me read that off the workbook.';
+      const turns = [...withYou(heard.said), { who: 'rodge' as const, text: say, at }];
+      return { session: { pending: session.pending, turns, interview: session.interview }, say, apply: null, handoff: null, workbook: heard.said };
     }
 
     case 'explain': {

@@ -3,6 +3,7 @@ import { defaultInputs } from '../../../../src/engine/defaults.js';
 import { runModel } from '../../../../src/engine/model.js';
 import type { RecordedCall } from '../../../../src/agent/valueRef.js';
 import { authorise } from '../authorise.js';
+import { applyTool, freshScenario } from '../tools.js';
 import type { AgentRun, NewEntry, StepOutcome } from '../runStore.js';
 import { makeStepper, type ModelBlock, type ModelCall, type ModelMessage } from '../stepper.js';
 
@@ -569,5 +570,33 @@ describe('a field the engine derives', () => {
     const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean }>;
     expect(result.ok).toBe(false);
     expect(d.scenario.technical.pue).toBe(pue);
+  });
+});
+
+describe('explain_workbook, the derivation tool', () => {
+  it.each(['supervised', 'autonomous'] as const)('is a read, allowed when %s', (mode) => {
+    expect(authorise({ tool: 'explain_workbook', args: { query: 'equity irr' }, mode }).decision).toBe('allow');
+  });
+
+  it('returns the cell, the formula in words and the rows it reads, as data the model can cite', () => {
+    const ctx = { scenario: freshScenario() };
+    const r = applyTool(ctx, 'explain_workbook', { query: 'equity irr', depth: 1 });
+    expect(r.ok).toBe(true);
+    const hit = (r.result as { hits: Array<Record<string, unknown>> }).hits[0];
+    expect(hit.label).toBe('Levered IRR (with TV)');
+    expect(hit.where).toBe('Returns!C34');
+    expect(hit.value).toBeCloseTo(runModel(ctx.scenario).equityIrrWithTvPct!, 6);
+    expect(hit.inWords).toContain('[Equity cash flow including exit, year 1 to year 25]');
+    expect((hit.reads as Array<{ label: string }>).map((x) => x.label)).toEqual(['Equity cash flow including exit']);
+  });
+
+  it('lists the sheets, and refuses a label no row carries', () => {
+    const ctx = { scenario: freshScenario() };
+    const sheets = applyTool(ctx, 'explain_workbook', { query: 'sheets' });
+    expect(sheets.ok).toBe(true);
+    expect((sheets.result as { sheets: unknown[] }).sheets).toHaveLength(13);
+    const none = applyTool(ctx, 'explain_workbook', { query: 'plover' });
+    expect(none.ok).toBe(false);
+    expect((none.result as { error: string }).error).toContain('No row in the workbook');
   });
 });

@@ -226,3 +226,66 @@ figure rounded to nothing by the presentation layer. Two changes:
 Everything else in the conclusion checks against the engine on the same scenario: PUE
 1.32 entered, indicative 1.26 with free cooling and 1.29 without, liquid free-cooling
 fraction 0.55, air 0.01, annual energy 462,528 MWh, first stabilised DSCR 1.06.
+
+## Goal 6 — Explain how the equity IRR in the workbook is computed and what it reads
+
+- **Run:** 2026-10-18T11:59Z, after `explain_workbook` was added (branch `claude/project-data-center-finance-hav8la`)
+- **Command:** `npm run rodge:live -- "Explain how the equity IRR in the workbook is computed and what it reads"`
+- **Exit status:** 0
+
+Raw output, unedited. The model called `explain_workbook` twice, `run_model` once; the finish gate refused two conclusions carrying figures in prose; the fifth attempt cites every figure by reference and says of the rows the workbook does not cache that null is not zero.
+
+```
+> node --import tsx scripts/rodge-live.mjs Explain how the equity IRR in the workbook is computed and what it reads
+
+
+goal        Explain how the equity IRR in the workbook is computed and what it reads
+mode        autonomous
+budget      20 steps
+
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        plan
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        explain_workbook
+   1  tool_call          Reads and finishing need no permission.
+   1  tool_result        run_model
+   2  tool_call          Reads and finishing need no permission.
+   2  tool_result        explain_workbook
+   3  tool_call          Reads and finishing need no permission.
+   3  error              ["Fragment 4 contains the figure hundred, hundred, hundred in prose. Every figure must be a ref to a tool result.","Fragment 12 contains the
+   4  tool_call          Reads and finishing need no permission.
+   4  error              ["Fragment 8 contains the figure two in prose. Every figure must be a ref to a tool result.","Fragment 16 contains the figure two in prose. 
+   5  tool_call          Reads and finishing need no permission.
+   5  note               The workbook reports the with-terminal-value equity IRR as the levered IRR on its Returns sheet. The engine's figure is 23.05%. The Returns 
+
+--- what happened ---
+status                  done
+model turns             5
+steps used              5/20
+engine calls            4
+tools refused           0
+conclusions refused     2  (figures it could not source)
+elapsed                 36s
+
+conclusion
+  The workbook reports the with-terminal-value equity IRR as the levered IRR on its Returns sheet. The engine's figure is 23.05%. The Returns sheet shows the same value.
+
+The formula is a guarded Excel IRR over the Returns sheet's equity cash flow including exit, which runs from the first model year to the end of the horizon. The guard returns n/a if the cash-flow stream has no sign change. It tests this by multiplying the NPV at a rate near total loss by the NPV at a very high rate. If the guard passes, IRR is tried from a first guess equal to the solved answer. It then falls back through progressively more negative guesses, and finally a default guess. Any result at or below total loss becomes an error value. The result is scaled to a percentage.
+
+Each year of that row works as follows:
+- In every year except the exit year, it equals the equity cash flow on the Cashflow sheet.
+- In the exit year it also adds the exit equity value. The exit year is model year 12. It comes from the exit-year input, capped at the model horizon and offset by the construction duration.
+- Years after the exit year are blank, so the IRR stops at the exit.
+- The exit equity value is exit enterprise value after tax, less debt outstanding at exit, plus the debt service reserve released and the lock-up cash released. The engine's figure is $1,163,694,216. It is built from an enterprise value after tax of $1,304,476,157.
+
+The Cashflow sheet's equity cash flow is the distribution before lock-up, less the cash the lock-up holds back. The distribution before lock-up is cash flow available for debt service, less debt service, less financing fees, less the net cash trapped in the debt service reserve, less equity injected. Equity injected is capex minus debt drawn. Cash flow available for debt service is EBITDA less cash tax, sustaining capex and the increase in working capital. Cash tax is taxable profit times the corporate tax rate input. Gearing, the commitment fee, the debt tenor and the reserve target all feed in as well.
+
+The lock-up applies when cash flow available for debt service divided by debt service falls below the lock-up cover ratio input. When it applies, distributions are held and released in a later year. The minimum debt service cover in this run is 1.06×.
+
+The engine's own timing cross-checks are the monthly effective equity return of 22.03% and the dated-cash-flow return of 22.01%. Both are lower than the annual figure because annual cash flows are timed at year points.
+
+There are a couple of caveats:
+- Most of the headline return comes from the exit. Without the terminal value, the equity IRR is -3.78%.
+- Some intermediate workbook rows came back null, such as equity injected and capex in a single later year. Null means the readout did not give a value. It does not mean zero. I have not treated those as zero.
+
+```

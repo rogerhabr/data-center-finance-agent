@@ -1026,6 +1026,18 @@ describe('the funded-cost solve reaches the sheet', () => {
     expect(formulaOf(rl, 'CAPEX', 'Rate charged on construction drawings')).toContain('B$118');
   });
 
+  it('writes the rate charged as a fraction, under a fraction format', async () => {
+    // It was written under the literal-percent format, so 0.0725 displayed as "0.07%".
+    const { r, rl } = await rebuild(() => {});
+    const ws = rl.getWorksheet('CAPEX')!;
+    let row = 0;
+    for (let n = 1; n <= ws.rowCount; n += 1) if (ws.getCell(`A${n}`).value === 'Rate charged on construction drawings') row = n;
+    const rate = ws.getCell(`C${row}`);
+    expect(capexValue(rl, 'Rate charged on construction drawings')).toBeCloseTo(r.capex.interestDuringConstruction > 0 ? inputs.finance.interestRatePct / 100 : 0, 9);
+    expect(rate.numFmt).toBe('0.0000');
+    expect(rate.numFmt).not.toContain('%');
+  });
+
   it('charges interest when it does not', async () => {
     const { r, rl } = await rebuild(() => {});
     expect(r.capex.interestDuringConstruction).toBeGreaterThan(0);

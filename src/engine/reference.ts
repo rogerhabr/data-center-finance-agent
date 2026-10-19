@@ -37,7 +37,21 @@ export interface RegionProfile {
   landUsdPerMw: number;
   /** Achievable colocation price, USD/kW/month. */
   priceUsdPerKwMonth: number;
-  /** Practical annualised PUE band for a well-run facility in this climate. */
+  /**
+   * Practical annualised PUE band for a well-run AIR-COOLED facility in this climate.
+   *
+   * The air-cooled qualifier is the correction. These bands describe the general
+   * population — which is overwhelmingly air-cooled — and they were written to judge an
+   * ENTERED design PUE, a user's assumption. There is no entered PUE any more: the figure
+   * they now judge is derived from the loop temperatures and the climate, for whatever
+   * cooling topology the case specifies, and a cold-plate hall does not belong in the same
+   * band as an air-cooled one. Compared directly, 18 of the 21 shipped regions derived a
+   * PUE below their own band and none above it — a one-sided disagreement across almost
+   * the whole set, which is a miscalibration rather than 18 optimistic designs.
+   *
+   * Read through `pueBandFor`, which scales the overhead for the deployed liquid share.
+   * Never read directly except as that function's air-cooled anchor.
+   */
   puePlausible: [number, number];
   /** Cost of water, USD per MW of IT load per year. */
   waterUsdPerMwYear: number;
@@ -1172,3 +1186,55 @@ export const BASE_DIRECT_COST_USD_PER_MW = {
   mechanical: 2_300_000,
   fitOut: 850_000,
 };
+
+/**
+ * How much of an air-cooled facility's PUE overhead a full cold-plate deployment keeps.
+ *
+ * The climate bands in `REGIONS` describe the general, largely air-cooled population.
+ * A direct-liquid hall removes most of the compressor and fan work for the share of heat
+ * it captures, so its plausible band is not the air-cooled one — but it is not a fixed
+ * offset either. PUE itself cannot be scaled: subtracting the published gap between the
+ * population average and a DLC build from Dubai's 1.28–1.55 gives 0.89–1.16, and a PUE
+ * below 1 is not a building. What scales is the OVERHEAD, the part above 1, because that
+ * is the facility work being removed.
+ *
+ * Anchored on two published figures, and checkable by hand:
+ *
+ *   population average PUE  1.54   overhead 0.54   (Uptime Institute survey, 2025)
+ *   full direct-to-chip     1.15   overhead 0.15   (published DLC range 1.10–1.20, mid)
+ *   ratio                          0.15 / 0.54 = 0.278
+ *
+ * A hybrid hall is interpolated on the deployed liquid heat share, the same weighting
+ * `coolingProfileFor` already applies to the cooling profile: a hall capturing 64% of its
+ * heat to liquid keeps 1 - 0.64 x (1 - 0.278) = 0.538 of the air-cooled overhead.
+ *
+ * ESTIMATED, and the weaker of the two anchors is the DLC figure: the 1.10–1.20 range is
+ * vendor and secondary material, with no site-level metered annual PUE for a liquid-cooled
+ * facility found in any climate, and none at all for the Gulf. The population average is a
+ * secondary citation of the Uptime survey rather than the survey itself. Both are recorded
+ * as unverified with somewhere to settle them.
+ *
+ * Measured after the change: 20 of 21 regions derive a PUE inside their band and one above
+ * it, against 18 below and none above before — two-sided, which is what a calibrated band
+ * looks like. The one above is Dublin, where the shipped default air loop runs at 14°C and
+ * a Dublin design would run it warmer; the band now surfaces that rather than burying it
+ * under a warning on almost every region.
+ */
+export const DLC_PUE_OVERHEAD_RATIO = 0.278;
+
+/**
+ * The plausible annualised PUE band for this climate AND this cooling topology.
+ *
+ * `liquidHeatSharePct` is the facility-wide share of heat captured to liquid — the
+ * deployment's outcome, not the topology's nameplate — so a case that specifies cold
+ * plates but puts all its load on air racks is judged as the air-cooled hall it is.
+ */
+export function pueBandFor(
+  region: Pick<RegionProfile, 'puePlausible'>,
+  liquidHeatSharePct: number,
+): [number, number] {
+  const share = Math.max(0, Math.min(1, liquidHeatSharePct / 100));
+  const factor = 1 - share * (1 - DLC_PUE_OVERHEAD_RATIO);
+  const [lo, hi] = region.puePlausible;
+  return [1 + (lo - 1) * factor, 1 + (hi - 1) * factor];
+}

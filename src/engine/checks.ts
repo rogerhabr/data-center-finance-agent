@@ -14,6 +14,7 @@ import {
   REGIONS,
   TIER_LABELS,
   overallTierLevel,
+  pueBandFor,
 } from './reference';
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
 import { coolingProfileFor } from './coolingProfile';
@@ -87,13 +88,21 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
         : 'The PUE these loops imply sits at or above the topology floor.',
   });
 
+  /*
+   * Judged against the band for this climate AND this cooling topology.
+   *
+   * Against the raw climate band — an air-cooled anchor written to judge an entered PUE —
+   * this warned on 18 of the 21 shipped regions on their own default case, and on none for
+   * being too high. A check that fires on almost every default is not a check.
+   */
+  const [climateLo, climateHi] = pueBandFor(region, results.architecture.deployment.liquidHeatSharePct);
   const climateStatus: CheckStatus =
-    derivedPue < region.puePlausible[0] || derivedPue > region.puePlausible[1] ? 'warn' : 'pass';
+    derivedPue < climateLo || derivedPue > climateHi ? 'warn' : 'pass';
   checks.push({
     id: 'pue-vs-climate',
     label: 'PUE consistent with climate band',
     status: climateStatus,
-    value: `${derivedPue.toFixed(2)} vs ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`,
+    value: `${derivedPue.toFixed(2)} vs ${climateLo.toFixed(2)}–${climateHi.toFixed(2)}`,
     detail: `Site design dry-bulb ${t.designDryBulbC}°C. ${
       climateStatus === 'pass'
         ? 'Inside the observed band for the market.'

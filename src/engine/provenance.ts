@@ -71,6 +71,26 @@ export interface Provenance {
  */
 const THERMAL: Provenance[] = [
   {
+    id: 'reference.DLC_PUE_OVERHEAD_RATIO',
+    label: 'Share of air-cooled PUE overhead a full cold-plate hall keeps',
+    basis: 'estimated',
+    source:
+      'Uptime Institute Global Data Center Survey 2025 population average PUE 1.54, cited ' +
+      'secondarily; published direct-to-chip PUE range 1.10-1.20 from vendor and ' +
+      'practitioner material. Read 2026-10-19.',
+    method:
+      'Overhead, not PUE, is what a liquid hall removes, so the ratio is taken on the part ' +
+      'above 1: (1.15 - 1) / (1.54 - 1) = 0.278, with 1.15 the midpoint of the published ' +
+      'DLC range. Interpolated on the deployed liquid heat share in `pueBandFor`. ' +
+      'Checkable by hand and stated in reference.ts. The weaker anchor is the DLC figure: ' +
+      'no site-level metered annual PUE for a liquid-cooled facility was found in any ' +
+      'climate, and none at all for the Gulf, so it rests on vendor and secondary ranges. ' +
+      'Settle both against the Uptime survey itself and an operator disclosure for a ' +
+      'liquid-cooled site.',
+    verified: false,
+    verifyAt: 'Uptime Institute Global Data Center Survey (annual PUE distribution); operator sustainability disclosure for a DLC site',
+  },
+  {
     id: 'reference.AIR_COOLING_DESIGN.fanWallUnitKw',
     label: 'Data hall fan wall unit sensible duty',
     basis: 'estimated',
@@ -501,13 +521,18 @@ const REGION_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
   },
   {
     field: 'puePlausible',
-    label: 'Plausible annualised PUE band for the climate',
+    label: 'Plausible annualised PUE band for the climate, air-cooled',
     basis: 'estimated',
     source: 'Uptime Institute Global Data Center Survey; operator disclosures',
     method:
-      'A judgement band used only to flag an implausible entered PUE, never to compute ' +
-      'anything. Settle it against the Uptime Institute annual survey, which publishes ' +
-      'measured PUE distributions, and against operator sustainability disclosures.',
+      'A judgement band for a well-run AIR-COOLED facility in this climate, which is what ' +
+      'the general population it describes overwhelmingly is. It no longer flags an entered ' +
+      'PUE — there is none — so it judges a derived figure, and it is read through ' +
+      '`pueBandFor`, which scales the overhead above 1 for the deployed liquid heat share. ' +
+      'Compared directly against the derived figure, 18 of 21 regions fell below their own ' +
+      'band and none above: a one-sided miscalibration rather than 18 optimistic designs. ' +
+      'Settle it against the Uptime Institute annual survey, which publishes measured PUE ' +
+      'distributions, and against operator sustainability disclosures.',
     verified: false,
     verifyAt: 'Uptime Institute Global Data Center Survey, annual PUE distribution',
   },
@@ -738,13 +763,28 @@ const COOLING_FIELDS: Array<Omit<Provenance, 'id'> & { field: string }> = [
     field: 'typicalFwsLiquid',
     label: 'Typical facility water supply/return, liquid side',
     basis: 'estimated',
-    source: 'None read. ASHRAE TC 9.9 facility water classes define the envelope.',
+    source:
+      'ASHRAE TC 9.9 liquid cooling classes, as described by secondary summaries read ' +
+      '2026-10-19: the class number is the maximum allowable facility water SUPPLY ' +
+      'temperature in degC - W17, W27, W32, W40, W45, W+ - renamed from W1-W5 in the 2021 ' +
+      '5th edition, all sharing a 2degC lower limit. W32/W40 are described as typically ' +
+      'operated without chillers in most locations; the class is a capability rather than ' +
+      'an operating point, with day-to-day setpoints below it, typically 25-35degC.',
     method:
       'Supply and return of the facility loop serving the CDUs, degC, a few degrees below ' +
-      'the TCS pair for the approach. Seeds the editable loop fields. Settled by the CDU ' +
-      'approach temperature on its datasheet and the ASHRAE class.',
+      'the TCS pair for the approach. Seeds the editable loop fields. The shipped 30/40 ' +
+      'pair sits in class W32 and inside the 25-35degC operating range above, which is why ' +
+      'it was NOT moved when 18 of 21 regions derived a PUE below their climate band: the ' +
+      'band was the miscalibrated side, and there is no published figure that would justify ' +
+      'a different temperature here. Two limitations stand. The pair hangs off the cooling ' +
+      'TOPOLOGY, so all 21 climates share one loop, while the warmest exploitable class is ' +
+      'a climate decision - a Dublin design would run both loops warmer than these. And the ' +
+      'upper bound is the silicon: warming the loop requires warming the TCS pair the cold ' +
+      'plates accept, and no per-platform facility-water requirement is published in this ' +
+      'model, so neither can be raised without a vendor figure. Settled by the CDU approach ' +
+      'temperature on its datasheet and the platform ASHRAE class.',
     verified: false,
-    verifyAt: 'ASHRAE TC 9.9 Liquid Cooling Guidelines; CDU datasheet approach temperature',
+    verifyAt: 'ASHRAE Thermal Guidelines 5th edition (2021), liquid cooling classes; CDU datasheet approach temperature; NVIDIA/AMD rack facility-water requirement',
   },
   {
     field: 'typicalFwsAir',

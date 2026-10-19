@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { blankInputs, defaultInputs, isBlank, withDerivedInputs } from '../defaults';
 import { runChecks } from '../checks';
 import { buildCapex, runModel } from '../model';
-import { reviewArchitecture } from '../architecture';
+import { loopsNotEnteredFor, reviewArchitecture } from '../architecture';
+import { coolingProfileFor } from '../coolingProfile';
 import type { ModelInputs } from '../types';
 
 const base = defaultInputs('dubai');
@@ -869,6 +870,162 @@ describe('the design review waits for something to review', () => {
       fwsAirReturnTempC: 20,
     };
     expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).not.toBe('pending');
+  });
+
+  /*
+   * The cards, not just the verdict.
+   *
+   * Making the verdict `pending` was not enough: the five discipline cards went on to
+   * print "facility load 0.0 MW at the annual PUE of 1.47" and "PUE 1.47 annual, 1.56 at
+   * the design day" off 0°C water. A verdict reading "nothing to review yet" beside five
+   * cards of numbers reads as though the numbers are the review.
+   */
+  it('prints no derived figure on a case with a load and no loop design', () => {
+    const i = blankInputs('dubai');
+    i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 140, coolingType: 'liquid-dlc' };
+    const results = runModel(i);
+    const pue = results.architecture.thermal.indicativePue;
+    const designDay = results.architecture.thermal.designDayPue;
+    // The figures the engine would have derived from an absence. They are real numbers —
+    // 1.43 and 1.52 — which is what made them dangerous rather than obviously broken.
+    expect(pue).toBeGreaterThan(1);
+    expect(designDay).toBeGreaterThan(pue);
+
+    const review = reviewArchitecture(i.technical, results.architecture);
+    const printed = review.cards.map((c) => `${c.title} ${c.body} ${c.footnote}`).join(' ');
+    expect(printed).not.toContain(pue.toFixed(2));
+    expect(printed).not.toContain(designDay.toFixed(2));
+    // The two cards whose figures run through the PUE say what they are waiting for.
+    const byName = new Map(review.cards.map((c) => [c.discipline, c]));
+    expect(byName.get('ELECTRICAL')!.title).toMatch(/unsized|unknown/i);
+    expect(byName.get('COOLING LOOPS')!.body).toMatch(/absence rather than a design/);
+    // And the card struck off the load alone still reports, because the load is real.
+    expect(byName.get('SPACE & PHASING')!.title).toMatch(/\d+ m² white space/);
+  });
+
+  /*
+   * The predicate the three surfaces share.
+   *
+   * Tested here rather than through each surface, because that is the point of it being
+   * one function: the alignment verdict, the discipline cards and the free-cooling rubric
+   * branch on this, and the rubric was the one that stayed ungated and went on printing
+   * "the move from PUE 1.47 to 1.47" off 0°C water after the other two were fixed.
+   */
+  describe('whether the loop design has been entered', () => {
+    const at = (over: Partial<ModelInputs['technical']>) => {
+      const i = blankInputs('dubai');
+      i.technical = { ...i.technical, ...over };
+      const a = runModel(i).architecture;
+      return loopsNotEnteredFor(
+        i.technical,
+        a,
+        coolingProfileFor(i.technical, a.deployment).maxRackDensityKw,
+      );
+    };
+
+    it('is waiting on a liquid hall whose facility water is still zero', () => {
+      expect(at({ dlcLoadKw: 9_000, dlcRackKw: 140, coolingType: 'liquid-dlc' })).toBe(true);
+    });
+
+    it('is satisfied once that hall has a loop', () => {
+      expect(
+        at({
+          dlcLoadKw: 9_000,
+          dlcRackKw: 140,
+          coolingType: 'liquid-dlc',
+          fwsLiquidSupplyTempC: 32,
+          fwsLiquidReturnTempC: 42,
+          fwsAirSupplyTempC: 14,
+          fwsAirReturnTempC: 20,
+        }),
+      ).toBe(false);
+    });
+
+    it('does not wait for a liquid loop an air-only hall cannot have', () => {
+      expect(
+        at({
+          airLoadKw: 9_000,
+          airRackKw: 12,
+          coolingType: 'none',
+          fwsAirSupplyTempC: 14,
+          fwsAirReturnTempC: 20,
+        }),
+      ).toBe(false);
+    });
+
+    /*
+     * The liquid clause on its own. Without this the air clause alone satisfied every
+     * waiting case, and deleting the liquid half of the predicate passed the suite.
+     */
+    it('waits on a missing liquid loop even when the air loop is entered', () => {
+      expect(
+        at({
+          dlcLoadKw: 9_000,
+          dlcRackKw: 140,
+          coolingType: 'liquid-dlc',
+          fwsAirSupplyTempC: 14,
+          fwsAirReturnTempC: 20,
+        }),
+      ).toBe(true);
+    });
+
+    /*
+     * The topology guard on its own. A liquid LOAD under a topology with no liquid loop is
+     * a topology mismatch, reported as one — holding the panel open for a temperature this
+     * configuration cannot carry would name the wrong fault, and deleting the guard passed
+     * the suite until this case existed.
+     */
+    it('does not wait for a loop the topology cannot have, even with liquid load on it', () => {
+      expect(
+        at({
+          dlcLoadKw: 9_000,
+          dlcRackKw: 140,
+          coolingType: 'none',
+          fwsAirSupplyTempC: 14,
+          fwsAirReturnTempC: 20,
+        }),
+      ).toBe(false);
+    });
+
+    it('still waits on the air loop of a liquid hall, which carries the residual heat', () => {
+      // Cold plates capture most of the heat, never all of it: network, storage and
+      // management kit leave a real air load behind, and it needs a loop too.
+      expect(
+        at({
+          dlcLoadKw: 9_000,
+          dlcRackKw: 140,
+          coolingType: 'liquid-dlc',
+          fwsLiquidSupplyTempC: 32,
+          fwsLiquidReturnTempC: 42,
+        }),
+      ).toBe(true);
+    });
+  });
+
+  it('says what each discipline is waiting for on a wholly empty case', () => {
+    const empty = blankInputs('dubai');
+    const review = reviewArchitecture(empty.technical, runModel(empty).architecture);
+    expect(review.cards).toHaveLength(5);
+    for (const c of review.cards) {
+      // No figure at all: nothing has been entered for one to be derived from.
+      expect(c.title, c.discipline).not.toMatch(/\d/);
+      expect(c.footnote, c.discipline).toContain('computed from an entered value');
+    }
+  });
+
+  /*
+   * The phasing footnote read the raw `technical.itLoadMw`, which `reviewArchitecture` is
+   * handed directly and which is stale on any case whose racks were filled in without
+   * deriving. It printed "1 phases × 0.0 MW" beside "65 racks" on a 9 MW case.
+   */
+  it('reports the phase size off the deployed load, not a stale stored total', () => {
+    const i = blankInputs('dubai');
+    i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 140, coolingType: 'liquid-dlc' };
+    expect(i.technical.itLoadMw).toBe(0);
+    const review = reviewArchitecture(i.technical, runModel(i).architecture);
+    const space = review.cards.find((c) => c.discipline === 'SPACE & PHASING')!;
+    expect(space.footnote).toContain('9.0 MW');
+    expect(space.footnote).not.toContain('0.0 MW');
   });
 
   /*

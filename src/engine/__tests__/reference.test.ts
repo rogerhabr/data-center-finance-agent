@@ -6,6 +6,8 @@ import {
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
+  DLC_PUE_OVERHEAD_RATIO,
+  pueBandFor,
 } from '../reference';
 import { defaultInputs, derivedCostBasis } from '../defaults';
 import { runModel } from '../model';
@@ -84,6 +86,88 @@ describe('region table', () => {
       REGIONS.dublin.puePlausible[0],
     );
     expect(REGIONS.casablanca.puePlausible[1]).toBeLessThan(REGIONS.lagos.puePlausible[1]);
+  });
+
+  /*
+   * The band depends on the cooling topology as well as the climate.
+   *
+   * Read raw, it is an air-cooled anchor being compared against a derived cold-plate
+   * figure, and 18 of the 21 shipped regions fell below their own band with none above —
+   * a one-sided disagreement across almost the whole set.
+   */
+  describe('the plausible PUE band for a climate and a cooling topology', () => {
+    it('leaves an all-air hall on the published climate band, which is what it describes', () => {
+      for (const key of keys) {
+        expect(pueBandFor(REGIONS[key], 0), key).toEqual(REGIONS[key].puePlausible);
+      }
+    });
+
+    it('scales the overhead above 1, never the PUE, so no band can fall below 1', () => {
+      for (const key of keys) {
+        for (const share of [0, 25, 50, 64, 80, 100]) {
+          const [lo, hi] = pueBandFor(REGIONS[key], share);
+          // The failure this prevents: subtracting a published gap from the band instead
+          // of scaling the overhead gives Dubai 0.89-1.16, and a PUE below 1 is not a
+          // building.
+          expect.soft(lo, `${key} @ ${share}%`).toBeGreaterThan(1);
+          expect.soft(lo, `${key} @ ${share}% ordering`).toBeLessThan(hi);
+        }
+      }
+    });
+
+    it('moves monotonically with the liquid share, and never above the air-cooled band', () => {
+      for (const key of keys) {
+        const bands = [0, 20, 40, 60, 80, 100].map((p) => pueBandFor(REGIONS[key], p));
+        for (let i = 1; i < bands.length; i += 1) {
+          expect.soft(bands[i][0], `${key} lo`).toBeLessThan(bands[i - 1][0]);
+          expect.soft(bands[i][1], `${key} hi`).toBeLessThan(bands[i - 1][1]);
+        }
+      }
+    });
+
+    it('keeps the ratio the constant states, checkable by hand', () => {
+      // A full cold-plate hall keeps DLC_PUE_OVERHEAD_RATIO of the air-cooled overhead.
+      const [lo, hi] = pueBandFor(REGIONS.dubai, 100);
+      expect(lo - 1).toBeCloseTo((REGIONS.dubai.puePlausible[0] - 1) * DLC_PUE_OVERHEAD_RATIO, 9);
+      expect(hi - 1).toBeCloseTo((REGIONS.dubai.puePlausible[1] - 1) * DLC_PUE_OVERHEAD_RATIO, 9);
+      // And it is a reduction, not an increase: a liquid hall carries less facility work.
+      expect(DLC_PUE_OVERHEAD_RATIO).toBeGreaterThan(0);
+      expect(DLC_PUE_OVERHEAD_RATIO).toBeLessThan(1);
+    });
+
+    it('clamps a share outside 0 to 100 rather than extrapolating past it', () => {
+      expect(pueBandFor(REGIONS.dubai, -10)).toEqual(pueBandFor(REGIONS.dubai, 0));
+      expect(pueBandFor(REGIONS.dubai, 140)).toEqual(pueBandFor(REGIONS.dubai, 100));
+    });
+
+    /*
+     * The band still has to fire. A band wide enough never to disagree is not a check,
+     * and this is the measurement that says it kept its teeth.
+     */
+    it('still rejects a figure no cooling design could produce', () => {
+      const [lo, hi] = pueBandFor(REGIONS.dubai, 64);
+      expect(1.05).toBeLessThan(lo);
+      expect(1.60).toBeGreaterThan(hi);
+    });
+  });
+
+  /*
+   * A topology with no liquid loop must capture no heat to liquid.
+   *
+   * `loopsNotEnteredFor` leans on this: it carries a density term that is unreachable
+   * precisely because the two move together, and that term becomes load-bearing the
+   * moment they do not. Pinned here so adding such a topology fails with a pointer to it
+   * rather than silently making a guard matter that nothing exercises.
+   */
+  it('gives a topology with no rack-density ceiling no liquid capture either', () => {
+    for (const [key, c] of Object.entries(COOLING)) {
+      if (c.maxRackDensityKw <= 0) {
+        expect(
+          c.defaultHeatToLiquidPct,
+          `${key} has no liquid loop but captures heat to one — see loopsNotEnteredFor`,
+        ).toBe(0);
+      }
+    }
   });
 
   it('groups every region under exactly one country, losing none', () => {

@@ -251,10 +251,15 @@ describe('what the model is standing on', () => {
     // installed multiple per arrangement with no entry at all. Eighteen estimates that were
     // already being used, now disclosed (every cost factor, and the multiples that depend on
     // a module count), and four derived multiples for the xN/(x-1) family.
-    expect(t.total).toBe(296);
+    //
+    // Then 296 to 297: DLC_PUE_OVERHEAD_RATIO, which makes the plausible PUE band depend
+    // on the cooling topology as well as the climate. One estimate, and it replaces a
+    // comparison that was firing on 18 of the 21 shipped regions — the band is an
+    // air-cooled anchor and was being read against a derived cold-plate figure.
+    expect(t.total).toBe(297);
     expect(t.published).toBe(42);
     expect(t.derived).toBe(30);
-    expect(t.estimated).toBe(224);
+    expect(t.estimated).toBe(225);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runChecks } from '../checks';
 import { defaultInputs, withDerivedInputs } from '../defaults';
+import { REGIONS } from '../reference';
 import { runModel } from '../model';
 import type { ModelInputs, RegionKey } from '../types';
 
@@ -117,6 +118,34 @@ describe('checks do not fire on a sound case', () => {
     expect(
       runChecks(i, r).find((c) => c.id === 'plant-carries-design-day')?.status,
     ).toBe('pass');
+  });
+
+  /*
+   * The climate band, which was firing on almost every default case.
+   *
+   * `region.puePlausible` describes a well-run AIR-COOLED facility — that is what the
+   * population it was drawn from is — and it was written to judge an ENTERED design PUE.
+   * Read straight against the derived figure for a cold-plate hall, 18 of the 21 shipped
+   * regions fell below their own band and none rose above it. Eighteen one-sided
+   * disagreements are a miscalibrated band, not eighteen optimistic designs.
+   *
+   * Pinned on a region whose raw band would warn, so the mutation that reads the raw band
+   * again fails here rather than passing quietly.
+   */
+  it('does not flag the climate band on a shipped default, where the air-cooled band would', () => {
+    for (const region of ['dubai', 'riyadh', 'kuwait-city', 'mumbai'] as const) {
+      const i = withDerivedInputs(defaultInputs(region));
+      const r = runModel(i);
+      const pue = r.architecture.thermal.indicativePue;
+      // The raw band WOULD have warned: this is the false positive, measured rather than
+      // asserted, so the test cannot pass by the band having moved for some other reason.
+      expect(pue, `${region} vs raw band`).toBeLessThan(REGIONS[region].puePlausible[0]);
+      // And the band for this climate AND this cooling design does not.
+      expect(
+        runChecks(i, r).find((c) => c.id === 'pue-vs-climate')?.status,
+        region,
+      ).toBe('pass');
+    }
   });
 
   it('still fails when the plant cannot carry its own design day', () => {

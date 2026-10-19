@@ -3,7 +3,7 @@ import { CDU_APPROACH_C } from './thermal';
 import { plausibilityChecks } from './plausibility';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
-import { KW_PER_TON } from './architecture';
+import { KW_PER_TON, designDayShortfallMw } from './architecture';
 import { stageRef as stageRefLabel } from '../state';
 import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
@@ -276,9 +276,12 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * is a check that genuinely passes and fails rather than warning on every case — which
    * is what the comment on the check it replaced complained about.
    */
-  const designDayFacilityMw = t.itLoadMw * thermal.designDayPue;
   const installedStandbyMw = results.architecture.gensetCapacityMw;
-  const carriesDesignDay = installedStandbyMw >= designDayFacilityMw;
+  // One expression for the shortfall, shared with the PUE contest that reports the same
+  // disagreement to a different reader. See designDayShortfallMw.
+  const shortfallMw = designDayShortfallMw(results.architecture);
+  const designDayFacilityMw = installedStandbyMw + shortfallMw;
+  const carriesDesignDay = shortfallMw <= 0;
   const headroomPct =
     designDayFacilityMw > 0
       ? ((installedStandbyMw - designDayFacilityMw) / designDayFacilityMw) * 100

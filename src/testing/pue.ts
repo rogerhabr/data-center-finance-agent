@@ -58,3 +58,28 @@ export function improvePueInPlace(inputs: ModelInputs, steps = 1): void {
   inputs.technical.fwsLiquidSupplyTempC += STEP_C * steps;
   inputs.technical.fwsLiquidReturnTempC += STEP_C * steps;
 }
+
+/**
+ * The same lever shaped as a `set_inputs` values object.
+ *
+ * The scenario-diff surface takes a proposed change rather than a whole case, so it cannot
+ * use the forms above. Measured on the default case (supply 30 / return 40), one step:
+ *
+ *   worse  -> PUE 1.263 to 1.311, equity IRR 23.154% to 23.05%, min DSCR 1.0667 to 1.0625
+ *   better -> PUE 1.263 to 1.233, equity IRR 23.154% to 23.21%, min DSCR 1.0667 to 1.0690
+ *
+ * Both move every headline the diff reports, in one direction, which is what makes them
+ * usable for asserting a verdict as well as a direction.
+ */
+function loopValues(inputs: ModelInputs, steps: number): Record<string, number> {
+  return {
+    fwsLiquidSupplyTempC: inputs.technical.fwsLiquidSupplyTempC + STEP_C * steps,
+    fwsLiquidReturnTempC: inputs.technical.fwsLiquidReturnTempC + STEP_C * steps,
+  };
+}
+
+export const worsePueValues = (inputs: ModelInputs, steps = 1): Record<string, number> =>
+  loopValues(inputs, -steps);
+
+export const betterPueValues = (inputs: ModelInputs, steps = 1): Record<string, number> =>
+  loopValues(inputs, steps);

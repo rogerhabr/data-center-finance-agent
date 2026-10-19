@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runChecks } from '../checks';
-import { defaultInputs } from '../defaults';
+import { defaultInputs, withDerivedInputs } from '../defaults';
 import { runModel } from '../model';
 import type { ModelInputs, RegionKey } from '../types';
 
@@ -36,7 +36,18 @@ const sound = (region: RegionKey, mut: (i: ModelInputs) => void = () => {}): Mod
     exitTaxRatePct: 15, shellDepreciationYears: 40, meDepreciationYears: 15,
   };
   mut(i);
-  return i;
+  /*
+   * Derived before it is returned, so the fixture agrees with the engine about its own
+   * size.
+   *
+   * This override sets the rack loads and leaves `technical.itLoadMw` at the region
+   * default, so the fixture as built says 50 MW while its racks say 40. `runModel` derives
+   * its inputs, so the engine always used 40 — but a test reading the fixture's own
+   * `itLoadMw` got 50 and compared the engine's output against a load the engine had never
+   * seen. That produced a reported false positive that did not exist, in the file whose
+   * whole job is to distinguish those from real ones.
+   */
+  return withDerivedInputs(i);
 };
 
 const failuresOn = (i: ModelInputs) =>
@@ -86,19 +97,38 @@ describe('checks do not fire on a sound case', () => {
     expect(runChecks(i, r).find((c) => c.id === 'dscr-covenant')?.status).toBe('pass');
   });
 
-  it('does not warn about a PUE that is conservative', () => {
-    // Overstating energy cost is the safe direction; only optimism is a finding.
-    const i = sound('dubai', (x) => (x.technical.pue = 1.45));
+  /*
+   * These two replace a pair about `pue-vs-loops`, a check that compared the entered PUE
+   * against the derived one. There is no entered PUE, so that comparison is gone and the
+   * pair is restated against the check that took its place: does the installed plant carry
+   * the design-day load?
+   *
+   * The shape is preserved deliberately — one test that it does not cry wolf on a sound
+   * case, one that it still fires on a real fault. A replacement check that only ever
+   * passes would satisfy the first of those and be worthless.
+   */
+  it('does not flag design-day capacity on a case with ordinary redundancy', () => {
+    const i = sound('dubai', (x) => (x.technical.electricalRedundancy = 'N+1'));
     const r = runModel(i);
-    expect(i.technical.pue).toBeGreaterThan(r.architecture.thermal.indicativePue);
-    expect(runChecks(i, r).find((c) => c.id === 'pue-vs-loops')?.status).toBe('pass');
+    // The margin genuinely covers it: this is not passing because the check is inert.
+    expect(r.architecture.gensetCapacityMw).toBeGreaterThan(
+      i.technical.itLoadMw * r.architecture.thermal.designDayPue,
+    );
+    expect(
+      runChecks(i, r).find((c) => c.id === 'plant-carries-design-day')?.status,
+    ).toBe('pass');
   });
 
-  it('still warns about a PUE the loops cannot deliver', () => {
-    const i = sound('dubai', (x) => (x.technical.pue = 1.05));
+  it('still fails when the plant cannot carry its own design day', () => {
+    // N installs exactly the annual facility load, and the design day exceeds it.
+    const i = sound('dubai', (x) => (x.technical.electricalRedundancy = 'N'));
+    const r = runModel(i);
+    expect(r.architecture.gensetCapacityMw).toBeLessThan(
+      i.technical.itLoadMw * r.architecture.thermal.designDayPue,
+    );
     expect(
-      runChecks(i, runModel(i)).find((c) => c.id === 'pue-vs-loops')?.status,
-    ).toBe('warn');
+      runChecks(i, r).find((c) => c.id === 'plant-carries-design-day')?.status,
+    ).toBe('fail');
   });
 
   it('does not fail a debt balance the exit settles', () => {

@@ -105,11 +105,45 @@ describe('the unit guard', () => {
   });
 
   it('lets a dimensionless field take an unstated or a plain unit, but not a currency or a percentage', () => {
-    expect(unitMismatch(finding('technical.pue', null))).toBeNull();
-    expect(unitMismatch(finding('technical.pue', 'ratio'))).toBeNull();
+    // Was `technical.pue`, which has no hint now because it is not a field; a hintless
+    // path returns null from every branch, so the assertions would have held vacuously.
+    expect(unitMismatch(finding('cost.regionalCostIndex', null))).toBeNull();
+    expect(unitMismatch(finding('cost.regionalCostIndex', 'ratio'))).toBeNull();
     expect(unitMismatch(finding('technical.phases', 'phases'))).toBeNull();
-    expect(unitMismatch(finding('technical.pue', '%'))).not.toBeNull();
+    expect(unitMismatch(finding('cost.regionalCostIndex', '%'))).not.toBeNull();
     expect(unitMismatch(finding('cost.regionalCostIndex', 'USD'))).not.toBeNull();
+  });
+
+  /*
+   * Temperature, which only became extractable when PUE stopped being a field: the loop
+   * the figure is derived from is what a basis of design actually tabulates.
+   *
+   * The Fahrenheit case is the one worth having. 32 and 90 are both plausible chilled
+   * water figures, so a scale read off the wrong column is not caught by a sanity band —
+   * only by the unit. "deg C" and "degrees F" share their leading token, which is all
+   * `leadingUnit` reads, so this is checked against the whole string.
+   */
+  it.each(['°C', 'degC', 'deg C', 'degrees C', 'C', 'celsius', '℃'])(
+    'accepts a Celsius loop temperature written as %s',
+    (unit) => {
+      expect(unitMismatch(finding('technical.fwsLiquidSupplyTempC', unit, 30))).toBeNull();
+    },
+  );
+
+  it.each(['°F', 'degF', 'deg F', 'degrees F', 'F', 'fahrenheit'])(
+    'refuses a loop temperature in Fahrenheit written as %s, and says which scale',
+    (unit) => {
+      const why = unitMismatch(finding('technical.fwsLiquidSupplyTempC', unit, 86));
+      expect(why).toMatch(/Fahrenheit/);
+      expect(why).toMatch(/Convert/);
+    },
+  );
+
+  it('refuses a loop temperature that states a unit of some other dimension', () => {
+    expect(unitMismatch(finding('technical.fwsLiquidSupplyTempC', 'kW', 30))).toMatch(/Convert/);
+    // Unstated is refused by the general branch, which is the right answer for a figure
+    // whose scale cannot be inferred.
+    expect(unitMismatch(finding('technical.fwsLiquidSupplyTempC', null, 30))).toMatch(/not stated/);
   });
 
   it('does not check a field it has no hint for', () => {
@@ -133,6 +167,24 @@ describe('a document finding for a field the engine derives', () => {
     const f = { path: 'technical.itLoadMw', found: true, value: 30, unit: 'MW', quote: '30 MW', page: 2 };
     expect(applyBlocker(f)).toMatch(/dlcLoadKw/);
     expect(changesFromFindings([f], 'offer.pdf')).toHaveLength(0);
+  });
+
+  /*
+   * PUE is the case this guard exists for now, and it had no test.
+   *
+   * A basis of design states a design PUE, so the extractor will find one and offer it.
+   * There is no field to apply it to — and "no such field" is the wrong answer, because it
+   * tells the reader the model does not know what PUE is. Mutation-tested: removing the
+   * `technical.pue` entry from DERIVED_INPUTS passed the whole suite before this existed.
+   */
+  it('refuses an extracted design PUE by naming what actually moves it', () => {
+    const f = { path: 'technical.pue', found: true, value: 1.25, unit: 'ratio', quote: 'Design PUE 1.25', page: 4 };
+    const why = applyBlocker(f);
+    expect(why).toMatch(/cannot be applied/);
+    // The useful half: where the figure comes from instead.
+    expect(why).toMatch(/fwsLiquidSupplyTempC/);
+    expect(why).toMatch(/loop temperatures/);
+    expect(changesFromFindings([f], 'basis-of-design.pdf')).toHaveLength(0);
   });
 
   it('is the unit guard for every other field', () => {

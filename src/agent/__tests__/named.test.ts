@@ -10,7 +10,10 @@ describe('what a goal names', () => {
     const named = fieldsNamedBy('Set the gearing to sixty five percent and report the minimum DSCR');
     expect(named.has('finance.gearingPct')).toBe(true);
     expect(named.has('finance.debtTenorYears')).toBe(false);
-    expect(named.has('technical.pue')).toBe(false);
+    // A field that exists and is not named. It used to be `technical.pue`, which no
+    // longer exists at all — so the assertion held for the wrong reason and could not
+    // have failed however the confinement broke.
+    expect(named.has('technical.fwsLiquidSupplyTempC')).toBe(false);
   });
 
   it('reads a hyphenated phrase as its spoken form', () => {
@@ -23,7 +26,7 @@ describe('what a goal names', () => {
     expect(named.has('technical.region')).toBe(true);
     for (const f of REGION_SEEDED) expect(named.has(f), f).toBe(true);
     // The live run set these on its own; none is seeded by the region and none is named.
-    expect(named.has('technical.pue')).toBe(false);
+    expect(named.has('technical.fwsLiquidSupplyTempC')).toBe(false);
     expect(named.has('finance.gearingPct')).toBe(false);
     expect(named.has('finance.debtTenorYears')).toBe(false);
     expect(named.has('technical.liquidCapacityPct')).toBe(false);
@@ -42,10 +45,29 @@ describe('what a goal names', () => {
   });
 
   it('names nothing but the label for a goal that asks a question', () => {
+    /*
+     * This case got sharper when PUE stopped being a field.
+     *
+     * It used to name `technical.pue`, because "design pue" was a settable phrase and
+     * asking about a field is naming it — so a question about PUE licensed an autonomous
+     * run to change the PUE. There is nothing to license now: the goal names the project
+     * label and nothing else, which is what the test's own title claims.
+     */
     const named = fieldsNamedBy('What is the design PUE and why');
-    // "design pue" is a phrase, so the field is named; asking about it is naming it.
-    expect(named.has('technical.pue')).toBe(true);
-    expect([...named].filter((f) => f !== 'technical.pue' && !ALWAYS_FREE.includes(f))).toEqual([]);
+    expect([...named].filter((f) => !ALWAYS_FREE.includes(f))).toEqual([]);
+  });
+
+  /*
+   * The other half of that change: PUE is readable but not settable, so the fields it is
+   * derived from have to be nameable or the quantity is unreachable. Removing "design pue"
+   * from the vocabulary without adding these left an owner able to ask what the PUE was
+   * and unable to say anything that would move it.
+   */
+  it('names the loop temperature a goal asks to move, since that is what moves PUE now', () => {
+    const named = fieldsNamedBy('Warm the liquid supply temperature to forty degrees');
+    expect(named.has('technical.fwsLiquidSupplyTempC')).toBe(true);
+    expect(named.has('technical.fwsAirSupplyTempC')).toBe(false);
+    expect(unnamedIn('technical', { fwsLiquidSupplyTempC: 40 }, named)).toEqual([]);
   });
 
   it('counts a steer the same as the goal', () => {
@@ -55,7 +77,8 @@ describe('what a goal names', () => {
 
   it('does not read a phrase inside another word', () => {
     expect(fieldsNamedBy('the groups meet in the pueblo').has('technical.upsEfficiencyPct')).toBe(false);
-    expect(fieldsNamedBy('the groups meet in the pueblo').has('technical.pue')).toBe(false);
+    // Nothing but the label, so no phrase matched inside a word anywhere in the registry.
+    expect([...fieldsNamedBy('the groups meet in the pueblo')].filter((f) => !ALWAYS_FREE.includes(f))).toEqual([]);
   });
 });
 
@@ -65,7 +88,9 @@ describe('the region-seeded set', () => {
       expect(REGION_SEEDED.has(f), f).toBe(true);
     }
     expect(REGION_SEEDED.has('finance.gearingPct')).toBe(false);
-    expect(REGION_SEEDED.has('technical.pue')).toBe(false);
+    // Measured, not assumed: the shipped climates all carry the same typical loop, so
+    // choosing a region does not move it.
+    expect(REGION_SEEDED.has('technical.fwsLiquidSupplyTempC')).toBe(false);
   });
 });
 

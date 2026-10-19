@@ -5,6 +5,7 @@ import { runModel } from '../model';
 import { runChecks } from '../checks';
 import { sizeAirBank } from '../airCooling';
 import type { ModelInputs } from '../types';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
 
 const base = (edit: (i: ModelInputs) => void = () => {}): ModelInputs => {
   const i = structuredClone(defaultInputs('dubai'));
@@ -55,19 +56,35 @@ describe('a hall with no liquid cooling at all', () => {
     expect(air(allAir()).fanWalls.totalUnits).toBe(202);
   });
 
+  /*
+   * This used to assert the two were IDENTICAL, on the grounds that electrical room heat
+   * is not IT load. The grounds were right and the conclusion was an artefact: the
+   * switchgear loss is taken on the FACILITY load, which includes the mechanical plant, so
+   * it moves with the PUE. While PUE was a flat entered number both halls carried the same
+   * facility load and the figures agreed to nine decimals. Derived, they do not — and they
+   * should not, because an all-liquid hall runs a better PUE, draws less, and therefore
+   * loses less in its transformers.
+   *
+   * What the test is for survives intact: liquid cooling does not make the electrical
+   * rooms go away. So the assertions are that both are real, that they are the same order
+   * of magnitude rather than scaled by the air share, and that the residual difference
+   * points the way the physics says.
+   */
   it('still cools the electrical rooms, which liquid cooling never touched anyway', () => {
-    // The point of separating the two: the electrical room load is identical on an
-    // all-air hall and an all-liquid one, because it is not IT load.
     const allLiquid = base((i) => {
       i.technical.dlcLoadKw = i.technical.dlcLoadKw + i.technical.airLoadKw;
       i.technical.airLoadKw = 0;
       i.technical.liquidCapacityPct = 100;
       i.technical.airCapacityPct = 0;
     });
-    expect(present(air(allAir()).electricalRoomHeatKw, 'all-air electrical room heat')).toBeCloseTo(
-      present(air(allLiquid).electricalRoomHeatKw, 'all-liquid electrical room heat'),
-      0,
-    );
+    const onAir = present(air(allAir()).electricalRoomHeatKw, 'all-air electrical room heat');
+    const onLiquid = present(air(allLiquid).electricalRoomHeatKw, 'all-liquid electrical room heat');
+    expect(onLiquid).toBeGreaterThan(0);
+    // Within a few percent of each other: the load is still there in full, not reduced in
+    // proportion to an air share that went from 100% to nothing.
+    expect(Math.abs(onAir - onLiquid) / onAir).toBeLessThan(0.05);
+    // And the better-cooled hall is the one that loses less, because it draws less.
+    expect(onLiquid).toBeLessThan(onAir);
     expect(
       present(air(allLiquid).electricalRoomCrahs, 'all-liquid electrical room CRAHs').totalUnits,
     ).toBeGreaterThan(0);
@@ -142,8 +159,8 @@ describe('the electrical rooms, whose load is not IT load', () => {
   it('takes switchgear loss on the facility load, not the IT load', () => {
     // The switchgear carries the mechanical plant too, so a worse PUE means more
     // switchgear loss at the same IT load.
-    const tight = air(base((i) => { i.technical.energyBasis = 'entered'; i.technical.pue = 1.15; }));
-    const loose = air(base((i) => { i.technical.energyBasis = 'entered'; i.technical.pue = 1.6; }));
+    const tight = air(base((i) => { improvePueInPlace(i); }));
+    const loose = air(base((i) => { worsenPueInPlace(i, 2); }));
     expect(present(loose.switchgearLossKw, 'loose switchgear loss')).toBeGreaterThan(
       present(tight.switchgearLossKw, 'tight switchgear loss'),
     );

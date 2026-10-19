@@ -86,8 +86,18 @@ export const DOCUMENTS: readonly DocumentKind[] = Object.freeze([
     id: 'basis-of-design',
     name: 'Basis of design and availability target',
     step: 'cooling',
-    settles: ['technical.targetTierLevel', 'technical.electricalRedundancy', 'technical.mechanicalRedundancy', 'technical.pue'],
-    why: 'The tier and the redundancy on each side are design decisions the engineer records, and the PUE follows from them.',
+    settles: [
+      'technical.targetTierLevel',
+      'technical.electricalRedundancy',
+      'technical.mechanicalRedundancy',
+      // Not `technical.pue`: the document states a PUE, but the model derives it, so what
+      // the document settles is the loop it is derived from.
+      'technical.fwsLiquidSupplyTempC',
+      'technical.fwsLiquidReturnTempC',
+      'technical.fwsAirSupplyTempC',
+      'technical.fwsAirReturnTempC',
+    ],
+    why: 'The tier, the redundancy on each side and the design water temperatures are decisions the engineer records, and the PUE follows from them.',
     ask: 'the basis of design, or at least the availability target and the redundancy on each side',
   },
   {

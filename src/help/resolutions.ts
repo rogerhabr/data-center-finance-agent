@@ -99,16 +99,35 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
   ],
   'pue-vs-climate': () => [
     step(
-      'Raise Design PUE, or the loop temperatures',
+      'Warm the loop design, or accept the climate band',
       ARCHITECTURE,
-      'The site is hotter than the entered PUE allows for. A hot ambient costs compressor hours, and the only honest ways out are a higher PUE or a warmer water design that keeps the chillers off for more of the year.',
+      'The derived PUE is better than this site\'s climate makes achievable. There is no PUE to raise — it is a consequence — so the ways out are a warmer water design that keeps the chillers off for more of the year, or accepting that this climate costs compressor hours and that the band is right.',
     ),
   ],
-  'pue-vs-loops': () => [
+  /*
+   * Replaces `pue-vs-loops`, which argued an entered PUE against the loops and could not
+   * survive PUE becoming derived: both sides of it are now the same number.
+   *
+   * The disagreement underneath it is the one that matters and it is an electrical
+   * question, not a mechanical one. The facility load is struck on the annual PUE; the
+   * standby plant has to carry the design day, when the economiser contributes nothing.
+   * Both steps change plant, because nothing about this is resolvable by editing a figure.
+   */
+  'plant-carries-design-day': ({ inputs, results }) => [
     step(
-      'Reconcile Design PUE with the loop temperatures',
+      `Size the standby plant off the design day, not the annual PUE`,
       ARCHITECTURE,
-      'The loops as entered imply a different PUE from the one typed in. One of the two is wrong, and the loops are the physical statement — the PUE is a consequence of them.',
+      `At the ${inputs.technical.designDryBulbC}°C design day the facility draws ${(inputs.technical.itLoadMw * results.architecture.thermal.designDayPue).toFixed(1)} MW against ${results.architecture.gensetCapacityMw.toFixed(1)} MW installed. The generators and the incomer exist for exactly that hour, so they are the things to move — the annual figure is the right basis for the energy cost and the wrong one for the nameplate.`,
+    ),
+    step(
+      'Or raise the electrical redundancy, which buys the margin as a by-product',
+      ARCHITECTURE,
+      `A topology above N installs more than the facility load — N+1 carries 1.25 times it — and that margin absorbs the design-day gap without sizing anything specially. This case is on ${inputs.technical.electricalRedundancy}, where the installed capacity is the annual load and the design day exceeds it outright.`,
+    ),
+    step(
+      'Or warm the loops, which lowers the design-day figure itself',
+      ARCHITECTURE,
+      'A warmer facility water design raises the chillers\' COP at the design ambient as well as across the year, so it closes the gap from the other side. It is the only one of the three that reduces the peak rather than buying plant to meet it.',
     ),
   ],
   'cdu-approach': ({ inputs }) => [
@@ -411,6 +430,38 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       'Or import the contractor’s programme',
       PROGRAMME,
       'The baseline here is a starting point built to international practice, not a contractor’s plan. Once a real programme exists the model reads that instead, and this check measures against the real dates.',
+    ),
+  ],
+  /*
+   * The two findings an imported programme raises, which had no route out.
+   *
+   * Reachable from the first import — `pmo-programme-slip` fails past 60 days of variance,
+   * `pmo-vs-model` past 30 days beyond the modelled COD — and neither was covered, because
+   * no case in the resolution corpus carried a programme until one was added to reach a
+   * material contest. A finding nothing exercises is a finding nobody notices is bare.
+   */
+  'pmo-programme-slip': () => [
+    step(
+      'Take the recovery to the contractor, not to the model',
+      PROGRAMME,
+      'This is the programme disagreeing with its own baseline, which is a delivery problem and not a modelling one. Nothing on these pages fixes it: the driving path is listed in order, and the first activity on it is where the time has to come from.',
+    ),
+    step(
+      'Or re-baseline, and say that is what happened',
+      PROGRAMME,
+      'A baseline nobody can hit stops being a measure of anything. Re-baselining is legitimate and it is also the moment the slip stops being visible, so the old finish is worth recording alongside the new one — a lender who saw the first programme will ask.',
+    ),
+  ],
+  'pmo-vs-model': ({ results }) => [
+    step(
+      'Move the model’s dates onto the programme’s',
+      PROGRAMME,
+      `The programme finishes beyond the last COD the case assumes, so the returns are struck on revenue starting earlier than anybody can deliver it. Lengthening the construction period or the phase spacing until the modelled finish matches the programme is the honest direction — it costs ${results.capex.interestDuringConstruction ? 'more capitalised interest' : 'capitalised interest'} and defers revenue, which is what the gap actually means.`,
+    ),
+    step(
+      'Or compress the programme to the date the case needs',
+      PROGRAMME,
+      'The other direction, and the one to take only if the compression is real. Acceleration has a cost and the model has nowhere to put it unless it is entered, so a programme compressed on paper improves the case by exactly the amount it is wrong.',
     ),
   ],
 

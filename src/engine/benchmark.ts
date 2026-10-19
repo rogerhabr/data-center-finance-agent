@@ -191,7 +191,15 @@ export function benchmarksFor(inputs: ModelInputs): Benchmark[] {
   };
 
   // ----------------------------------------------------------------- climate
-  region('technical', 'pue', 'Design PUE', (r.puePlausible[0] + r.puePlausible[1]) / 2, 'ratio', 'higherCostsMore', 'puePlausible', r.puePlausible);
+  /*
+   * No PUE benchmark. A benchmark gap is a chip rendered beside the input it judges, and
+   * PUE stopped being an input — it is derived from the loop temperatures and the climate,
+   * so there is no field for the chip to sit on and no entered value for it to rank.
+   *
+   * The published band has not been dropped with it. It is printed on the derived PUE
+   * readout on Architecture, and the `pue-vs-climate` check tests the derived figure
+   * against it, which is the comparison that still means something.
+   */
   region('technical', 'designDryBulbC', 'Site design dry bulb', designDayC(r.climate), 'degC', 'neither', 'climate');
 
   // -------------------------------------------------------------------- cost

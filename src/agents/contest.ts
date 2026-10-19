@@ -1,4 +1,5 @@
 import { buildCapex, runModel } from '../engine/model';
+import { designDayShortfallMw } from '../engine/architecture';
 import { ELECTRICAL_REDUNDANCY } from '../engine/reference';
 import type { ModelInputs, ModelResults } from '../engine/types';
 import { readProgramme } from '../pmo/pmo';
@@ -174,7 +175,25 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
    */
   const annualPue = a.thermal.indicativePue;
   const designDayPue = a.thermal.designDayPue;
-  if (annualPue > 0 && designDayPue > 0 && itLoadMw > 0) {
+  /*
+   * Raised only when the gap has a consequence, which is the correction that matters here.
+   *
+   * The first version of this restatement raised it whenever the two figures differed. They
+   * always differ: the design day has no free cooling and the worst COP of the year, so it
+   * is higher than the annual average by 5 to 11% on every case in the shipped set and by
+   * construction, not by anybody's mistake. Measured across 364 generated cases it warned
+   * on 364 of them — 100% — and `electrical` could therefore never report a clear verdict
+   * on any case at all, which is how it was found.
+   *
+   * A finding that is always present is not a disagreement; it is a constant, and a panel
+   * of constants teaches a reader to stop reading the panel. The two figures being
+   * different is expected. What is contestable is whether the plant that was bought on the
+   * annual figure can carry the design day — exactly the shortfall the
+   * `plant-carries-design-day` check measures, through the same expression, so the two
+   * cannot disagree.
+   */
+  const shortfallMw = designDayShortfallMw(a);
+  if (annualPue > 0 && designDayPue > 0 && itLoadMw > 0 && shortfallMw > 0) {
     const held: Position = {
       discipline: 'mechanical',
       value: annualPue,
@@ -215,10 +234,15 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
       consequenceBasis: consequenceUsd === null ? null : 'per year',
       severity: severityOf(gapPct, gap),
       soWhat:
+        // Kept rather than removed: a climate with no free cooling to lose would reach it,
+        // and none of the 21 shipped regions does — the smallest gap is 0.0289, at
+        // Singapore with no liquid loop. Correct if it ever becomes reachable, and not
+        // claimed as tested.
         Math.abs(gap) < 0.005
           ? 'The design day costs this plant nothing extra — there is effectively no free ' +
             'cooling in this climate to lose, so the annual figure and the peak agree.'
-          : `At the design day the plant draws ${Math.abs(gap).toFixed(2)} more PUE than the ` +
+          : `The standby plant is ${shortfallMw.toFixed(1)} MW short of the design day. At it ` +
+            `the plant draws ${Math.abs(gap).toFixed(2)} more PUE than the ` +
             'annual average the facility load is struck on. ' +
             (costText === null
               ? 'What the extra draw costs cannot be priced until a delivered tariff is entered on Assumptions.'

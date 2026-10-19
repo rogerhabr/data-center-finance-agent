@@ -70,8 +70,26 @@ describe('answering from the index', () => {
   it('follows a Cover cell to the cell it quotes, and reads a literal-percent figure as points', () => {
     const a = ask('how is the equity irr computed');
     expect(a.kind).toBe('derive');
-    expect(a.text).toMatch(/^Levered IRR \(with TV\) is 23\.05%, on the Returns sheet, cell C34\. It is computed as IRR over \[Equity cash flow including exit, year 1 to year 25\]/);
-    expect(a.text).not.toContain('2305');
+    /*
+     * Struck against the engine rather than pinned.
+     *
+     * It was pinned at 23.05%, which was the default case's return while PUE was entered;
+     * the derived PUE moved it to 23.15 and the literal became a figure nobody had
+     * recomputed. Reading it off `results` is not circular — the answer comes from the
+     * workbook's own formulas and `results` comes from the TypeScript engine, so this
+     * asserts the two agree, which is worth more than the constant was.
+     */
+    // Null would mean the engine could not strike a return at all, which is a different
+    // failure and must not quietly become the string "null" inside a passing regex.
+    expect(results.equityIrrWithTvPct).not.toBeNull();
+    const irr = results.equityIrrWithTvPct!.toFixed(2);
+    expect(a.text).toMatch(
+      new RegExp(
+        `^Levered IRR \\(with TV\\) is ${irr}%, on the Returns sheet, cell C34\\. It is computed as IRR over \\[Equity cash flow including exit, year 1 to year 25\\]`,
+      ),
+    );
+    // The literal-percent trap: 23.15 must not be read as 2315 points.
+    expect(a.text).not.toContain(irr.replace('.', ''));
     const cover = index.byRef.get('Cover!B13')!;
     expect(through(index, cover).address).toBe('C34');
   });

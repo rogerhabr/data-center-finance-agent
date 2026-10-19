@@ -84,23 +84,23 @@ describe('running the engine', () => {
   it('changes an input and reports what it was before', async () => {
     const d = deps(
       scriptedModel([
-        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.25 }, why: 'tighter' }),
+        use('t1', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 65 }, why: 'tighter' }),
       ]),
     );
-    const before = d.scenario.technical.pue;
-    const outcome = await makeStepper(d)({ run: run({ goal: 'Set the design PUE tighter' }), steers: [] });
+    const before = d.scenario.technical.itUtilisationPct;
+    const outcome = await makeStepper(d)({ run: run({ goal: 'Raise the IT utilisation' }), steers: [] });
 
-    expect(d.scenario.technical.pue).toBe(1.25);
+    expect(d.scenario.technical.itUtilisationPct).toBe(65);
     const [result] = of(outcome, 'tool_result') as Array<{
       result: { before: Record<string, unknown> };
     }>;
-    expect(result.result.before).toEqual({ pue: before });
+    expect(result.result.before).toEqual({ itUtilisationPct: before });
   });
 
   it('refuses a section that does not exist', async () => {
     const d = deps(
       scriptedModel([
-        use('t1', 'set_inputs', { section: 'vibes', values: { pue: 1.1 }, why: 'x' }),
+        use('t1', 'set_inputs', { section: 'vibes', values: { itUtilisationPct: 51 }, why: 'x' }),
       ]),
     );
     const outcome = await makeStepper(d)({ run: run(), steers: [] });
@@ -150,13 +150,13 @@ describe('stating a plan', () => {
     const d = deps(
       scriptedModel([
         use('p1', 'plan', { steps: ['Set the PUE to 1.7'] }),
-        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.7 }, why: 'as planned' }),
+        use('t1', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 57 }, why: 'as planned' }),
       ]),
     );
-    const was = d.scenario.technical.pue;
+    const was = d.scenario.technical.itUtilisationPct;
     const outcome = await makeStepper(d)({ run: run({ mode: 'supervised' }), steers: [] });
     expect(outcome.kind).toBe('awaiting_approval');
-    expect(d.scenario.technical.pue).toBe(was);
+    expect(d.scenario.technical.itUtilisationPct).toBe(was);
   });
 
   it('refuses an empty plan rather than recording one', async () => {
@@ -179,12 +179,12 @@ describe('the two modes differ mechanically, not by label', () => {
   it('applies a change the goal names without asking when autonomous', async () => {
     const d = deps(
       scriptedModel([
-        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.3 }, why: 'x' }),
+        use('t1', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 66 }, why: 'x' }),
       ]),
     );
-    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Set the design PUE to one point three' }), steers: [] });
+    const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Set the IT utilisation to sixty six percent' }), steers: [] });
     expect(outcome.kind).toBe('progress');
-    expect(d.scenario.technical.pue).toBe(1.3);
+    expect(d.scenario.technical.itUtilisationPct).toBe(66);
   });
 
   /*
@@ -211,13 +211,13 @@ describe('the two modes differ mechanically, not by label', () => {
     const d = deps(
       scriptedModel([
         use('t1', 'set_inputs', { section: 'energy', values: { tariffUsdPerKwh: 0.055 }, why: 'Kuwait reference' }),
-        use('t2', 'set_inputs', { section: 'technical', values: { pue: 1.4 }, why: 'my choice' }),
+        use('t2', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 44 }, why: 'my choice' }),
       ]),
     );
     const outcome = await makeStepper(d)({ run: run({ mode: 'autonomous', goal: 'Build a 30 megawatt Kuwait case and tell me the equity IRR' }), steers: [] });
     expect(d.scenario.energy.tariffUsdPerKwh).toBe(0.055);
     expect(outcome.kind).toBe('awaiting_approval');
-    expect(d.scenario.technical.pue).not.toBe(1.4);
+    expect(d.scenario.technical.itUtilisationPct).not.toBe(44);
   });
 
   it('counts a steer from the owner as naming a field', async () => {
@@ -255,10 +255,10 @@ describe('the two modes differ mechanically, not by label', () => {
   it('shows what the change would do, with the scenario still untouched', async () => {
     const d = deps(
       scriptedModel([
-        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.7 }, why: 'worse' }),
+        use('t1', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 57 }, why: 'worse' }),
       ]),
     );
-    const was = d.scenario.technical.pue;
+    const was = d.scenario.technical.itUtilisationPct;
     const outcome = await makeStepper(d)({ run: run({ mode: 'supervised' }), steers: [] });
 
     expect(outcome.kind).toBe('awaiting_approval');
@@ -271,23 +271,23 @@ describe('the two modes differ mechanically, not by label', () => {
     expect(irr?.before).not.toBe(irr?.after);
     expect(request.verdict).toBeTruthy();
     // And the live scenario is still as it was.
-    expect(d.scenario.technical.pue).toBe(was);
+    expect(d.scenario.technical.itUtilisationPct).toBe(was);
   });
 
   it('parks the same change when supervised', async () => {
     const d = deps(
       scriptedModel([
-        use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.3 }, why: 'x' }),
+        use('t1', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 66 }, why: 'x' }),
       ]),
     );
-    const was = d.scenario.technical.pue;
+    const was = d.scenario.technical.itUtilisationPct;
     const outcome = await makeStepper(d)({ run: run({ mode: 'supervised' }), steers: [] });
 
     expect(outcome.kind).toBe('awaiting_approval');
     expect(kinds(outcome)).toContain('approval_request');
     // Nothing applied. Approving later applies the change against the scenario as it
     // stands then, rather than committing a copy taken now.
-    expect(d.scenario.technical.pue).toBe(was);
+    expect(d.scenario.technical.itUtilisationPct).toBe(was);
   });
 
   it('reads freely in both modes', async () => {
@@ -563,13 +563,13 @@ describe('a field the engine derives', () => {
 
   it('is refused even when set beside a field that is fine', async () => {
     const d = deps(
-      scriptedModel([use('t1', 'set_inputs', { section: 'technical', values: { pue: 1.2, itLoadMw: 30 }, why: 'x' })]),
+      scriptedModel([use('t1', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 64, itLoadMw: 30 }, why: 'x' })]),
     );
-    const pue = d.scenario.technical.pue;
+    const util = d.scenario.technical.itUtilisationPct;
     const outcome = await makeStepper(d)({ run: run(), steers: [] });
     const [result] = of(outcome, 'tool_result') as Array<{ ok: boolean }>;
     expect(result.ok).toBe(false);
-    expect(d.scenario.technical.pue).toBe(pue);
+    expect(d.scenario.technical.itUtilisationPct).toBe(util);
   });
 });
 

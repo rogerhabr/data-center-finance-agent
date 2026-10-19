@@ -44,9 +44,15 @@ function buildCases(): Case[] {
   add('giant 2GW', i => { i.technical.dlcLoadKw = 1_600_000; i.technical.airLoadKw = 400_000; });
   add('negative load', i => { i.technical.dlcLoadKw = -5000; i.technical.airLoadKw = -1000; });
   add('rack density 0', i => { i.technical.dlcRackKw = 0; i.technical.airRackKw = 0; });
-  add('PUE 1.0', i => { i.technical.pue = 1; });
-  add('PUE 0', i => { i.technical.pue = 0; });
-  add('PUE 5', i => { i.technical.pue = 5; });
+  /*
+   * PUE cannot be tortured directly any more — it is derived — so the loops are tortured
+   * instead and the PUE follows. These reach further than the old `pue = 0 / 1 / 5` cases
+   * did, because an absurd loop temperature also drags the COP, the free-cooling hours
+   * and the hydraulics with it, which an assigned PUE never touched.
+   */
+  add('loop at absolute zero', i => { i.technical.fwsLiquidSupplyTempC = -273; i.technical.fwsLiquidReturnTempC = -268; });
+  add('loop hotter than the chip', i => { i.technical.fwsLiquidSupplyTempC = 200; i.technical.fwsLiquidReturnTempC = 205; });
+  add('inverted loop', i => { i.technical.fwsLiquidSupplyTempC = 40; i.technical.fwsLiquidReturnTempC = 20; });
 
   // --- phasing / horizon
   add('1 phase', i => { i.technical.phases = 1; });
@@ -91,7 +97,7 @@ function buildCases(): Case[] {
 
   // --- combined nasties
   add('everything zero', i => {
-    i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 0; i.technical.pue = 0;
+    i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 0;
     i.commercial.priceUsdPerKwMonth = 0; i.finance.gearingPct = 0; i.finance.exitYear = 0;
   });
   add('negative everything', i => {
@@ -308,21 +314,39 @@ describe('the defects it caught', () => {
     expect(edge?.value).not.toMatch(IMPOSSIBLE);
   });
 
-  it('says a PUE below one cannot be built, rather than printing its arithmetic', () => {
-    // Facility load beneath the IT load it carries is not a small cooling
-    // draw, it is an impossible building. The edge used to read
-    // "-50.00 MW at PUE 0.00".
-    const i = structuredClone(defaultInputs('dubai'));
-    // Below one but not zero: a PUE of exactly zero reads as an unanswered
-    // field and the panel correctly reports the case as pending instead, which
-    // is a different branch and not the one under test.
-    i.technical.pue = 0.5;
-    const panel = runPanel(i, runModel(i));
-    const edge = panel.handoffs.find((h) => h.id === 'mechanical-to-electrical');
-    expect(edge?.value).not.toMatch(IMPOSSIBLE);
-    expect(edge?.value).toContain('below 1');
-    expect(panel.agents.find((a) => a.discipline === 'electrical')?.summary).toContain(
-      'cannot be built',
-    );
+  /*
+   * The impossible-PUE branch, and why this no longer tries to reach it.
+   *
+   * It used to be reached by entering a PUE below one, which is where the defect came
+   * from: the edge printed "-50.00 MW at PUE 0.00" and stated an impossibility as a
+   * measured fact. There is no PUE to enter now, and the derived one cannot go below one —
+   * it is one plus the electrical loss, plus the auxiliary fraction, plus a cooling term,
+   * all of them positive. So the branch is unreachable through the engine.
+   *
+   * Asserting it anyway would have been the easy mistake: the first version of this test
+   * drove the loop to -40°C, got PUE 1.62, and checked for "below 1" in a string that
+   * could never contain it. What is measured instead is the premise — that the derived
+   * figure stays above one across a range far outside anything designable — and the branch
+   * is kept as a guard for the one way it could return: the stale-field divergence the
+   * test above covers, where the facility load and the IT load come from different places.
+   */
+  it('cannot derive a PUE below one, which is why that branch stays a guard', () => {
+    for (const supply of [-40, -20, 0, 10, 30, 60]) {
+      const i = structuredClone(defaultInputs('dubai'));
+      i.technical.fwsLiquidSupplyTempC = supply;
+      i.technical.fwsLiquidReturnTempC = supply + 6;
+      i.technical.fwsAirSupplyTempC = supply;
+      i.technical.fwsAirReturnTempC = supply + 6;
+      const r = runModel(i);
+      expect(r.architecture.thermal.indicativePue, `supply ${supply}`).toBeGreaterThan(1);
+      // The facility load is therefore never beneath the IT load it carries, which is the
+      // condition the branch tests.
+      expect(r.architecture.facilityLoadMw, `supply ${supply}`).toBeGreaterThan(
+        r.architecture.deployment.totalItKw / 1000,
+      );
+      // And whatever the loop, the edge never prints an impossible number.
+      const edge = runPanel(i, r).handoffs.find((h) => h.id === 'mechanical-to-electrical');
+      expect(edge?.value, `supply ${supply}`).not.toMatch(IMPOSSIBLE);
+    }
   });
 });

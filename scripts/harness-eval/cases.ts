@@ -13,7 +13,7 @@ import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/type
  * Cases for scoring Rodge's harness, generated, each with a truth the engine computes.
  *
  * A case is a goal in words, the input patch that goal asks for, the region whose default
- * case it starts from, the energy basis it starts on, and the one metric the answer must
+ * case it starts from, the loop regime it starts on, and the one metric the answer must
  * cite. The truth is not written
  * down anywhere: it is `runModel` on that region's defaults with the patch applied, so it
  * cannot drift from the engine and a reviewer can reproduce any case with one call.
@@ -40,13 +40,24 @@ import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/type
  * Gate 5 exists because of a measured case: `rodge:live`'s default goal changes
  * `dlcRackKw` 200 -> 120 and minDscr, equity IRR and capex are identical to every digit.
  *
- * Two energy bases, because the defaults hide half the chain. Every region defaults to
- * `energyBasis: 'entered'`, where PUE is typed in and the plant inputs feed nothing
- * financial: design dry-bulb and rack density move no metric in any region. On `'loops'`
- * PUE is computed from the cooling loops, design dry-bulb and rack density move PUE and
- * from it the energy cost and the cover ratios, and the entered PUE goes inert. A case set
- * on `'entered'` alone cannot test the grid-to-chip link at all. The basis is part of the
- * start scenario, not the patch, and the goal says which one the case is on.
+ * Two loop regimes, which is what the two energy bases became.
+ *
+ * The dimension used to be `energyBasis`. Every region defaulted to `'entered'`, where PUE
+ * was typed in and the plant inputs fed nothing financial — design dry-bulb and rack
+ * density moved no metric in any region — while on `'loops'` PUE was computed from the
+ * cooling loops and those inputs reached the energy cost and the cover ratios. A case set
+ * on `'entered'` alone could not test the grid-to-chip link at all, so both were generated.
+ *
+ * There is no basis to choose now: PUE is always derived from the loops, so the
+ * grid-to-chip link is live on every case and the half of the chain the defaults used to
+ * hide is never hidden. What the second start scenario is still worth having for is a
+ * different operating point, so it is a different LOOP rather than a different basis: the
+ * region's own design, and the same design ten degrees colder, which lowers the chiller
+ * COP and the free-cooling hours and so moves PUE and everything downstream of it.
+ *
+ * Case ids carry the regime, so this changes the population. `caseSetId` moves with it,
+ * which is the mechanism that stops a score taken on the old set being compared with one
+ * taken on this.
  *
  * The patch values are test inputs, not reference data. They claim nothing about the
  * world and carry no provenance entry. `STEP` is a test-design parameter: the size of the
@@ -83,18 +94,20 @@ const METRICS = Object.keys(METRIC_PHRASE) as Metric[];
 
 export type Patch = Partial<Record<keyof ModelInputs, Record<string, unknown>>>;
 
-export type EnergyBasis = ModelInputs['technical']['energyBasis'];
-export const BASES: readonly EnergyBasis[] = ['entered', 'loops'];
-const BASIS_TEXT: Readonly<Record<EnergyBasis, string>> = {
-  entered: '',
-  loops: ' with energy computed from the cooling loops',
+export type LoopRegime = 'as-designed' | 'cold';
+export const LOOPS: readonly LoopRegime[] = ['as-designed', 'cold'];
+const LOOP_TEXT: Readonly<Record<LoopRegime, string>> = {
+  'as-designed': '',
+  cold: ' with the facility water loop ten degrees colder',
 };
+/** Ten degrees: enough to move PUE materially, well inside a designable range. */
+const COLD_LOOP_SHIFT_C = 10;
 
 export interface HarnessCase {
   id: string;
   split: Split;
   region: RegionKey;
-  basis: EnergyBasis;
+  loop: LoopRegime;
   goal: string;
   patch: Patch;
   metric: Metric;
@@ -136,14 +149,21 @@ export function fieldOf(c: Pick<HarnessCase, 'patch'>): string {
   return `${section}.${Object.keys(values!)[0]}`;
 }
 
-export function startScenario(c: Pick<HarnessCase, 'region' | 'basis'>): ModelInputs {
+export function startScenario(c: Pick<HarnessCase, 'region' | 'loop'>): ModelInputs {
   const inputs = defaultInputs(c.region);
-  inputs.technical.energyBasis = c.basis;
+  if (c.loop === 'cold') {
+    // Supply and return together, so the loop delta — and with it the flow, the pumping
+    // power and the hydraulics — is unchanged and only the operating point moves.
+    inputs.technical.fwsLiquidSupplyTempC -= COLD_LOOP_SHIFT_C;
+    inputs.technical.fwsLiquidReturnTempC -= COLD_LOOP_SHIFT_C;
+    inputs.technical.fwsAirSupplyTempC -= COLD_LOOP_SHIFT_C;
+    inputs.technical.fwsAirReturnTempC -= COLD_LOOP_SHIFT_C;
+  }
   return inputs;
 }
 
 /** The scenario a correct run ends on: the start with exactly the patch applied. */
-export function expectedScenario(c: Pick<HarnessCase, 'region' | 'basis' | 'patch'>): ModelInputs {
+export function expectedScenario(c: Pick<HarnessCase, 'region' | 'loop' | 'patch'>): ModelInputs {
   const inputs = structuredClone(startScenario(c));
   for (const [section, values] of Object.entries(c.patch)) {
     Object.assign(inputs[section as keyof ModelInputs] as object, values);
@@ -202,8 +222,8 @@ export function generateCases(): Generation {
   const survivorsByField = new Map<string, Omit<HarnessCase, 'id' | 'split'>[]>();
   let candidates = 0;
 
-  for (const region of regions) for (const basis of BASES) {
-    const start = startScenario({ region, basis });
+  for (const region of regions) for (const loop of LOOPS) {
+    const start = startScenario({ region, loop });
     const before = runModel(start);
     const label = REGIONS[region].label;
 
@@ -229,7 +249,7 @@ export function generateCases(): Generation {
         const patch: Patch = { [f.section]: { [f.key]: value } };
         const phrase = f.phrases[0];
         const ask = (m: Metric) =>
-          `On the ${label} case${BASIS_TEXT[basis]}, set the ${phrase} to ${say.text(value)} and report ${METRIC_PHRASE[m]}.`;
+          `On the ${label} case${LOOP_TEXT[loop]}, set the ${phrase} to ${say.text(value)} and report ${METRIC_PHRASE[m]}.`;
 
         if (!fieldsNamedBy(ask(METRICS[0])).has(field)) {
           dropped.named += METRICS.length;
@@ -240,7 +260,7 @@ export function generateCases(): Generation {
           continue;
         }
 
-        const expected = expectedScenario({ region, basis, patch });
+        const expected = expectedScenario({ region, loop, patch });
         let after: ModelResults;
         try {
           after = runModel(expected);
@@ -264,7 +284,7 @@ export function generateCases(): Generation {
             continue;
           }
           const list = survivorsByField.get(field) ?? [];
-          list.push({ region, basis, goal: ask(metric), patch, metric });
+          list.push({ region, loop, goal: ask(metric), patch, metric });
           survivorsByField.set(field, list);
         }
       }
@@ -297,7 +317,7 @@ export function generateCases(): Generation {
     survivors += pool.length;
     for (const c of shuffle(pool, next).slice(0, CASES_PER_FIELD)) {
       const value = Object.values(Object.values(c.patch)[0]!)[0];
-      const id = `${c.region}:${c.basis}:${field}:${value}:${c.metric}`;
+      const id = `${c.region}:${c.loop}:${field}:${value}:${c.metric}`;
       cases.push({ id, split: fieldSplit[field], ...c });
     }
   }
@@ -314,6 +334,6 @@ export const CASES = GENERATION.cases;
  * only when their ids match.
  */
 export function caseSetId(cases: readonly HarnessCase[] = CASES): string {
-  const rows = cases.map((c) => [c.id, c.split, c.basis, c.goal, c.patch, c.metric, truthOf(c)]);
+  const rows = cases.map((c) => [c.id, c.split, c.loop, c.goal, c.patch, c.metric, truthOf(c)]);
   return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 12);
 }

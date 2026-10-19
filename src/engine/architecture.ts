@@ -217,10 +217,27 @@ export function reviewArchitecture(
    */
   const pue = a.thermal.indicativePue;
 
-  // An empty case has nothing to judge, and judging it is judging nobody's decision. An
-  // empty model opened on a red "not deliverable" verdict about a PUE the user had not
-  // yet had the chance to cause.
-  const notYetEntered = a.deployment.totalItKw <= 0;
+  /*
+   * An empty case has nothing to judge, and judging it is judging nobody's decision. An
+   * empty model opened on a red "not deliverable" verdict about a PUE the user had not yet
+   * had the chance to cause.
+   *
+   * The loops are part of "empty", and they had to be added here when PUE became derived.
+   * An entered PUE of zero used to be the sentinel that held this panel open, and removing
+   * the field removed the sentinel — while making the loop temperatures the inputs the
+   * verdict actually depends on. A blank case carries them as 0, so a case with a load and
+   * no loop design was reporting "Architecture is internally consistent" off a PUE of
+   * 1.431 derived from 0°C water. Nobody chose 0°C; it is an absence, and an absence is
+   * not a measurement of zero.
+   *
+   * Checked per path against the heat each one carries, because which loop matters is a
+   * function of the topology: an air-only hall has no liquid loop to enter and should not
+   * be held open waiting for one.
+   *
+   * It yields to the two topology faults below. Those are statements about the
+   * configuration rather than about a derived figure, so they hold whether or not the
+   * loops have been designed yet, and they name the thing that is actually wrong.
+   */
 
   // A liquid load under a topology with no liquid loop is a mismatch in the
   // topology. Testing the density against an envelope of zero produced "exceeds
@@ -230,6 +247,14 @@ export function reviewArchitecture(
     a.deployment.dlcLoadKw > 0 &&
     cooling.maxRackDensityKw > 0 &&
     a.deployment.dlcRackKw > cooling.maxRackDensityKw;
+
+  const liquidHeatKw = (a.deployment.totalItKw * a.deployment.liquidHeatSharePct) / 100;
+  const airHeatKw = a.deployment.totalItKw - liquidHeatKw;
+  const loopsNotEntered =
+    (liquidHeatKw > 0 && cooling.maxRackDensityKw > 0 && t.fwsLiquidSupplyTempC <= 0) ||
+    (airHeatKw > 0 && t.fwsAirSupplyTempC <= 0);
+  const notYetEntered =
+    a.deployment.totalItKw <= 0 || (loopsNotEntered && !noLiquidLoop && !densityBreach);
   const pueBelowFloor = pue > 0 && pue < cooling.pueFloor;
   const pueOutsideClimate = pue > 0 && pue < region.puePlausible[0];
   const puePoor = pue > region.puePlausible[1];
@@ -361,4 +386,23 @@ export function reviewArchitecture(
       },
     ],
   };
+}
+
+/**
+ * How far the installed standby plant falls short of the design-day facility load, in MW.
+ * Positive means short; zero or negative means it carries the hour it exists for.
+ *
+ * One expression, in one place, because two readers need the same answer: the
+ * `plant-carries-design-day` check in checks.ts, and the PUE contest in
+ * agents/contest.ts. A check that fails while the contest beside it stays silent — or the
+ * reverse — is the model arguing with itself in front of a reviewer, and this repository
+ * has already paid for one quantity carried in two places.
+ *
+ * Struck on the deployed load rather than on `technical.itLoadMw`, because the deployment
+ * is what the engine actually built; a fixture that overrides the rack loads and leaves
+ * the derived total behind would otherwise be measured against a load nothing serves.
+ */
+export function designDayShortfallMw(a: Architecture): number {
+  const itLoadMw = a.deployment.totalItKw / 1000;
+  return itLoadMw * a.thermal.designDayPue - a.gensetCapacityMw;
 }

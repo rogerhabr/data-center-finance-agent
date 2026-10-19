@@ -169,11 +169,18 @@ describe('what it derives from the four things it is told', () => {
         const { inputs } = populateProject(brief({ region: key, liquidSharePct: share }));
         const region = REGIONS[key];
         const floor = coolingProfileFor(inputs.technical, resolveDeployment(inputs.technical)).pueFloor;
+        const derived = runModel(inputs).effectivePue;
         checked += 1;
-        // Never below the physical floor, whatever the climate allows.
-        expect(inputs.technical.pue, `${key} at ${share}% liquid is below its topology floor`).toBeGreaterThanOrEqual(floor - 1e-9);
-        // And never below the climate band either.
-        expect(inputs.technical.pue).toBeGreaterThanOrEqual(
+        /*
+         * The populate agent no longer writes a PUE — there is no field to write — so
+         * this is no longer about a clamp it applies. It is about whether the case it
+         * builds is physically coherent: the PUE its own loop temperatures produce has
+         * to clear the floor for the topology it chose. A populated case whose derived
+         * PUE sat under its own technology floor would be a case the agent had built
+         * out of parts that do not go together.
+         */
+        expect(derived, `${key} at ${share}% liquid derives a PUE below its topology floor`).toBeGreaterThanOrEqual(floor - 1e-9);
+        expect(derived).toBeGreaterThanOrEqual(
           Math.min(floor, region.puePlausible[0]) - 1e-9,
         );
         if (region.puePlausible[0] < floor) floorBound += 1;
@@ -185,26 +192,28 @@ describe('what it derives from the four things it is told', () => {
     expect(floorBound, 'the topology floor never bound, so this proved nothing').toBeGreaterThan(0);
   });
 
-  it('takes the floor over the band for a cool-climate all-air hall', () => {
-    // Dublin's band starts at 1.14; an all-air hall cannot beat 1.25.
+  it('cannot beat the all-air floor in a cool climate, however good the band looks', () => {
+    // Dublin's band starts at 1.14; an all-air hall cannot reach it, and the derived
+    // figure has to show that rather than the band being taken as achievable.
     const air = populateProject(brief({ region: 'dublin' as RegionKey, liquidSharePct: 0 }));
     expect(air.inputs.technical.coolingType).toBe('none');
-    expect(air.inputs.technical.pue).toBe(COOLING.none.pueFloor);
-    expect(air.inputs.technical.pue).toBeGreaterThan(REGIONS['dublin' as RegionKey].puePlausible[0]);
+    const derived = runModel(air.inputs).effectivePue;
+    expect(derived).toBeGreaterThanOrEqual(COOLING.none.pueFloor);
+    expect(derived).toBeGreaterThan(REGIONS['dublin' as RegionKey].puePlausible[0]);
   });
 
   it('gives a cooler climate a lower PUE than a hotter one on the same topology', () => {
-    const dublin = populateProject(brief({ region: 'dublin' as RegionKey })).inputs.technical.pue;
-    const kuwait = populateProject(brief({ region: 'kuwait-city' as RegionKey })).inputs.technical.pue;
+    const dublin = runModel(populateProject(brief({ region: 'dublin' as RegionKey })).inputs).effectivePue;
+    const kuwait = runModel(populateProject(brief({ region: 'kuwait-city' as RegionKey })).inputs).effectivePue;
     expect(dublin).toBeLessThan(kuwait);
   });
 
-  it('sets the energy basis to derive PUE rather than to believe the figure it wrote', () => {
+  it('leaves PUE to the model, having no way to assert one', () => {
     const { inputs } = populateProject(brief());
-    expect(inputs.technical.energyBasis).toBe('loops');
-    const results = runModel(inputs);
-    // The model's own PUE, from the hydraulics, not the seeded number.
-    expect(results.effectivePue).toBeGreaterThan(1);
+    // There is no energy basis and no PUE field to set: the agent builds the loops and
+    // the model derives the rest. A PUE at or below one would mean the facility drew no
+    // more than its IT, which no building does.
+    expect(runModel(inputs).effectivePue).toBeGreaterThan(1);
   });
 
   it('loads the region’s tariff and grid intensity rather than a default', () => {

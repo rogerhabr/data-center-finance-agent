@@ -11,6 +11,7 @@ import { standardBoq } from '../../procurement/boq';
 import { REGIONS } from '../../engine/reference';
 import type { ModelInputs } from '../../engine/types';
 import type { AgentReport, Discipline } from '../types';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
 
 /**
  * Each agent, on its own, driven to failure.
@@ -55,9 +56,9 @@ function tile(agent: AgentReport, label: string): number {
 
 describe('the electrical engineer, to failure', () => {
   const CASES: Array<{ name: string; mutate: (i: ModelInputs) => void }> = [
-    { name: 'N, PUE 1.0', mutate: (i) => { i.technical.electricalRedundancy = 'N'; i.technical.pue = 1; i.technical.energyBasis = 'entered'; } },
-    { name: '2N, PUE 2.5', mutate: (i) => { i.technical.electricalRedundancy = '2N'; i.technical.pue = 2.5; i.technical.energyBasis = 'entered'; } },
-    { name: 'N+1, loops basis', mutate: (i) => { i.technical.electricalRedundancy = 'N+1'; i.technical.energyBasis = 'loops'; } },
+    { name: 'N, best-case loops', mutate: (i) => { i.technical.electricalRedundancy = 'N'; improvePueInPlace(i, 2); } },
+    { name: '2N, worst-case loops', mutate: (i) => { i.technical.electricalRedundancy = '2N'; worsenPueInPlace(i, 2); } },
+    { name: 'N+1, seeded loops', mutate: (i) => { i.technical.electricalRedundancy = 'N+1'; } },
     { name: 'all air, no liquid', mutate: (i) => { i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 12_000; } },
     { name: 'all liquid, no air', mutate: (i) => { i.technical.dlcLoadKw = 12_000; i.technical.airLoadKw = 0; } },
     { name: '100 kW hall', mutate: (i) => { i.technical.dlcLoadKw = 80; i.technical.airLoadKw = 20; } },
@@ -117,7 +118,7 @@ describe('the electrical engineer, to failure', () => {
    * draw as a measured fact.
    */
   it('never reports a negative quantity of plant as though it were measured', () => {
-    for (const c of [...CASES, { name: 'PUE below one', mutate: (i: ModelInputs) => { i.technical.pue = 0.5; i.technical.energyBasis = 'entered'; } }]) {
+    for (const c of [...CASES, { name: 'a loop cold enough to hurt', mutate: (i: ModelInputs) => { worsenPueInPlace(i, 2); } }]) {
       const e = build(c.mutate).agent('electrical');
       for (const text of [e.summary, ...e.headline.map((h) => h.value)]) {
         expect(/-\s*[\d,.]+\s*(MW|MVA|kW)/i.test(text), `${c.name}: ${text}`).toBe(false);
@@ -141,8 +142,8 @@ describe('the mechanical engineer, to failure', () => {
   const CASES: Array<{ name: string; mutate: (i: ModelInputs) => void }> = [
     { name: 'N cooling', mutate: (i) => { i.technical.mechanicalRedundancy = 'N'; } },
     { name: '2N cooling', mutate: (i) => { i.technical.mechanicalRedundancy = '2N'; } },
-    { name: 'loops basis, Dubai', mutate: (i) => { i.technical.energyBasis = 'loops'; i.technical.region = 'dubai'; } },
-    { name: 'loops basis, cold site', mutate: (i) => { i.technical.energyBasis = 'loops'; i.technical.region = 'dublin'; } },
+    { name: 'Dubai', mutate: (i) => { i.technical.region = 'dubai'; } },
+    { name: 'cold site', mutate: (i) => { i.technical.region = 'dublin'; } },
     { name: 'all air', mutate: (i) => { i.technical.dlcLoadKw = 0; i.technical.airLoadKw = 12_000; } },
     { name: 'all liquid', mutate: (i) => { i.technical.dlcLoadKw = 12_000; i.technical.airLoadKw = 0; } },
     { name: 'tiny hall', mutate: (i) => { i.technical.dlcLoadKw = 80; i.technical.airLoadKw = 20; } },
@@ -205,7 +206,6 @@ describe('the mechanical engineer, to failure', () => {
   it('gives a cold site more free cooling than a hot one, at each site’s own design day', () => {
     const at = (region: 'dubai' | 'dublin') =>
       build((i) => {
-        i.technical.energyBasis = 'loops';
         i.technical.region = region;
         i.technical.designDryBulbC = designDayC(REGIONS[region].climate);
       }).agent('mechanical');
@@ -218,7 +218,6 @@ describe('the mechanical engineer, to failure', () => {
    */
   it('does not let a design day from another region pass unremarked', () => {
     const stale = build((i) => {
-      i.technical.energyBasis = 'loops';
       i.technical.region = 'dublin';
       i.technical.designDryBulbC = designDayC(REGIONS.dubai.climate);
     }).agent('mechanical');

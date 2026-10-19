@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatContestValue, liveContests, runContests } from '../contest';
+import { formatContestValue, runContests } from '../contest';
 import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
 import { standardBoq } from '../../procurement/boq';
@@ -22,84 +22,130 @@ const caseOf = (over: Partial<ModelInputs['technical']> = {}): ModelInputs => {
   return withDerivedInputs({ ...base, technical: { ...base.technical, ...over } });
 };
 
-describe('the PUE contest', () => {
-  it('is raised when the loops and the design basis disagree', () => {
-    // Entered basis, with a design PUE the loops will not support.
-    const inputs = caseOf({ energyBasis: 'entered', pue: 1.15 });
-    const results = runModel(inputs);
-    const contest = runContests(inputs, results).find((c) => c.id === 'contest-pue');
-    expect(contest).toBeDefined();
-    if (!contest) return;
+/*
+ * A case whose standby plant cannot carry its design day, which is what the PUE contest
+ * now requires to be raised at all.
+ *
+ * `N` installs exactly the annual facility load, so the design-day peak exceeds it
+ * outright — measured at 100% of the 126 `N` cases in a 364-case generated sample, and 0%
+ * of the 238 `N+1` and `2N` cases. Anything above `N` carries a redundancy margin that
+ * absorbs the 5 to 11% gap, which is why the contest is silent on the default case and
+ * why that silence is tested below.
+ */
+const shortCase = (over: Partial<ModelInputs['technical']> = {}): ModelInputs =>
+  caseOf({ electricalRedundancy: 'N', ...over });
 
-    // The case is built on the entered figure, so electrical holds it and
-    // mechanical is the one challenging.
-    expect(contest.held.discipline).toBe('electrical');
-    expect(contest.held.value).toBeCloseTo(1.15, 6);
-    expect(contest.challenged.discipline).toBe('mechanical');
-    expect(contest.challenged.value).toBeCloseTo(results.architecture.thermal.indicativePue, 6);
-    expect(contest.gap).toBeCloseTo(contest.challenged.value - contest.held.value, 9);
+/*
+ * The PUE contest, restated.
+ *
+ * These tests used to drive the contest by entering a design PUE the loops would not
+ * support, and by flipping `energyBasis` to see which discipline held and which
+ * challenged. Both inputs are gone: PUE is derived, so the entered-versus-derived
+ * argument is settled by construction and there is no basis to flip.
+ *
+ * The disagreement that remains was underneath the old one all along — the plant is sized
+ * on the ANNUAL PUE and has to carry the DESIGN DAY — and it keeps the same shape, so the
+ * same four properties are still what matter: it is raised when the two differ, the
+ * attribution is the right way round, the gap is priced, and an unpriceable gap says so
+ * rather than reporting zero.
+ */
+describe('the PUE contest', () => {
+  /*
+   * The silence is the first property, because losing it is how the restatement went
+   * wrong the first time.
+   *
+   * Raised on any difference between the two figures, it fired on every case ever built:
+   * the design day has no free cooling and the worst COP of the year, so it is always
+   * higher. 364 of 364 generated cases carried the warning, and `electrical` could not
+   * reach a clear verdict on any case at all. The two figures differing is expected. What
+   * is contestable is whether the plant bought on the annual figure carries the design day.
+   */
+  it('is silent on a case whose redundancy margin absorbs the design day', () => {
+    const inputs = caseOf();
+    const results = runModel(inputs);
+    // The gap is there and it is real; it just does not bite.
+    expect(results.architecture.thermal.designDayPue).toBeGreaterThan(
+      results.architecture.thermal.indicativePue,
+    );
+    expect(runContests(inputs, results).some((c) => c.id === 'contest-pue')).toBe(false);
+    // And neither is the capacity restatement of the same argument.
+    expect(
+      runContests(inputs, results).some((c) => c.id === 'contest-incoming-capacity'),
+    ).toBe(false);
   });
 
-  /**
-   * Which discipline is challenging flips with the energy basis. Getting this
-   * backwards credits the wrong engineer with the argument, and sends the
-   * reader to the wrong card to resolve it.
-   */
-  it('flips who holds and who challenges when the case runs off the loops', () => {
-    const inputs = caseOf({ energyBasis: 'loops', pue: 1.15 });
+  it('is raised, and attributes the two sides the right way round', () => {
+    const inputs = shortCase();
     const results = runModel(inputs);
     const contest = runContests(inputs, results).find((c) => c.id === 'contest-pue');
     expect(contest).toBeDefined();
     if (!contest) return;
+
+    // Mechanical holds the annual figure, because that is what the energy line is costed
+    // at. Electrical challenges with the design day, because that is the hour the
+    // switchgear and the standby plant are bought for. Backwards would send the reader to
+    // the wrong card to resolve it.
     expect(contest.held.discipline).toBe('mechanical');
     expect(contest.held.value).toBeCloseTo(results.architecture.thermal.indicativePue, 6);
     expect(contest.challenged.discipline).toBe('electrical');
-    expect(contest.challenged.value).toBeCloseTo(1.15, 6);
+    expect(contest.challenged.value).toBeCloseTo(results.architecture.thermal.designDayPue, 6);
+    expect(contest.gap).toBeCloseTo(contest.challenged.value - contest.held.value, 9);
   });
 
-  /**
-   * The whole point of the layer: a gap priced in dollars, from a model run
-   * rather than a proportion. A hotter loop must cost more, not less.
+  /*
+   * The direction is not a matter of opinion: the design day has no free cooling and the
+   * worst COP of the year, so it can never be the cheaper of the two. A negative gap here
+   * would mean the design-day calculation had been built backwards.
    */
+  it('always runs hotter at the design day than across the year', () => {
+    for (const region of ['dubai', 'dublin', 'frankfurt', 'singapore'] as const) {
+      const base = defaultInputs(region);
+      const inputs = withDerivedInputs({
+        ...base,
+        technical: { ...base.technical, electricalRedundancy: 'N' },
+      });
+      const c = runContests(inputs, runModel(inputs)).find((x) => x.id === 'contest-pue');
+      expect(c, region).toBeDefined();
+      expect(c!.gap, region).toBeGreaterThan(0);
+    }
+  });
+
   it('prices the gap, with the sign the direction implies', () => {
-    const worse = caseOf({ energyBasis: 'entered', pue: 1.05 });
-    const c = runContests(worse, runModel(worse)).find((x) => x.id === 'contest-pue');
+    const inputs = shortCase();
+    const c = runContests(inputs, runModel(inputs)).find((x) => x.id === 'contest-pue');
     expect(c?.consequenceUsd).not.toBeNull();
-    // The loops will be worse than 1.05 anywhere, so the challenge costs money.
     expect(c!.gap).toBeGreaterThan(0);
     expect(c!.consequenceUsd!).toBeGreaterThan(0);
     expect(c!.consequenceBasis).toBe('per year');
-    expect(c!.soWhat).toMatch(/hotter than the design basis/);
+    expect(c!.soWhat).toMatch(/design day/);
   });
 
   /**
-   * The distinction the whole module turns on. With no tariff entered both model
-   * runs come back at zero energy cost, and reporting their difference as "$0 a
-   * year" tells the reader the argument is free — which is the opposite of true.
-   * A gap that cannot be priced is not a gap that costs nothing.
+   * The distinction the whole module turns on. With no tariff entered the energy line is
+   * zero, and reporting the difference as "$0 a year" tells the reader the argument is
+   * free — which is the opposite of true. A gap that cannot be priced is not a gap that
+   * costs nothing.
    */
   it('reports an unpriceable gap as unpriced, never as free', () => {
     const blank = blankInputs('dubai');
-    // The entered PUE is deliberately well clear of what the loops imply (about
-    // 1.43 on a blank case), because this test is about how an unpriceable gap is
-    // reported and not about where the material/watch boundary sits. It used to
-    // be 1.25, which landed within a point of that 15% boundary and flipped when
-    // the chiller COP curve was corrected — a fixture that fragile tests the
-    // threshold rather than the rule it is named after.
     const inputs = withDerivedInputs({
       ...blank,
-      technical: { ...blank.technical, dlcLoadKw: 9000, airLoadKw: 3000, horizonYears: 25, pue: 1.15 },
+      technical: {
+        ...blank.technical,
+        dlcLoadKw: 9000,
+        airLoadKw: 3000,
+        horizonYears: 25,
+        electricalRedundancy: 'N',
+      },
     });
     // Null now, not zero: an unentered tariff is representable as an absence, which is
-    // the point of the change. The rule this test is named after is unaffected.
+    // the point of the change.
     expect(inputs.energy.tariffUsdPerKwh).toBeNull();
 
     const contests = runContests(inputs, runModel(inputs));
     const pue = contests.find((c) => c.id === 'contest-pue');
     expect(pue).toBeDefined();
-    // The disagreement is still raised — it is real, and material.
-    expect(pue!.severity).toBe('material');
-    // But it is not priced, and it does not claim to be.
+    // It is not priced, and it does not claim to be.
     expect(pue!.consequenceUsd).toBeNull();
     expect(pue!.consequenceBasis).toBeNull();
     expect(pue!.soWhat).not.toMatch(/\$0\b/);
@@ -111,28 +157,14 @@ describe('the PUE contest', () => {
     expect(mva!.soWhat).not.toMatch(/\$0\b/);
   });
 
-  it('says so, rather than nothing, when the two agree', () => {
-    const inputs = caseOf({ energyBasis: 'entered' });
-    const results = runModel(inputs);
-    const aligned = caseOf({
-    });
-    const c = runContests(aligned, runModel(aligned)).find((x) => x.id === 'contest-pue');
-    expect(c?.severity).toBe('aligned');
-    expect(c?.soWhat).toMatch(/agree/);
-    // And it drops out of what the panel leads with.
-    expect(liveContests(runContests(aligned, runModel(aligned))).map((x) => x.id)).not.toContain(
-      'contest-pue',
-    );
-  });
-
   it('raises nothing at all on a case with no load', () => {
-    const blank = caseOf({ dlcLoadKw: 0, airLoadKw: 0 });
+    const blank = shortCase({ dlcLoadKw: 0, airLoadKw: 0 });
     expect(runContests(blank, runModel(blank)).some((c) => c.id === 'contest-pue')).toBe(false);
   });
 });
 
 describe('the incoming capacity contest', () => {
-  const inputs = caseOf({ energyBasis: 'entered', pue: 1.05 });
+  const inputs = shortCase();
   const results = runModel(inputs);
   const contests = runContests(inputs, results);
   const c = contests.find((x) => x.id === 'contest-incoming-capacity');
@@ -157,14 +189,26 @@ describe('the incoming capacity contest', () => {
     expect(c!.soWhat).toMatch(/short of what the cooling design actually draws/);
   });
 
-  /** No disagreement about PUE means no disagreement about the switchgear. */
-  it('is not raised when the PUE figures agree', () => {
-    const results0 = runModel(caseOf({ energyBasis: 'entered' }));
-    const aligned = caseOf({
-    });
-    expect(
-      runContests(aligned, runModel(aligned)).some((x) => x.id === 'contest-incoming-capacity'),
-    ).toBe(false);
+  /*
+   * The "no disagreement" case is not reachable, and that is a measurement rather than an
+   * assumption.
+   *
+   * This used to assert that the capacity contest stays silent when the two PUE figures
+   * agree, which was easy to arrange when one of them was typed in. They are both derived
+   * now, and the design day can never be the cooler of the two: it has no free cooling and
+   * the worst COP of the year. Swept across all 21 shipped regions and three cooling
+   * topologies, the smallest gap is 0.0289 — at Singapore with no liquid loop, the least
+   * free cooling available anywhere in the set — against a 0.005 threshold.
+   *
+   * So the guard in `contest.ts` is kept and not tested for firing: it is correct if it
+   * ever becomes reachable, and nothing in the shipped data reaches it. What is tested is
+   * the side that does happen.
+   */
+  it('is raised wherever the PUE contest is, because it is the same disagreement', () => {
+    const inputs = shortCase();
+    const contests = runContests(inputs, runModel(inputs));
+    expect(contests.some((x) => x.id === 'contest-pue')).toBe(true);
+    expect(contests.some((x) => x.id === 'contest-incoming-capacity')).toBe(true);
   });
 });
 
@@ -230,7 +274,7 @@ describe('the scope cost contest', () => {
 
 describe('the panel leads with the worst argument', () => {
   it('sorts material disagreements above ones that are merely noted', () => {
-    const inputs = caseOf({ energyBasis: 'entered', pue: 1.05 });
+    const inputs = caseOf();
     const contests = runContests(inputs, runModel(inputs));
     const rank = { material: 0, watch: 1, aligned: 2 } as const;
     for (let i = 1; i < contests.length; i += 1) {
@@ -239,15 +283,17 @@ describe('the panel leads with the worst argument', () => {
   });
 
   it('never returns a contest whose two sides are the same discipline', () => {
-    const inputs = caseOf({ energyBasis: 'entered', pue: 1.05 });
+    const inputs = caseOf();
     for (const c of runContests(inputs, runModel(inputs))) {
       expect(c.held.discipline).not.toBe(c.challenged.discipline);
     }
   });
 
   it('never reports a gap that disagrees with its own two positions', () => {
-    for (const pue of [1.05, 1.2, 1.4, 1.7]) {
-      const inputs = caseOf({ energyBasis: 'entered', pue });
+    // Varied through the loops, which is the only way PUE moves now. Four supply
+    // temperatures across the plausible range give four different PUEs to check against.
+    for (const supply of [18, 24, 30, 38]) {
+      const inputs = shortCase({ fwsLiquidSupplyTempC: supply, fwsLiquidReturnTempC: supply + 6 });
       for (const c of runContests(inputs, runModel(inputs))) {
         expect(c.gap).toBeCloseTo(c.challenged.value - c.held.value, 6);
         if (c.gapPct !== null) {

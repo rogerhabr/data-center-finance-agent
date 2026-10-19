@@ -147,7 +147,7 @@ describe('capacity and revenue', () => {
   it('ties energy consumption to contracted capacity, utilisation and PUE', () => {
     for (const p of results.periods) {
       const expected =
-        p.contractedMw * (base.technical.itUtilisationPct / 100) * base.technical.pue * 8760;
+        p.contractedMw * (base.technical.itUtilisationPct / 100) * results.effectivePue * 8760;
       expect(p.energyMwh).toBeCloseTo(expected, 3);
     }
   });
@@ -299,7 +299,7 @@ describe('returns', () => {
 describe('architecture', () => {
   it('derives facility load, plant sizing and space from the technical inputs', () => {
     const a = results.architecture;
-    expect(a.facilityLoadMw).toBeCloseTo(base.technical.itLoadMw * base.technical.pue, 8);
+    expect(a.facilityLoadMw).toBeCloseTo(base.technical.itLoadMw * results.effectivePue, 8);
     expect(a.upsCapacityMw).toBeCloseTo(base.technical.itLoadMw * a.electricalRedundancyFactor, 8);
     expect(a.rackCount).toBe(a.deployment.dlcRacks + a.deployment.airRacks);
     expect(a.finalCodMonth).toBe(
@@ -311,7 +311,7 @@ describe('architecture', () => {
   it('scales annual energy with PUE and utilisation', () => {
     const a = results.architecture;
     expect(a.annualEnergyMwh).toBeCloseTo(
-      base.technical.itLoadMw * (base.technical.itUtilisationPct / 100) * base.technical.pue * 8760,
+      base.technical.itLoadMw * (base.technical.itUtilisationPct / 100) * results.effectivePue * 8760,
       6,
     );
   });
@@ -836,10 +836,24 @@ describe('the design review waits for something to review', () => {
     expect(review.headline).not.toMatch(/not deliverable/i);
   });
 
-  it('stays pending once a load is entered but no PUE', () => {
+  /*
+   * This pair used to read "a load but no PUE" against "once both are set", and the first
+   * of the two is what caught the regression when PUE became derived: an entered PUE of
+   * zero was the sentinel holding the panel open, and the field it lived on is gone. The
+   * loops took its place, so the pair now reads as a load without a loop design against a
+   * load with one — the same question about the same panel, asked of the inputs the
+   * verdict is now actually derived from.
+   */
+  it('stays pending once a load is entered but no loop design', () => {
     const i = blankInputs('dubai');
     i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 140, coolingType: 'liquid-dlc' };
-    expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).toBe('pending');
+    // Not a design choice anybody made: a blank case carries its loops as zero.
+    expect(i.technical.fwsLiquidSupplyTempC).toBe(0);
+    const review = reviewArchitecture(i.technical, runModel(i).architecture);
+    expect(review.alignment).toBe('pending');
+    // And it does not report the figure it would have derived from 0°C water, which was
+    // 1.43 and read as a considered design.
+    expect(review.headline).not.toMatch(/\d/);
   });
 
   it('reviews properly once both are set', () => {
@@ -849,13 +863,36 @@ describe('the design review waits for something to review', () => {
       dlcLoadKw: 9_000,
       dlcRackKw: 140,
       coolingType: 'liquid-dlc',
+      fwsLiquidSupplyTempC: 32,
+      fwsLiquidReturnTempC: 42,
+      fwsAirSupplyTempC: 14,
+      fwsAirReturnTempC: 20,
     };
+    expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).not.toBe('pending');
+  });
+
+  /*
+   * An air-only hall has no liquid loop to enter, so waiting for one would hold the panel
+   * open on a case that is complete. The guard is per path, against the heat each carries.
+   */
+  it('does not wait for a liquid loop on a hall that has none', () => {
+    const i = blankInputs('dubai');
+    i.technical = {
+      ...i.technical,
+      airLoadKw: 9_000,
+      airRackKw: 12,
+      // 'none' is how an air-only hall is stated; there is no 'air' cooling key.
+      coolingType: 'none',
+      fwsAirSupplyTempC: 14,
+      fwsAirReturnTempC: 20,
+    };
+    expect(i.technical.fwsLiquidSupplyTempC).toBe(0);
     expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).not.toBe('pending');
   });
 
   it('names the topology, not a zero density ceiling, when there is no liquid loop', () => {
     const i = blankInputs('dubai');
-    i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 230, coolingType: 'none', pue: 1.4 };
+    i.technical = { ...i.technical, dlcLoadKw: 9_000, dlcRackKw: 230, coolingType: 'none' };
     const review = reviewArchitecture(i.technical, runModel(i).architecture);
     expect(review.alignment).toBe('not-aligned');
     expect(review.summary).not.toMatch(/0 kW ceiling/);

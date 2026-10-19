@@ -50,7 +50,7 @@ const parkedEntry = (toolUseId: string) => ({
   kind: 'approval_request' as const,
   payload: {
     tool: 'set_inputs',
-    args: { section: 'technical', values: { pue: 1.21 }, why: 'tighter' },
+    args: { section: 'technical', values: { itUtilisationPct: 61 }, why: 'tighter' },
     toolUseId,
   },
 });
@@ -86,10 +86,10 @@ describe('the scenario', () => {
   it('survives a step boundary', async () => {
     const run = await seed();
     const scenario = freshScenario();
-    scenario.technical.pue = 1.33;
+    scenario.technical.itUtilisationPct = 73;
     await saveScenario(pool, run.runId, scenario);
     const reloaded = await getRun(pool, run.runId, 'oid');
-    expect((reloaded?.scenario as typeof scenario).technical.pue).toBe(1.33);
+    expect((reloaded?.scenario as typeof scenario).technical.itUtilisationPct).toBe(73);
   });
 
   it('starts fresh when a run was created without one', async () => {
@@ -187,16 +187,16 @@ describe('an approved gate', () => {
   it('applies the change and closes the open tool call', async () => {
     const run = await seed();
     const session: Session = { scenario: freshScenario(), messages: [], recorded: [] };
-    const before = session.scenario.technical.pue;
+    const before = session.scenario.technical.itUtilisationPct;
 
     await applyApproved(pool, run, session, {
       toolUseId: 't9',
       tool: 'set_inputs',
-      args: { section: 'technical', values: { pue: 1.21 }, why: 'tighter' },
+      args: { section: 'technical', values: { itUtilisationPct: 61 }, why: 'tighter' },
     });
 
-    expect(session.scenario.technical.pue).toBe(1.21);
-    expect(session.scenario.technical.pue).not.toBe(before);
+    expect(session.scenario.technical.itUtilisationPct).toBe(61);
+    expect(session.scenario.technical.itUtilisationPct).not.toBe(before);
     // The transcript must carry a result for the tool_use the model still holds open.
     expect(JSON.stringify(session.messages)).toContain('tool_result');
     expect(JSON.stringify(session.messages)).toContain('t9');
@@ -211,7 +211,7 @@ describe('an approved gate', () => {
     ]);
 
     const first = await loadSession(pool, run);
-    expect(first.scenario.technical.pue).toBe(1.21);
+    expect(first.scenario.technical.itUtilisationPct).toBe(61);
 
     // A second load must not apply it again, which the entry log settles rather than a
     // flag: the result it wrote is itself the record that it is done.
@@ -238,13 +238,13 @@ describe('end to end across a gate', () => {
     // Nothing applied while it waits.
     const waiting = await getRun(pool, run.runId, 'oid');
     const session = await loadSession(pool, waiting!);
-    expect(session.scenario.technical.pue).not.toBe(1.21);
+    expect(session.scenario.technical.itUtilisationPct).not.toBe(61);
 
     await decide(pool, run.runId, 'oid', true, 'fine', 'a@example.com');
 
     const resumed = await getRun(pool, run.runId, 'oid');
     const after = await loadSession(pool, resumed!);
-    expect(after.scenario.technical.pue).toBe(1.21);
+    expect(after.scenario.technical.itUtilisationPct).toBe(61);
 
     const done = await step(pool, run.runId, 'oid', finishing);
     expect(done.ok && done.run.status).toBe('done');
@@ -258,6 +258,6 @@ describe('end to end across a gate', () => {
     const rejected = await getRun(pool, run.runId, 'oid');
     expect(rejected?.status).toBe('cancelled');
     const session = await loadSession(pool, rejected!);
-    expect(session.scenario.technical.pue).not.toBe(1.21);
+    expect(session.scenario.technical.itUtilisationPct).not.toBe(61);
   });
 });

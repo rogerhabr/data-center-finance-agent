@@ -199,15 +199,24 @@ describe('a hybrid hall reaches the lines that price, check and water it', () =>
     expect(basis.mechanicalUsdPerMw!).toBeLessThan(dlcBasis.mechanicalUsdPerMw!);
   });
 
-  it('holds the PUE check to the weighted floor, not the DLC one', () => {
-    // 1.12 clears DLC's 1.10 floor and fails the hybrid's 1.145.
-    const inputs = hybridCase(7000, 3000, (i) => {
-      i.technical.pue = 1.12;
-      i.technical.energyBasis = 'entered';
-    });
+  /*
+   * Tests the FLOOR, not the check that reads it.
+   *
+   * This used to enter a PUE of 1.12 — clearing the DLC floor of 1.10 and failing the
+   * hybrid's 1.145 — and assert the check caught it. PUE is derived now and the physics
+   * will not produce 1.12 on a hybrid case, so that route into the check is closed. The
+   * thing the test is named after is the weighting of the floor itself, which is still
+   * directly checkable.
+   */
+  it('holds the PUE floor to the weighted value, not the DLC one', () => {
+    const inputs = hybridCase(7000, 3000);
+    const profile = coolingProfileFor(inputs.technical, runModel(inputs).architecture.deployment);
+    // The weighted floor sits between the two pure-path floors and equals neither.
+    expect(profile.pueFloor).toBeGreaterThan(DLC.pueFloor);
+    expect(profile.pueFloor).toBeLessThan(AIR.pueFloor);
+    // And the check that reads it quotes the weighted figure, not the DLC one.
     const check = runChecks(inputs, runModel(inputs)).find((c) => c.id === 'pue-vs-topology');
-    expect(check?.status).toBe('fail');
-    expect(String(check?.value)).toContain('1.15');
+    expect(String(check?.value)).toContain(profile.pueFloor.toFixed(2));
   });
 
   it('waters the hall at the weighted WUE', () => {

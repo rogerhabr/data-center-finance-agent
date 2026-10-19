@@ -232,10 +232,15 @@ describe('loop checks', () => {
     expect(check('liquid-fraction-vs-topology', inputs)?.status).toBe('fail');
   });
 
-  it('flags an entered PUE that the loops do not support', () => {
-    const optimistic = withLoops({ pue: 1.02 });
-    expect(check('pue-vs-loops', optimistic)?.status).toBe('warn');
-    expect(check('pue-vs-loops', optimistic)?.detail).toContain('optimistic');
+  /*
+   * `pue-vs-loops` compared an entered PUE against the derived one and no longer exists.
+   * What replaced it asks whether the installed plant carries the design day, so that is
+   * what is checked here: it has to fire on a case with no redundancy margin.
+   */
+  it('flags plant that cannot carry its own design day', () => {
+    const bare = withLoops({ electricalRedundancy: 'N' });
+    expect(check('plant-carries-design-day', bare)?.status).toBe('fail');
+    expect(check('plant-carries-design-day', bare)?.detail).toContain('design day');
   });
 
   it('rewards warm loops with free-cooling hours', () => {
@@ -388,7 +393,7 @@ describe('design ambient is the site figure, not the regional one', () => {
 
   it('quotes the entered ambient in the design review, not the regional one', () => {
     const inputs = defaultInputs('dubai');
-    inputs.technical = { ...inputs.technical, designDryBulbC: 51, pue: 1.05 };
+    inputs.technical = { ...inputs.technical, designDryBulbC: 51 };
     const review = reviewArchitecture(inputs.technical, runModel(inputs).architecture);
     const checkDetail = runChecks(inputs, runModel(inputs)).find(
       (c) => c.id === 'pue-vs-climate',
@@ -411,26 +416,35 @@ describe('design ambient is the site figure, not the regional one', () => {
  * whole point of counting ASHRAE hours per site is that a cold-climate case
  * costs less to run than a Gulf one at the same design PUE.
  */
-describe('free cooling drives energy when the loops are the basis', () => {
-  const build = (region: 'dublin' | 'dammam', energyBasis: 'entered' | 'loops') => {
+describe('free cooling drives energy, because the loops are the only basis', () => {
+  const build = (region: 'dublin' | 'dammam') => {
     const i = defaultInputs(region);
     i.technical.coolingType = 'liquid-dlc';
-    i.technical.energyBasis = energyBasis;
     return runModel(i);
   };
 
-  it('draws identical power everywhere on a flat entered PUE', () => {
-    // Not a bug — a single annual number cannot know the weather. It is the
-    // reason the loop basis exists.
-    expect(build('dublin', 'entered').architecture.annualEnergyMwh).toBeCloseTo(
-      build('dammam', 'entered').architecture.annualEnergyMwh,
-      6,
-    );
+  /*
+   * The inverse of the test this replaces.
+   *
+   * That one asserted the two markets drew IDENTICAL power, because an entered PUE is a
+   * single annual number and a single annual number cannot know the weather. It was there
+   * to document the limitation the loop basis existed to fix. There is no entered PUE to
+   * hold flat now, so what is worth asserting is that the limitation is gone: the same
+   * configuration in Dublin and in Dammam does not draw the same power, and the difference
+   * is not a rounding artefact.
+   */
+  it('does not draw the same power in two different climates', () => {
+    const cold = build('dublin').architecture.annualEnergyMwh;
+    const hot = build('dammam').architecture.annualEnergyMwh;
+    expect(cold).not.toBeCloseTo(hot, 6);
+    // Material, not marginal: a difference in the sixth decimal would satisfy the line
+    // above and would mean the climate was barely reaching the energy line.
+    expect(Math.abs(hot - cold) / hot).toBeGreaterThan(0.02);
   });
 
   it('draws less in the colder market once the loops drive it', () => {
-    const cold = build('dublin', 'loops');
-    const hot = build('dammam', 'loops');
+    const cold = build('dublin');
+    const hot = build('dammam');
     expect(cold.architecture.thermal.liquidFreeCooling.effectiveHours).toBeGreaterThan(
       hot.architecture.thermal.liquidFreeCooling.effectiveHours,
     );
@@ -439,7 +453,7 @@ describe('free cooling drives energy when the loops are the basis', () => {
   });
 
   it('states the economiser benefit against a compressor-only counterfactual', () => {
-    const r = build('dublin', 'loops');
+    const r = build('dublin');
     // Pumps and fans run in both, so the counterfactual is higher but not by the
     // whole cooling load.
     expect(r.annualEnergyNoFreeCoolingMwh).toBeGreaterThan(r.architecture.annualEnergyMwh);
@@ -449,13 +463,18 @@ describe('free cooling drives energy when the loops are the basis', () => {
     expect(r.architecture.thermal.pueNoEconomiser).toBeGreaterThan(1);
   });
 
+  /*
+   * There is only one basis now, so the loop that used to run both is a loop over one.
+   * Kept as a loop over regions instead: the identity it asserts — that the panel and the
+   * cashflow read the same PUE — has to hold everywhere, not just at Dammam.
+   */
   it('keeps the architecture panel and the cashflow on one PUE', () => {
-    for (const basis of ['entered', 'loops'] as const) {
-      const r = build('dammam', basis);
+    for (const region of ['dammam', 'dublin'] as const) {
+      const r = build(region);
       const implied =
         r.architecture.annualEnergyMwh /
         (r.architecture.facilityLoadMw / r.effectivePue) /
-        (8760 * (defaultInputs('dammam').technical.itUtilisationPct / 100));
+        (8760 * (defaultInputs(region).technical.itUtilisationPct / 100));
       expect(implied).toBeCloseTo(r.effectivePue, 6);
     }
   });

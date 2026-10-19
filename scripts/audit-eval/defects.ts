@@ -31,8 +31,30 @@ export const DEFECTS: Defect[] = [
     inputs: (i) => { i.finance.exitEbitdaMultiple = 30; } },
   { id: 'early-exit-tv-return', what: 'Exit in year 5 at 25x: the return is the sale', expect: ['exit-valuation', 'returns'],
     inputs: (i) => { i.finance.exitYear = 5; i.finance.exitEbitdaMultiple = 25; } },
-  { id: 'pue-impossible', what: 'Design PUE 1.03', expect: ['energy-pue'],
-    inputs: (i) => { i.technical.pue = 1.03; } },
+  /*
+   * Was `i.technical.pue = 1.03`, which stopped seeding anything when PUE became derived:
+   * the assignment landed on a field that no longer exists, the case ran clean, and three
+   * of the 72 scores were measuring the stack against a defect that was never introduced.
+   * The floor fell from 72 to 69 and that is what it means — not that detection got worse.
+   *
+   * Restated as an unbuildable loop design rather than an unbuildable figure. Sub-zero
+   * facility water is not a design anybody can deliver — it freezes — and it destroys free
+   * cooling outright, which is what the energy-pue layer sees on all three bases.
+   *
+   * The obvious restatement was the opposite direction, a very warm loop deriving a PUE
+   * below the climate band, and it does not work: `pue-vs-climate` ALREADY fires on the
+   * clean Dubai and Riyadh bases, so seeding more of it introduces no new finding and
+   * cannot be caught. That is a real problem with the shipped defaults rather than with
+   * this file — the default Dubai configuration derives 1.263 against a published band of
+   * 1.28–1.55 — and it is reported rather than worked around here.
+   */
+  { id: 'pue-impossible', what: 'A -10°C facility water loop, which cannot be built or run', expect: ['energy-pue'],
+    inputs: (i) => {
+      i.technical.fwsLiquidSupplyTempC = -10;
+      i.technical.fwsLiquidReturnTempC = 0;
+      i.technical.fwsAirSupplyTempC = -10;
+      i.technical.fwsAirReturnTempC = -4;
+    } },
   { id: 'price-double', what: 'Contract price doubled', expect: ['revenue-pricing', 'returns'],
     inputs: (i) => { i.commercial.priceUsdPerKwMonth! *= 2; } },
   { id: 'price-below-cost', what: 'Contract price at 40%', expect: ['revenue-pricing', 'returns', 'covenant'],

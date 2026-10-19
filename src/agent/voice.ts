@@ -197,7 +197,7 @@ export const METRICS: readonly MetricQuery[] = Object.freeze([
     format: 'ratio',
     lead: 'The effective power usage effectiveness is ',
     zeroMeansUnset: true,
-    unsetBecause: 'the energy basis has not been set, and a power usage effectiveness below one is not physically possible',
+    unsetBecause: 'no load has been entered, so there is no facility draw to divide by it, and a power usage effectiveness below one is not physically possible',
   },
   {
     key: 'npv',
@@ -577,12 +577,51 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     unit: 'percent',
     name: 'the switchgear and distribution loss',
   },
+  /*
+   * PUE is not settable. It is derived from the loop temperatures and the climate, so
+   * "set the design PUE to 1.25" has nothing to write — the phrase now falls through to
+   * the question grammar above, where "what is the PUE" answers with the derived figure.
+   * Leaving it here would have let somebody dictate a number into a field that does not
+   * exist, and `respond` would have read it back as applied.
+   *
+   * The loop temperatures take its place below, and they have to: this registry is also
+   * the vocabulary `fieldsNamedBy` confines an autonomous run to, so a quantity absent
+   * from it is a quantity no goal can name. Removing PUE without adding what moves it
+   * left the single most-discussed figure in the model readable and unreachable — an
+   * owner could ask what it was and say nothing that would change it.
+   *
+   * The direction is worth saying out loud wherever these are offered, because it is the
+   * reverse of the intuition people bring: a COLDER loop is a WORSE PUE. The chillers
+   * work against a bigger lift so their COP falls, and the economiser threshold drops
+   * below ambient for more of the year so free cooling runs for fewer hours.
+   */
   {
-    phrases: ['design pue', 'target pue', 'pue'],
+    phrases: ['liquid supply temperature', 'liquid loop supply', 'fws liquid supply', 'liquid water supply temperature', 'liquid supply'],
     section: 'technical',
-    key: 'pue',
+    key: 'fwsLiquidSupplyTempC',
     unit: 'plain',
-    name: 'the design PUE',
+    name: 'the liquid loop supply temperature',
+  },
+  {
+    phrases: ['liquid return temperature', 'liquid loop return', 'fws liquid return', 'liquid return'],
+    section: 'technical',
+    key: 'fwsLiquidReturnTempC',
+    unit: 'plain',
+    name: 'the liquid loop return temperature',
+  },
+  {
+    phrases: ['air supply temperature', 'air loop supply', 'fws air supply', 'chilled water supply temperature', 'air supply'],
+    section: 'technical',
+    key: 'fwsAirSupplyTempC',
+    unit: 'plain',
+    name: 'the air loop supply temperature',
+  },
+  {
+    phrases: ['air return temperature', 'air loop return', 'fws air return', 'air return'],
+    section: 'technical',
+    key: 'fwsAirReturnTempC',
+    unit: 'plain',
+    name: 'the air loop return temperature',
   },
   {
     phrases: ['design ambient', 'design dry bulb', 'design day', 'ambient temperature', 'design temperature'],

@@ -117,16 +117,26 @@ describe('the gap itself', () => {
     expect(gapFor(gapsFor(nudged), 'energy', 'tariffUsdPerKwh')!.standing).toBe('at');
   });
 
-  /** Where a source publishes a band, the band is the tolerance. */
-  it('uses the published band for PUE rather than a percentage', () => {
-    const band = REGIONS.dubai.puePlausible;
-    const inside = caseOf((i) => { i.technical.pue = (band[0] + band[1]) / 2 + 0.01; });
-    expect(gapFor(gapsFor(inside), 'technical', 'pue')!.standing).toBe('inside');
+  /*
+   * The PUE benchmark is gone, and that is asserted rather than silently absent.
+   *
+   * It ranked an entered PUE against the region's published band. PUE is derived now, so
+   * there is no field for the chip to attach to; the band is tested against the derived
+   * figure by the `pue-vs-climate` check instead. Asserting its absence is what stops it
+   * being reintroduced against a field that no longer exists.
+   */
+  it('publishes no PUE benchmark, because PUE is no longer an input', () => {
+    expect(gapFor(gapsFor(caseOf(() => {})), 'technical', 'pue')).toBeUndefined();
+  });
 
-    const optimistic = caseOf((i) => { i.technical.pue = band[0] - 0.1; });
-    const low = gapFor(gapsFor(optimistic), 'technical', 'pue')!;
-    expect(low.standing).toBe('below');
-    expect(low.note).toContain(`${band[0]} to ${band[1]}`);
+  /** Where a source publishes a band, the band is the tolerance. */
+  it('uses the published band rather than a percentage where one exists', () => {
+    const band = REGIONS.dubai.puePlausible;
+    expect(band[0]).toBeLessThan(band[1]);
+    // The band is still published on the region; what changed is that nothing ranks an
+    // input against it, because there is no PUE input left to rank.
+    const gaps = gapsFor(caseOf(() => {}));
+    expect(gaps.some((g) => g.benchmark.key === 'pue')).toBe(false);
   });
 
   /**
@@ -199,7 +209,6 @@ describe('the summary line', () => {
    */
   it('does not rank a value inside its published band as a departure', () => {
     const inBandButOffMidpoint = caseOf((i) => {
-      i.technical.pue = REGIONS.dubai.puePlausible[0];
       i.cost.electricalUsdPerMw! *= 1.1;
     });
     const s = benchmarkSummary(gapsFor(inBandButOffMidpoint));

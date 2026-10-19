@@ -157,6 +157,35 @@ export function diffScenario(
     string,
     unknown
   >;
+
+  /*
+   * A field the section does not have is a broken change, not a change worth nothing.
+   *
+   * Writing an unrecognised key onto the clone and running the engine anyway produces the
+   * most misleading output this surface can produce: every headline flat, verdict
+   * `neutral`, which reads as "this change is safe, it does nothing" when the truth is
+   * that nothing was changed because the field does not exist. `technical.pue` made that
+   * reachable — it was a real field until PUE became derived, and it is the first field an
+   * agent reaches for.
+   *
+   * `invalidSetInputs` already refuses this upstream of the only production caller, so
+   * this is the second of two guards rather than the only one. It is here because the
+   * failure mode is silent: if the upstream guard is ever relaxed or bypassed, the symptom
+   * is not an error but a confident flat diff, and nobody looks twice at those.
+   *
+   * Tested by key presence, not by value. A nullable field holds null, never undefined,
+   * so `in` asks the question that matters — is this field declared — rather than whether
+   * it happens to be filled in.
+   */
+  const unknown = Object.keys(proposed.values).filter((field) => !(field in current));
+  if (unknown.length) {
+    return {
+      changes: [],
+      metrics: [],
+      error: `There is no "${unknown.join('", "')}" to change on ${proposed.section}.`,
+    };
+  }
+
   const changes: InputChange[] = [];
   for (const [field, value] of Object.entries(proposed.values)) {
     changes.push({ section: proposed.section, field, before: current[field], after: value });

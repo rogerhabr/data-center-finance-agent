@@ -485,7 +485,8 @@ export function buildWorkbook(
   const rowFacilityMwh = energy.series(
     'Facility energy consumed',
     'MWh',
-    (y) => `${yearCol(y)}${rowItMwh}*${IN.effectivePue}`,
+    // The ANNUAL figure: this row is a year of consumption, not a peak hour.
+    (y) => `${yearCol(y)}${rowItMwh}*${IN.annualPue}`,
     (y) => P(y).energyMwh,
     { fmt: FMT.num, total: true },
   );

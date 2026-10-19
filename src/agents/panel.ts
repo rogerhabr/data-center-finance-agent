@@ -45,6 +45,16 @@ const OWNER: Record<string, Discipline> = {
   'redundancy-vs-tier': 'electrical',
   'tier-target': 'electrical',
   'redundancy-balance': 'electrical',
+  /*
+   * Electrical, not mechanical, and the distinction is the point of the check.
+   *
+   * The figure it tests comes out of the thermal model, so mechanical looks like the
+   * natural owner. But what it judges is whether the GENERATORS and the incomer carry the
+   * design-day draw, and the remedy is either more standby plant or a higher electrical
+   * redundancy — both electrical decisions. Mechanical can lower the peak by warming the
+   * loops, which is why it holds the other side of the contest; it cannot buy a generator.
+   */
+  'plant-carries-design-day': 'electrical',
 
   'density-vs-cooling': 'mechanical',
   'pue-vs-topology': 'mechanical',
@@ -54,7 +64,6 @@ const OWNER: Record<string, Discipline> = {
   'tcs-delta': 'mechanical',
   'fws-air-delta': 'mechanical',
   'free-cooling': 'mechanical',
-  'pue-vs-loops': 'mechanical',
   'air-handler-redundancy': 'mechanical',
   // The capacity-overlap verdicts. Mechanical owns all three: the first two are how
   // much delivery plant each path carries, and the third is the invariant that keeps

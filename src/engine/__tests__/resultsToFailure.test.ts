@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
 import { runModel } from '../model';
 import type { ModelInputs, ModelResults } from '../types';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
 
 /**
  * The results, driven to failure.
@@ -303,8 +304,8 @@ describe('the case responds the way arithmetic requires', () => {
   });
 
   it('spends more on energy at a worse PUE', () => {
-    const good = run((i) => { i.technical.pue = 1.15; i.technical.energyBasis = 'entered'; });
-    const bad = run((i) => { i.technical.pue = 1.8; i.technical.energyBasis = 'entered'; });
+    const good = run((i) => { improvePueInPlace(i); });
+    const bad = run((i) => { worsenPueInPlace(i, 2); });
     expect(bad.architecture.annualEnergyMwh).toBeGreaterThan(good.architecture.annualEnergyMwh);
   });
 });

@@ -4,11 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Started by hand from the Actions page or the API. Added the morning every run
-  # on this repository died in three seconds with no runner and no log, and the
-  # only two ways to get CI onto main again were a re-run, which the GitHub App's
-  # token could not request, and a push, which needs a change. A workflow with
-  # no manual trigger cannot be restarted by anyone without inventing a commit.
+  # Started by hand from the Actions page. Added the morning every run on this
+  # repository died in three seconds with no runner and no log, and the only two
+  # ways to get CI onto main again were a re-run, which the GitHub App's token
+  # could not request, and a push, which needs a change. A workflow with no manual
+  # trigger cannot be restarted by anyone without inventing a commit.
+  #
+  # "Or the API" was the other half of that sentence and it was wrong, measured on
+  # the morning Actions billing lapsed and a run was blocked before any step
+  # started. A session token gets 403 "Resource not accessible by integration" on
+  # all three Actions write routes — `runs/{id}/rerun`, `runs/{id}/rerun-failed-jobs`
+  # and `workflows/ci.yml/dispatches` — because it carries no `actions: write`
+  # scope. So this trigger is reachable from the Actions page by a person, and not
+  # from a session at all: an agent asked to restart CI has a push and nothing else,
+  # and an empty commit to fake one is not an honest push. Say so and let a person
+  # click it.
   workflow_dispatch:
   schedule:
 

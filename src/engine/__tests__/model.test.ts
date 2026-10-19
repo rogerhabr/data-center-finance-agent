@@ -849,7 +849,6 @@ describe('the design review waits for something to review', () => {
       dlcLoadKw: 9_000,
       dlcRackKw: 140,
       coolingType: 'liquid-dlc',
-      pue: 1.35,
     };
     expect(reviewArchitecture(i.technical, runModel(i).architecture).alignment).not.toBe('pending');
   });

@@ -85,11 +85,11 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       'A published rack specification carries its own liquid share, so the split stops being a judgement. It is the one place in the architecture where a vendor figure replaces an assumption outright.',
     ),
   ],
-  'pue-vs-topology': ({ inputs }) => [
+  'pue-vs-topology': ({ results }) => [
     step(
-      `Raise Design PUE above what the topology reaches`,
+      `Check the loop temperatures against the cooling technology`,
       ARCHITECTURE,
-      `You have entered ${inputs.technical.pue.toFixed(3)}, which this cooling design cannot deliver. The mechanical agent computes what the loops and the climate actually give; entering a lower figure does not make the plant more efficient, it makes the energy line wrong in the optimistic direction.`,
+      `These loops give ${results.architecture.thermal.indicativePue.toFixed(3)}, which is below the physical floor for this cooling design. PUE is derived now, so this is not an optimistic entry — it is the thermal model and the cooling envelope disagreeing, which means one of the two is wrong for this configuration.`,
     ),
     step(
       'Or improve the loops until the design earns it',

@@ -246,9 +246,29 @@ export function hydrate(saved: Partial<ModelInputs>): ModelInputs {
   // Same reasoning for the spend curve: a model saved before the curve existed
   // was drawn down evenly, and inheriting the reference case's S-curve would move
   // its interest during construction and its return on the next open.
+  /*
+   * A saved case carries `pue` and `energyBasis`. Neither exists any more.
+   *
+   * Spreading `saved.technical` would carry both straight back into the object, where
+   * nothing reads them and the type says they are not there — a payload quietly wider
+   * than its own type, which is how a dead field survives three refactors. They are
+   * dropped here instead, at the one point every saved model passes through.
+   *
+   * **This changes what an old case shows, and that is the point.** A model saved with
+   * an entered PUE of 1.28 against loops implying 1.42 was pricing power 11% light; on
+   * open it now prices on the 1.42 its own loop temperatures produce. Energy cost rises
+   * and the return falls. Carrying the old figure forward to keep the numbers stable
+   * would mean preserving the defect the removal exists to fix, on exactly the cases
+   * that have it worst.
+   */
+  const { pue: _droppedPue, energyBasis: _droppedBasis, ...savedTechnical } =
+    (saved.technical ?? {}) as Record<string, unknown>;
+  void _droppedPue;
+  void _droppedBasis;
+
   const technical = {
     ...fallback.technical,
-    ...saved.technical,
+    ...(savedTechnical as Partial<ModelInputs['technical']>),
     ...migrated,
     capexCurve: saved.technical?.capexCurve ?? ('even' as const),
     // The hydraulics rubric is new, and a model saved before it existed was run

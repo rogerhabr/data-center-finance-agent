@@ -129,15 +129,19 @@ const pct = (gap: number, held: number): number | null =>
  */
 function energyCostAtPue(inputs: ModelInputs, pue: number): number | null {
   if (!(pue > 0)) return null;
-  const run = runModel({
-    ...inputs,
-    technical: { ...inputs.technical, pue, energyBasis: 'entered' },
-  });
+  /*
+   * PUE cannot be set any more — it is derived — so this prices a PUE by scaling the
+   * energy line rather than by overriding an input that no longer exists. Energy cost is
+   * exactly linear in PUE at a fixed IT load and tariff, so the ratio is the whole of it.
+   */
+  const run = runModel(inputs);
   // The stabilised year, because a year still leasing up understates the bill
   // and the construction years have no bill at all.
   const index = Math.max(1, run.stabilisedYear) - 1;
   const period = run.periods[index] ?? run.periods[run.periods.length - 1];
-  return period ? period.energyCost : null;
+  if (!period) return null;
+  const at = run.effectivePue;
+  return at > 0 ? (period.energyCost * pue) / at : null;
 }
 
 /**
@@ -153,26 +157,34 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
   const a = results.architecture;
   const itLoadMw = a.deployment.totalItKw / 1000;
 
-  // ------------------------------------------------------------------- PUE
-  //
-  // The flagship disagreement, and the one that propagates furthest: the design
-  // PUE the electrical system is sized against, versus the PUE the mechanical
-  // design's own loop temperatures imply. Every megawatt of difference is
-  // switchgear that was never bought and a power bill nobody budgeted.
-  const enteredPue = t.pue;
-  const loopPue = a.thermal.indicativePue;
-  const usingLoops = t.energyBasis === 'loops';
-  if (enteredPue > 0 && loopPue > 0 && itLoadMw > 0) {
-    // Held is whatever the case is actually built on; challenged is the other
-    // discipline's number. Which is which flips with the energy basis, and
-    // getting that backwards would credit the wrong discipline with the
-    // challenge.
-    const held: Position = usingLoops
-      ? { discipline: 'mechanical', value: loopPue, basis: 'loop temperatures and free-cooling hours' }
-      : { discipline: 'electrical', value: enteredPue, basis: 'the design PUE the plant is sized against' };
-    const challenged: Position = usingLoops
-      ? { discipline: 'electrical', value: enteredPue, basis: 'the design PUE entered on Architecture' }
-      : { discipline: 'mechanical', value: loopPue, basis: 'what the loops actually imply at this site' };
+  /* ------------------------------------------------------------------- PUE
+   *
+   * The flagship disagreement, restated now that there is only one PUE.
+   *
+   * It used to be the entered design PUE against the PUE the loops imply. That argument
+   * is settled — nothing is entered any more, and the loops win by construction. The
+   * disagreement that remains is real and was always underneath the old one: the plant is
+   * sized on the ANNUAL PUE, which blends the hours free cooling runs, and it has to
+   * carry the DESIGN DAY, when the economiser is doing nothing and the chillers are at
+   * their worst COP of the year.
+   *
+   * Same two disciplines, same consequence. Mechanical holds the annual figure because
+   * that is what the model costs energy at; electrical challenges with the design day,
+   * because that is the hour the switchgear and the standby plant are bought for.
+   */
+  const annualPue = a.thermal.indicativePue;
+  const designDayPue = a.thermal.designDayPue;
+  if (annualPue > 0 && designDayPue > 0 && itLoadMw > 0) {
+    const held: Position = {
+      discipline: 'mechanical',
+      value: annualPue,
+      basis: 'the annual PUE the energy line is costed at, free-cooling hours included',
+    };
+    const challenged: Position = {
+      discipline: 'electrical',
+      value: designDayPue,
+      basis: 'the PUE at the design day, when the economiser contributes nothing',
+    };
 
     const gap = challenged.value - held.value;
     const gapPct = pct(gap, held.value);
@@ -193,7 +205,7 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
 
     out.push({
       id: 'contest-pue',
-      quantity: 'Design PUE',
+      quantity: 'PUE, annual against design day',
       unit: 'pue',
       held,
       challenged,
@@ -204,16 +216,15 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
       severity: severityOf(gapPct, gap),
       soWhat:
         Math.abs(gap) < 0.005
-          ? 'The loops and the design basis agree. Nothing to reconcile.'
-          : gap > 0
-            ? `The loops run ${Math.abs(gap).toFixed(2)} hotter than the design basis. ` +
-              (costText === null
-                ? 'What that costs cannot be priced until a delivered tariff is entered on Assumptions.'
-                : `Every year of operation carries ${costText} of power nobody budgeted, and the electrical plant below was sized on the lower figure.`)
-            : `The loops run ${Math.abs(gap).toFixed(2)} better than the design basis. ` +
-              (costText === null
-                ? 'What that is worth cannot be priced until a delivered tariff is entered on Assumptions.'
-                : `The case is carrying ${costText} a year of energy it will not spend — and paying for electrical plant it does not need.`),
+          ? 'The design day costs this plant nothing extra — there is effectively no free ' +
+            'cooling in this climate to lose, so the annual figure and the peak agree.'
+          : `At the design day the plant draws ${Math.abs(gap).toFixed(2)} more PUE than the ` +
+            'annual average the facility load is struck on. ' +
+            (costText === null
+              ? 'What the extra draw costs cannot be priced until a delivered tariff is entered on Assumptions.'
+              : `Holding it for a whole year would cost ${costText}, which is not the bill — the ` +
+                'design day is one hour, not a year — but it is the scale of the capacity the ' +
+                'electrical plant has to be bought for and the energy line never sees.'),
     });
 
     // ------------------------------------------------------- incoming capacity

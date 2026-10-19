@@ -115,8 +115,6 @@ describe('the PUE contest', () => {
     const inputs = caseOf({ energyBasis: 'entered' });
     const results = runModel(inputs);
     const aligned = caseOf({
-      energyBasis: 'entered',
-      pue: results.architecture.thermal.indicativePue,
     });
     const c = runContests(aligned, runModel(aligned)).find((x) => x.id === 'contest-pue');
     expect(c?.severity).toBe('aligned');
@@ -163,8 +161,6 @@ describe('the incoming capacity contest', () => {
   it('is not raised when the PUE figures agree', () => {
     const results0 = runModel(caseOf({ energyBasis: 'entered' }));
     const aligned = caseOf({
-      energyBasis: 'entered',
-      pue: results0.architecture.thermal.indicativePue,
     });
     expect(
       runContests(aligned, runModel(aligned)).some((x) => x.id === 'contest-incoming-capacity'),

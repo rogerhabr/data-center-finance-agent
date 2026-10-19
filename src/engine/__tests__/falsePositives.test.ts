@@ -20,7 +20,7 @@ const sound = (region: RegionKey, mut: (i: ModelInputs) => void = () => {}): Mod
     // not 4. A fixture that overrides the load split has to state its own capacities
     // against the heat those loads make, or it is specifying a fault.
     liquidCapacityPct: 72, airCapacityPct: 28,
-    pue: 1.35, itUtilisationPct: 80, horizonYears: 25, constructionMonths: 24, phases: 1,
+    itUtilisationPct: 80, horizonYears: 25, constructionMonths: 24, phases: 1,
     targetTierLevel: 3, electricalRedundancy: '2N', mechanicalRedundancy: 'N+1',
     tcsSupplyTempC: 35, tcsReturnTempC: 45, fwsLiquidSupplyTempC: 32, fwsLiquidReturnTempC: 42,
     fwsAirSupplyTempC: 14, fwsAirReturnTempC: 20,

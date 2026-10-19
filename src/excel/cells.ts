@@ -9,7 +9,11 @@ export const IN = {
   projectName: 'Inputs!$B$4',
   region: 'Inputs!$B$5',
   itLoadMw: 'Inputs!$B$6',
-  pue: 'Inputs!$B$7',
+  /*
+   * No `pue` address. Row 7 is now a DERIVED annual PUE rather than an input, and no
+   * formula ever referenced this address — it was declared and unused, which is why
+   * removing the input cell behind it changes no sheet arithmetic.
+   */
   /**
    * The PUE the energy line runs on. Equal to the design PUE when the energy
    * basis is `entered`, and the loop-derived figure when it is `loops` — the

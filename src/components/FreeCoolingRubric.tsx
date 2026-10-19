@@ -24,12 +24,11 @@ interface Props {
  * energy basis is switched to the loops, though, they do: the entered PUE is a
  * single annual number that cannot know what the weather is doing.
  */
-export function FreeCoolingRubric({ inputs, architecture, patch }: Props) {
+export function FreeCoolingRubric({ inputs, architecture }: Props) {
   const t = inputs.technical;
   const th = architecture.thermal;
   const liquid = th.liquidFreeCooling;
   const air = th.airFreeCooling;
-  const usingLoops = t.energyBasis === 'loops';
   const region = REGIONS[t.region];
 
   const pct = (hours: number) => `${((hours / HOURS_PER_YEAR) * 100).toFixed(0)}%`;
@@ -134,36 +133,33 @@ export function FreeCoolingRubric({ inputs, architecture, patch }: Props) {
         — the move from PUE {th.pueNoEconomiser.toFixed(2)} to {th.indicativePue.toFixed(2)}.
       </p>
 
-      <label className="engField fcBasis">
-        <span>Energy line runs on</span>
-        <div>
-          <select
-            value={t.energyBasis}
-            onChange={(event) =>
-              patch('technical', 'energyBasis', event.target.value as 'entered' | 'loops')
-            }
-          >
-            <option value="entered">Entered PUE — flat {t.pue.toFixed(2)} all year</option>
-            <option value="loops">
-              These loops and this climate — {th.indicativePue.toFixed(2)}
-            </option>
-          </select>
-        </div>
-        <span className="fieldNote">
-          {usingLoops ? (
-            <>
-              Energy, carbon and operating cost follow the loops, so free-cooling hours reduce
-              consumption. Design PUE {t.pue.toFixed(2)} is still used for the plant sizing checks.
-            </>
-          ) : (
-            <>
-              A flat annual PUE cannot know the weather: on this basis the same case draws the same
-              power in {region.label} as it would in Dublin. Switch to the loops to let the{' '}
-              {num(Math.round(liquid.effectiveHours))} free-cooling hours count.
-            </>
-          )}
-        </span>
-      </label>
+      {/*
+        The basis selector is gone, and with it the question it asked.
+
+        It offered "entered PUE, flat all year" against "these loops and this climate", and
+        defaulted to the first — so the number on this panel, computed from the loop
+        temperatures and the design day, was by default not the one the model used. There
+        is one PUE now and it is this one.
+
+        What replaces the control is the pair the reader actually needs: the annual figure
+        the energy line is costed at, and the design-day figure the plant has to carry.
+      */}
+      <div className="fcBasis">
+        <p className="fieldNote">
+          <b>Energy runs on {th.indicativePue.toFixed(2)}</b>, the annual PUE these loops and
+          this climate produce — so the{' '}
+          {num(Math.round(liquid.effectiveHours))} free-cooling hours at {region.label} reduce
+          consumption instead of being averaged away. Nothing is entered: change the loop
+          temperatures and this number moves.
+        </p>
+        <p className="fieldNote">
+          <b>At the design day it is {th.designDayPue.toFixed(2)}.</b> The economiser
+          contributes nothing at the {t.designDryBulbC}°C dry bulb and the chillers are at
+          their worst COP of the year. That is the hour the standby plant and the incomer have
+          to carry, and it is the figure to size them against — the Review stage tests whether
+          the installed plant actually does.
+        </p>
+      </div>
     </section>
   );
 }

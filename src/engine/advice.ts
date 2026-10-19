@@ -308,26 +308,18 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 1, basis: 'single-phase delivery',
     });
   }
-  if (t.pue <= 0) {
-    add({
-      section: 'technical', key: 'pue', label: 'Design PUE', level: 'stop',
-      message: 'PUE of zero means the facility draws no power at all, so energy cost and carbon are both zero.',
-      recommended: Number(((region.puePlausible[0] + region.puePlausible[1]) / 2).toFixed(2)),
-      basis: `${region.label} observed band`,
-    });
-  } else if (t.pue < cooling.pueFloor) {
-    add({
-      section: 'technical', key: 'pue', label: 'Design PUE', level: 'check',
-      message: `Below the physical floor of ${cooling.pueFloor.toFixed(2)} for ${cooling.label}; energy cost is understated.`,
-      recommended: cooling.pueFloor, basis: `${cooling.label} floor`,
-    });
-  } else if (t.pue > region.puePlausible[1]) {
-    add({
-      section: 'technical', key: 'pue', label: 'Design PUE', level: 'check',
-      message: `Above the band observed in ${region.label}; the energy line will read as a downside case rather than a base case.`,
-      recommended: region.puePlausible[1], basis: `${region.label} upper bound`,
-    });
-  }
+  /*
+   * There is no PUE advice any more, and there is no PUE field to attach it to.
+   *
+   * Three entries lived here — zero PUE, below the topology floor, above the climate band
+   * — each offering a `recommended` value to type into the Design PUE box. PUE is derived
+   * from the loop temperatures and the climate now, so there is no box: recommending a
+   * number for a field nobody can edit is advice that cannot be taken.
+   *
+   * The same three conditions are still tested, against the derived figure, as the
+   * `pue-vs-topology` and `pue-vs-climate` checks. That is the right home for them: a
+   * check reports on the case, and advice asks for an input.
+   */
   if (t.itUtilisationPct <= 0) {
     add({
       section: 'technical', key: 'itUtilisationPct', label: 'Average IT utilisation', level: 'stop',

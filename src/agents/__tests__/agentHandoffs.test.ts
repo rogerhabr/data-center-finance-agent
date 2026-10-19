@@ -102,7 +102,6 @@ describe('three checks are tautologies and this records it', () => {
         airRackKw: 60,
         electricalRedundancy: 'N',
         mechanicalRedundancy: 'N',
-        pue: 2.2,
       },
     });
   };

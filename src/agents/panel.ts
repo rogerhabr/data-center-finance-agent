@@ -132,8 +132,8 @@ const num = (v: number) => Math.round(v).toLocaleString('en-US');
 const numOr = (v: number | null) => (v === null ? 'unknown' : num(v));
 
 /** A case nobody has filled in has nothing for the panel to review. */
-function isPending(inputs: ModelInputs, results: ModelResults): boolean {
-  return results.architecture.deployment.totalItKw <= 0 || inputs.technical.pue <= 0;
+function isPending(results: ModelResults): boolean {
+  return results.architecture.deployment.totalItKw <= 0;
 }
 
 function verdictOf(findings: readonly { status: string }[], pending: boolean): Verdict {
@@ -154,7 +154,7 @@ function weakest(verdicts: Verdict[]): Verdict {
 
 export function runPanel(inputs: ModelInputs, results: ModelResults): PanelReport {
   const checks = runChecks(inputs, results);
-  const pending = isPending(inputs, results);
+  const pending = isPending(results);
   const a = results.architecture;
   // The derived inputs, not the raw ones.
   //
@@ -491,7 +491,7 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
       'therefore owns PUE — which is the number the other two both depend on.',
     headline: [
       { label: 'Installed cooling', value: a.installedCoolingTons === null ? 'unknown' : `${num(a.installedCoolingTons)} tons`, note: `${mechanical.factor.toFixed(2)}× duty` },
-      { label: 'Implied PUE', value: a.thermal.indicativePue.toFixed(2), note: `entered ${t.pue.toFixed(2)}` },
+      { label: 'PUE', value: a.thermal.indicativePue.toFixed(2), note: `annual · ${a.thermal.designDayPue.toFixed(2)} at the design day` },
       {
         label: 'Free cooling',
         value: `${num(a.thermal.liquidFreeCooling.effectiveHours)} h/yr`,
@@ -509,8 +509,8 @@ export function runPanel(inputs: ModelInputs, results: ModelResults): PanelRepor
     verdict: verdictOf(mechanicalList, pending),
     summary: pending
       ? 'Waiting on a load split and the loop temperatures.'
-      : `${numOr(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops imply PUE ` +
-        `${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered, with ` +
+      : `${numOr(a.coolingLoadTons)} tons rejected on ${mechanical.label.split(' — ')[0]} plant. The loops give PUE ` +
+        `${a.thermal.indicativePue.toFixed(2)} annual and ${a.thermal.designDayPue.toFixed(2)} at the design day, with ` +
         `${num(a.thermal.liquidFreeCooling.effectiveHours)} free-cooling hours at ${region.label}'s design conditions.`,
   };
 
@@ -825,28 +825,28 @@ function contestFindings(contests: Contest[], discipline: Discipline): AgentFind
  * rather than an opinion.
  */
 function annualCostOfPuePoint(inputs: ModelInputs): number | null {
-  // Both runs on the entered basis, so the step really is 0.01 of PUE. Leaving
-  // the base run on whatever basis the case uses compared a loop-derived PUE
-  // against an entered one plus a hundredth, which is not a step of 0.01 and on
-  // a 'loops' case was not a step at all.
-  const from = inputs.technical.pue;
-  const base = runModel({
-    ...inputs,
-    technical: { ...inputs.technical, pue: from, energyBasis: 'entered' },
-  });
-  const worse = runModel({
-    ...inputs,
-    technical: { ...inputs.technical, pue: from + 0.01, energyBasis: 'entered' },
-  });
+  /*
+   * Scaled, not re-run, because PUE is no longer an input that can be stepped.
+   *
+   * This used to run the model twice with the entered PUE a hundredth apart. There is no
+   * entered PUE to step now, and reaching the same step through the loop temperatures
+   * would change the free-cooling hours as well — which is a different experiment.
+   *
+   * Energy cost is exactly linear in PUE at a fixed IT load, tariff and occupancy, so a
+   * hundredth of PUE is the energy line times 0.01 over the PUE it was struck at. That is
+   * an identity rather than an approximation, and it needs one run instead of two.
+   */
+  const base = runModel(inputs);
+  const at = base.effectivePue;
+  if (!(at > 0)) return null;
   const year = Math.max(1, base.stabilisedYear) - 1;
   const a = base.periods[year];
-  const b = worse.periods[year];
-  if (!a || !b) return null;
+  if (!a) return null;
   // No tariff means no bill, and a difference of nothing between two bills of
   // nothing is not "a point of PUE is free". It is a number this case cannot
   // produce yet, and it says so rather than printing $0/yr.
-  if (a.energyCost === 0 && b.energyCost === 0) return null;
-  return Math.abs(b.energyCost - a.energyCost);
+  if (a.energyCost === 0) return null;
+  return Math.abs((a.energyCost * 0.01) / at);
 }
 
 /**

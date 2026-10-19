@@ -84,10 +84,29 @@ export function deriveArchitecture(
     pumpEfficiencyPct: t.pumpEfficiencyPct,
     climate: atSiteDesignCondition(REGIONS[t.region].climate, t.designDryBulbC),
   });
-  // One PUE drives everything: the facility load, the energy line and the
-  // cashflow. Deriving it here rather than in two places is what stopped the
-  // architecture panel and the cashflow quoting different consumption.
-  const effectivePue = t.energyBasis === 'loops' ? thermal.indicativePue : t.pue;
+  /*
+   * One PUE, derived from the cooling configuration. Nothing entered reaches this.
+   *
+   * It used to be `t.energyBasis === 'loops' ? thermal.indicativePue : t.pue`, defaulting
+   * to the entered figure — so an assumption sized the switchgear and priced the power
+   * while the number derived from the loops and the climate sat on the next card saying
+   * "not an assumption" and drove nothing. Two numbers for one quantity, and the
+   * authoritative-sounding one was the inert one.
+   *
+   * **This is the ANNUAL PUE, and it is used for plant sizing as well as for energy.**
+   * That is a deliberate choice and it has a cost worth stating where it is made.
+   * `indicativePue` blends the hours free cooling actually runs — 55% of the year on the
+   * liquid loop at the Dubai seed — so it is the right number for consumption and cost.
+   * At the design day there is no free cooling and the instantaneous PUE is higher, so
+   * sizing the facility load, the generators and the transformer on an annual average
+   * understates the peak they have to carry.
+   *
+   * The understatement is reported rather than hidden: `designDayPue` below is the same
+   * configuration with the economiser valved out at the design condition, and the
+   * `plant-sized-on-annual-pue` check puts the gap on screen. Size the plant off that
+   * check, not off this number.
+   */
+  const effectivePue = thermal.indicativePue;
   const facilityLoadMw = t.itLoadMw * effectivePue;
   /*
    * The air side: fan walls for the hall, CRAHs for the electrical rooms.
@@ -188,11 +207,20 @@ export function reviewArchitecture(
   const weakest =
     electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
-  // A field still at its opening zero has not been chosen, and judging it is
-  // judging nobody's decision. An empty case opened on a red "not deliverable"
-  // verdict about a PUE the user had not yet had the chance to enter; the advice
-  // bubbles already ask for the value, in the right tone, on the field itself.
-  const notYetEntered = a.deployment.totalItKw <= 0 || t.pue <= 0;
+  /*
+   * The PUE this configuration implies, which is now the only PUE there is.
+   *
+   * These tests used to judge an entered figure against the floor and the band, which
+   * asked whether the user's assumption was plausible. They now judge what the loops and
+   * the climate actually produce, which asks whether the DESIGN is plausible — a better
+   * question, and one nobody can answer by typing a nicer number.
+   */
+  const pue = a.thermal.indicativePue;
+
+  // An empty case has nothing to judge, and judging it is judging nobody's decision. An
+  // empty model opened on a red "not deliverable" verdict about a PUE the user had not
+  // yet had the chance to cause.
+  const notYetEntered = a.deployment.totalItKw <= 0;
 
   // A liquid load under a topology with no liquid loop is a mismatch in the
   // topology. Testing the density against an envelope of zero produced "exceeds
@@ -202,14 +230,14 @@ export function reviewArchitecture(
     a.deployment.dlcLoadKw > 0 &&
     cooling.maxRackDensityKw > 0 &&
     a.deployment.dlcRackKw > cooling.maxRackDensityKw;
-  const pueBelowFloor = t.pue > 0 && t.pue < cooling.pueFloor;
-  const pueOutsideClimate = t.pue > 0 && t.pue < region.puePlausible[0];
-  const puePoor = t.pue > region.puePlausible[1];
+  const pueBelowFloor = pue > 0 && pue < cooling.pueFloor;
+  const pueOutsideClimate = pue > 0 && pue < region.puePlausible[0];
+  const puePoor = pue > region.puePlausible[1];
 
   let alignment: ArchitectureAlignment = 'aligned';
   let headline = 'Architecture is internally consistent';
   let summary =
-    `${a.deployment.dlcRackKw} kW liquid racks on ${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
+    `${a.deployment.dlcRackKw} kW liquid racks on ${cooling.label} at a derived PUE of ${pue.toFixed(2)} ` +
     `sits inside the deliverable envelope for ${region.label}. ` +
     `${electrical.label.split(' — ')[0]} electrical with ${mechanical.label.split(' — ')[0]} ` +
     `cooling supports ${tier}, set by the ${weakest} side` +
@@ -222,26 +250,33 @@ export function reviewArchitecture(
       ? `${(a.deployment.dlcLoadKw / 1000).toFixed(1)} MW sits on liquid-cooled racks but the topology is ${cooling.label}, which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`
       : densityBreach
         ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
-        : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +
-          `${cooling.label}. The energy line understates cost at this setting.`;
+        : `The loops as configured imply a PUE of ${pue.toFixed(2)}, below the ` +
+          `${cooling.pueFloor.toFixed(2)} physical floor for ${cooling.label}. A derived PUE ` +
+          'under its own technology floor means the thermal model and the cooling envelope ' +
+          'disagree — check the loop temperatures rather than the energy line.';
   } else if (pueOutsideClimate || puePoor) {
     alignment = 'conditional';
     headline = 'Architecture is deliverable with conditions';
     summary = pueOutsideClimate
-      ? `PUE ${t.pue.toFixed(2)} is optimistic for a ${t.designDryBulbC}°C design ` +
-        `dry-bulb; ${region.label} facilities land at ${region.puePlausible[0].toFixed(2)}–` +
-        `${region.puePlausible[1].toFixed(2)}. Treat the energy line as a best case.`
-      : `PUE ${t.pue.toFixed(2)} is above the ${region.puePlausible[1].toFixed(2)} upper band for ` +
-        `${region.label}. Energy cost carries avoidable load.`;
+      ? `These loops imply a PUE of ${pue.toFixed(2)} at a ${t.designDryBulbC}°C design ` +
+        `dry-bulb, below the ${region.puePlausible[0].toFixed(2)}–` +
+        `${region.puePlausible[1].toFixed(2)} band ${region.label} facilities land in. The ` +
+        'configuration is more efficient than anything built there, which is worth ' +
+        'confirming against a vendor selection before the energy line is relied on.'
+      : `These loops imply a PUE of ${pue.toFixed(2)}, above the ` +
+        `${region.puePlausible[1].toFixed(2)} upper band for ${region.label}. Energy cost ` +
+        'carries avoidable load — warmer supply temperatures or more free-cooling hours ' +
+        'are where that comes back.';
   }
 
   if (notYetEntered) {
     alignment = 'pending';
     headline = 'Nothing to review yet';
     summary =
-      'Enter the IT load split and a design PUE, and this panel reports whether the ' +
-      'architecture is deliverable — rack density against the cooling envelope, PUE against ' +
-      'its physical floor, and the tier the two redundancy choices support.';
+      'Enter the IT load split and the loop temperatures, and this panel reports whether ' +
+      'the architecture is deliverable — rack density against the cooling envelope, the PUE ' +
+      'those loops imply against its physical floor, and the tier the two redundancy ' +
+      'choices support.';
   }
 
   return {
@@ -255,7 +290,10 @@ export function reviewArchitecture(
         body:
           `${electrical.label} installs ${a.electricalRedundancyFactor.toFixed(2)}× critical plant. ` +
           `Incoming capacity ${a.transformerCapacityMva.toFixed(1)} MVA at ${POWER_FACTOR} pf, ` +
-          `facility load ${a.facilityLoadMw.toFixed(1)} MW at PUE ${t.pue.toFixed(2)}.`,
+          `facility load ${a.facilityLoadMw.toFixed(1)} MW at the annual PUE of ` +
+          `${a.thermal.indicativePue.toFixed(2)}. At the design day the same plant carries ` +
+          `${(t.itLoadMw * a.thermal.designDayPue).toFixed(1)} MW — size the standby and the ` +
+          `incomer against that, not against the annual figure.`,
         footnote: `supports ${TIER_LABELS[electrical.tierLevel]} · concurrently maintainable: ${
           electrical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${electrical.faultTolerant ? 'yes' : 'no'}`,
@@ -310,7 +348,7 @@ export function reviewArchitecture(
           `${Math.round(a.thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h, COP ` +
           `${a.thermal.airChillerCop.toFixed(2)}, free cooling ` +
           `${Math.round(a.thermal.airFreeCooling.effectiveHours).toLocaleString()} h/yr.`,
-        footnote: `These loops imply PUE ${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered. Hours counted against ASHRAE annual design conditions at a ${t.designDryBulbC}°C site design day.`,
+        footnote: `These loops give PUE ${a.thermal.indicativePue.toFixed(2)} annual, ${a.thermal.designDayPue.toFixed(2)} at the design day. Hours counted against ASHRAE annual design conditions at a ${t.designDryBulbC}°C site design day.`,
       },
       {
         discipline: 'SPACE & PHASING',

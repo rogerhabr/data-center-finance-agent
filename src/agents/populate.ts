@@ -457,9 +457,7 @@ export function populateProject(brief: ProjectBrief, writtenAt: string = new Dat
       switchgearLossPct: AIR_COOLING_DESIGN.switchgearLossPct,
       electricalRoomsOnCentralPlant: true,
       platformId: platform?.id ?? '',
-      pue,
       // Derive PUE from the loops rather than believing the figure above.
-      energyBasis: 'loops',
       targetTierLevel: tier,
       electricalRedundancy: redundancy.electrical,
       mechanicalRedundancy: redundancy.mechanical,

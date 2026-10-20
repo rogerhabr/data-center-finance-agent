@@ -250,11 +250,22 @@ describe('the electrical parameters by voice', () => {
     expect(inputs.technical.mechanicalRedundancy).toBe('N+1');
   });
 
-  it('sets the design PUE, the design day and the rack powers', () => {
-    const { inputs } = converse(['set the design pue to 1.25', 'yes', 'set the design ambient to 46', 'yes', 'set the liquid rack power to 130 kilowatts', 'yes'], withDerivedInputs(defaultInputs('dubai')));
-    expect(inputs.technical.pue).toBe(1.25);
+  it('sets the design day and the rack powers', () => {
+    const { inputs } = converse(['set the design ambient to 46', 'yes', 'set the liquid rack power to 130 kilowatts', 'yes'], withDerivedInputs(defaultInputs('dubai')));
     expect(inputs.technical.designDryBulbC).toBe(46);
     expect(inputs.technical.dlcRackKw).toBe(130);
+  });
+
+  /*
+   * PUE dropped out of the settable set when it stopped being an input. Asserted rather
+   * than just removed from the test above: a dictated number that silently writes nothing
+   * is worse than one the grammar refuses, because `respond` reads a change back as
+   * applied before anything checks whether the field exists.
+   */
+  it('refuses to set the PUE, because it is derived', () => {
+    const before = withDerivedInputs(defaultInputs('dubai'));
+    const { inputs } = converse(['set the design pue to 1.25', 'yes'], before);
+    expect(inputs.technical).toEqual(before.technical);
   });
 });
 

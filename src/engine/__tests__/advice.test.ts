@@ -17,7 +17,6 @@ const architecture = (cooling: CoolingKey, dlcLoadKw: number, dlcRackKw: number)
     horizonYears: 20,
     constructionMonths: 24,
     phases: 1,
-    pue: 1.3,
     itUtilisationPct: 80,
   };
   return i;

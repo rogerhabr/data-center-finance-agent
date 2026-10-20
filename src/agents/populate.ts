@@ -376,28 +376,20 @@ export function populateProject(brief: ProjectBrief, writtenAt: string = new Dat
       'location before this leaves the room: the design day sizes every piece of heat rejection.',
   });
 
-  /**
-   * PUE from the climate band and the topology floor, not from a round number.
+  /*
+   * No PUE is seeded, because there is no PUE to seed.
    *
-   * The band is what the region's climate makes achievable; the floor is what the
-   * topology physically cannot beat. Taking the lower end of the band, held at the
-   * floor, gives a design figure that is defensible in both directions — and the
-   * energy basis is then set to `loops`, so the model derives PUE from the
-   * hydraulics rather than believing this number at all.
+   * This used to add one: the lower end of the region's climate band, held at the
+   * topology's physical floor, with a note saying the model would derive its own figure
+   * and replace it. That note was the admission that the entry should not exist. Seeding a
+   * field the engine overwrites on the next run puts a number on screen that nobody can
+   * act on and that disagrees with the one beside it — which is how the two PUEs came to
+   * contradict each other in the first place.
+   *
+   * The band and the floor are still used, by `pue-vs-climate` and `pue-vs-topology` in
+   * src/engine/checks.ts, which is the right use for them: judging the derived figure
+   * rather than standing in for it.
    */
-  const pue = Math.max(profile.pueFloor, region.puePlausible[0]);
-  add({
-    path: 'technical.pue',
-    label: 'Design PUE',
-    value: pue.toFixed(3),
-    basis: 'derived',
-    source:
-      `The lower end of ${region.label}'s ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)} ` +
-      `climate band, held at ${profile.label}'s ${profile.pueFloor.toFixed(2)} physical floor`,
-    check:
-      'The energy basis is set to derive PUE from the loop temperatures and the site climate, so this ' +
-      'is a starting point the model then replaces with its own figure.',
-  });
 
   // ------------------------------------------------------------ programme
   const constructionMonths = brief.constructionMonths ?? TEMPLATE_WINDOW_MONTHS;
@@ -457,9 +449,7 @@ export function populateProject(brief: ProjectBrief, writtenAt: string = new Dat
       switchgearLossPct: AIR_COOLING_DESIGN.switchgearLossPct,
       electricalRoomsOnCentralPlant: true,
       platformId: platform?.id ?? '',
-      pue,
       // Derive PUE from the loops rather than believing the figure above.
-      energyBasis: 'loops',
       targetTierLevel: tier,
       electricalRedundancy: redundancy.electrical,
       mechanicalRedundancy: redundancy.mechanical,

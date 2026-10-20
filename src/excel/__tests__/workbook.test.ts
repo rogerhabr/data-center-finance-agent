@@ -106,7 +106,8 @@ describe('workbook structure', () => {
 describe('inputs sheet', () => {
   it('writes each assumption at the address the formula map expects', () => {
     expect(cachedNumber('Inputs', 'B6')).toBe(inputs.technical.itLoadMw);
-    expect(cachedNumber('Inputs', 'B7')).toBe(inputs.technical.pue);
+    // B7 is the derived annual PUE now, not an entered one.
+    expect(cachedNumber('Inputs', 'B7')).toBeCloseTo(results.effectivePue, 9);
     expect(cell('Inputs', 'B8').value).toContain('5N/4');
     expect(cell('Inputs', 'B9').value).toContain('N+1');
     expect(cachedNumber('Inputs', 'B29')).toBe(inputs.commercial.priceUsdPerKwMonth);
@@ -122,6 +123,35 @@ describe('inputs sheet', () => {
     expect(cachedNumber('Inputs', 'B70')).toBe(inputs.technical.fwsLiquidSupplyTempC);
     expect(cachedNumber('Inputs', 'B73')).toBe(inputs.technical.fwsAirReturnTempC);
     expect(cell('Inputs', 'B5').value).toContain('Dubai');
+  });
+
+  /*
+   * The two derived PUEs, and which cell the energy line reads.
+   *
+   * A regression test for a parity break the rest of this suite could not see. The
+   * design-day figure was added at row 84 and inherited the cell-map name `effectivePue`,
+   * which the Energy sheet's facility formula reads and which must be the ANNUAL figure.
+   * The workbook then costed every year of consumption at the design-day peak: energy,
+   * opex, cover and returns all 7.1% above what the app displayed, on every case. Only
+   * `npm run parity` caught it, by recalculating the sheet — so the cheap half of that
+   * check lives here, where it runs on every push.
+   */
+  it('costs the energy line on the annual PUE, not the design-day one', () => {
+    expect(cachedNumber('Inputs', 'B7')).toBeCloseTo(results.effectivePue, 9);
+    expect(cachedNumber('Inputs', 'B84')).toBeCloseTo(
+      results.architecture.thermal.designDayPue,
+      9,
+    );
+    // Distinguishable: if the two were equal this test could not tell which cell the
+    // formula read, and it would pass whichever way round they were.
+    expect(results.architecture.thermal.designDayPue).toBeGreaterThan(results.effectivePue * 1.01);
+    // The facility row multiplies IT energy by the ANNUAL cell.
+    // Year 1 of the "Facility energy consumed" row. Named rather than inlined because a
+    // wrong address makes `formulaOf` throw, which is a clearer failure than a passing
+    // assertion against the wrong cell.
+    const facility = formulaOf('Energy', 'C10');
+    expect(facility).toContain(IN.annualPue);
+    expect(facility).not.toContain(IN.designDayPue);
   });
 
   it('holds no formulas among the assumptions themselves', () => {
@@ -503,13 +533,17 @@ describe('schedules read the values the engine used', () => {
     return out;
   };
 
-  it('writes the loop-derived PUE when that is the energy basis', async () => {
+  it('writes the derived PUE, annual and at the design day', async () => {
     const { r, rl } = await rebuild((i) => {
       i.technical.coolingType = 'liquid-dlc';
-      i.technical.energyBasis = 'loops';
     });
-    expect(r.effectivePue).not.toBeCloseTo(inputs.technical.pue, 3);
-    expect(valueOf(rl, 'Inputs', 'PUE used for the energy line')).toBeCloseTo(r.effectivePue, 6);
+    expect(valueOf(rl, 'Inputs', 'PUE, annual (derived)')).toBeCloseTo(r.effectivePue, 6);
+    expect(valueOf(rl, 'Inputs', 'PUE at the design day (derived)')).toBeCloseTo(
+      r.architecture.thermal.designDayPue,
+      6,
+    );
+    // The design day is the hotter of the two, always — it has no free cooling in it.
+    expect(r.architecture.thermal.designDayPue).toBeGreaterThan(r.effectivePue);
   });
 
   it('writes the solved rate when the case is priced off a target yield', async () => {

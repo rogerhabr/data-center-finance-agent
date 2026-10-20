@@ -221,9 +221,11 @@ export function invalidSetInputs(scenario: ModelInputs, args: Record<string, unk
   // widening them is what lets an agent address a field by name. The unknown-key guard
   // below is what keeps that from being a hole.
   const current = scenario[section as keyof ModelInputs] as unknown as Record<string, unknown>;
-  // A derived field exists on the section, so the unknown-key guard would let it through,
-  // and the engine would then overwrite it unseen. Refused by name, with the fields that
-  // actually move it.
+  // Checked before the unknown-key guard, and deliberately not conditional on the field
+  // existing. A derived field that is still on the section would pass the unknown-key
+  // guard and then be overwritten unseen by the engine; one that has been removed
+  // altogether would be refused by that guard, but only as a name it does not recognise.
+  // Both deserve the same answer: which fields actually move the quantity.
   const derived = Object.keys(values).find((k) => DERIVED_INPUTS[`${section}.${k}`]);
   if (derived) {
     return { error: `${section}.${derived} cannot be set: ${DERIVED_INPUTS[`${section}.${derived}`]}` };

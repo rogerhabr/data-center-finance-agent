@@ -36,7 +36,24 @@ const UNIT_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   yr: 'year', yrs: 'year', years: 'year',
   mo: 'month', months: 'month',
   megawatt: 'mw', megawatts: 'mw', kilowatt: 'kw', kilowatts: 'kw',
+  '°c': 'degc', '℃': 'degc',
 });
+
+/**
+ * Temperature, read from the whole unit string instead of its leading token.
+ *
+ * `leadingUnit` takes the first word, which is enough for "USD/kWh" and wrong for a
+ * temperature: "deg C" and "degrees F" have the same leading token and differ only in the
+ * part that matters. Aliasing bare "deg" to Celsius would therefore let a Fahrenheit
+ * figure through — the same shape as the live defect where 0.38 AED/kWh was about to be
+ * written into a field stored in USD/kWh, and worse here, because 95 °F and 95 °C are both
+ * numbers a chilled-water schedule could plausibly carry.
+ *
+ * Fahrenheit is tested first and named in the refusal, because "convert this" is a more
+ * useful answer than "this is not a °C".
+ */
+const FAHRENHEIT = /(^|[^a-z])(°\s*f|℉|deg(?:rees?)?\.?\s*f|f|fahrenheit)([^a-z]|$)/i;
+const CELSIUS = /(^|[^a-z])(°\s*c|℃|deg(?:rees?)?\.?\s*c|c|celsius|centigrade)([^a-z]|$)/i;
 
 /** Fractions of a currency unit: a figure in these is never a figure in the whole unit. */
 const SUBUNITS = /\b(cents?|fils?|halalas?|baisas?|piastres?|pence|p)\b/i;
@@ -63,6 +80,14 @@ export function unitMismatch(finding: Finding): string | null {
     return `The document's unit was not stated; the field is ${hint.unit}. Confirm the unit before applying.`;
   }
   const stated = leadingUnit(finding.unit);
+  if (field === 'degc') {
+    if (FAHRENHEIT.test(finding.unit)) {
+      return `${finding.value} ${finding.unit} is in Fahrenheit; the field is ${hint.unit}. Convert before applying.`;
+    }
+    return CELSIUS.test(finding.unit)
+      ? null
+      : `${finding.value} ${finding.unit}; the field is ${hint.unit}. Convert before applying.`;
+  }
   if (DIMENSIONLESS.has(field)) {
     return stated === '%' || /^[a-z]{3}$/.test(stated) && stated !== field
       ? `${finding.value} ${finding.unit} is not a ${hint.unit}.`

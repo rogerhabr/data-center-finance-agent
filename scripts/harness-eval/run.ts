@@ -92,7 +92,7 @@ async function runSelftest(): Promise<number> {
   for (const split of SPLITS) {
     const cs = CASES.filter((c) => c.split === split);
     const fields = Object.entries(g.fieldSplit).filter(([, s]) => s === split).map(([f]) => f);
-    console.log(`  ${split.padEnd(9)} ${cs.length} cases · ${new Set(cs.map((c) => c.region)).size} regions · ${count(cs, (c) => c.basis)}`);
+    console.log(`  ${split.padEnd(9)} ${cs.length} cases · ${new Set(cs.map((c) => c.region)).size} regions · ${count(cs, (c) => c.loop)}`);
     console.log(`  ${''.padEnd(9)} fields: ${fields.join(', ')}`);
     if (cs.length === 0) failures.push(`split ${split} is empty`);
   }

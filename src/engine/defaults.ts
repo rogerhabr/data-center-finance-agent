@@ -249,8 +249,6 @@ export function defaultInputs(region: RegionKey = 'dubai'): ModelInputs {
       switchgearLossPct: AIR_COOLING_DESIGN.switchgearLossPct,
       electricalRoomsOnCentralPlant: true,
       platformId: '',
-      pue: 1.32,
-      energyBasis: 'entered',
       targetTierLevel: 3,
       electricalRedundancy: DEFAULT_ELECTRICAL_REDUNDANCY,
       mechanicalRedundancy: DEFAULT_MECHANICAL_REDUNDANCY,
@@ -422,8 +420,6 @@ export function blankInputs(region: RegionKey = 'dubai'): ModelInputs {
       switchgearLossPct: 0,
       electricalRoomsOnCentralPlant: true,
       platformId: '',
-      pue: 0,
-      energyBasis: 'entered',
       targetTierLevel: 0,
       electricalRedundancy: DEFAULT_ELECTRICAL_REDUNDANCY,
       mechanicalRedundancy: DEFAULT_MECHANICAL_REDUNDANCY,
@@ -621,6 +617,14 @@ export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
  */
 export const DERIVED_INPUTS: Readonly<Record<string, string>> = Object.freeze({
   'technical.itLoadMw': 'Derived from technical.dlcLoadKw plus technical.airLoadKw and overwritten on every run; set those two instead.',
+  /*
+   * PUE is not a field at all any more, so the unknown-key guard would already refuse it.
+   * It is named here anyway because "no such field on technical: pue" is a true answer to
+   * the wrong question: PUE is the single most-discussed quantity in this domain, it is
+   * the one an agent reaches for first, and what it needs to be told is where the figure
+   * comes from instead — not merely that the name is gone.
+   */
+  'technical.pue': 'Derived from the loop temperatures and the site climate, and recomputed on every run; set technical.fwsLiquidSupplyTempC and technical.fwsAirSupplyTempC instead. A colder loop is a worse PUE.',
 });
 
 export function withDerivedInputs(inputs: ModelInputs): ModelInputs {

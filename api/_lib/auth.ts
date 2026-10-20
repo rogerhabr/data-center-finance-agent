@@ -107,11 +107,28 @@ export function isAdmin(email: string): boolean {
  * trusted principal.
  */
 export async function authenticate(authorizationHeader: string | undefined): Promise<Principal> {
-  if (!API_AUDIENCE) throw new AuthError(500, 'ENTRA_API_AUDIENCE is not configured.');
-
+  /*
+   * The missing-token check comes first, before the configuration check.
+   *
+   * It used to be the other way round, and an external review of the deployed app
+   * reported `/api/agent/runs` answering 500 to an unauthenticated request where it should
+   * answer 401 — reading it, fairly, as a sloppy or missing auth check. The auth check was
+   * neither missing nor out of order: `authenticate` runs before `ensureSchema` and `db`
+   * on every route, so an anonymous caller never reaches the store. What it hit was this
+   * function's own `ENTRA_API_AUDIENCE` guard, which fired before anyone asked whether a
+   * token had been presented at all.
+   *
+   * A request with no bearer token is a client error whatever the server's configuration,
+   * and answering 500 to it is wrong twice over: it tells the caller the fault is theirs
+   * to retry, and it hides a missing environment variable behind a status that looks like
+   * a crash. The 500 is kept for the case where it is the truth — a token WAS presented
+   * and the server cannot verify it, which no client can fix.
+   */
   const raw = (authorizationHeader ?? '').trim();
   const match = /^Bearer\s+(.+)$/i.exec(raw);
   if (!match) throw new AuthError(401, 'Missing bearer token.');
+
+  if (!API_AUDIENCE) throw new AuthError(500, 'ENTRA_API_AUDIENCE is not configured.');
 
   let payload: JWTPayload;
   try {

@@ -498,6 +498,17 @@ export interface ThermalResult {
   /** The same configuration with no economiser duty at all, for comparison. */
   pueNoEconomiser: number;
   /**
+   * PUE at the 0.4% cooling dry bulb with the economiser valved out — the sizing figure.
+   *
+   * The only one of the three that describes an instant rather than a year. `indicativePue`
+   * and `pueNoEconomiser` are both annual: the first blends the hours free cooling runs,
+   * the second runs compressors all year at the MEAN ambient. Plant carries the worst hour,
+   * so this is the number the transformer, the generators and the grid connection should be
+   * sized against, and the gap between it and the annual PUE is what sizing on an average
+   * gives away.
+   */
+  designDayPue: number;
+  /**
    * Chiller compressor draw per unit of IT load, with the economiser coils in.
    * Pumps, fans, electrical losses and auxiliary load are all excluded, because
    * free cooling does not touch any of them.
@@ -624,6 +635,33 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     liquidHeatShare * (1 / liquidMechanicalCop + liquidPumpFraction) +
     (1 - liquidHeatShare) * (1 / airMechanicalCop + AIR_FAN_FRACTION);
 
+  /*
+   * The design day: compressors only, at the 0.4% dry bulb.
+   *
+   * Neither figure above is a sizing number, and that is why this exists. `indicativePue`
+   * blends the hours free cooling runs, so it is an ANNUAL average. `pueNoEconomiser`
+   * valves the coils out but still runs the compressors at `allYearAmbientC`, the mean
+   * ambient across the whole year — so it is annual too, just without the economiser.
+   *
+   * Plant has to carry the worst hour, not the average one. At the 0.4% cooling dry bulb
+   * the economiser is doing nothing and the chillers are at their lowest COP of the year,
+   * which is the condition the transformer, the generators and the grid connection are
+   * sized against. Sizing on an annual PUE understates that peak, and until this was
+   * computed there was no number in the model that said by how much.
+   *
+   * Pumps and fans are unchanged — they run at the same duty whatever the ambient does —
+   * so the whole difference is compressor work, which is what it should be.
+   */
+  const designDayAmbientC = input.climate.cooling04C;
+  const liquidDesignDayCop = effectiveCop(input.fwsLiquidSupplyTempC, 0, designDayAmbientC);
+  const airDesignDayCop = effectiveCop(input.fwsAirSupplyTempC, 0, designDayAmbientC);
+  const designDayPue =
+    1 +
+    ELECTRICAL_LOSS_FRACTION +
+    AUXILIARY_FRACTION +
+    liquidHeatShare * (1 / liquidDesignDayCop + liquidPumpFraction) +
+    (1 - liquidHeatShare) * (1 / airDesignDayCop + AIR_FAN_FRACTION);
+
   // Compressor work on its own, both ways. The COP terms are the compressors;
   // the pump and fan fractions beside them in the PUE build are not, and neither
   // are the electrical and auxiliary constants. Isolating them is what lets the
@@ -652,6 +690,7 @@ export function solveThermal(input: CoolingSplitInput): ThermalResult {
     airEffectiveCop,
     indicativePue,
     pueNoEconomiser,
+    designDayPue,
     compressorTerm,
     compressorTermNoEconomiser,
     compressorEnergySaved:

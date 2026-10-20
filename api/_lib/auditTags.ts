@@ -53,8 +53,13 @@ export const CHECK_TAGS: Record<string, AuditTag> = {
   'liquid-fraction-vs-topology': 'technical-design',
   'price-vs-levelised-cost': 'revenue-pricing',
   'pue-vs-climate': 'energy-pue',
-  'pue-vs-loops': 'energy-pue',
   'pue-vs-topology': 'energy-pue',
+  // Replaces 'pue-vs-loops', which compared an entered PUE against the derived one and
+  // went when the entered figure did. Tagged technical-design rather than energy-pue
+  // because what it judges is installed plant: whether the generators and the incomer
+  // carry the design-day draw. The energy line is costed on the annual figure and is not
+  // what this check is about.
+  'plant-carries-design-day': 'technical-design',
   'reaches-stabilised': 'occupancy',
   'redundancy-balance': 'technical-design',
   'redundancy-vs-tier': 'technical-design',

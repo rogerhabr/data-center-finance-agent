@@ -238,17 +238,24 @@ export interface TechnicalInputs {
   electricalRoomsOnCentralPlant: boolean;
   /** Platform the split was sized from, if any. */
   platformId: string;
-  /** Annualised design PUE (facility power / IT power). */
-  pue: number;
-  /**
-   * Which PUE drives the energy line.
+  /*
+   * There is no `pue` input, and no `energyBasis` switch. Both were deleted.
    *
-   * `entered` uses the figure above as a flat annual number. `loops` derives it
-   * from the cooling loops and the site's ASHRAE annual design conditions, so the
-   * hours the chillers run compressor-free actually reduce consumption — the
-   * difference between a Dublin case and a Dammam case at the same design PUE.
+   * PUE is now derived, once, from the cooling configuration and the site's climate:
+   * `architecture.thermal.indicativePue`, surfaced as `ModelResults.effectivePue`.
+   *
+   * What was here was an entered annual PUE plus a switch choosing whether the model used
+   * it or the derived figure, defaulting to `entered`. So an assumption sized the
+   * switchgear and priced the power, while the number computed from the loop temperatures
+   * and the design day sat beside it on screen labelled "not an assumption" and drove
+   * nothing at all. The two could differ by any amount and routinely did — a case showing
+   * 1.28 entered against 1.418 derived was pricing 11% less power than its own loops
+   * implied. Two numbers for one quantity, and the inert one was the one that sounded
+   * authoritative.
+   *
+   * A target PUE belongs in a lease or a commitment, not in the inputs: it cannot be
+   * both a thing the model is told and a thing the model works out.
    */
-  energyBasis: 'entered' | 'loops';
   /**
    * Uptime tier the facility is being designed to, 1 to 4. Zero means no target
    * is set. This is a requirement the client states, not something the model

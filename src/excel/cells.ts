@@ -9,14 +9,30 @@ export const IN = {
   projectName: 'Inputs!$B$4',
   region: 'Inputs!$B$5',
   itLoadMw: 'Inputs!$B$6',
-  pue: 'Inputs!$B$7',
-  /**
-   * The PUE the energy line runs on. Equal to the design PUE when the energy
-   * basis is `entered`, and the loop-derived figure when it is `loops` — the
-   * schedules have to read this one or a downloaded workbook recalculates to a
-   * different consumption than the app displayed.
+  /*
+   * The two PUEs, named for which one they are. Both DERIVED: neither is an entered
+   * figure, and there is no third cell holding one.
+   *
+   * Row 7 is the annual figure the energy line runs on; row 84 is the figure at the
+   * design day, which the electrical plant is sized against. Both are also declarations:
+   * this map is the list of Inputs rows that may be written, and `buildInputsSheet`
+   * refuses a row that is not in it — deleting row 7 when PUE stopped being an input made
+   * the workbook throw rather than write an undeclared row, which was the guard working.
+   *
+   * They were `pue` and `effectivePue`, and the pair cost a parity break worth stating.
+   * `effectivePue` meant "the PUE the energy line runs on" while PUE was an input and
+   * there was a second, possibly different, entered figure to distinguish it from. When
+   * the design-day figure was added it took row 84 and the name `effectivePue` with it —
+   * so the Energy sheet's facility formula, which reads `effectivePue` and must run on the
+   * ANNUAL figure, began costing a full year at the DESIGN-DAY one. Every energy, opex,
+   * cover and return row in the downloaded workbook came out 7.1% above what the app
+   * displayed, on every case, and `npm run parity` is what caught it.
+   *
+   * A name that describes a role rather than a quantity is what let the wrong cell answer
+   * to it. These name the quantity, so a formula asking for one cannot be handed the other.
    */
-  effectivePue: 'Inputs!$B$84',
+  annualPue: 'Inputs!$B$7',
+  designDayPue: 'Inputs!$B$84',
   /**
    * The contracted rate the engine actually charged. Equal to the entered price
    * unless the case is priced off a target yield on cost, in which case it is the

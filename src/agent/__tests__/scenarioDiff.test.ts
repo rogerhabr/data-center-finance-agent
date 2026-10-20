@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../../engine/defaults';
 import { runModel } from '../../engine/model';
 import { asFigure, diffScenario, DIFF_METRICS, direction, verdictOf, type MetricDelta, type ScenarioDiff } from '../scenarioDiff';
+import { betterPueValues, worsePueValues } from '../../testing/pue';
 
 /**
  * The approval surface.
@@ -13,11 +14,24 @@ import { asFigure, diffScenario, DIFF_METRICS, direction, verdictOf, type Metric
 
 const base = () => defaultInputs();
 
+/*
+ * The lever these tests pull.
+ *
+ * They used to propose `{ pue: 1.7 }`, which was the clearest possible way to say "make
+ * this case worse". PUE is derived now, so that change names a field the section does not
+ * have — and before the guard in `diffScenario` it produced a diff with every headline
+ * flat, which reads as "this change is harmless" rather than "this change is nonsense".
+ * The loop temperatures are what move PUE now; see src/testing/pue.ts for the direction,
+ * which is the opposite of most people's intuition.
+ */
+const worse = () => ({ section: 'technical', values: worsePueValues(base()) });
+const better = () => ({ section: 'technical', values: betterPueValues(base()) });
+
 describe('showing a change does not make it', () => {
   it('leaves the scenario it was given untouched', () => {
     const inputs = base();
     const snapshot = structuredClone(inputs);
-    diffScenario(inputs, { section: 'technical', values: { pue: 1.6 } });
+    diffScenario(inputs, worse());
     expect(inputs).toEqual(snapshot);
   });
 
@@ -31,7 +45,7 @@ describe('showing a change does not make it', () => {
   it('reports the before figures the live scenario actually produces', () => {
     const inputs = base();
     const live = runModel(inputs) as unknown as Record<string, number>;
-    const diff = diffScenario(inputs, { section: 'technical', values: { pue: 1.45 } });
+    const diff = diffScenario(inputs, worse());
     const irr = diff.metrics.find((m) => m.key === 'equityIrrWithTvPct');
     expect(irr?.before).toBeCloseTo(live.equityIrrWithTvPct, 6);
   });
@@ -40,16 +54,18 @@ describe('showing a change does not make it', () => {
 describe('what the change would do', () => {
   it('names every input it would move, with the value it would replace', () => {
     const inputs = base();
-    const was = inputs.technical.pue;
-    const diff = diffScenario(inputs, { section: 'technical', values: { pue: 1.45 } });
+    // Any entered numeric field does: this is about the diff, not about the field. It
+    // used to be `pue`, which is derived now and cannot be the subject of a change.
+    const was = inputs.technical.itUtilisationPct;
+    const diff = diffScenario(inputs, { section: 'technical', values: { itUtilisationPct: 65 } });
     expect(diff.changes).toEqual([
-      { section: 'technical', field: 'pue', before: was, after: 1.45 },
+      { section: 'technical', field: 'itUtilisationPct', before: was, after: 65 },
     ]);
   });
 
   // The point of the whole surface: not "PUE becomes 1.45" but what that costs.
   it('reports the consequence, not only the input', () => {
-    const diff = diffScenario(base(), { section: 'technical', values: { pue: 1.6 } });
+    const diff = diffScenario(base(), worse());
     const irr = diff.metrics.find((m) => m.key === 'equityIrrWithTvPct');
     expect(irr?.after).not.toBeNull();
     expect(irr?.after).not.toBeCloseTo(irr?.before ?? 0, 6);
@@ -57,7 +73,7 @@ describe('what the change would do', () => {
   });
 
   it('moves the right way: a worse PUE costs money', () => {
-    const diff = diffScenario(base(), { section: 'technical', values: { pue: 1.7 } });
+    const diff = diffScenario(base(), worse());
     const irr = diff.metrics.find((m) => m.key === 'equityIrrWithTvPct');
     const pue = diff.metrics.find((m) => m.key === 'effectivePue');
     expect(pue?.direction).toBe('up');
@@ -65,7 +81,7 @@ describe('what the change would do', () => {
   });
 
   it('reports every headline, every time, so nothing is quietly dropped', () => {
-    const diff = diffScenario(base(), { section: 'technical', values: { pue: 1.45 } });
+    const diff = diffScenario(base(), worse());
     expect(diff.metrics.map((m) => m.key)).toEqual(DIFF_METRICS.map((m) => m.key));
   });
 });
@@ -73,7 +89,10 @@ describe('what the change would do', () => {
 describe('a change that does nothing', () => {
   it('is flat, not an improvement', () => {
     const inputs = base();
-    const diff = diffScenario(inputs, { section: 'technical', values: { pue: inputs.technical.pue } });
+    const diff = diffScenario(inputs, {
+      section: 'technical',
+      values: { itUtilisationPct: inputs.technical.itUtilisationPct },
+    });
     for (const metric of diff.metrics) {
       expect(metric.direction, metric.key).toBe('flat');
     }
@@ -119,19 +138,58 @@ describe('a change that cannot be computed', () => {
     expect(diff.metrics).toEqual([]);
     expect(verdictOf(diff)).toBe('unknown');
   });
+
+  /*
+   * A field that does not exist must not come back flat.
+   *
+   * This is the failure this surface is least able to survive, because it does not look
+   * like a failure. An unrecognised key written onto the clone changes nothing, so every
+   * headline reads flat and the verdict reads `neutral` — which a reviewer correctly
+   * understands as "approving this is harmless". It is not harmless; it is meaningless,
+   * and the two have to be distinguishable.
+   *
+   * `pue` is the case that made it reachable rather than hypothetical: it was an entered
+   * field until PUE became derived, it is still what everyone in the domain reaches for
+   * first, and the model's own tool schema will happily emit it.
+   */
+  it.each(['pue', 'energyBasis', 'notAField'])(
+    'refuses "%s" as a field that does not exist, rather than reporting it as flat',
+    (field) => {
+      const diff = diffScenario(base(), { section: 'technical', values: { [field]: 1.6 } });
+      expect(diff.error).toContain(field);
+      expect(diff.metrics).toEqual([]);
+      expect(verdictOf(diff)).toBe('unknown');
+      // The distinction, asserted against the thing it is distinguishable from: a real
+      // change of no consequence is `neutral`, and this must not reach that word.
+      expect(verdictOf(diff)).not.toBe('neutral');
+    },
+  );
+
+  // Named individually, so the message tells a reader which of their fields was wrong
+  // rather than that one of them was.
+  it('names each bad field when a change mixes good ones with bad', () => {
+    const diff = diffScenario(base(), {
+      section: 'technical',
+      values: { fwsLiquidSupplyTempC: 20, pue: 1.6, nope: 3 },
+    });
+    expect(diff.error).toContain('pue');
+    expect(diff.error).toContain('nope');
+    expect(diff.error).not.toContain('fwsLiquidSupplyTempC');
+  });
 });
 
 describe('the verdict', () => {
   it('calls an all-good change better', () => {
-    // A longer lease on the same plant improves the return without a cost side.
-    const diff = diffScenario(base(), { section: 'technical', values: { pue: 1.2 } });
+    // A warmer loop: better COP, more free-cooling hours, and no cost side to it in the
+    // model, so every headline the diff reports moves the good way at once.
+    const diff = diffScenario(base(), better());
     const moved = diff.metrics.filter((m) => m.direction !== 'flat' && m.direction !== 'unknown');
     expect(moved.length).toBeGreaterThan(0);
     expect(['better', 'mixed']).toContain(verdictOf(diff));
   });
 
   it('calls a damaging change worse', () => {
-    const diff = diffScenario(base(), { section: 'technical', values: { pue: 1.8 } });
+    const diff = diffScenario(base(), worse());
     expect(['worse', 'mixed']).toContain(verdictOf(diff));
   });
 
@@ -201,7 +259,7 @@ describe('a change the engine cannot run', () => {
   it('is reported as broken rather than as a clean diff', () => {
     const diff = diffScenario(
       base(),
-      { section: 'technical', values: { pue: 1.3 } },
+      worse(),
       () => {
         throw new Error('the engine fell over');
       },
@@ -210,8 +268,11 @@ describe('a change the engine cannot run', () => {
     expect(diff.metrics).toEqual([]);
     expect(verdictOf(diff)).toBe('unknown');
     // The inputs it would have changed are still named, so a reviewer can see what was
-    // being attempted when it broke.
-    expect(diff.changes).toHaveLength(1);
+    // being attempted when it broke — both of them, because the loop moves in pairs.
+    expect(diff.changes.map((c) => c.field)).toEqual([
+      'fwsLiquidSupplyTempC',
+      'fwsLiquidReturnTempC',
+    ]);
   });
 });
 

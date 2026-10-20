@@ -8,6 +8,8 @@ import { generateCase } from '../../engine/fuzz/generate';
 import { adviseInputs } from '../../engine/advice';
 import { resolveIssue, RESOLVED_IDS, RESOLVED_PREFIXES } from '../resolutions';
 import { STAGES } from '../../state';
+import { programmeFromXer } from '../../pmo/programme';
+import { xerFixture } from '../../pmo/__tests__/fixture';
 import type { ModelInputs } from '../../engine/types';
 
 /**
@@ -23,6 +25,22 @@ import type { ModelInputs } from '../../engine/types';
 /** Every value that can fail, gathered from cases rather than from a list written here. */
 const corpus = (() => {
   const cases: ModelInputs[] = [defaultInputs('dubai'), defaultInputs('kuwait-city'), defaultInputs('salalah')];
+  /*
+   * One case carrying an imported programme, because without it no contest reaches
+   * `material` and the contested-prefix test below examines nothing.
+   *
+   * That used to happen by accident: an entered PUE could differ from the loops by any
+   * amount, so `contest-pue` failed somewhere in the seeded cases. PUE is derived now and
+   * the annual-versus-design-day gap is 5 to 11% across the shipped regions — a real
+   * disagreement, correctly a `watch` rather than a failure. A programme landing well
+   * after the model's own phasing is a disagreement that should fail, and it is the one
+   * the corpus was relying on the PUE gap to stand in for.
+   */
+  const withProgramme = defaultInputs('dubai');
+  cases.push({
+    ...withProgramme,
+    programme: programmeFromXer(xerFixture({ scheduledEnd: '2032-06-30', planEnd: '2031-01-01' })),
+  });
   for (let seed = 1n; seed <= 60n; seed += 1n) {
     const { inputs } = generateCase(seed);
     if (!adviseInputs(inputs).some((a) => a.level === 'stop')) cases.push(inputs);

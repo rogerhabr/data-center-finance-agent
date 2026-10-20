@@ -1,5 +1,5 @@
 import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
-import { DateField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
+import { DateField, DerivedField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
 import { designDayC } from '../engine/climate';
 import { reviewArchitecture } from '../engine/architecture';
 import {
@@ -439,17 +439,20 @@ export function ArchitectureStage({
           advice={adviceFor(advice, 'technical', 'coolingType')}
           onChange={(value) => patch('technical', 'coolingType', value)}
         />
-        <NumberField
-          label="Design PUE"
-          value={t.pue}
+        {/*
+          PUE is derived, so there is nothing to type.
+
+          This was a NumberField carrying an entered annual PUE, and the model defaulted to
+          using it — which meant an assumption sized the switchgear while the figure
+          computed from these very loop temperatures sat two panels away driving nothing.
+          The band is still shown, because a derived value outside the band for the climate
+          is worth seeing; it is just no longer something anybody can type their way into.
+        */}
+        <DerivedField
+          label="PUE, annual"
+          value={architecture.thermal.indicativePue.toFixed(3)}
           unit="×"
-          step={0.01}
-          min={1}
-          note={`${region.label} band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`}
-          advice={adviceFor(advice, 'technical', 'pue')}
-            edit={editOn('technical', 'pue')}
-            gap={gapFor(gaps, 'technical', 'pue')}
-            onChange={(value) => patch('technical', 'pue', value)}
+          note={`From the loop temperatures and ${region.label}'s design conditions. ${region.label} band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}. At the design day this configuration draws ${architecture.thermal.designDayPue.toFixed(3)}×, which is what the plant must carry.`}
         />
         <NumberField
           label="Average IT utilisation"
@@ -549,7 +552,9 @@ export function ArchitectureStage({
           <div>
             <b>{thermal.indicativePue.toFixed(2)}</b>
           </div>
-          <span className="fieldNote">Entered {t.pue.toFixed(2)}</span>
+          <span className="fieldNote">
+            {thermal.designDayPue.toFixed(2)} at the design day
+          </span>
         </div>
       </FormSection>
 

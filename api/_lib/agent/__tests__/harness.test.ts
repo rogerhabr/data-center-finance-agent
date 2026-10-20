@@ -178,19 +178,19 @@ describe('no harness can reach a guard', () => {
   it('still parks an autonomous change to a field the goal does not name', async () => {
     // The fixture's goal names no input, so confinement must park this under any prompt.
     const { deps, step } = stepWith(permissive, [
-      use('p', 'set_inputs', { section: 'technical', values: { pue: 1.2 }, why: 'x' }),
+      use('p', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 64 }, why: 'x' }),
     ]);
     const outcome = await step;
     expect(outcome.kind).toBe('awaiting_approval');
-    expect(deps.scenario.technical.pue).toBe(defaultInputs().technical.pue);
+    expect(deps.scenario.technical.itUtilisationPct).toBe(defaultInputs().technical.itUtilisationPct);
   });
 
   it('still denies a write to a saved model', async () => {
     const { deps, step } = stepWith(permissive, [
-      use('w', 'set_inputs', { section: 'technical', values: { pue: 1.2 }, why: 'x', modelId: 'saved-1' }),
+      use('w', 'set_inputs', { section: 'technical', values: { itUtilisationPct: 64 }, why: 'x', modelId: 'saved-1' }),
     ]);
     const outcome = await step;
-    expect(deps.scenario.technical.pue).toBe(defaultInputs().technical.pue);
+    expect(deps.scenario.technical.itUtilisationPct).toBe(defaultInputs().technical.itUtilisationPct);
     expect(outcome.entries.some((e) => (e.payload as { refused?: string })?.refused === 'set_inputs')).toBe(true);
   });
 });

@@ -200,7 +200,6 @@ describe('the engine actually uses the compressor ambient', () => {
    */
   it('prices each loop at the mean ambient above its own economiser threshold', () => {
     const inputs = defaultInputs('kuwait-city');
-    inputs.technical.energyBasis = 'loops';
     const th = runModel(inputs).architecture.thermal;
     const climate = REGIONS['kuwait-city'].climate;
 
@@ -235,7 +234,6 @@ describe('the engine actually uses the compressor ambient', () => {
   it('gives a maritime site a cooler compressor ambient than a Gulf one', () => {
     const at = (key: RegionKey) => {
       const inputs = defaultInputs(key);
-      inputs.technical.energyBasis = 'loops';
       return runModel(inputs).architecture.thermal;
     };
     const kuwait = at('kuwait-city');

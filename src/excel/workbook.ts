@@ -485,7 +485,8 @@ export function buildWorkbook(
   const rowFacilityMwh = energy.series(
     'Facility energy consumed',
     'MWh',
-    (y) => `${yearCol(y)}${rowItMwh}*${IN.effectivePue}`,
+    // The ANNUAL figure: this row is a year of consumption, not a peak hour.
+    (y) => `${yearCol(y)}${rowItMwh}*${IN.annualPue}`,
     (y) => P(y).energyMwh,
     { fmt: FMT.num, total: true },
   );
@@ -2728,7 +2729,17 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     { row: 4, label: 'Project name', value: t.projectName, unit: 'text', fmt: FMT.text },
     { row: 5, label: 'Region', value: REGIONS[t.region].label, unit: 'text', fmt: FMT.text },
     { row: 6, label: 'Critical IT load at full build-out', value: t.itLoadMw, unit: 'MW', fmt: FMT.mw },
-    { row: 7, label: 'Design PUE', value: t.pue, unit: 'x', fmt: FMT.num2, note: 'Sizes the plant and the redundancy checks.' },
+    {
+      row: 7,
+      label: 'PUE, annual (derived)',
+      value: results.effectivePue,
+      unit: 'x',
+      fmt: FMT.num2,
+      note:
+        'DERIVED, not entered. Computed from the loop temperatures and the site ASHRAE ' +
+        'design conditions, so the hours free cooling runs reduce consumption. Change the ' +
+        'loop temperatures on Architecture to move it; there is no PUE to type.',
+    },
     unentered({
       row: 85,
       label: 'Contract price used',
@@ -2745,14 +2756,15 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     }),
     {
       row: 84,
-      label: 'PUE used for the energy line',
-      value: results.effectivePue,
+      label: 'PUE at the design day (derived)',
+      value: results.architecture.thermal.designDayPue,
       unit: 'x',
       fmt: FMT.num2,
       note:
-        t.energyBasis === 'loops'
-          ? 'Derived from the cooling loops and the site ASHRAE design conditions, so free-cooling hours reduce consumption.'
-          : 'Design PUE, applied flat across the year.',
+        'The same loops at the site design dry bulb, with the economiser contributing ' +
+        'nothing and the chillers at their worst COP of the year. The facility load above ' +
+        'is struck on the ANNUAL figure, so this is the peak the standby plant and the ' +
+        'incomer actually have to carry — size them against this, not against the annual.',
     },
     {
       row: 8,
@@ -3414,7 +3426,8 @@ function buildCoverSheet(
   line('  integrated economiser', null, th.liquidFreeCooling.partialHours, FMT.num, `to ${th.liquidFreeCooling.partialThresholdC.toFixed(0)} degC ambient`);
   line('  mechanical only', null, th.liquidFreeCooling.mechanicalHours, FMT.num);
   line('Free cooling, air bank', null, th.airFreeCooling.effectiveHours, FMT.num, 'effective hours per year');
-  line('PUE implied by these loops', null, th.indicativePue, FMT.num2, `Against ${inputs.technical.pue.toFixed(2)} entered, which is what the model uses`);
+  line('PUE, annual (drives the energy line)', null, th.indicativePue, FMT.num2, 'Derived from these loops and this climate; nothing is entered');
+  line('PUE at the design day', null, th.designDayPue, FMT.num2, 'Economiser contributing nothing — the peak the plant must carry');
   row += 1;
 
   band('AIR-SIDE DESIGN BASIS — DATA HALL FAN WALLS');

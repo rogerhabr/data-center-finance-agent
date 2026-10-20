@@ -5,6 +5,7 @@ import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defa
 import { runModel } from '../../engine/model';
 import { DISCIPLINES } from '../types';
 import type { ModelInputs } from '../../engine/types';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
 
 /**
  * The progress strip's measure.
@@ -174,8 +175,8 @@ describe('the pulse fires on a change and not otherwise', () => {
   });
 
   it('moves for every discipline a PUE change reaches', () => {
-    const before = progressFor(caseOf((i) => { i.technical.pue = 1.25; i.technical.energyBasis = 'entered'; }));
-    const after = progressFor(caseOf((i) => { i.technical.pue = 1.75; i.technical.energyBasis = 'entered'; }));
+    const before = progressFor(caseOf((i) => { improvePueInPlace(i); }));
+    const after = progressFor(caseOf((i) => { worsenPueInPlace(i, 2); }));
     const moved = new Set(
       after.filter((r, n) => r.signature !== before[n].signature).map((r) => r.discipline),
     );

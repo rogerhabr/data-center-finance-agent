@@ -73,7 +73,6 @@ export function HydraulicsRubric({ inputs, architecture, patch }: Props) {
   const flows = architecture.flows;
   const platform = AI_PLATFORMS.find((p) => p.id === t.platformId);
   const rackKw = t.dlcRackKw;
-  const usingLoops = t.energyBasis === 'loops';
 
   const resolved: Record<Component, number> = {
     rack: h.rackKpa,
@@ -246,10 +245,7 @@ export function HydraulicsRubric({ inputs, architecture, patch }: Props) {
           <span>Cost in PUE terms</span>
           <b>{(h.pumpFractionOfHeat * 100).toFixed(2)}%</b>
           <em>
-            of the liquid heat moved
-            {usingLoops
-              ? ', carried into the energy line'
-              : ' — switch the energy basis to the loops for this to reach the model'}
+            of the liquid heat moved, carried into the energy line
           </em>
         </div>
       </div>

@@ -95,7 +95,41 @@ describe('bearer token handling', () => {
     process.env.ENTRA_TENANT_ID = '';
     process.env.ENTRA_API_AUDIENCE = '';
     const { authenticate } = await import('../auth');
+    // A token WAS presented and the server cannot verify it. 500 is the truth here:
+    // nothing the caller sends will fix a missing environment variable.
     await expect(authenticate('Bearer whatever')).rejects.toMatchObject({ status: 500 });
+  });
+
+  /*
+   * An external review of the deployed app reported `/api/agent/runs` answering 500 to an
+   * unauthenticated request, and read it as a missing auth check. The check was present
+   * and correctly ordered — `authenticate` runs before `ensureSchema` and `db` on every
+   * route — but this function asked whether the server was configured before it asked
+   * whether a token had been presented, so an anonymous caller got a 500 whenever
+   * ENTRA_API_AUDIENCE was unset in that environment.
+   *
+   * No bearer token is a client error whatever the server's configuration.
+   */
+  it.each([
+    ['nothing at all', undefined],
+    ['an empty header', ''],
+    ['whitespace', '   '],
+    ['the wrong scheme', 'Basic dXNlcjpwYXNz'],
+    ['a bare token with no scheme', 'eyJhbGciOiJSUzI1NiJ9.e30.'],
+  ])('answers 401, not 500, to a request carrying %s — even unconfigured', async (_label, header) => {
+    vi.resetModules();
+    process.env.ENTRA_TENANT_ID = '';
+    process.env.ENTRA_API_AUDIENCE = '';
+    const { authenticate } = await import('../auth');
+    await expect(authenticate(header as string | undefined)).rejects.toMatchObject({
+      status: 401,
+      message: 'Missing bearer token.',
+    });
+  });
+
+  it('still answers 401 to a missing token when the server IS configured', async () => {
+    const { authenticate } = await load();
+    await expect(authenticate(undefined)).rejects.toMatchObject({ status: 401 });
   });
 });
 

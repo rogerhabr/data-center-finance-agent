@@ -7,7 +7,7 @@ import {
 } from './reference';
 import { atSiteDesignCondition } from './climate';
 import { resolveDeployment } from './deployment';
-import { AIR_DESIGN } from './reference';
+import { AIR_DESIGN, pueBandFor } from './reference';
 import { resolvePressureDrop, solveFlows, solveThermal } from './thermal';
 import { solveAirCooling } from './airCooling';
 import { solveCoolingDelivery } from './coolingDelivery';
@@ -84,10 +84,29 @@ export function deriveArchitecture(
     pumpEfficiencyPct: t.pumpEfficiencyPct,
     climate: atSiteDesignCondition(REGIONS[t.region].climate, t.designDryBulbC),
   });
-  // One PUE drives everything: the facility load, the energy line and the
-  // cashflow. Deriving it here rather than in two places is what stopped the
-  // architecture panel and the cashflow quoting different consumption.
-  const effectivePue = t.energyBasis === 'loops' ? thermal.indicativePue : t.pue;
+  /*
+   * One PUE, derived from the cooling configuration. Nothing entered reaches this.
+   *
+   * It used to be `t.energyBasis === 'loops' ? thermal.indicativePue : t.pue`, defaulting
+   * to the entered figure — so an assumption sized the switchgear and priced the power
+   * while the number derived from the loops and the climate sat on the next card saying
+   * "not an assumption" and drove nothing. Two numbers for one quantity, and the
+   * authoritative-sounding one was the inert one.
+   *
+   * **This is the ANNUAL PUE, and it is used for plant sizing as well as for energy.**
+   * That is a deliberate choice and it has a cost worth stating where it is made.
+   * `indicativePue` blends the hours free cooling actually runs — 55% of the year on the
+   * liquid loop at the Dubai seed — so it is the right number for consumption and cost.
+   * At the design day there is no free cooling and the instantaneous PUE is higher, so
+   * sizing the facility load, the generators and the transformer on an annual average
+   * understates the peak they have to carry.
+   *
+   * The understatement is reported rather than hidden: `designDayPue` below is the same
+   * configuration with the economiser valved out at the design condition, and the
+   * `plant-sized-on-annual-pue` check puts the gap on screen. Size the plant off that
+   * check, not off this number.
+   */
+  const effectivePue = thermal.indicativePue;
   const facilityLoadMw = t.itLoadMw * effectivePue;
   /*
    * The air side: fan walls for the hall, CRAHs for the electrical rooms.
@@ -188,11 +207,37 @@ export function reviewArchitecture(
   const weakest =
     electrical.tierLevel <= mechanical.tierLevel ? 'electrical' : 'mechanical';
 
-  // A field still at its opening zero has not been chosen, and judging it is
-  // judging nobody's decision. An empty case opened on a red "not deliverable"
-  // verdict about a PUE the user had not yet had the chance to enter; the advice
-  // bubbles already ask for the value, in the right tone, on the field itself.
-  const notYetEntered = a.deployment.totalItKw <= 0 || t.pue <= 0;
+  /*
+   * The PUE this configuration implies, which is now the only PUE there is.
+   *
+   * These tests used to judge an entered figure against the floor and the band, which
+   * asked whether the user's assumption was plausible. They now judge what the loops and
+   * the climate actually produce, which asks whether the DESIGN is plausible — a better
+   * question, and one nobody can answer by typing a nicer number.
+   */
+  const pue = a.thermal.indicativePue;
+
+  /*
+   * An empty case has nothing to judge, and judging it is judging nobody's decision. An
+   * empty model opened on a red "not deliverable" verdict about a PUE the user had not yet
+   * had the chance to cause.
+   *
+   * The loops are part of "empty", and they had to be added here when PUE became derived.
+   * An entered PUE of zero used to be the sentinel that held this panel open, and removing
+   * the field removed the sentinel — while making the loop temperatures the inputs the
+   * verdict actually depends on. A blank case carries them as 0, so a case with a load and
+   * no loop design was reporting "Architecture is internally consistent" off a PUE of
+   * 1.431 derived from 0°C water. Nobody chose 0°C; it is an absence, and an absence is
+   * not a measurement of zero.
+   *
+   * Checked per path against the heat each one carries, because which loop matters is a
+   * function of the topology: an air-only hall has no liquid loop to enter and should not
+   * be held open waiting for one.
+   *
+   * It yields to the two topology faults below. Those are statements about the
+   * configuration rather than about a derived figure, so they hold whether or not the
+   * loops have been designed yet, and they name the thing that is actually wrong.
+   */
 
   // A liquid load under a topology with no liquid loop is a mismatch in the
   // topology. Testing the density against an envelope of zero produced "exceeds
@@ -202,14 +247,21 @@ export function reviewArchitecture(
     a.deployment.dlcLoadKw > 0 &&
     cooling.maxRackDensityKw > 0 &&
     a.deployment.dlcRackKw > cooling.maxRackDensityKw;
-  const pueBelowFloor = t.pue > 0 && t.pue < cooling.pueFloor;
-  const pueOutsideClimate = t.pue > 0 && t.pue < region.puePlausible[0];
-  const puePoor = t.pue > region.puePlausible[1];
+
+  const loopsNotEntered = loopsNotEnteredFor(t, a, cooling.maxRackDensityKw);
+  const notYetEntered =
+    a.deployment.totalItKw <= 0 || (loopsNotEntered && !noLiquidLoop && !densityBreach);
+  const pueBelowFloor = pue > 0 && pue < cooling.pueFloor;
+  // The same band the `pue-vs-climate` check uses: climate and cooling topology together,
+  // so this summary and that check cannot disagree about whether the figure is plausible.
+  const [climateLo, climateHi] = pueBandFor(region, a.deployment.liquidHeatSharePct);
+  const pueOutsideClimate = pue > 0 && pue < climateLo;
+  const puePoor = pue > climateHi;
 
   let alignment: ArchitectureAlignment = 'aligned';
   let headline = 'Architecture is internally consistent';
   let summary =
-    `${a.deployment.dlcRackKw} kW liquid racks on ${cooling.label} at PUE ${t.pue.toFixed(2)} ` +
+    `${a.deployment.dlcRackKw} kW liquid racks on ${cooling.label} at a derived PUE of ${pue.toFixed(2)} ` +
     `sits inside the deliverable envelope for ${region.label}. ` +
     `${electrical.label.split(' — ')[0]} electrical with ${mechanical.label.split(' — ')[0]} ` +
     `cooling supports ${tier}, set by the ${weakest} side` +
@@ -222,45 +274,93 @@ export function reviewArchitecture(
       ? `${(a.deployment.dlcLoadKw / 1000).toFixed(1)} MW sits on liquid-cooled racks but the topology is ${cooling.label}, which captures no heat to water. Choose a liquid technology, or move that load to the air-cooled total.`
       : densityBreach
         ? `Liquid racks at ${a.deployment.dlcRackKw} kW exceed the ${cooling.maxRackDensityKw} kW ceiling for ${cooling.label}.`
-        : `PUE ${t.pue.toFixed(2)} is below the ${cooling.pueFloor.toFixed(2)} floor for ` +
-          `${cooling.label}. The energy line understates cost at this setting.`;
+        : `The loops as configured imply a PUE of ${pue.toFixed(2)}, below the ` +
+          `${cooling.pueFloor.toFixed(2)} physical floor for ${cooling.label}. A derived PUE ` +
+          'under its own technology floor means the thermal model and the cooling envelope ' +
+          'disagree — check the loop temperatures rather than the energy line.';
   } else if (pueOutsideClimate || puePoor) {
     alignment = 'conditional';
     headline = 'Architecture is deliverable with conditions';
     summary = pueOutsideClimate
-      ? `PUE ${t.pue.toFixed(2)} is optimistic for a ${t.designDryBulbC}°C design ` +
-        `dry-bulb; ${region.label} facilities land at ${region.puePlausible[0].toFixed(2)}–` +
-        `${region.puePlausible[1].toFixed(2)}. Treat the energy line as a best case.`
-      : `PUE ${t.pue.toFixed(2)} is above the ${region.puePlausible[1].toFixed(2)} upper band for ` +
-        `${region.label}. Energy cost carries avoidable load.`;
+      ? `These loops imply a PUE of ${pue.toFixed(2)} at a ${t.designDryBulbC}°C design ` +
+        `dry-bulb, below the ${climateLo.toFixed(2)}–` +
+        `${climateHi.toFixed(2)} band ${region.label} facilities of this cooling design land in. The ` +
+        'configuration is more efficient than anything built there, which is worth ' +
+        'confirming against a vendor selection before the energy line is relied on.'
+      : `These loops imply a PUE of ${pue.toFixed(2)}, above the ` +
+        `${climateHi.toFixed(2)} upper band for ${region.label} at this cooling design. Energy cost ` +
+        'carries avoidable load — warmer supply temperatures or more free-cooling hours ' +
+        'are where that comes back.';
   }
 
   if (notYetEntered) {
     alignment = 'pending';
     headline = 'Nothing to review yet';
     summary =
-      'Enter the IT load split and a design PUE, and this panel reports whether the ' +
-      'architecture is deliverable — rack density against the cooling envelope, PUE against ' +
-      'its physical floor, and the tier the two redundancy choices support.';
+      'Enter the IT load split and the loop temperatures, and this panel reports whether ' +
+      'the architecture is deliverable — rack density against the cooling envelope, the PUE ' +
+      'those loops imply against its physical floor, and the tier the two redundancy ' +
+      'choices support.';
   }
+
+  /*
+   * A card prints a figure, or it says what it is waiting for. It never does both, and it
+   * never prints a figure derived from an input nobody has entered.
+   *
+   * The panel verdict above already goes `pending`, and that was not enough: on an empty
+   * case these cards went on to print "facility load 0.0 MW at the annual PUE of 1.47" and
+   * "PUE 1.47 annual, 1.56 at the design day" off 0°C water and a 0°C design day. A
+   * verdict saying "nothing to review yet" beside five cards full of numbers reads as
+   * though the numbers are the review.
+   *
+   * Which cards are affected is not uniform, so the gate is not either. White space, rack
+   * count and the air handlers are struck off the LOAD, so they are real as soon as a load
+   * exists. The electrical plant and the loop figures are struck off the facility load,
+   * which runs through the derived PUE, which comes from the loops — so those two are
+   * unknown until the loops are, and they are the two that were printing 1.47.
+   */
+  const nothingDeployed = a.deployment.totalItKw <= 0;
+  const waiting = (discipline: string, title: string, body: string): ArchitectureCard => ({
+    discipline,
+    title,
+    body,
+    footnote: 'No figure is shown here because none has been computed from an entered value.',
+  });
 
   return {
     alignment,
     headline,
     summary,
     cards: [
-      {
+      nothingDeployed || loopsNotEntered
+        ? waiting(
+            'ELECTRICAL',
+            'Plant unsized — the facility load is unknown',
+            nothingDeployed
+              ? 'The UPS, the standby plant and the incomer are all sized off the facility load, and no IT load has been entered. Put load on the racks and this card reports what each has to carry.'
+              : `${electrical.label} is chosen, but the facility load it serves is the IT load times the derived PUE, and the PUE comes from loop temperatures that have not been entered. Enter the loop design and this card reports the incoming capacity and what the standby plant carries at the design day.`,
+          )
+        : {
         discipline: 'ELECTRICAL',
         title: `${a.upsCapacityMw.toFixed(1)} MW UPS · ${a.gensetCapacityMw.toFixed(1)} MW standby`,
         body:
           `${electrical.label} installs ${a.electricalRedundancyFactor.toFixed(2)}× critical plant. ` +
           `Incoming capacity ${a.transformerCapacityMva.toFixed(1)} MVA at ${POWER_FACTOR} pf, ` +
-          `facility load ${a.facilityLoadMw.toFixed(1)} MW at PUE ${t.pue.toFixed(2)}.`,
+          `facility load ${a.facilityLoadMw.toFixed(1)} MW at the annual PUE of ` +
+          `${a.thermal.indicativePue.toFixed(2)}. At the design day the same plant carries ` +
+          `${designDayFacilityMw(a).toFixed(1)} MW — size the standby and the ` +
+          `incomer against that, not against the annual figure.`,
         footnote: `supports ${TIER_LABELS[electrical.tierLevel]} · concurrently maintainable: ${
           electrical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${electrical.faultTolerant ? 'yes' : 'no'}`,
       },
-      {
+      nothingDeployed
+        ? waiting(
+            'MECHANICAL',
+            'Cooling plant unsized — there is no heat to reject',
+            'The rejection duty follows the IT load, and none has been entered. Put load on the racks and this card reports the tons installed against the tons rejected.',
+          )
+        : {
         discipline: 'MECHANICAL',
         title:
           a.installedCoolingTons === null || a.coolingLoadTons === null
@@ -276,7 +376,13 @@ export function reviewArchitecture(
           mechanical.concurrentlyMaintainable ? 'yes' : 'no'
         } · fault tolerant: ${mechanical.faultTolerant ? 'yes' : 'no'} · PUE floor ${cooling.pueFloor.toFixed(2)}`,
       },
-      {
+      nothingDeployed
+        ? waiting(
+            'AIR HANDLING',
+            'Air handlers unsized — there is no air load',
+            'Fan walls are sized off the air-side load, and no load has been entered.',
+          )
+        : {
         discipline: 'AIR HANDLING',
         title:
           a.airCooling.fanWalls.totalUnits > 0
@@ -291,7 +397,15 @@ export function reviewArchitecture(
             : 'All heat is captured to liquid, so no air handlers are needed.',
         footnote: `${AIR_DESIGN.redundancyPerSide} each side · ${AIR_DESIGN.containment} · no raised floor`,
       },
-      {
+      nothingDeployed || loopsNotEntered
+        ? waiting(
+            'COOLING LOOPS',
+            'No loop design entered',
+            nothingDeployed
+              ? 'The loops carry the heat the racks make, and no load has been entered.'
+              : `Supply and return are both 0°C, which is an absence rather than a design. Enter the facility water temperatures and this card reports the flows, the chiller COP, the free-cooling hours ${region.label} earns, and the PUE they imply. Nothing is derived from a 0°C loop: 0°C water is not a design anybody chose.`,
+          )
+        : {
         discipline: 'COOLING LOOPS',
         title:
           a.thermal.liquidHeatKw > 0
@@ -310,17 +424,86 @@ export function reviewArchitecture(
           `${Math.round(a.thermal.fwsAir.flowM3PerHour).toLocaleString()} m³/h, COP ` +
           `${a.thermal.airChillerCop.toFixed(2)}, free cooling ` +
           `${Math.round(a.thermal.airFreeCooling.effectiveHours).toLocaleString()} h/yr.`,
-        footnote: `These loops imply PUE ${a.thermal.indicativePue.toFixed(2)} against ${t.pue.toFixed(2)} entered. Hours counted against ASHRAE annual design conditions at a ${t.designDryBulbC}°C site design day.`,
+        footnote: `These loops give PUE ${a.thermal.indicativePue.toFixed(2)} annual, ${a.thermal.designDayPue.toFixed(2)} at the design day. Hours counted against ASHRAE annual design conditions at a ${t.designDryBulbC}°C site design day.`,
       },
-      {
+      nothingDeployed
+        ? waiting(
+            'SPACE & PHASING',
+            'No space to plan — no racks deployed',
+            'White space, rack count and the phasing all follow the load and the rack density, and no load has been entered.',
+          )
+        : {
         discipline: 'SPACE & PHASING',
         title: `${Math.round(a.whiteSpaceSqm).toLocaleString()} m² white space · ${a.rackCount.toLocaleString()} racks`,
         body:
           `${a.powerDensityKwPerSqm.toFixed(1)} kW/m² in white space, ` +
           `${Math.round(a.grossBuildingSqm).toLocaleString()} m² gross at a ` +
           `${(WHITE_SPACE_RATIO * 100).toFixed(0)}% white-space ratio.`,
-        footnote: `${a.deployment.dlcRacks.toLocaleString()} liquid + ${a.deployment.airRacks.toLocaleString()} air racks · ${t.phases} phases × ${(t.itLoadMw / t.phases).toFixed(1)} MW · final COD month ${a.finalCodMonth}`,
+        footnote: `${a.deployment.dlcRacks.toLocaleString()} liquid + ${a.deployment.airRacks.toLocaleString()} air racks · ${t.phases} phases × ${(a.deployment.totalItKw / 1000 / Math.max(1, t.phases)).toFixed(1)} MW · final COD month ${a.finalCodMonth}`,
       },
     ],
   };
+}
+
+/**
+ * How far the installed standby plant falls short of the design-day facility load, in MW.
+ * Positive means short; zero or negative means it carries the hour it exists for.
+ *
+ * One expression, in one place, because two readers need the same answer: the
+ * `plant-carries-design-day` check in checks.ts, and the PUE contest in
+ * agents/contest.ts. A check that fails while the contest beside it stays silent — or the
+ * reverse — is the model arguing with itself in front of a reviewer, and this repository
+ * has already paid for one quantity carried in two places.
+ *
+ * Struck on the deployed load rather than on `technical.itLoadMw`, because the deployment
+ * is what the engine actually built; a fixture that overrides the rack loads and leaves
+ * the derived total behind would otherwise be measured against a load nothing serves.
+ */
+export function designDayFacilityMw(a: Architecture): number {
+  return (a.deployment.totalItKw / 1000) * a.thermal.designDayPue;
+}
+
+export function designDayShortfallMw(a: Architecture): number {
+  return designDayFacilityMw(a) - a.gensetCapacityMw;
+}
+
+/**
+ * Has the loop design the PUE is derived from actually been entered?
+ *
+ * Exported because three surfaces need the same answer and must not each decide for
+ * themselves: the alignment verdict, the discipline cards, and the free-cooling rubric on
+ * the Architecture stage. The rubric was the one that proved the point — the verdict and
+ * the cards were both gated and it went on printing "Energy runs on 1.47" and "the move
+ * from PUE 1.47 to 1.47" off 0°C water, on a project where nothing had been entered.
+ *
+ * Checked per path against the heat each one carries, because which loop matters is a
+ * function of the topology: an air-only hall has no liquid loop to enter and must not be
+ * held open waiting for one. A blank case carries its loops as 0, and 0°C water is an
+ * absence rather than a design — nobody chose it.
+ */
+export function loopsNotEnteredFor(
+  t: TechnicalInputs,
+  a: Architecture,
+  maxRackDensityKw: number,
+): boolean {
+  const liquidHeatKw = (a.deployment.totalItKw * a.deployment.liquidHeatSharePct) / 100;
+  const airHeatKw = a.deployment.totalItKw - liquidHeatKw;
+  return (
+    /*
+     * The density term is unreachable across the shipped table, and kept.
+     *
+     * It says "only wait for a liquid loop where the topology has one". Mutating it away
+     * passes the suite, and that is an equivalent mutant rather than a gap: the one
+     * topology with a zero density ceiling, `none`, also captures 0% of heat to liquid, so
+     * `liquidHeatKw > 0` already implies a liquid loop exists. The two are coupled in
+     * reference.COOLING, not here.
+     *
+     * It stays because the coupling is not a law. A topology with no rack-density ceiling
+     * but some liquid capture would make this term load-bearing immediately, and a guard
+     * that is correct if it ever becomes reachable costs nothing. `reference.test.ts` pins
+     * the coupling, so adding such a topology fails there and points at this.
+     */
+    (liquidHeatKw > 0 && maxRackDensityKw > 0 && t.fwsLiquidSupplyTempC <= 0) ||
+    (airHeatKw > 0 && t.fwsAirSupplyTempC <= 0)
+  );
 }

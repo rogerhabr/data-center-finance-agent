@@ -8,6 +8,7 @@ import { xerFixture } from '../../pmo/__tests__/fixture';
 import { standardBoq } from '../../procurement/boq';
 import type { ModelInputs } from '../../engine/types';
 import type { Handoff } from '../types';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
 
 /**
  * The hand-offs, driven to failure.
@@ -98,7 +99,7 @@ describe('the edge set itself', () => {
  */
 const PERTURBATIONS: Array<{ name: string; mutate: (i: ModelInputs) => void }> = [
   { name: 'double the IT load', mutate: (i) => { i.technical.dlcLoadKw *= 2; i.technical.airLoadKw *= 2; } },
-  { name: 'worsen the PUE', mutate: (i) => { i.technical.pue = 1.8; i.technical.energyBasis = 'entered'; } },
+  { name: 'worsen the PUE', mutate: (i) => { worsenPueInPlace(i, 2); } },
   { name: 'raise the electrical rate', mutate: (i) => { i.cost.electricalUsdPerMw! *= 1.6; } },
   { name: 'raise the mechanical rate', mutate: (i) => { i.cost.mechanicalUsdPerMw! *= 1.6; } },
   { name: 'raise the shell and fit-out rates', mutate: (i) => { i.cost.shellUsdPerMw! *= 1.5; i.cost.fitOutUsdPerMw! *= 1.5; } },
@@ -255,8 +256,8 @@ describe('the feedback edges close the loop they claim to close', () => {
    * feedback edge is drawn but not wired.
    */
   it('lands a worse PUE on the electrical agent’s own capacity figure', () => {
-    const before = panelFor(fullCase((i) => { i.technical.pue = 1.2; i.technical.energyBasis = 'entered'; }));
-    const after = panelFor(fullCase((i) => { i.technical.pue = 1.8; i.technical.energyBasis = 'entered'; }));
+    const before = panelFor(fullCase((i) => { improvePueInPlace(i); }));
+    const after = panelFor(fullCase((i) => { worsenPueInPlace(i, 2); }));
     const mva = (p: typeof before) =>
       p.agents.find((x) => x.discipline === 'electrical')!.headline.find((h) => h.label === 'Incoming capacity')!.value;
     expect(mva(after)).not.toBe(mva(before));

@@ -563,3 +563,41 @@ export function FormSection({
     </section>
   );
 }
+
+interface DerivedFieldProps {
+  label: string;
+  /** Already formatted: this component does not decide precision. */
+  value: string;
+  unit?: string;
+  /** What it was computed from, so the reader can go and change that instead. */
+  note: string;
+}
+
+/**
+ * A value the model works out, shown where an input used to be.
+ *
+ * Added for PUE, which stopped being an input: it is derived from the loop temperatures
+ * and the climate, so there is nothing to type. Rendering it as a disabled `NumberField`
+ * would have been quicker and would have lied about its nature — a greyed-out box reads
+ * as a field somebody has locked, not as a quantity the model computes.
+ *
+ * It carries no advice and no benchmark chip, deliberately. Both of those offer a value to
+ * apply to the field they sit on, and there is no field here to apply anything to. What it
+ * carries instead is the note saying what the number came from, because the only way to
+ * change a derived value is to change its inputs.
+ */
+export function DerivedField({ label, value, unit, note }: DerivedFieldProps) {
+  return (
+    <div className="engField is-derived">
+      <span>
+        {label}
+        <i className="derivedTag">derived</i>
+      </span>
+      <div>
+        <output>{value}</output>
+        {unit ? <b>{unit}</b> : null}
+      </div>
+      <span className="fieldNote">{note}</span>
+    </div>
+  );
+}

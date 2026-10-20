@@ -155,10 +155,38 @@ describe('a live value replaces the bundled one', () => {
     }
   });
 
-  it('drops a bundled band, which described the bundled value', () => {
-    const pue = marks.find((b) => b.key === 'pue')!;
-    // PUE has no live source, so its band survives.
-    expect(pue.band).toBeDefined();
+  /*
+   * Tested directly, because no shipped benchmark carries a band any more.
+   *
+   * `technical.pue` was the only one that did — the region's plausible climate band — and
+   * it went when PUE stopped being a field. This used to be driven through it: the PUE
+   * benchmark has no live source, so its band survived, and the grid-intensity benchmark
+   * next to it lost its own when a live figure displaced it.
+   *
+   * Driving it through a benchmark that no longer exists is how the assertion became
+   * `undefined.band`. Driving it through one that has no band would have been worse: it
+   * would have passed, because `undefined` is what it asserts, and the rule would have
+   * gone untested while reading as covered.
+   */
+  it('drops a band when a live figure displaces the bundled value, and keeps it otherwise', () => {
+    const banded = benchmarksFor(inputs).map((b) =>
+      b.key === 'gridIntensityKgPerKwh' || b.key === 'taxRatePct'
+        ? { ...b, band: [0.1, 0.9] as [number, number] }
+        : b,
+    );
+    // A live figure only for the grid; the tax rate has none in this set.
+    const applied = applyLive(banded, 'dubai', (metric) => {
+      const v = liveValueFor(liveSet([emberUae]), metric, 'dubai');
+      return v ? { value: v.value, asOf: v.asOf, source: v.source, sourceUrl: v.sourceUrl, scope: v.scope } : undefined;
+    });
+    const grid = applied.find((b) => b.key === 'gridIntensityKgPerKwh')!;
+    const tax = applied.find((b) => b.key === 'taxRatePct')!;
+    // Displaced: the band described the bundled value and does not travel with the live one.
+    expect(grid.provenance).toBe('live');
+    expect(grid.band).toBeUndefined();
+    // Not displaced: the bundled value is still the benchmark, so its band still describes it.
+    expect(tax.provenance).toBe('bundled');
+    expect(tax.band).toEqual([0.1, 0.9]);
   });
 });
 

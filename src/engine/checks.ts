@@ -3,7 +3,7 @@ import { CDU_APPROACH_C } from './thermal';
 import { plausibilityChecks } from './plausibility';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
-import { KW_PER_TON } from './architecture';
+import { KW_PER_TON, designDayShortfallMw } from './architecture';
 import { stageRef as stageRefLabel } from '../state';
 import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
@@ -14,6 +14,7 @@ import {
   REGIONS,
   TIER_LABELS,
   overallTierLevel,
+  pueBandFor,
 } from './reference';
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
 import { coolingProfileFor } from './coolingProfile';
@@ -66,28 +67,47 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
           : `${d.dlcRacks.toLocaleString()} liquid racks at ${d.dlcRackKw} kW.`,
   });
 
+  /*
+   * Both of these now judge the DERIVED PUE, because there is no entered one left.
+   *
+   * The question changed with it, for the better: it used to ask whether somebody's
+   * assumption was plausible, and now it asks whether the configuration they have chosen
+   * is. A failing floor check can no longer be fixed by typing a different number.
+   */
+  const derivedPue = results.architecture.thermal.indicativePue;
   checks.push({
     id: 'pue-vs-topology',
     label: 'PUE achievable for cooling topology',
-    status: t.pue < cooling.pueFloor ? 'fail' : 'pass',
-    value: `${t.pue.toFixed(2)} vs floor ${cooling.pueFloor.toFixed(2)}`,
+    status: derivedPue < cooling.pueFloor ? 'fail' : 'pass',
+    value: `${derivedPue.toFixed(2)} vs floor ${cooling.pueFloor.toFixed(2)}`,
     detail:
-      t.pue < cooling.pueFloor
-        ? `Below the physical floor for ${cooling.label}; energy cost is understated.`
-        : 'Design PUE sits at or above the topology floor.',
+      derivedPue < cooling.pueFloor
+        ? `These loops imply a PUE below the physical floor for ${cooling.label}. A derived ` +
+          'figure under its own technology floor means the thermal model and the cooling ' +
+          'envelope disagree, which is a modelling fault rather than an optimistic input.'
+        : 'The PUE these loops imply sits at or above the topology floor.',
   });
 
+  /*
+   * Judged against the band for this climate AND this cooling topology.
+   *
+   * Against the raw climate band — an air-cooled anchor written to judge an entered PUE —
+   * this warned on 18 of the 21 shipped regions on their own default case, and on none for
+   * being too high. A check that fires on almost every default is not a check.
+   */
+  const [climateLo, climateHi] = pueBandFor(region, results.architecture.deployment.liquidHeatSharePct);
   const climateStatus: CheckStatus =
-    t.pue < region.puePlausible[0] ? 'warn' : t.pue > region.puePlausible[1] ? 'warn' : 'pass';
+    derivedPue < climateLo || derivedPue > climateHi ? 'warn' : 'pass';
   checks.push({
     id: 'pue-vs-climate',
     label: 'PUE consistent with climate band',
     status: climateStatus,
-    value: `${t.pue.toFixed(2)} vs ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}`,
+    value: `${derivedPue.toFixed(2)} vs ${climateLo.toFixed(2)}–${climateHi.toFixed(2)}`,
     detail: `Site design dry-bulb ${t.designDryBulbC}°C. ${
       climateStatus === 'pass'
         ? 'Inside the observed band for the market.'
-        : 'Outside the observed band — treat the energy line as a sensitivity, not a base case.'
+        : 'Outside the observed band — the loop temperatures are producing a figure unlike ' +
+          'anything built in this climate, so check them against a vendor selection.'
     }`,
   });
 
@@ -247,21 +267,49 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       : 'All heat is on the air side.',
   });
 
-  // Only the optimistic direction is a finding. A PUE above what the loops imply
-  // overstates energy cost and understates the return — conservative, and
-  // warning about it fired on nearly every sound case for no benefit.
-  const pueGap = t.pue - thermal.indicativePue;
-  const optimisticPue = pueGap < -0.06;
+  /*
+   * Does the plant carry the worst hour, not the average one?
+   *
+   * This replaces a check that compared the entered PUE against the loops. There is no
+   * entered PUE any more, so that comparison has nothing left to make — but deleting it
+   * outright would have hidden the cost of the decision that removed it.
+   *
+   * The model sizes the facility load on the ANNUAL PUE, which blends the hours free
+   * cooling runs. Plant has to carry the design day, when the economiser is doing nothing
+   * and the chillers are at their worst COP of the year. The gap is 5 to 11% across the
+   * shipped regions, and it is a real understatement of the peak.
+   *
+   * What saves most cases is the redundancy margin: N+1 installs 1.25x the facility load,
+   * which absorbs a 9% design-day gap comfortably. What does not save them is N, where the
+   * installed capacity IS the annual load and the design day exceeds it outright. So this
+   * is a check that genuinely passes and fails rather than warning on every case — which
+   * is what the comment on the check it replaced complained about.
+   */
+  const installedStandbyMw = results.architecture.gensetCapacityMw;
+  // One expression for the shortfall, shared with the PUE contest that reports the same
+  // disagreement to a different reader. See designDayShortfallMw.
+  const shortfallMw = designDayShortfallMw(results.architecture);
+  const designDayFacilityMw = installedStandbyMw + shortfallMw;
+  const carriesDesignDay = shortfallMw <= 0;
+  const headroomPct =
+    designDayFacilityMw > 0
+      ? ((installedStandbyMw - designDayFacilityMw) / designDayFacilityMw) * 100
+      : 0;
   checks.push({
-    id: 'pue-vs-loops',
-    label: 'Design PUE consistent with the cooling loops',
-    status: optimisticPue ? 'warn' : 'pass',
-    value: `${t.pue.toFixed(2)} entered vs ${thermal.indicativePue.toFixed(2)} implied`,
-    detail: optimisticPue
-      ? `The loops as specified imply ${thermal.indicativePue.toFixed(2)}. The entered PUE is optimistic by ${Math.abs(pueGap).toFixed(2)} and understates energy cost.`
-      : pueGap > 0.06
-        ? `The loops imply ${thermal.indicativePue.toFixed(2)}, so the entered figure is conservative by ${pueGap.toFixed(2)} — energy cost is overstated, which is the safe direction.`
-        : 'The entered PUE matches what these loop temperatures and this liquid split would deliver.',
+    id: 'plant-carries-design-day',
+    label: 'Installed plant carries the design-day load',
+    status: carriesDesignDay ? 'pass' : 'fail',
+    value: `${installedStandbyMw.toFixed(1)} MW installed vs ${designDayFacilityMw.toFixed(1)} MW at the design day`,
+    detail: carriesDesignDay
+      ? `The facility load is struck on the annual PUE of ${thermal.indicativePue.toFixed(2)}; at ` +
+        `the ${t.designDryBulbC}°C design day the same plant carries ` +
+        `${thermal.designDayPue.toFixed(2)}. The redundancy margin absorbs it with ` +
+        `${headroomPct.toFixed(0)}% to spare.`
+      : `The facility load is struck on the annual PUE of ${thermal.indicativePue.toFixed(2)}, but ` +
+        `at the ${t.designDryBulbC}°C design day it rises to ${thermal.designDayPue.toFixed(2)} — ` +
+        `${designDayFacilityMw.toFixed(1)} MW against ${installedStandbyMw.toFixed(1)} MW installed. ` +
+        'The standby plant cannot carry the hour it exists for. Add redundancy, or size the ' +
+        'generators and the incomer off the design-day figure rather than the annual one.',
   });
 
   /*

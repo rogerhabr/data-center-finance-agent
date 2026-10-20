@@ -345,11 +345,16 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
   const gearing = f.gearingPct / 100;
   const rate = f.interestRatePct / 100;
   const utilisation = t.itUtilisationPct / 100;
-  // Which PUE the energy line runs on. The loop-derived figure already carries
-  // the ASHRAE free-cooling hours for the site, so choosing it is what makes a
-  // cold-climate case cost less to run than a Gulf one at the same design PUE.
-  const effectivePue =
-    t.energyBasis === 'loops' ? architecture.thermal.indicativePue : t.pue;
+  /*
+   * The PUE the energy line runs on, and the only PUE there is.
+   *
+   * It carries the ASHRAE free-cooling hours for the site, which is what makes a
+   * cold-climate case cost less to run than a Gulf one on the same loop temperatures.
+   * There is no choice of basis any more: `architecture.ts` derives it once and this
+   * reads the same number, so the facility load, the energy line and the cashflow cannot
+   * disagree about what the building draws.
+   */
+  const effectivePue = architecture.thermal.indicativePue;
 
   // Interest during construction is capitalised into the capex above and funded
   // pro-rata from the facility, so the balance is never grossed up a second time

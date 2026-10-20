@@ -107,7 +107,18 @@ const MECHANICAL: MechanicalRedundancyKey[] = ['N', 'N+1', '2N'];
  * before its leases ran out, and nothing here could have found it. Drawn last, after the
  * criteria, so v10/seed n and v11/seed n are the same case in every other respect.
  */
-export const GENERATOR_VERSION = 11;
+/*
+ * Bumped 11 -> 12 because `pue` is no longer drawn: it is derived from the loop
+ * temperatures and the climate, so the input no longer exists to randomise.
+ *
+ * This genuinely changes the population rather than just the seed labelling, which is
+ * why it is a bump rather than a silent edit. Every case now has a PUE consistent with
+ * its own loops instead of an independent draw between 1.0 and 2.2, so the correlation
+ * between a case's cooling design and its energy cost — absent by construction before —
+ * is now present in every generated case. Any campaign measured under v11 is a different
+ * population and must not be aggregated with v12.
+ */
+export const GENERATOR_VERSION = 12;
 
 export interface GeneratedCase {
   seed: string;
@@ -169,8 +180,16 @@ export function generateCase(seed: bigint): GeneratedCase {
       // density check could never fire, and passed 198 of 198 cases.
       dlcRackKw: dlcLoadKw > 0 ? Math.round(between(5, 400)) : 0,
       airRackKw: airLoadKw > 0 ? Math.round(between(2, 60)) : 0,
-      pue: chance(0.002) ? 0 : between(1.0, 2.2),
-      energyBasis: chance(0.5) ? 'loops' : 'entered',
+      /*
+       * No `pue` any more: it is derived from the loop temperatures and the climate.
+       *
+       * This drew a PUE between 1.0 and 2.2 with a 0.2% chance of zero, to exercise the
+       * zero-PUE path. That path no longer exists — a derived PUE cannot be zero, because
+       * it is one plus a sum of positive loss terms. PUE still varies across generated
+       * cases, through the supply and return temperatures and the climate that are already
+       * randomised below, which is variation the physics produces rather than variation
+       * imposed on it.
+       */
       targetTierLevel: intBetween(0, 4) as 0 | 1 | 2 | 3 | 4,
       electricalRedundancy: pick(ELECTRICAL),
       mechanicalRedundancy: pick(MECHANICAL),

@@ -24,7 +24,18 @@ export const FIELD_HINTS: Readonly<Record<string, FieldHint>> = Object.freeze({
   'technical.targetTierLevel': { label: 'Availability tier', unit: 'tier (1 to 4)', hint: 'The Uptime Institute tier or equivalent the design targets.' },
   'technical.electricalRedundancy': { label: 'Electrical redundancy', unit: 'one of N, N+1, N+2, 2N, 2N+1, 2(N+1), 6N/5, 5N/4, 4N/3, 3N/2', hint: 'The electrical topology the basis of design states, as an arrangement name rather than a number.' },
   'technical.mechanicalRedundancy': { label: 'Mechanical redundancy', unit: 'one of N, N+1, N+2, 2N, 2(N+1), 3N/2', hint: 'The cooling plant topology the basis of design states, as an arrangement name.' },
-  'technical.pue': { label: 'Design PUE', unit: 'ratio', hint: 'The design or annualised power usage effectiveness.' },
+  /*
+   * The loop temperatures stand where the design PUE used to.
+   *
+   * A basis of design states both, and the stated PUE was the one worth extracting while
+   * PUE was a field. It is derived now, so extracting it has nowhere to go — but the water
+   * temperatures it is derived from are exactly what a basis of design puts in a table,
+   * and they were not being read at all.
+   */
+  'technical.fwsLiquidSupplyTempC': { label: 'Liquid loop supply temperature', unit: '°C', hint: 'Facility water supply into the CDU heat exchanger, as the basis of design states it.' },
+  'technical.fwsLiquidReturnTempC': { label: 'Liquid loop return temperature', unit: '°C', hint: 'Facility water return from the CDU heat exchanger.' },
+  'technical.fwsAirSupplyTempC': { label: 'Air loop supply temperature', unit: '°C', hint: 'Chilled water supply into the CRAHs on the air side.' },
+  'technical.fwsAirReturnTempC': { label: 'Air loop return temperature', unit: '°C', hint: 'Chilled water return from the CRAHs.' },
   'technical.dlcRackKw': { label: 'Liquid rack power', unit: 'kW per rack', hint: 'Rated power per rack for the liquid-cooled platform.' },
   'technical.airRackKw': { label: 'Air rack power', unit: 'kW per rack', hint: 'Rated power per rack for the air-cooled racks.' },
   'technical.platformId': { label: 'Platform', unit: 'vendor model name', hint: 'The rack-scale platform named, e.g. a vendor and model.' },

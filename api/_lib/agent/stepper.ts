@@ -348,10 +348,21 @@ function finish(
    * can see which ones the agent claims to have dealt with and judge the prose against the
    * list.
    */
-  const failing = failingChecks(scenario, entries);
+  const { failing, warning } = finalChecks(scenario, entries);
   const acknowledged = Array.isArray(args.acknowledged)
     ? (args.acknowledged as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
+  /*
+   * An acknowledgement naming nothing that failed.
+   *
+   * The list is still not policed — it does not gate, and an agent may address a failure
+   * in prose without listing it. But an id that matches no failing check is not a
+   * judgement call, it is a claim about this run that is false, and leaving it
+   * indistinguishable from a real one would let the field read as corroboration. Recorded
+   * beside the rest so a reader sees the claim and its answer together.
+   */
+  const failingIds = new Set(failing.map((c) => c.id));
+  const acknowledgedNotFailing = acknowledged.filter((id) => !failingIds.has(id));
 
   entries.push({
     kind: 'note',
@@ -366,14 +377,25 @@ function finish(
        * being there.
        */
       failingChecks: failing,
+      /*
+       * Carried separately rather than folded in with the failures.
+       *
+       * A warn is a thing worth saying; a fail is the engine stating the case cannot be
+       * built as drawn. Putting them in one list buries the second among the first — the
+       * seeded case carries several warnings and one failure, and a reader scanning a
+       * single list of five would not see which one stops the case. Dropping them was the
+       * other option and it loses real information, so they travel in their own field.
+       */
+      warningChecks: warning,
       acknowledged,
+      acknowledgedNotFailing,
     },
   });
   return { kind: 'done', entries };
 }
 
 /**
- * The design checks that FAIL on the scenario as it finally stands.
+ * The design checks the scenario fails and warns on, as it finally stands.
  *
  * Run here rather than read off a recorded `run_checks`, because the agent chooses
  * whether to call that tool and this gate must not be avoidable by not looking. It is one
@@ -390,15 +412,22 @@ function finish(
  * is a defect to surface loudly, not a reason to trap a run behind a gate it has no way
  * to satisfy.
  */
-function failingChecks(
+function finalChecks(
   scenario: ModelInputs,
   entries: NewEntry[],
-): Array<{ id: string; label: string; detail: string }> {
+): { failing: CheckNote[]; warning: CheckNote[] } {
   try {
     const results = runModel(scenario);
-    return runChecks(scenario, results)
-      .filter((c) => c.status === 'fail')
-      .map((c) => ({ id: c.id, label: c.label, detail: c.detail }));
+    const all = runChecks(scenario, results);
+    const note = (c: (typeof all)[number]): CheckNote => ({
+      id: c.id,
+      label: c.label,
+      detail: c.detail,
+    });
+    return {
+      failing: all.filter((c) => c.status === 'fail').map(note),
+      warning: all.filter((c) => c.status === 'warn').map(note),
+    };
   } catch (error) {
     entries.push({
       kind: 'error',
@@ -406,9 +435,16 @@ function failingChecks(
         checkGate: 'skipped',
         why: `The checks could not be run on the final scenario: ${
           error instanceof Error ? error.message : String(error)
-        }. The conclusion was not gated on them.`,
+        }. The conclusion carries none, and that is why — not because the case is clean.`,
       },
     });
-    return [];
+    return { failing: [], warning: [] };
   }
+}
+
+/** One check, as it travels with a conclusion. */
+interface CheckNote {
+  id: string;
+  label: string;
+  detail: string;
 }

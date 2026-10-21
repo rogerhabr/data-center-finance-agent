@@ -682,7 +682,9 @@ describe('the failing checks attached to a conclusion', () => {
     payloads(outcome).find((p) => (p as { conclusion?: string })?.conclusion) as {
       conclusion: string;
       failingChecks: Array<{ id: string; label: string; detail: string }>;
+      warningChecks: Array<{ id: string; label: string; detail: string }>;
       acknowledged: string[];
+      acknowledgedNotFailing: string[];
     };
 
   it('still finishes — the attachment is disclosure, not a gate', async () => {
@@ -723,11 +725,12 @@ describe('the failing checks attached to a conclusion', () => {
   });
 
   /*
-   * Unverified on purpose, and the test says so: an acknowledgement is a claim by the
-   * agent, not a fact the engine established. A reader compares it against the prose.
-   * Pinned so nobody later mistakes it for a guarantee.
+   * An acknowledgement is a claim by the agent, not a finding of the engine, and it does
+   * not gate. But a claim naming nothing that failed is not a judgement call — it is
+   * false about this run, and leaving it indistinguishable from a real one would let the
+   * field read as corroboration.
    */
-  it('does not police the acknowledgement, which is a claim rather than a finding', async () => {
+  it('does not gate on the acknowledgement, which is a claim rather than a finding', async () => {
     const d = deps(scriptedModel([concluding({ acknowledged: ['a-check-that-does-not-exist'] })]), recorded);
     const outcome = await makeStepper(d)({ run: run(), steers: [] });
     expect(outcome.kind).toBe('done');
@@ -737,18 +740,42 @@ describe('the failing checks attached to a conclusion', () => {
     expect(note.failingChecks.map((c) => c.id)).toContain('dscr-covenant');
   });
 
+  it('marks an acknowledgement that names nothing that failed', async () => {
+    const d = deps(
+      scriptedModel([concluding({ acknowledged: ['dscr-covenant', 'a-check-that-does-not-exist'] })]),
+      recorded,
+    );
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    // The real one is not marked; the invented one is.
+    expect(note.acknowledgedNotFailing).toEqual(['a-check-that-does-not-exist']);
+  });
+
+  it('leaves the mark empty when every acknowledgement is real', async () => {
+    const d = deps(scriptedModel([concluding({ acknowledged: ['dscr-covenant'] })]), recorded);
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    expect(note.acknowledgedNotFailing).toEqual([]);
+  });
+
   /*
    * A warn is a thing worth saying; a fail is the engine stating the case cannot be built
    * as drawn. Attaching warnings too would bury the failures among them.
    */
-  it('attaches failures only, not warnings', async () => {
+  /*
+   * Warnings travel too, in their own field. Folding them in with the failures buries the
+   * one that stops the case among several that merely note something; dropping them loses
+   * real information. So: carried, and kept apart.
+   */
+  it('keeps warnings out of the failures, and carries them beside', async () => {
     const d = deps(scriptedModel([concluding()]), recorded);
     const warned = runChecks(d.scenario, runModel(d.scenario)).filter((c) => c.status === 'warn');
     expect(warned.length, 'the seeded case carries no warning, so this proves nothing').toBeGreaterThan(0);
     const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
     for (const w of warned) {
       expect(note.failingChecks.map((c) => c.id)).not.toContain(w.id);
+      expect(note.warningChecks.map((c) => c.id)).toContain(w.id);
     }
+    // And the failure is not hiding among them.
+    expect(note.warningChecks.map((c) => c.id)).not.toContain('dscr-covenant');
   });
 
   /*
@@ -772,10 +799,18 @@ describe('the failing checks attached to a conclusion', () => {
     expect(note.failingChecks).toEqual([]);
   });
 
-  it('counts a blank case as failing, because nothing entered is not nothing wrong', async () => {
+  /*
+   * A blank case carries nothing, and that is the fix rather than a gap.
+   *
+   * It used to fail three: the electrical rooms because their duty "cannot be worked
+   * out", the levelised spread because nothing minus nothing is not positive, and the
+   * project IRR because a project with no cash flows has no IRR. Each stated an absence
+   * as a verdict. A check is an opinion about a building, and there is no building here.
+   */
+  it('carries nothing on a blank case, because there is no case to judge', async () => {
     const d = deps(scriptedModel([concluding()]), recorded);
     d.scenario = blankInputs('dubai');
     const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
-    expect(note.failingChecks.length).toBeGreaterThan(0);
+    expect(note.failingChecks).toEqual([]);
   });
 });

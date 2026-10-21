@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runChecks } from '../checks';
-import { defaultInputs, withDerivedInputs } from '../defaults';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
+import { generateCase } from '../fuzz/generate';
 import { REGIONS } from '../reference';
 import { runModel } from '../model';
 import type { ModelInputs, RegionKey } from '../types';
@@ -146,6 +147,65 @@ describe('checks do not fire on a sound case', () => {
         region,
       ).toBe('pass');
     }
+  });
+
+  /*
+   * A check is an opinion about a building, and a blank case is not one.
+   *
+   * Three rendered a verdict on an empty form anyway. `electrical-room-cooling` failed
+   * with the value "unknown — the electrical room load cannot be worked out", which is
+   * the check saying in its own words that it has nothing to judge and failing the case
+   * regardless. `price-vs-levelised-cost` failed because its spread test is `<= 0` and
+   * nothing minus nothing is nought. `irr-vs-hurdle` failed because a project with no
+   * cash flows has no IRR — which it reported as "the project never returns its capital".
+   *
+   * All three are the mistake this file exists to catch, and the same one as reading an
+   * unentered tariff as free power.
+   */
+  it('renders no verdict at all on a case where nothing has been entered', () => {
+    const empty = blankInputs('dubai');
+    const results = runChecks(empty, runModel(empty));
+    expect(results.filter((c) => c.status === 'fail')).toEqual([]);
+  });
+
+  /*
+   * The other half, and the one that matters: the gate is on the case being empty, not on
+   * the figure being awkward. A case WITH racks and no UPS efficiency must still fail —
+   * that fail was bought by a defect where an unset efficiency read as a 1%-efficient UPS
+   * and reported 990,000 kW of electrical room heat on a 10 MW hall.
+   */
+  it('still fails a deployed case whose electrical room duty cannot be worked out', () => {
+    const blank = blankInputs('dubai');
+    const loaded = withDerivedInputs({
+      ...blank,
+      technical: {
+        ...blank.technical,
+        dlcLoadKw: 9_000,
+        dlcRackKw: 140,
+        coolingType: 'liquid-dlc',
+        fwsLiquidSupplyTempC: 32,
+        fwsLiquidReturnTempC: 42,
+        fwsAirSupplyTempC: 14,
+        fwsAirReturnTempC: 20,
+      },
+    });
+    expect(loaded.technical.upsEfficiencyPct).toBe(0);
+    const check = runChecks(loaded, runModel(loaded)).find((c) => c.id === 'electrical-room-cooling');
+    expect(check?.status).toBe('fail');
+  });
+
+  it('keeps both gated checks on every case that has a load', () => {
+    // Without a denominator this passes on a sample that never reaches them.
+    let scored = 0;
+    for (let seed = 1n; seed <= 200n; seed += 1n) {
+      const { inputs } = generateCase(seed);
+      if (inputs.technical.dlcLoadKw + inputs.technical.airLoadKw <= 0) continue;
+      scored += 1;
+      const ids = runChecks(inputs, runModel(inputs)).map((c) => c.id);
+      expect(ids, `seed ${seed}`).toContain('irr-vs-hurdle');
+      expect(ids, `seed ${seed}`).toContain('price-vs-levelised-cost');
+    }
+    expect(scored, 'no generated case carried a load').toBeGreaterThan(100);
   });
 
   it('still fails when the plant cannot carry its own design day', () => {

@@ -51,6 +51,28 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const region = REGIONS[t.region];
   const checks: CheckResult[] = [];
 
+  /*
+   * Nothing deployed means there is no case to render a verdict on.
+   *
+   * A check is an opinion about a building. On a case where nothing has been entered
+   * there is no building to hold one about, and three checks were holding one anyway: the
+   * electrical rooms failed because their duty "cannot be worked out", the levelised
+   * spread failed because nothing minus nothing is not positive, and the project IRR
+   * failed because a project with no cash flows has no IRR. All three stated an absence
+   * as a verdict, which is the same mistake as reading an unentered tariff as free power.
+   *
+   * The house answer is to say nothing rather than to say something false: the
+   * `lease-term-vs-exit` check is already absent on a rolling book for the same reason,
+   * and the Architecture panel says what each discipline is waiting for rather than
+   * printing figures derived from zeros. A blank case now carries no failures at all,
+   * which is the truthful reading — nothing has been entered, so nothing is wrong yet.
+   *
+   * Only these three are gated. The rest either pass vacuously on an empty case, which is
+   * harmless, or are about inputs rather than outcomes and are worth saying from the
+   * start.
+   */
+  const nothingDeployed = results.architecture.deployment.totalItKw <= 0;
+
   // Each side is held to its own ceiling. A 230 kW liquid compute rack and a
   // 15 kW leaf-switch rack in the same row are different tests.
   const d = results.architecture.deployment;
@@ -353,7 +375,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * nothing.
    */
   const erc = air.electricalRoomCrahs;
-  if (air.electricalRoomHeatKw === null) {
+  if (air.electricalRoomHeatKw === null && nothingDeployed) {
+    // No racks, so no UPS and no switchgear, so no electrical room heat to reject. The
+    // duty is not unknown here, it is absent, and the two must not read alike.
+  } else if (air.electricalRoomHeatKw === null) {
     /*
      * The duty is unknown, so nothing can be said about the plant carrying it. This is a
      * fail rather than a silent omission: a case whose electrical room load cannot be
@@ -681,6 +706,9 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const levRevenue = results.levelisedRevenueUsdPerKwMonth;
   const spread = levRevenue - levCost;
   const spreadPct = levRevenue > 0 ? spread / levRevenue : 0;
+  // Nothing on either side of the comparison: no rate entered and no cost basis, so the
+  // spread is nought minus nought. That is not a case that fails to clear its cost.
+  if (!nothingDeployed)
   checks.push({
     id: 'price-vs-levelised-cost',
     label: 'Operating economics clear levelised cost',
@@ -776,6 +804,9 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const irrHurdle = results.discountRatePctUsed;
   const onWacc = f.discountRateBasis === 'wacc';
   const basis = onWacc ? 'WACC' : 'entered discount rate';
+  // A project with no cash flows has no IRR because there is no project, not because it
+  // never returns its capital.
+  if (!nothingDeployed)
   checks.push({
     id: 'irr-vs-hurdle',
     label: `Project IRR above the ${basis}`,

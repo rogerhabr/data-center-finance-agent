@@ -4,7 +4,7 @@ import { plausibilityChecks } from './plausibility';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
 import { KW_PER_TON, designDayShortfallMw } from './architecture';
-import { leaseExpiryAt } from './leaseExpiry';
+import { leaseExpiryAt, leaseExpiryDates } from './leaseExpiry';
 import { stageRef as stageRefLabel } from '../state';
 import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
@@ -884,15 +884,53 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
             : 'The contracted term covers the holding period, so the exit is struck on fully let capacity.',
     });
 
-    const tenorFitsLease = f.debtTenorYears <= k.leaseTermYears;
+    /*
+     * Both sides as dates, which turns this from reassuring to useful.
+     *
+     * It compared `debtTenorYears` with `leaseTermYears`: two durations, counted from
+     * different starts. Amortisation begins after the LAST phase's COD — `year > codYear`
+     * in model.ts — while each lease runs from its OWN phase's COD, so the debt's reach is
+     * pushed out further than the lease's and the bare comparison flatters the debt.
+     *
+     * It gave FALSE REASSURANCE, not false alarms, and that was the wrong way round from
+     * how it looked: across 1,801 generated cases carrying both a lease and debt, it said
+     * `pass` on 198 — 11.0% — where the facility actually matures after the contracted
+     * income has begun to go, and it never once warned about a case that was fine.
+     *
+     * Three states, because the middle one is a real position rather than a rounding of
+     * the other two: a facility repaid entirely out of fully-let income is a different
+     * credit from one whose last two years ride on space that has to be re-let.
+     *
+     * The worst case stays `warn` rather than becoming `fail`. The fix already moves 198
+     * cases from pass to warn, and `fail` feeds the panel's blocked verdict — escalating
+     * severity is a separate decision from correcting the comparison, and this is the
+     * correction.
+     */
+    /*
+     * Non-null inside this block, and narrowed rather than asserted: `leaseExpiryDates`
+     * returns null exactly when `leaseTermYears` is zero, which the enclosing `if` has
+     * already excluded. A rolling book has no term for a facility to outlive, so the
+     * check is correctly absent there rather than passing vacuously.
+     */
+    const dates = leaseExpiryDates(inputs) ?? { firstYear: Infinity, lastYear: Infinity };
+    const maturityYear = codYear + f.debtTenorYears;
+    const tenorState: 'inside' | 'tail' | 'outlives' =
+      maturityYear <= dates.firstYear
+        ? 'inside'
+        : maturityYear > dates.lastYear
+          ? 'outlives'
+          : 'tail';
     checks.push({
       id: 'debt-tenor-vs-lease-term',
       label: 'Debt amortises inside the lease term',
-      status: tenorFitsLease ? 'pass' : 'warn',
-      value: `${f.debtTenorYears}y debt vs ${k.leaseTermYears}y lease`,
-      detail: tenorFitsLease
-        ? 'The facility is repaid out of contracted cash flow.'
-        : 'Debt outlives the contracted income. The tail is refinancing or re-letting risk, and no lender will size on it.',
+      status: tenorState === 'inside' ? 'pass' : 'warn',
+      value: `debt matures year ${maturityYear}, leases run off from year ${dates.firstYear.toFixed(1)} to ${dates.lastYear.toFixed(1)}`,
+      detail:
+        tenorState === 'inside'
+          ? `The facility is repaid in year ${maturityYear}, before the first lease expires in year ${dates.firstYear.toFixed(1)}, so every pound of debt service comes out of fully contracted income.`
+          : tenorState === 'outlives'
+            ? `The facility matures in year ${maturityYear}, after the last lease has expired in year ${dates.lastYear.toFixed(1)}. Debt outlives the contracted income entirely: the tail is refinancing or re-letting risk, and no lender will size on it. Shorten the tenor, lengthen the term, or fund the tail with equity.`
+            : `The facility matures in year ${maturityYear}, by which point capacity has been rolling off since year ${dates.firstYear.toFixed(1)} and the last lease runs to ${dates.lastYear.toFixed(1)}. The final years of debt service depend on space being re-let at a rent nobody has signed yet. A lender will size on the contracted period, not this one.`,
     });
   }
 

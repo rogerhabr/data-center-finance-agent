@@ -913,19 +913,36 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
     key: 'block',
     label: 'Block redundant (catcher)',
     /*
-     * (3 + 1) / 3 = 1.333, so this was struck on THREE working blocks while N+1 and N+2
-     * above were struck on four. The two are inconsistent, which is worth knowing: on
-     * four working blocks plus a catcher this would be 1.25, 6% less installed plant and
-     * a different capex. Left as shipped rather than aligned, because changing it moves
-     * every block-redundant case's plant and cost, and that is the engineer's call.
+     * (4 + 1) / 4. Four working blocks and a catcher, aligned with N+1 and N+2 above on
+     * the owner's decision.
+     *
+     * It was struck on three blocks, 4/3, while N+1 and N+2 were struck on four — an
+     * inconsistency nothing stated until `assumedModules` existed. Aligning it took 6.7%
+     * off the installed nameplate on a block-redundant case. Measured on the shipped Dubai
+     * default: UPS 66.7 -> 62.5 MW, standby 84.2 -> 78.9 MW, incoming capacity
+     * 88.6 -> 83.1 MVA.
+     *
+     * Electrical capex did NOT move, and that is by design rather than an oversight:
+     * `costFactor` is a per-arrangement multiple on N+1, not a figure derived from
+     * installed capacity — the comment on the distributed family below says so, since
+     * N+2 and 3N/2 both install 1.5x and cost 1.12 and 1.18. So this change buys back
+     * nameplate, not money. Whether 1.15 is still the right cost for an arrangement that
+     * now installs exactly what N+1 installs is a separate question, and one for a BOQ.
+     *
+     * Block redundancy now installs the SAME multiple as N+1 and differs in topology
+     * rather than in capacity, which is the truer statement of what it is: the catcher is
+     * a whole spare block able to take over another block's load, so it rides through a
+     * failure where N+1's shared spare does not. That difference is carried by
+     * `faultTolerant` and `tierLevel`, and priced by `costFactor` — 1.15 against N+1's
+     * 1.00 for the extra switchgear, bus ties and paths at equal capacity.
      */
-    assumedModules: 3,
-    factor: 4 / 3,
+    assumedModules: 4,
+    factor: 5 / 4,
     tierLevel: 3,
     concurrentlyMaintainable: true,
     faultTolerant: true,
     costFactor: 1.15,
-    note: 'N working blocks share one catcher block. Hyperscale favourite: 2N-like resilience at far less installed plant.',
+    note: 'Four working blocks share one catcher block. Hyperscale favourite: fault tolerance at N+1 installed capacity, paid for in switchgear and paths rather than in plant.',
   },
   /*
    * 6N/5 and 5N/4: the cost factors are FITTED, not sourced, and labelled estimated.

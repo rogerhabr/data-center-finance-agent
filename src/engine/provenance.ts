@@ -1142,9 +1142,10 @@ function electricalRedundancyEntries(): Provenance[] {
                 `${r.key} does not fix a ratio: the spare modules divided by N depend on N. ` +
                 `Struck on ${r.assumedModules} working modules, giving ${r.factor.toFixed(4)}. ` +
                 `On two modules the same arrangement installs more and on six less. ` +
-                `Note that N+1/N+2 were struck on four and block redundancy on three, which ` +
-                `is inconsistent and deliberately left as shipped: aligning them moves ` +
-                `installed plant and capex on live cases. Settle from the single-line diagram.`,
+                `Every arrangement here is struck on the same count, which was not true ` +
+                `until block redundancy was aligned from three blocks to four: it now ` +
+                `installs what N+1 installs and differs in topology, not capacity. ` +
+                `Settle from the single-line diagram.`,
               verified: false,
               verifyAt: 'The project single-line diagram: count the modules that make up N',
             },

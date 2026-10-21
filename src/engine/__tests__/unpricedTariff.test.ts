@@ -200,10 +200,20 @@ describe('the workbook, which is the copy that leaves the building', () => {
     return reloaded;
   };
 
+  /*
+   * A stated timeout, because this hook builds whole workbooks.
+   *
+   * Each `build` runs the engine, writes a nine-sheet workbook through ExcelJS and loads
+   * it back. Two of them take about fifteen seconds on an idle machine and longer when
+   * the rest of the suite has the cores, so on vitest's default 10s hook timeout this
+   * file passed alone and failed in the full run — 14 tests skipped and two suites marked
+   * failed, with nothing wrong with the code. A test whose result depends on what else
+   * the machine is doing is worse than a slow one.
+   */
   beforeAll(async () => {
     unpricedBook = await build(unpriced());
     pricedBook = await build(priced());
-  });
+  }, 120_000);
 
   const textOf = (wb: ExcelJS.Workbook, sheet: string): string => {
     const ws = wb.getWorksheet(sheet);
@@ -578,6 +588,16 @@ describe('the workbook, for the rates and the price', () => {
     return reloaded;
   };
 
+  /*
+   * A stated timeout, because this hook builds whole workbooks.
+   *
+   * Each `build` runs the engine, writes a nine-sheet workbook through ExcelJS and loads
+   * it back. Two of them take about fifteen seconds on an idle machine and longer when
+   * the rest of the suite has the cores, so on vitest's default 10s hook timeout this
+   * file passed alone and failed in the full run — 14 tests skipped and two suites marked
+   * failed, with nothing wrong with the code. A test whose result depends on what else
+   * the machine is doing is worse than a slow one.
+   */
   beforeAll(async () => {
     noRatesBook = await build(noRates());
     noPriceBook = await build(noPrice());
@@ -593,7 +613,7 @@ describe('the workbook, for the rates and the price', () => {
         },
       }),
     );
-  });
+  }, 120_000);
 
   const sheetText = (wb: ExcelJS.Workbook, sheet: string): string => {
     const ws = wb.getWorksheet(sheet);

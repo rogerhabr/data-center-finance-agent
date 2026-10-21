@@ -1116,15 +1116,38 @@ function electricalRedundancyEntries(): Provenance[] {
             verified: false,
             verifyAt: 'Checkable by hand from the arrangement name; confirm the system count on the single-line diagram',
           }
-        : {
-            id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.factor`,
-            label: `${r.label} — installed capacity multiple`,
-            basis: 'estimated' as const,
-            source: 'Typical module count for the arrangement',
-            method: `Depends on how many modules make up N, which the model does not hold. Value carried: ${r.factor}. Settle from the single-line diagram.`,
-            verified: false,
-            verifyAt: 'The project single-line diagram',
-          },
+        : r.assumedModules === null
+          ? {
+              id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.factor`,
+              label: `${r.label} — installed capacity multiple`,
+              basis: 'derived' as const,
+              source: 'Definition of the arrangement',
+              method: `The name fixes the ratio whatever N is. Value carried: ${r.factor}.`,
+              verified: false,
+              verifyAt: 'Checkable by hand from the arrangement name',
+            }
+          : {
+              id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.factor`,
+              label: `${r.label} — installed capacity multiple`,
+              basis: 'estimated' as const,
+              source: `A module count of ${r.assumedModules}, stated in reference.ts as the arrangement's assumedModules`,
+              /*
+               * The estimate is the module COUNT, not the arithmetic on it. This used to
+               * read "depends on how many modules make up N, which the model does not
+               * hold", which disclosed the gap without saying what had been assumed in
+               * its place — so the figure could not be argued with. Naming the count
+               * makes the multiple checkable by hand and the assumption contestable.
+               */
+              method:
+                `${r.key} does not fix a ratio: the spare modules divided by N depend on N. ` +
+                `Struck on ${r.assumedModules} working modules, giving ${r.factor.toFixed(4)}. ` +
+                `On two modules the same arrangement installs more and on six less. ` +
+                `Note that N+1/N+2 were struck on four and block redundancy on three, which ` +
+                `is inconsistent and deliberately left as shipped: aligning them moves ` +
+                `installed plant and capex on live cases. Settle from the single-line diagram.`,
+              verified: false,
+              verifyAt: 'The project single-line diagram: count the modules that make up N',
+            },
       {
         id: `reference.ELECTRICAL_REDUNDANCY.${r.key}.costFactor`,
         label: `${r.label} — electrical capex multiple on N+1`,

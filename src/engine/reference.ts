@@ -840,6 +840,26 @@ export interface RedundancyProfile<K extends string> {
   faultTolerant: boolean;
   /** Capex multiplier on that discipline, relative to N+1 at 1.00. */
   costFactor: number;
+  /**
+   * How many working modules the `factor` assumes N is made of, where the arrangement's
+   * name does not say.
+   *
+   * `N+1` does not fix a ratio: one redundant module on four installs 1.25x the
+   * requirement, on two it installs 1.5x, on five 1.2x. So the shipped 1.25 is a module
+   * count nobody stated, and until this field existed the assumption was invisible — the
+   * provenance could only say "depends on how many modules make up N, which the model
+   * does not hold". It still does not hold it per case; what it holds now is the figure
+   * the constant was struck on, so the arithmetic is checkable and the assumption can be
+   * argued with.
+   *
+   * Null for the x/(x-1) family and for N and 2N, whose names fix the ratio exactly.
+   *
+   * These counts are NOT consistent with each other, and that is a finding rather than an
+   * oversight to be tidied: `N+1` and `N+2` were struck on four modules and `block` on
+   * three. Aligning them would move installed plant and capex on every block-redundant
+   * case, so it is a decision for the engineer rather than a silent correction.
+   */
+  assumedModules: number | null;
   note: string;
 }
 
@@ -856,6 +876,8 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
     key: 'N',
     label: 'N — no redundancy',
     factor: 1.0,
+    // The name fixes the ratio: capacity equals requirement whatever N is.
+    assumedModules: null,
     tierLevel: 1,
     concurrentlyMaintainable: false,
     faultTolerant: false,
@@ -865,6 +887,9 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   'N+1': {
     key: 'N+1',
     label: 'N+1 — one redundant module',
+    // (4 + 1) / 4. Four working modules is what the 1.25 was struck on; on two modules
+    // the same arrangement installs 1.5x and on five it installs 1.2x.
+    assumedModules: 4,
     factor: 1.25,
     tierLevel: 3,
     concurrentlyMaintainable: true,
@@ -875,6 +900,8 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   'N+2': {
     key: 'N+2',
     label: 'N+2 — two redundant modules',
+    // (4 + 2) / 4, the same four modules as N+1.
+    assumedModules: 4,
     factor: 1.5,
     tierLevel: 3,
     concurrentlyMaintainable: true,
@@ -885,7 +912,15 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   block: {
     key: 'block',
     label: 'Block redundant (catcher)',
-    factor: 1.33,
+    /*
+     * (3 + 1) / 3 = 1.333, so this was struck on THREE working blocks while N+1 and N+2
+     * above were struck on four. The two are inconsistent, which is worth knowing: on
+     * four working blocks plus a catcher this would be 1.25, 6% less installed plant and
+     * a different capex. Left as shipped rather than aligned, because changing it moves
+     * every block-redundant case's plant and cost, and that is the engineer's call.
+     */
+    assumedModules: 3,
+    factor: 4 / 3,
     tierLevel: 3,
     concurrentlyMaintainable: true,
     faultTolerant: true,
@@ -916,7 +951,9 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   '6N/5': {
     key: '6N/5',
     label: '6N/5 — distributed redundancy',
-    factor: 1.2,
+    // 6 systems carry 5, so the name fixes installed / required at 6/5 exactly.
+    assumedModules: null,
+    factor: 6 / 5,
     tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
@@ -926,7 +963,9 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   '5N/4': {
     key: '5N/4',
     label: '5N/4 — distributed redundancy',
-    factor: 1.25,
+    // 5 systems carry 4, so the name fixes installed / required at 5/4 exactly.
+    assumedModules: null,
+    factor: 5 / 4,
     tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
@@ -936,7 +975,9 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   '4N/3': {
     key: '4N/3',
     label: '4N/3 — distributed redundancy',
-    factor: 1.333,
+    // 4 systems carry 3, so the name fixes installed / required at 4/3 exactly.
+    assumedModules: null,
+    factor: 4 / 3,
     tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
@@ -946,7 +987,9 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   '3N/2': {
     key: '3N/2',
     label: '3N/2 — distributed redundancy',
-    factor: 1.5,
+    // 3 systems carry 2, so the name fixes installed / required at 3/2 exactly.
+    assumedModules: null,
+    factor: 3 / 2,
     tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
@@ -955,6 +998,7 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   },
   '2N': {
     key: '2N',
+    assumedModules: null,
     label: '2N — fully duplicated system',
     factor: 2.0,
     tierLevel: 4,
@@ -965,6 +1009,7 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   },
   '2N+1': {
     key: '2N+1',
+    assumedModules: 4,
     label: '2N+1 — duplicated plus a spare',
     factor: 2.25,
     tierLevel: 4,
@@ -976,6 +1021,8 @@ export const ELECTRICAL_REDUNDANCY: Record<ElectricalRedundancyKey, ElectricalRe
   '2(N+1)': {
     key: '2(N+1)',
     label: '2(N+1) — two N+1 systems',
+    // 2 x (4 + 1) / 4 = 2.5, the same four modules per side as N+1.
+    assumedModules: 4,
     factor: 2.5,
     tierLevel: 4,
     concurrentlyMaintainable: true,
@@ -994,6 +1041,8 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   N: {
     key: 'N',
     label: 'N — no redundancy',
+    // The name fixes the ratio: installed equals the design-day duty whatever N is.
+    assumedModules: null,
     factor: 1.0,
     tierLevel: 1,
     concurrentlyMaintainable: false,
@@ -1004,6 +1053,9 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   'N+1': {
     key: 'N+1',
     label: 'N+1 — one spare unit',
+    // (4 + 1) / 4, matching the electrical N+1. Four chillers is what 1.25 was struck
+    // on; a four-unit bank is common at this scale but it is an assumption, not the name.
+    assumedModules: 4,
     factor: 1.25,
     tierLevel: 3,
     concurrentlyMaintainable: true,
@@ -1014,6 +1066,8 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   'N+2': {
     key: 'N+2',
     label: 'N+2 — two spare units',
+    // (4 + 2) / 4, the same four units as N+1.
+    assumedModules: 4,
     factor: 1.5,
     tierLevel: 3,
     concurrentlyMaintainable: true,
@@ -1024,7 +1078,9 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   '3N/2': {
     key: '3N/2',
     label: '3N/2 — distributed redundancy',
-    factor: 1.5,
+    // Three blocks carry two, so the name fixes installed / required at 3/2 exactly.
+    assumedModules: null,
+    factor: 3 / 2,
     tierLevel: 4,
     concurrentlyMaintainable: true,
     faultTolerant: true,
@@ -1034,6 +1090,7 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   '2N': {
     key: '2N',
     label: '2N — fully duplicated plant',
+    assumedModules: null,
     factor: 2.0,
     tierLevel: 4,
     concurrentlyMaintainable: true,
@@ -1044,6 +1101,8 @@ export const MECHANICAL_REDUNDANCY: Record<MechanicalRedundancyKey, MechanicalRe
   '2(N+1)': {
     key: '2(N+1)',
     label: '2(N+1) — two N+1 plants',
+    // 2 x (4 + 1) / 4 = 2.5, the same four units per side.
+    assumedModules: 4,
     factor: 2.5,
     tierLevel: 4,
     concurrentlyMaintainable: true,

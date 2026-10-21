@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
+import { defaultInputs, withDerivedInputs } from '../defaults';
+import { runModel } from '../model';
+import { runChecks } from '../checks';
+import { generateCase } from '../fuzz/generate';
 import {
   CONTRACTED_YIELD_TIGHTENING_PCT,
   exitValuation,
   leaseExpiryAt,
+  leaseExpiryDates,
+  termToCoverYear,
 } from '../leaseExpiry';
 import type { ModelInputs } from '../types';
 
@@ -57,6 +62,149 @@ describe('the lease book at a date', () => {
     const gone = leaseExpiryAt(inputs, 20);
     expect(gone.waleYears).toBe(0);
     expect(gone.contractedPct).toBe(0);
+  });
+});
+
+/*
+ * Dates, not durations.
+ *
+ * A lease does not start when the model does; it starts when its phase is handed over.
+ * Three places got this wrong in the same way — the advice reported `leaseTermYears` as
+ * the year of expiry and tested it against the horizon, the `lease-term-vs-exit` check
+ * tested it against the exit year, and `results.leaseExpiryYear` answered "the first year
+ * carrying no contracted capacity", which during a long build is a year before anything
+ * was let. These are the quantity all three now read.
+ */
+describe('when the leases actually expire', () => {
+  it('has nothing to report on a rolling book', () => {
+    expect(leaseExpiryDates(base((i) => void (i.commercial.leaseTermYears = 0)))).toBeNull();
+  });
+
+  it('runs each phase from its own handover, not from financial close', () => {
+    const inputs = base((i) => {
+      i.technical.constructionMonths = 22;
+      i.technical.phases = 4;
+      i.technical.phaseSpacingMonths = 9;
+      i.commercial.leaseTermYears = 15;
+    });
+    const dates = leaseExpiryDates(inputs)!;
+    // First COD at month 22, so the first lease ends at month 202.
+    expect(dates.firstYear).toBeCloseTo(202 / 12, 9);
+    // Last COD at month 22 + 3 x 9 = 49, so the last ends at month 229.
+    expect(dates.lastYear).toBeCloseTo(229 / 12, 9);
+    // The number the advice used to print as the year of expiry, wrong by nearly 4 years.
+    expect(dates.lastYear).toBeGreaterThan(inputs.commercial.leaseTermYears + 4);
+  });
+
+  it('collapses to the term plus the build on a single phase', () => {
+    const inputs = base((i) => {
+      i.technical.constructionMonths = 24;
+      i.technical.phases = 1;
+      i.commercial.leaseTermYears = 10;
+    });
+    const dates = leaseExpiryDates(inputs)!;
+    expect(dates.firstYear).toBeCloseTo(12, 9);
+    expect(dates.lastYear).toBeCloseTo(12, 9);
+  });
+
+  it('counts the shortest term that keeps the last phase let to a date', () => {
+    const inputs = base((i) => {
+      i.technical.constructionMonths = 22;
+      i.technical.phases = 4;
+      i.technical.phaseSpacingMonths = 9;
+    });
+    // Last COD at month 49, so 25 - 49/12 = 20.92 years, rounded up.
+    expect(termToCoverYear(inputs, 25)).toBe(21);
+    // And it is shorter than the horizon, which is the point: recommending the horizon
+    // asks for four years of term nobody needs.
+    expect(termToCoverYear(inputs, 25)).toBeLessThan(25);
+    // Applying it does carry the last phase past the date.
+    const covered = { ...inputs, commercial: { ...inputs.commercial, leaseTermYears: 21 } };
+    expect(leaseExpiryDates(covered)!.lastYear).toBeGreaterThanOrEqual(25);
+  });
+
+  it('never recommends a term below one year, however late the last handover', () => {
+    const inputs = base((i) => {
+      i.technical.constructionMonths = 60;
+      i.technical.phases = 2;
+      i.technical.phaseSpacingMonths = 24;
+    });
+    expect(termToCoverYear(inputs, 5)).toBe(1);
+  });
+});
+
+/*
+ * The defect that was reaching the screen, and the LLM audit through
+ * api/_lib/audit.ts: `results.leaseExpiryYear` meant "the first annual period after year
+ * 1 with no contracted capacity". During a build longer than a year nothing is contracted
+ * yet, so it answered year 2 — before a single lease existed — and `lease-term-vs-exit`
+ * printed "capacity rolls off in model year 2" for a building not yet built. It
+ * disagreed with the real expiry on 918 of 1,801 generated cases carrying a lease. The
+ * shipped Dubai default has a 22-month build and escaped it by one month, which is how it
+ * survived this long.
+ */
+describe('the expiry year the model reports', () => {
+  const expiry = (edit: (i: ModelInputs) => void) => {
+    const inputs = withDerivedInputs(base(edit));
+    return { inputs, year: runModel(inputs).leaseExpiryYear };
+  };
+
+  it('is never a year before the first lease was even signed', () => {
+    const { inputs, year } = expiry((i) => {
+      i.technical.constructionMonths = 36;
+      i.technical.phases = 3;
+      i.technical.phaseSpacingMonths = 22;
+      i.commercial.leaseTermYears = 23;
+      i.technical.horizonYears = 25;
+    });
+    const firstCod = inputs.technical.constructionMonths / 12;
+    if (year !== null) expect(year).toBeGreaterThan(firstCod);
+    // This case's last lease runs past the horizon, so nothing expires inside it.
+    expect(year).toBeNull();
+  });
+
+  it('is the first wholly vacant year, after the last lease has ended', () => {
+    const { inputs, year } = expiry((i) => {
+      i.technical.constructionMonths = 22;
+      i.technical.phases = 4;
+      i.technical.phaseSpacingMonths = 9;
+      i.commercial.leaseTermYears = 15;
+      i.technical.horizonYears = 25;
+    });
+    const last = leaseExpiryDates(inputs)!.lastYear;
+    expect(year).not.toBeNull();
+    // The year begins after the last lease ended, and is the first that does.
+    expect(year! - 1).toBeGreaterThanOrEqual(last);
+    expect(year! - 2).toBeLessThan(last);
+  });
+
+  it('holds that invariant across the generated cases, not just a fixture', () => {
+    let withLease = 0;
+    for (let seed = 1n; seed <= 400n; seed += 1n) {
+      const { inputs } = generateCase(seed);
+      const dates = leaseExpiryDates(inputs);
+      const year = runModel(inputs).leaseExpiryYear;
+      if (dates === null) {
+        // A rolling book never empties.
+        expect(year, `seed ${seed}`).toBeNull();
+        continue;
+      }
+      withLease += 1;
+      if (year === null) {
+        // Nothing expired inside the horizon, so the last lease must outlast it.
+        expect(Math.ceil(dates.lastYear + 1), `seed ${seed}`).toBeGreaterThan(
+          inputs.technical.horizonYears,
+        );
+      } else {
+        // Never before the first handover — the whole shape of the old defect.
+        expect(year, `seed ${seed}`).toBeGreaterThan(inputs.technical.constructionMonths / 12);
+        expect(year - 1, `seed ${seed}`).toBeGreaterThanOrEqual(dates.lastYear);
+      }
+    }
+    // Without a denominator this would pass on a sample containing no leases at all.
+    expect(withLease, 'no generated case carried a lease, so nothing was checked').toBeGreaterThan(
+      100,
+    );
   });
 });
 
@@ -151,5 +299,68 @@ describe('what a buyer pays at the exit', () => {
     const one = exitValuation(inputs, 100, 10).enterpriseValue;
     const ten = exitValuation(inputs, 1000, 10).enterpriseValue;
     expect(ten).toBeCloseTo(one * 10, 6);
+  });
+});
+
+/*
+ * The check that reports all this. It compared the term with the exit year — a duration
+ * against a date — so it failed a 15-year lease exiting in year 18, where the last phase
+ * actually runs to 19.1; and it called any such case "a vacant building", which overstates
+ * a book with three of four phases still contracted.
+ */
+describe('the lease-runs-to-the-exit check', () => {
+  const at = (lease: number, exitYear: number) => {
+    const inputs = withDerivedInputs(
+      base((i) => {
+        i.commercial.leaseTermYears = lease;
+        i.finance.exitYear = exitYear;
+      }),
+    );
+    return runChecks(inputs, runModel(inputs)).find((c) => c.id === 'lease-term-vs-exit')!;
+  };
+
+  it('passes a book wholly let at the exit', () => {
+    const c = at(15, 10);
+    expect(c.status).toBe('pass');
+    expect(c.value).toContain('100% let');
+  });
+
+  /*
+   * The corrected case. The old check failed both of these on `15 < 18`; the lease runs
+   * to 19.1, so part of the book is still contracted and the exit prices a reversion on
+   * the rest — a different conversation from a vacant building.
+   */
+  it.each([
+    [17, '75%'],
+    [18, '50%'],
+  ])('warns rather than fails when the book is partly rolled off at exit year %s', (exitYear, share) => {
+    const c = at(15, exitYear as number);
+    expect(c.status).toBe('warn');
+    expect(c.value).toContain(share as string);
+    expect(c.detail).toMatch(/has rolled off by the exit/);
+  });
+
+  it('fails only when every lease has gone', () => {
+    const c = at(15, 20);
+    expect(c.status).toBe('fail');
+    expect(c.value).toContain('0% let');
+    expect(c.detail).toMatch(/vacant building/);
+  });
+
+  it('reports the share and the term left, so the number is checkable', () => {
+    // WALE is the quantity `exitValuation` prices the exit with, so the check and the
+    // valuation cannot disagree about what the buyer is getting.
+    const c = at(15, 17);
+    const wale = leaseExpiryAt(
+      withDerivedInputs(base((i) => void (i.commercial.leaseTermYears = 15))),
+      17,
+    ).waleYears!;
+    expect(c.value).toContain(`WALE ${wale.toFixed(1)}y`);
+  });
+
+  it('passes with no exit modelled, because there is no exit to strike', () => {
+    const c = at(15, 0);
+    expect(c.status).toBe('pass');
+    expect(c.value).toContain('no exit modelled');
   });
 });

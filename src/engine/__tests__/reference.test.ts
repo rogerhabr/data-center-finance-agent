@@ -274,19 +274,40 @@ describe('installed capacity multiples', () => {
   });
 
   /*
-   * Pinned as a known inconsistency rather than tidied. `N+1` and `N+2` were struck on
-   * four modules and `block` on three, so block installs 1.333x where four blocks plus a
-   * catcher would install 1.25x — 6% more plant and a different capex. Aligning them
-   * changes live cases, so it is the engineer's decision; this test is what stops it
-   * being changed by accident in either direction.
+   * Every arrangement that needs a module count is struck on the same one.
+   *
+   * `block` was struck on three working blocks while `N+1` and `N+2` were struck on four,
+   * which nothing stated until `assumedModules` existed. The owner decided to align it,
+   * so block now installs what four blocks plus a catcher installs — the same multiple as
+   * N+1, differing in topology rather than capacity.
+   *
+   * This test is the one that stops them drifting apart again: a module count is a
+   * house assumption, and two arrangements quoting different ones is how the inconsistency
+   * arose in the first place.
    */
-  it('records that block redundancy assumes a different module count from N+1', () => {
-    const e = ELECTRICAL_REDUNDANCY as Record<string, { assumedModules: number | null; factor: number }>;
-    expect(e['N+1'].assumedModules).toBe(4);
-    expect(e['N+2'].assumedModules).toBe(4);
-    expect(e.block.assumedModules).toBe(3);
-    // The consequence, stated as a number so the cost of the inconsistency is visible.
-    expect(e.block.factor / e['N+1'].factor).toBeCloseTo(1.0667, 4);
+  it('strikes every module-count arrangement on the same N', () => {
+    const counts = new Set<number>();
+    for (const [, table] of tables) {
+      for (const profile of Object.values(table)) {
+        if (profile.assumedModules !== null) counts.add(profile.assumedModules);
+      }
+    }
+    expect([...counts], 'arrangements disagree about how many modules make up N').toEqual([4]);
+  });
+
+  it('installs block redundancy at the same multiple as N+1, differing in topology', () => {
+    const e = ELECTRICAL_REDUNDANCY as Record<
+      string,
+      { assumedModules: number | null; factor: number; faultTolerant: boolean; costFactor: number }
+    >;
+    expect(e.block.assumedModules).toBe(4);
+    expect(e.block.factor).toBeCloseTo(e['N+1'].factor, 12);
+    // What actually separates them: the catcher is a whole spare block, so it rides
+    // through a failure where N+1's shared spare does not — and that is paid for in
+    // switchgear and paths rather than in plant.
+    expect(e.block.faultTolerant).toBe(true);
+    expect(e['N+1'].faultTolerant).toBe(false);
+    expect(e.block.costFactor).toBeGreaterThan(e['N+1'].costFactor);
   });
 
   it('keeps the electrical and mechanical N+1 on the same assumption', () => {

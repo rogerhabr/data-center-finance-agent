@@ -36,6 +36,27 @@ const WRITES = new Set(['set_inputs']);
 /** Tools that end the run. Always allowed; what they carry is validated elsewhere. */
 const TERMINAL = new Set(['finish']);
 
+/*
+ * Tools that put something in front of a person and nothing anywhere else.
+ *
+ * `propose_knowledge` files a draft in the review queue. It is allowed in both modes, and
+ * the reasoning is worth writing down because it looks at first like the most dangerous
+ * thing here: a durable row, written by a model. What makes it safe is that the row is
+ * `submitted` and a submitted entry is used by nothing — not this case, not any other —
+ * until an approver approves it. The human decision is the gate, and it is the same gate a
+ * person's own submission waits in.
+ *
+ * Parking it at a second gate was considered and rejected: `ask` stops the whole run and
+ * waits for the owner, so the agent would halt mid-task to ask permission to leave a note
+ * for the owner to read later. That is two approvals for one decision, and the cost of it
+ * is a run that does not finish.
+ *
+ * What the mode must not do is become the only control. So the hard limits are elsewhere
+ * and are not permissions at all: scope and basis are forced by the tool, and the quote
+ * must be found in what a person wrote. See src/agent/propose.ts.
+ */
+const PROPOSES = new Set(['propose_knowledge']);
+
 export interface AuthoriseInput {
   tool: string;
   args: Record<string, unknown>;
@@ -56,7 +77,7 @@ export function authorise({ tool, args, mode, named }: AuthoriseInput): Authoris
   // can route around it. A deny that could be reached only after an allow had
   // been considered would be a deny in name.
 
-  if (!READ_ONLY.has(tool) && !WRITES.has(tool) && !TERMINAL.has(tool)) {
+  if (!READ_ONLY.has(tool) && !WRITES.has(tool) && !TERMINAL.has(tool) && !PROPOSES.has(tool)) {
     return {
       decision: 'deny',
       why: `There is no tool called "${tool}". An agent inventing a tool is guessing, and a guess is the thing this run is built not to do.`,
@@ -67,17 +88,17 @@ export function authorise({ tool, args, mode, named }: AuthoriseInput): Authoris
   // in it and may not touch a model somebody saved, in either mode. Without this
   // an autonomous run could silently rewrite a case that has already gone to a
   // lender.
-  if (WRITES.has(tool) && typeof args.modelId === 'string' && args.modelId) {
+  if ((WRITES.has(tool) || PROPOSES.has(tool)) && typeof args.modelId === 'string' && args.modelId) {
     return {
       decision: 'deny',
-      why: 'A run may only change its own scratch scenario. Saved models are written by a person, never by an agent.',
+      why: 'A run may only change its own scratch scenario, and may only file knowledge against its own case. Which case a run is on is not an argument.',
     };
   }
 
   // Provenance is not the agent's to assert. It may propose a value and a source
   // span; it may not declare a basis, because "published" is a claim about the
   // world that the audit, not the model, is entitled to make.
-  if (WRITES.has(tool) && 'basis' in args) {
+  if ((WRITES.has(tool) || PROPOSES.has(tool)) && 'basis' in args) {
     return {
       decision: 'deny',
       why: 'The agent does not set a provenance basis. Propose the value and its source; the basis is decided by the provenance audit.',
@@ -87,6 +108,10 @@ export function authorise({ tool, args, mode, named }: AuthoriseInput): Authoris
   // ------------------------------------------------------------ then the mode
   if (READ_ONLY.has(tool) || TERMINAL.has(tool)) {
     return { decision: 'allow', why: 'Reads and finishing need no permission.' };
+  }
+
+  if (PROPOSES.has(tool)) {
+    return { decision: 'allow', why: 'A proposal is filed for a person to approve and is used by nothing until they do.' };
   }
 
   if (mode === 'autonomous') {

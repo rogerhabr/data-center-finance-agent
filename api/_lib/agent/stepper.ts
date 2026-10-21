@@ -14,6 +14,8 @@ import { BASE_HARNESS, renderSystem, type Harness } from './harness.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
 import { toolContent } from './toolContent.js';
 import { applyTool, invalidSetInputs, TOOL_SCHEMAS, type RunKnowledge } from './tools.js';
+import { proposalFrom } from '../../../src/agent/propose.js';
+import type { KnowledgeDraft, KnowledgeStatus } from '../../../src/knowledge/types.js';
 
 /**
  * One turn of the agent: ask the model what to do next, do the permitted part of it, and
@@ -33,8 +35,11 @@ export interface ModelRequest {
    * `converse.ts` asks for one JSON object and wants no tools at all; requiring the
    * schemas there would mean passing a set it never intends to use, which reads as though
    * the model could call them.
+   *
+   * A list rather than the whole tuple, because the stepper withholds a tool the caller
+   * cannot support: see StepperDeps.propose.
    */
-  tools?: typeof TOOL_SCHEMAS;
+  tools?: readonly (typeof TOOL_SCHEMAS)[number][];
   /** A different model from the agent's, for a caller whose task warrants one. */
   model?: string;
   /** A structured-output format, for a caller that wants one JSON object and nothing else. */
@@ -78,7 +83,21 @@ export interface StepperDeps {
   harness?: Harness;
   /** The approved knowledge the run may draw on, loaded by the route. See tools.ts. */
   knowledge?: RunKnowledge;
+  /**
+   * Files a knowledge proposal, for a person to approve or reject later.
+   *
+   * Supplied by the route, which holds the pool, the actor and the case; absent — in the
+   * harness evaluation, and in any caller with no database — the tool is not offered to
+   * the model at all, rather than offered and then refused. A tool in the list that never
+   * works spends the model's steps learning that.
+   */
+  propose?: (draft: KnowledgeDraft) => Promise<ProposalFiled>;
 }
+
+/** What filing a proposal came back with: an entry waiting for a person, or why not. */
+export type ProposalFiled =
+  | { ok: true; id: number; status: KnowledgeStatus }
+  | { ok: false; problems: string[] };
 
 /**
  * The seed harness's prompt as sent, kept under its old name for the callers and tests that
@@ -128,7 +147,8 @@ export function makeStepper(deps: StepperDeps): Stepper {
     const reply = await deps.call({
       system,
       messages: deps.messages,
-      tools: TOOL_SCHEMAS,
+      // Nothing to file a proposal with means no proposing tool. See StepperDeps.propose.
+      tools: deps.propose ? TOOL_SCHEMAS : TOOL_SCHEMAS.filter((t) => t.name !== 'propose_knowledge'),
     });
 
     deps.messages.push({ role: 'assistant', content: reply.content });
@@ -237,6 +257,48 @@ export function makeStepper(deps: StepperDeps): Stepper {
           },
         });
         return { kind: 'awaiting_approval', entries };
+      }
+
+      /*
+       * The one tool that writes something durable, and the one that writes nothing a case
+       * can use. The draft is built from the arguments and from the run — the case and its
+       * client come from the run, never from what the model passed — and is then filed as
+       * `submitted` for a person. See src/agent/propose.ts for what is forced and why.
+       *
+       * It is not recorded in `deps.recorded`, so nothing in it can be cited as a ref in
+       * the conclusion. A proposal is not a figure the engine computed, and the finish gate
+       * exists to make exactly that distinction.
+       */
+      if (name === 'propose_knowledge') {
+        const proposal = proposalFrom(args, {
+          modelId: run.modelId,
+          client: deps.knowledge?.client ?? null,
+          // The goal and every steer, which is the whole of what a person wrote in this
+          // run. `priorSteers` is read back from the transcript and already includes the
+          // ones applied at the top of this step.
+          human: [run.goal, ...priorSteers],
+        });
+        // Not offered without somewhere to file it, so this is only reachable on a
+        // transcript resumed into a caller that has none. Answered, not thrown.
+        const filed: ProposalFiled = !deps.propose
+          ? { ok: false, problems: ['This deployment has no knowledge base to file against.'] }
+          : proposal.ok
+            ? await deps.propose(proposal.draft)
+            : { ok: false, problems: proposal.problems };
+        const result = filed.ok
+          ? {
+              filed: filed.id,
+              status: filed.status,
+              note: 'Waiting for an approver. It is used by nothing — including this run — until a person approves it.',
+            }
+          : { refused: true, problems: filed.problems };
+        entries.push({
+          kind: 'tool_result',
+          uuid: `${id}:result`,
+          payload: { tool: name, ok: filed.ok, result },
+        });
+        toolResults.push({ type: 'tool_result', tool_use_id: id, content: toolContent(result) });
+        continue;
       }
 
       if (name === 'finish') {

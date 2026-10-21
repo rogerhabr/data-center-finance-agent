@@ -9,6 +9,7 @@ import { REGIONS } from '../../../src/engine/reference.js';
 import type { ModelInputs, RegionKey } from '../../../src/engine/types.js';
 import { fieldLabel } from '../../../src/grid/labels.js';
 import { isExpired, ledgerEntryFor, resolveFigure } from '../../../src/knowledge/rules.js';
+import { SOURCE_FORMATS } from '../../../src/knowledge/types.js';
 import type { KnowledgeEntry } from '../../../src/knowledge/types.js';
 
 /**
@@ -177,6 +178,46 @@ export const TOOL_SCHEMAS = [
         why: { type: 'string', description: 'One sentence on what this computes, for the reader.' },
       },
       required: ['formula'],
+    },
+  },
+  {
+    name: 'propose_knowledge',
+    description:
+      'Propose an entry for the knowledge base: something the OWNER HAS TOLD YOU in this run that the organisation should keep — a rate, a lender\'s stated criterion, a constraint somebody put in writing. ' +
+      'It is filed as a DRAFT for a person to review. Nothing you propose reaches this case or any other until an approver says so, so proposing it does not let you use it. ' +
+      'It is always scoped to this case\'s client and can never be shared knowledge: a public fact first seen in a client\'s papers is shared only by somebody entering it again from its public source. The case must have a client named. ' +
+      'You must quote the passage in "source.quote", AND THE QUOTE MUST BE COPIED WORD FOR WORD FROM THE GOAL OR A STEER — it is checked against what the owner actually wrote, and a paraphrase is refused. ' +
+      'For a figure, the number must also appear in that quote: you may no more originate a number here than in a conclusion. If nobody wrote it down in this run, do not file it. ' +
+      'You do not set the basis; it is filed as an estimate and the reviewer decides what it really is.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['figure', 'statement'] },
+        title: { type: 'string', description: 'A short name for the entry, as a reviewer will see it in a list.' },
+        region: { type: ['string', 'null'], description: 'The region it applies to, or null if it applies to every region. Required: null is an answer, omitting it is not.' },
+        path: { type: 'string', description: 'Figure only: the input it sets, as "section.key".' },
+        value: { type: 'number', description: 'Figure only.' },
+        unit: { type: 'string', description: "Figure only: the field's own stored unit." },
+        statement: { type: 'string', description: 'Statement only: the judgement or fact, in words.' },
+        topics: { type: 'array', items: { type: 'string' } },
+        validUntil: { type: 'string', description: 'ISO date after which it no longer applies.' },
+        source: {
+          type: 'object',
+          description: 'Where it came from. Required.',
+          properties: {
+            from: { type: 'string', description: 'Who it came from: a person and organisation, or a publisher.' },
+            description: { type: 'string', description: 'What the source is.' },
+            format: { type: 'string', enum: [...SOURCE_FORMATS] },
+            receivedAt: { type: 'string', description: 'ISO date it was received or published.' },
+            url: { type: 'string' },
+            document: { type: 'string' },
+            page: { type: 'number' },
+            quote: { type: 'string', description: 'The passage, verbatim, copied from what the owner wrote in this run. Required. For a figure it must contain the figure.' },
+          },
+          required: ['from', 'description', 'format', 'receivedAt', 'quote'],
+        },
+      },
+      required: ['kind', 'title', 'region', 'source', 'validUntil'],
     },
   },
   {

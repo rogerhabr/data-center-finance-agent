@@ -115,6 +115,26 @@ describe('the timeline', () => {
     expect(timelineOf(entries)).toHaveLength(4);
   });
 
+  /*
+   * A filed proposal is the only durable thing a run leaves behind, and it needs a person.
+   * The timeline has to say so, because "propose_knowledge returned" reads as a result and
+   * the owner would never go and look.
+   */
+  it('says a knowledge proposal is waiting for the owner', () => {
+    const [item] = timelineOf([entry('tool_result', { tool: 'propose_knowledge', ok: true, result: { filed: 31, status: 'submitted' } })]);
+    expect(item.tone).toBe('gate');
+    expect(item.title).toContain('#31');
+    expect(item.detail).toMatch(/until you approve it/);
+  });
+
+  it('reads a refused knowledge proposal like any other refusal', () => {
+    const [item] = timelineOf([
+      entry('tool_result', { tool: 'propose_knowledge', ok: false, result: { refused: true, problems: ['Quote the passage you read it in, verbatim.'] } }),
+    ]);
+    expect(item.tone).toBe('bad');
+    expect(item.detail).toMatch(/Quote the passage/);
+  });
+
   it('reads a denied tool as a refusal, not an error', () => {
     const [item] = timelineOf([
       entry('tool_call', { tool: 'wire_money', decision: 'deny', why: 'no such tool' }),

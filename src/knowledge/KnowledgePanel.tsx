@@ -187,6 +187,7 @@ function EntryRow({ entry, now, children }: { entry: KnowledgeEntry; now: Date; 
           {v.basis} · {v.scope} · {v.region} · until {entry.validUntil.slice(0, 10)}
         </small>
         <small>{v.source}</small>
+        <small>{v.submitted}</small>
         {v.note ? <small className="knowledgeWhy">{v.note}</small> : null}
       </div>
       {children}

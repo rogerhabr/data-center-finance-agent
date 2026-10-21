@@ -188,6 +188,21 @@ export function timelineOf(entries: readonly RunEntryView[]): TimelineItem[] {
       case 'tool_result': {
         const tool = str(p.tool) ?? 'a tool';
         const ok = p.ok !== false;
+        /*
+         * A filed knowledge proposal is the one successful result worth spelling out in the
+         * timeline. Every other tool returns a figure the reader will see again in the
+         * conclusion; this one leaves something in the owner's review queue, and a run that
+         * said only "propose_knowledge returned" would not tell them it is waiting.
+         */
+        if (ok && tool === 'propose_knowledge') {
+          const r = (p.result ?? {}) as { filed?: unknown };
+          return {
+            ...base,
+            tone: 'gate' as const,
+            title: typeof r.filed === 'number' ? `Proposed knowledge entry #${r.filed} for your approval` : 'Proposed a knowledge entry for your approval',
+            detail: 'Filed as a draft. Nothing uses it — not this run, not any case — until you approve it.',
+          };
+        }
         return {
           ...base,
           tone: ok ? ('engine' as const) : ('bad' as const),

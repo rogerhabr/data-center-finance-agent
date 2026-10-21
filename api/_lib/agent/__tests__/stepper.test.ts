@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../../../src/engine/defaults.js';
+import { runChecks } from '../../../../src/engine/checks';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../../../src/engine/defaults.js';
 import { runModel } from '../../../../src/engine/model.js';
 import type { RecordedCall } from '../../../../src/agent/valueRef.js';
 import { authorise } from '../authorise.js';
@@ -647,5 +648,134 @@ describe('read_workbook and eval_formula, the interrogation tools', () => {
     applyTool(ctx, 'set_inputs', { section: 'energy', values: { tariffUsdPerKwh: ctx.scenario.energy.tariffUsdPerKwh! * 2 }, why: 'test' });
     const after = (applyTool(ctx, 'eval_formula', { formula: 'Energy!G14' }).result as { value: number }).value;
     expect(after).toBeCloseTo(before * 2, 3);
+  });
+});
+
+/*
+ * The failing checks that travel with a conclusion.
+ *
+ * Every figure in a statement was already traceable to an engine call, and that is half
+ * the job. The other half was missing: a statement could be perfectly cited and still
+ * present a case the engine says is broken as though it were answered. The seeded case in
+ * these very tests breaches its DSCR covenant at 1.07x against 1.30x, and Rodge concluded
+ * "which clears the hurdle" on it without the suite noticing.
+ *
+ * The first design rejected such a statement until each failure was acknowledged by id.
+ * Measured before it shipped: all 126 harness-eval cases carry at least one failing check,
+ * and so does the shipped default — so it would have fired on every run, which is the
+ * ritual the PUE contest fell into when it warned on 364 of 364 cases. They are attached
+ * instead: the agent cannot omit them because it does not supply them.
+ */
+describe('the failing checks attached to a conclusion', () => {
+  const engineResult = runModel(defaultInputs()) as unknown as Record<string, unknown>;
+  const recorded: RecordedCall[] = [{ id: 'm1', tool: 'run_model', result: engineResult }];
+  const concluding = (args: Record<string, unknown> = {}) =>
+    use('f1', 'finish', {
+      fragments: [
+        { text: 'Minimum cover is ' },
+        { ref: { call: 'run_model', path: 'minDscr', format: 'ratio' } },
+        { text: '.' },
+      ],
+      ...args,
+    });
+  const conclusionNote = (outcome: StepOutcome) =>
+    payloads(outcome).find((p) => (p as { conclusion?: string })?.conclusion) as {
+      conclusion: string;
+      failingChecks: Array<{ id: string; label: string; detail: string }>;
+      acknowledged: string[];
+    };
+
+  it('still finishes — the attachment is disclosure, not a gate', async () => {
+    const d = deps(scriptedModel([concluding()]), recorded);
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('done');
+  });
+
+  it('carries the failure the conclusion did not mention', async () => {
+    const d = deps(scriptedModel([concluding()]), recorded);
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    // The seeded case breaches its covenant, and the prose says nothing about it.
+    expect(note.conclusion).not.toContain('covenant');
+    expect(note.failingChecks.map((c) => c.id)).toContain('dscr-covenant');
+    // With enough to act on, not just an id.
+    const covenant = note.failingChecks.find((c) => c.id === 'dscr-covenant')!;
+    expect(covenant.label.length).toBeGreaterThan(0);
+    expect(covenant.detail.length).toBeGreaterThan(0);
+  });
+
+  /*
+   * The property that makes the attachment worth having. `run_checks` is a tool the agent
+   * chooses whether to call, so reading a recorded result would let it omit the failures
+   * by never looking. This run never calls it.
+   */
+  it('cannot be avoided by never calling run_checks', async () => {
+    const d = deps(scriptedModel([concluding()]), recorded);
+    expect(d.recorded.some((c) => c.tool === 'run_checks')).toBe(false);
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    expect(note.failingChecks.map((c) => c.id)).toContain('dscr-covenant');
+  });
+
+  it('records what the agent claims to have addressed, beside what actually failed', async () => {
+    const d = deps(scriptedModel([concluding({ acknowledged: ['dscr-covenant'] })]), recorded);
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    expect(note.acknowledged).toEqual(['dscr-covenant']);
+    expect(note.failingChecks.map((c) => c.id)).toContain('dscr-covenant');
+  });
+
+  /*
+   * Unverified on purpose, and the test says so: an acknowledgement is a claim by the
+   * agent, not a fact the engine established. A reader compares it against the prose.
+   * Pinned so nobody later mistakes it for a guarantee.
+   */
+  it('does not police the acknowledgement, which is a claim rather than a finding', async () => {
+    const d = deps(scriptedModel([concluding({ acknowledged: ['a-check-that-does-not-exist'] })]), recorded);
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('done');
+    const note = conclusionNote(outcome);
+    expect(note.acknowledged).toEqual(['a-check-that-does-not-exist']);
+    // The real failure is still listed, unaffected by what was claimed.
+    expect(note.failingChecks.map((c) => c.id)).toContain('dscr-covenant');
+  });
+
+  /*
+   * A warn is a thing worth saying; a fail is the engine stating the case cannot be built
+   * as drawn. Attaching warnings too would bury the failures among them.
+   */
+  it('attaches failures only, not warnings', async () => {
+    const d = deps(scriptedModel([concluding()]), recorded);
+    const warned = runChecks(d.scenario, runModel(d.scenario)).filter((c) => c.status === 'warn');
+    expect(warned.length, 'the seeded case carries no warning, so this proves nothing').toBeGreaterThan(0);
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    for (const w of warned) {
+      expect(note.failingChecks.map((c) => c.id)).not.toContain(w.id);
+    }
+  });
+
+  /*
+   * An empty array rather than an absent field: "the engine found nothing failing" and
+   * "nobody looked" must not read alike to whatever renders this.
+   */
+  it('says so explicitly when nothing fails', async () => {
+    const d = deps(scriptedModel([concluding()]), recorded);
+    /*
+     * The seeded case fails only on its DSCR covenant, so relaxing that covenant is what
+     * a clean case looks like here. A blank case is NOT one: it fails three checks of its
+     * own, which is worth knowing — "nothing entered" and "nothing wrong" are different.
+     */
+    const base = defaultInputs('dubai');
+    d.scenario = withDerivedInputs({
+      ...base,
+      finance: { ...base.finance, dscrCovenant: 1.0 },
+    });
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    expect(Array.isArray(note.failingChecks)).toBe(true);
+    expect(note.failingChecks).toEqual([]);
+  });
+
+  it('counts a blank case as failing, because nothing entered is not nothing wrong', async () => {
+    const d = deps(scriptedModel([concluding()]), recorded);
+    d.scenario = blankInputs('dubai');
+    const note = conclusionNote(await makeStepper(d)({ run: run(), steers: [] }));
+    expect(note.failingChecks.length).toBeGreaterThan(0);
   });
 });

@@ -182,10 +182,20 @@ export const TOOL_SCHEMAS = [
   {
     name: 'finish',
     description:
-      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|usdPerUnit|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "usd" is whole dollars; a price per kWh or per unit takes "usdPerUnit", which keeps four decimals. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues.',
+      'End the run with a written conclusion. The conclusion is a list of fragments: {"text": "..."} which MUST contain no number, as digits or as words, or {"ref": {"call": "run_model" | "run_checks" | "<tool_use_id>", "path": "dotted.path", "format": "percent|usd|usdPerUnit|ratio|number|integer|mw|kw|years", "unit": "optional"}}. "usd" is whole dollars; a price per kWh or per unit takes "usdPerUnit", which keeps four decimals. "call" names the tool whose latest result holds the figure; a tool_use id is also accepted. Every figure must be a ref to a run_model or run_checks result. A statement containing a number in text, or a ref that does not resolve, is rejected and the run continues. ' +
+      'The design checks are re-run when you finish, whether or not you called run_checks, and every FAILING one is attached to the conclusion for the reader — you cannot leave them out. Deal with them in the prose: say what a failure means for the answer you are giving, and list the ids you addressed in "acknowledged". Acknowledging does not make a failure go away and is not checked; it records what you claim to have dealt with, and a reader will compare it against what you wrote.',
     input_schema: {
       type: 'object',
-      properties: { fragments: { type: 'array' }, headline: { type: 'string' } },
+      properties: {
+        fragments: { type: 'array' },
+        headline: { type: 'string' },
+        acknowledged: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Ids of design checks that fail on the final case and which the conclusion addresses, e.g. "plant-carries-design-day". Recorded beside the failures themselves, for the reader to compare.',
+        },
+      },
       required: ['fragments'],
     },
   },

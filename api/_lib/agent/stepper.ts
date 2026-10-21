@@ -7,6 +7,8 @@ import {
 import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { fieldsNamedBy } from '../../../src/agent/named.js';
+import { runChecks } from '../../../src/engine/checks.js';
+import { runModel } from '../../../src/engine/model.js';
 import { authorise } from './authorise.js';
 import { BASE_HARNESS, renderSystem, type Harness } from './harness.js';
 import type { NewEntry, StepContext, StepOutcome, Stepper } from './runStore.js';
@@ -238,7 +240,7 @@ export function makeStepper(deps: StepperDeps): Stepper {
       }
 
       if (name === 'finish') {
-        const finishOutcome = finish(args, deps.recorded, entries);
+        const finishOutcome = finish(args, deps.recorded, entries, deps.scenario);
         if (finishOutcome) return finishOutcome;
         // Rejected: tell the model exactly what was wrong and keep going.
         toolResults.push({
@@ -296,6 +298,7 @@ function finish(
   args: Record<string, unknown>,
   recorded: readonly RecordedCall[],
   entries: NewEntry[],
+  scenario: ModelInputs,
 ): StepOutcome | null {
   const fragments = args.fragments;
   if (!Array.isArray(fragments)) {
@@ -322,13 +325,90 @@ function finish(
     return null;
   }
 
+  /*
+   * The failing checks travel with the conclusion, always, whether or not it mentions them.
+   *
+   * Every figure in a statement was already traceable to an engine call. What was missing
+   * is the other half: a statement could be perfectly cited and still present a case the
+   * engine says is broken as though it were answered — the seeded case in this very
+   * repository breaches its DSCR covenant at 1.07x against 1.30x, and Rodge concluded
+   * "which clears the hurdle" on it.
+   *
+   * The first design rejected the statement until the agent acknowledged each failure by
+   * id. Measured before shipping it: all 126 harness-eval cases carry at least one failing
+   * check, and so does the shipped default. A gate that fires on every run is one people
+   * learn to satisfy rather than read — the mistake the PUE contest made when it warned on
+   * 364 of 364 cases — and an acknowledgement can be satisfied by listing an id without
+   * addressing anything.
+   *
+   * So they are attached rather than demanded. The agent cannot omit them because it does
+   * not supply them: they are recomputed here from the scenario as it finally stands,
+   * whether or not `run_checks` was ever called, and stored on the conclusion for the
+   * reader. `acknowledged` is recorded beside them, unverified and not gating, so a reader
+   * can see which ones the agent claims to have dealt with and judge the prose against the
+   * list.
+   */
+  const failing = failingChecks(scenario, entries);
+  const acknowledged = Array.isArray(args.acknowledged)
+    ? (args.acknowledged as unknown[]).filter((v): v is string => typeof v === 'string')
+    : [];
+
   entries.push({
     kind: 'note',
     payload: {
       conclusion: rendered.text,
       headline: typeof args.headline === 'string' ? args.headline : null,
       fragments,
+      /*
+       * Always present, so a reader never has to wonder whether the absence of a caveat
+       * means the case is sound or means nobody looked. An empty array is the statement
+       * that the engine found nothing failing, which is different from the field not
+       * being there.
+       */
+      failingChecks: failing,
+      acknowledged,
     },
   });
   return { kind: 'done', entries };
+}
+
+/**
+ * The design checks that FAIL on the scenario as it finally stands.
+ *
+ * Run here rather than read off a recorded `run_checks`, because the agent chooses
+ * whether to call that tool and this gate must not be avoidable by not looking. It is one
+ * extra engine run on the last step of a run, which is cheap against publishing a
+ * conclusion that contradicts the model it came from.
+ *
+ * Warnings are deliberately not gated. A warn is a thing worth saying; a fail is the
+ * engine stating the case cannot be built as drawn, and those are different obligations.
+ * Gating on warns would make the gate routine, and a gate that always fires is one people
+ * learn to satisfy rather than read — the same failure the PUE contest had when it warned
+ * on every case.
+ *
+ * Fails open on a throwing engine, and says so. An engine that cannot run its own checks
+ * is a defect to surface loudly, not a reason to trap a run behind a gate it has no way
+ * to satisfy.
+ */
+function failingChecks(
+  scenario: ModelInputs,
+  entries: NewEntry[],
+): Array<{ id: string; label: string; detail: string }> {
+  try {
+    const results = runModel(scenario);
+    return runChecks(scenario, results)
+      .filter((c) => c.status === 'fail')
+      .map((c) => ({ id: c.id, label: c.label, detail: c.detail }));
+  } catch (error) {
+    entries.push({
+      kind: 'error',
+      payload: {
+        checkGate: 'skipped',
+        why: `The checks could not be run on the final scenario: ${
+          error instanceof Error ? error.message : String(error)
+        }. The conclusion was not gated on them.`,
+      },
+    });
+    return [];
+  }
 }

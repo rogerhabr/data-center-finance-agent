@@ -1,6 +1,6 @@
 import { deriveArchitecture } from './architecture';
 import { MATERIAL_DEBT_USD } from './financing';
-import { exitValuation } from './leaseExpiry';
+import { exitValuation, leaseExpiryDates } from './leaseExpiry';
 import { mechanicalCapacityFactor, solveCoolingDelivery } from './coolingDelivery';
 import { resolveDeployment } from './deployment';
 import { solveBoq } from '../boq/engine';
@@ -977,10 +977,28 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     };
   };
 
-  const leaseExpiry =
-    k.leaseTermYears > 0
-      ? (periods.find((p) => p.year > 1 && p.contractedMw < 1e-9)?.year ?? null)
-      : null;
+  /*
+   * The first wholly vacant year, or null while the book never empties inside the horizon.
+   *
+   * This used to be "the first annual period after year 1 carrying no contracted
+   * capacity", which is not the same question and gave a different answer on most cases:
+   * during a construction period longer than a year nothing is contracted yet, so it
+   * returned year 2 — before a single lease had been signed — and `lease-term-vs-exit`
+   * printed "capacity rolls off in model year 2" for a building that was not yet built.
+   * Measured across 1,801 generated cases with a lease, it disagreed with the real expiry
+   * on 918 of them. The shipped Dubai default has a 22-month build and so escaped it by
+   * one month, which is why it survived.
+   *
+   * Now derived from the lease dates themselves, in one place, so this, the check that
+   * reports it and the advice that warns about it cannot give three different years.
+   */
+  const leaseExpiry = (() => {
+    const dates = leaseExpiryDates(inputs);
+    if (dates === null) return null;
+    // A year is wholly vacant once it begins after the last lease has ended.
+    const firstVacant = Math.ceil(dates.lastYear + 1);
+    return firstVacant <= t.horizonYears ? firstVacant : null;
+  })();
 
   return {
     exitModelYear: exitYear,

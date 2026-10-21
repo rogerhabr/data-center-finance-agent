@@ -256,10 +256,16 @@ describe('what the model is standing on', () => {
     // on the cooling topology as well as the climate. One estimate, and it replaces a
     // comparison that was firing on 18 of the 21 shipped regions — the band is an
     // air-cooled anchor and was being read against a derived cold-plate figure.
+    //
+    // The total holds at 297 while two entries move estimated -> derived: the N and 2N
+    // installed-capacity multiples. Their names fix the ratio whatever N is, so they
+    // never depended on the module count the other arrangements assume — the old entry
+    // called every non-distributed arrangement an estimate because none of them stated
+    // one. Now that `assumedModules` does, the two that need no count are derived.
     expect(t.total).toBe(297);
     expect(t.published).toBe(42);
-    expect(t.derived).toBe(30);
-    expect(t.estimated).toBe(225);
+    expect(t.derived).toBe(32);
+    expect(t.estimated).toBe(223);
     // Grid intensity is the one column read straight off a published dataset,
     // 20 regions of it plus Northern Virginia's national-average stand-in, plus
     // the template's own critical path which is recomputed from the template.

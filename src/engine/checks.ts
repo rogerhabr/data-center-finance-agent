@@ -4,6 +4,7 @@ import { plausibilityChecks } from './plausibility';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
 import { KW_PER_TON, designDayShortfallMw } from './architecture';
+import { leaseExpiryAt } from './leaseExpiry';
 import { stageRef as stageRefLabel } from '../state';
 import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
@@ -845,15 +846,42 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   }
 
   if (k.leaseTermYears > 0) {
-    const expiresBeforeExit = f.exitYear >= 1 && k.leaseTermYears < f.exitYear;
+    /*
+     * Judged on how much of the book is still let at the exit, not on the term.
+     *
+     * This compared `leaseTermYears` with `exitYear` — a duration against a model year —
+     * so it failed a 15-year lease exiting in year 18 even though each phase's lease runs
+     * from its own handover and the last of them expires in year 19.1. It also called a
+     * partially expired book "a vacant building", which overstates a case where three of
+     * four phases are still contracted.
+     *
+     * `leaseExpiryAt` is the instrument, and it is the one `exitValuation` already prices
+     * the exit with, so the check and the valuation now agree about what the buyer is
+     * getting. Wholly expired fails; partly expired warns and says how much is left,
+     * because those are different conversations with a buyer.
+     */
+    const atExit = f.exitYear >= 1 ? leaseExpiryAt(inputs, f.exitYear) : null;
+    const contractedPct = atExit?.contractedPct ?? null;
+    const leaseStatus: CheckStatus =
+      contractedPct === null || contractedPct >= 100 - 1e-9
+        ? 'pass'
+        : contractedPct <= 1e-9
+          ? 'fail'
+          : 'warn';
     checks.push({
       id: 'lease-term-vs-exit',
       label: 'Lease runs to the exit',
-      status: expiresBeforeExit ? 'fail' : 'pass',
-      value: `${k.leaseTermYears}y term vs exit year ${f.exitYear}`,
-      detail: expiresBeforeExit
-        ? `Capacity rolls off in model year ${results.leaseExpiryYear ?? k.leaseTermYears}, so the asset is valued on the EBITDA of a vacant building. Re-let it, shorten the exit, or price the vacancy.`
-        : 'The contracted term covers the holding period, so the exit is struck on let capacity.',
+      status: leaseStatus,
+      value:
+        atExit === null
+          ? `${k.leaseTermYears}y term, no exit modelled`
+          : `${contractedPct!.toFixed(0)}% let at exit year ${f.exitYear}, WALE ${atExit.waleYears!.toFixed(1)}y`,
+      detail:
+        leaseStatus === 'fail'
+          ? `Every lease has expired by the exit in year ${f.exitYear} — the last ran out in model year ${results.leaseExpiryYear ?? '—'} — so the asset is valued on the EBITDA of a vacant building. Re-let it, shorten the exit, or price the vacancy.`
+          : leaseStatus === 'warn'
+            ? `${(100 - contractedPct!).toFixed(0)}% of capacity has rolled off by the exit in year ${f.exitYear}, leaving ${atExit!.waleYears!.toFixed(1)} years of weighted average term. The exit prices the reversion on that share at the entered multiple, so check the multiple is the one you would accept for space to re-let.`
+            : 'The contracted term covers the holding period, so the exit is struck on fully let capacity.',
     });
 
     const tenorFitsLease = f.debtTenorYears <= k.leaseTermYears;

@@ -367,3 +367,73 @@ describe('an exit past the horizon, counted the way each is counted', () => {
     expect(adviseInputs(i).find((x) => x.key === 'exitYear')).toBeUndefined();
   });
 });
+
+/*
+ * The lease-expiry warning, which was wrong in the sentence an engineer acts on.
+ *
+ * It reported `leaseTermYears` as the model year of expiry and tested it against the
+ * horizon — a duration against a date. On the shipped Dubai case that said a 15-year
+ * lease expired in year 15, when the first phase rolls off in 16.8, the last in 19.1 and
+ * the building is not wholly empty until 21. Somebody acting on "year 15" sets the exit
+ * four years early.
+ */
+describe('the lease-expiry warning', () => {
+  const noExit = (lease: number): ModelInputs => {
+    const i = structuredClone(defaultInputs('dubai'));
+    i.commercial.leaseTermYears = lease;
+    i.finance.exitYear = 0;
+    return i;
+  };
+  const warning = (lease: number) =>
+    adviseInputs(noExit(lease)).find((a) => a.key === 'leaseTermYears');
+
+  it('names the years the capacity actually rolls off, not the term', () => {
+    const a = warning(15);
+    expect(a).toBeDefined();
+    // The real dates for a 22-month build in four phases nine months apart.
+    expect(a!.message).toContain('year 16.8');
+    expect(a!.message).toContain('year 19.1');
+    // And it does not claim the lease expires in the term year.
+    expect(a!.message).not.toMatch(/expires altogether in year 15\b/);
+  });
+
+  it('says why the dates are later than the term, so the figure is checkable', () => {
+    expect(warning(15)!.message).toContain("Each phase's lease runs from its own handover");
+  });
+
+  /*
+   * The recommendation has to clear the condition that produced it. The old one offered
+   * the horizon, which worked, but the old CONDITION compared the term with the horizon —
+   * so had it offered the true minimum, applying it would have left the warning standing.
+   */
+  it('recommends a term that actually silences it', () => {
+    const a = warning(15)!;
+    expect(a.recommended).toBe(21);
+    expect(warning(a.recommended as number)).toBeUndefined();
+  });
+
+  it('asks for no more term than the horizon needs', () => {
+    // 21 years from the last handover clears a 25-year horizon; the horizon itself is
+    // four years of term nobody needs.
+    expect(warning(15)!.recommended).toBeLessThan(defaultInputs('dubai').technical.horizonYears);
+  });
+
+  /*
+   * The false positive the category error produced: a term shorter than the horizon can
+   * still outlast it, because the last handover is already years into the model.
+   */
+  it('stays silent on a term shorter than the horizon that still outlasts it', () => {
+    expect(warning(21)).toBeUndefined();
+    expect(warning(24)).toBeUndefined();
+  });
+
+  it('still fires on a term that genuinely leaves the building empty', () => {
+    for (const lease of [5, 10, 15, 19]) {
+      expect(warning(lease), `${lease}y`).toBeDefined();
+    }
+  });
+
+  it('says nothing about a rolling book, which never expires', () => {
+    expect(warning(0)).toBeUndefined();
+  });
+});

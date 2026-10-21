@@ -42,22 +42,80 @@ export interface LeaseExpiry {
  * the last phase still has years to run when the first phase's has expired. That is why
  * this is a weighted average and not simply `leaseTermYears - elapsed`.
  */
+/**
+ * Each phase's commercial operation date, in months from financial close.
+ *
+ * Extracted because three things now need to know where the CODs fall — the WALE below,
+ * the expiry dates below that, and the lease-expiry advice — and the layout is the whole
+ * subtlety: a lease does not start when the model does, it starts when its phase is
+ * handed over, so a 15-year term signed on a 22-month build expires in year 16.8 and not
+ * in year 15. Writing that arithmetic out three times is how the three come to disagree.
+ */
+function codMonths(t: ModelInputs['technical']): number[] {
+  const phases = Math.max(1, Math.round(t.phases));
+  const spacing = Math.max(0, Math.round(t.phaseSpacingMonths));
+  const construction = Math.max(0, Math.round(t.constructionMonths));
+  return Array.from({ length: phases }, (_, phase) => construction + phase * spacing);
+}
+
+/**
+ * When the first and last phases' leases expire, as model years.
+ *
+ * Null on a rolling book, where there is no expiry at all — the same distinction the
+ * WALE above draws, and for the same reason: "never" and "now" must not read alike.
+ *
+ * These are dates, not durations, and that is the point of them. The lease-expiry advice
+ * used to report `leaseTermYears` as the year of expiry and test it against the horizon,
+ * which compares a duration with a date. On the shipped Dubai case that told the reader a
+ * 15-year lease expired in year 15, when the first phase rolls off in year 16.8, the last
+ * in year 19.1, and the building is not fully empty until year 21.
+ */
+export interface LeaseExpiryDates {
+  /** Model year the earliest phase's lease ends — when capacity starts rolling off. */
+  firstYear: number;
+  /** Model year the latest phase's lease ends — when the building is wholly vacant. */
+  lastYear: number;
+}
+
+export function leaseExpiryDates(inputs: ModelInputs): LeaseExpiryDates | null {
+  const k = inputs.commercial;
+  if (!(k.leaseTermYears > 0)) return null;
+  const cods = codMonths(inputs.technical);
+  const termMonths = k.leaseTermYears * MONTHS;
+  return {
+    firstYear: (Math.min(...cods) + termMonths) / MONTHS,
+    lastYear: (Math.max(...cods) + termMonths) / MONTHS,
+  };
+}
+
+/**
+ * The shortest term that keeps the whole book let to a given model year.
+ *
+ * Counted back from the LAST phase's handover, because that is the lease that has to
+ * reach the date. It is shorter than the horizon, not longer: the last COD is already
+ * some way into the model, so on the shipped Dubai case a 21-year term carries a 25-year
+ * horizon. Recommending the horizon itself — which the advice used to do — is safe but
+ * asks for four years of term nobody needs.
+ */
+export function termToCoverYear(inputs: ModelInputs, year: number): number {
+  const lastCod = Math.max(...codMonths(inputs.technical));
+  return Math.max(1, Math.ceil(year - lastCod / MONTHS));
+}
+
 export function leaseExpiryAt(inputs: ModelInputs, atYear: number): LeaseExpiry {
   const k = inputs.commercial;
   const t = inputs.technical;
   if (!(k.leaseTermYears > 0) || atYear < 1) {
     return { waleYears: null, contractedPct: null };
   }
-  const phases = Math.max(1, Math.round(t.phases));
-  const spacing = Math.max(0, Math.round(t.phaseSpacingMonths));
-  const construction = Math.max(0, Math.round(t.constructionMonths));
+  const cods = codMonths(t);
+  const phases = cods.length;
   const atMonth = atYear * MONTHS;
   const termMonths = k.leaseTermYears * MONTHS;
 
   let weighted = 0;
   let live = 0;
-  for (let phase = 0; phase < phases; phase += 1) {
-    const cod = construction + phase * spacing;
+  for (const cod of cods) {
     const remainingMonths = Math.max(0, cod + termMonths - atMonth);
     if (remainingMonths <= 0) continue;
     // Equal capacity per phase, so the weight is the share of phases still let.

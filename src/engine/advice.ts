@@ -5,6 +5,7 @@ import { resolveDeployment } from './deployment';
 import { designDayC } from './climate';
 import type { ModelInputs } from './types';
 import { coolingProfileFor, hybridProfile } from './coolingProfile';
+import { leaseExpiryDates, termToCoverYear } from './leaseExpiry';
 
 /**
  * Input-level advice. Every rule here exists because a value in that state
@@ -456,11 +457,33 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       recommended: 95, basis: 'practical ceiling',
     });
   }
-  if (k.leaseTermYears > 0 && k.leaseTermYears < t.horizonYears && f.exitYear < 1) {
+  /*
+   * Tested as a date against a date, and reported as one.
+   *
+   * This compared `leaseTermYears` — a duration — against `horizonYears`, a model year,
+   * and then printed the duration as the year of expiry. A lease does not start when the
+   * model does; it starts when its phase is handed over. On the shipped Dubai case that
+   * told the reader a 15-year lease expired in year 15, when the first phase rolls off in
+   * year 16.8, the last in 19.1, and the building is not wholly empty until year 21 —
+   * wrong by six years, in the sentence an engineer would act on by setting an exit.
+   *
+   * The category error also made it cry wolf: a term shorter than the horizon can still
+   * outlast it, because the last handover is already years into the model. A 21-year
+   * lease covers this 25-year horizon, and the old test warned about it anyway.
+   */
+  const expiry = leaseExpiryDates(inputs);
+  if (expiry !== null && expiry.lastYear < t.horizonYears && f.exitYear < 1) {
+    const rolls = expiry.firstYear.toFixed(1);
+    const empty = expiry.lastYear.toFixed(1);
     add({
       section: 'commercial', key: 'leaseTermYears', label: 'Lease term', level: 'check',
-      message: `The lease expires in year ${k.leaseTermYears} but the model runs to ${t.horizonYears} with no exit, so the building sits empty paying opex and the returns collapse to n/a. Set an exit, or match the term to the horizon.`,
-      recommended: t.horizonYears, basis: 'lease matched to the model horizon',
+      message:
+        `Each phase's lease runs from its own handover, so a ${k.leaseTermYears}-year term ` +
+        `starts rolling capacity off in year ${rolls} and expires altogether in year ${empty}. ` +
+        `The model runs to ${t.horizonYears} with no exit, so from then the building sits empty ` +
+        'paying opex and the returns collapse to n/a. Set an exit, or lengthen the term.',
+      recommended: termToCoverYear(inputs, t.horizonYears),
+      basis: 'the shortest term that keeps the last phase let to the horizon',
     });
   }
 

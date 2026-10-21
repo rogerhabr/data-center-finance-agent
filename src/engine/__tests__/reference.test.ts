@@ -209,3 +209,89 @@ describe('region table', () => {
     }
   });
 });
+
+/*
+ * The installed-capacity multiples, and the module count they were struck on.
+ *
+ * Two defects lived here. `4N/3` carried 1.333 while the table's own comment said the
+ * family is derived exactly as x/(x-1) — and the provenance printed both figures side by
+ * side, "= 1.3333. Value carried: 1.333". And `N+1` at 1.25 is not a property of the
+ * name: one spare on four modules installs 1.25x, on two it installs 1.5x. The count was
+ * nowhere, so the multiple could not be checked by hand or argued with.
+ */
+describe('installed capacity multiples', () => {
+  const tables = [
+    ['electrical', ELECTRICAL_REDUNDANCY as Record<string, { factor: number; assumedModules: number | null }>],
+    ['mechanical', MECHANICAL_REDUNDANCY as Record<string, { factor: number; assumedModules: number | null }>],
+  ] as const;
+
+  /** What each arrangement installs, as a function of the module count it assumes. */
+  const EXPECTED: Record<string, (n: number) => number> = {
+    'N+1': (n) => (n + 1) / n,
+    'N+2': (n) => (n + 2) / n,
+    '2N+1': (n) => (2 * n + 1) / n,
+    '2(N+1)': (n) => (2 * (n + 1)) / n,
+    block: (n) => (n + 1) / n,
+  };
+
+  it.each(tables)('derives every %s multiple from its stated module count', (_name, table) => {
+    for (const [key, profile] of Object.entries(table)) {
+      if (profile.assumedModules === null) continue;
+      const formula = EXPECTED[key];
+      expect(formula, `${key} has a module count but no stated formula`).toBeDefined();
+      expect(profile.factor, `${key} on ${profile.assumedModules} modules`).toBeCloseTo(
+        formula(profile.assumedModules),
+        12,
+      );
+    }
+  });
+
+  /*
+   * The x/(x-1) family, exact rather than rounded. 1.333 understates installed plant by
+   * 0.025%, which is small — and it is also a derived value carried as a literal that
+   * disagrees with its own derivation, which is how the 17-region design-day divergence
+   * started.
+   */
+  it.each([
+    ['6N/5', 6, 5],
+    ['5N/4', 5, 4],
+    ['4N/3', 4, 3],
+    ['3N/2', 3, 2],
+  ])('carries %s as the exact ratio, not a rounded decimal', (key, num, den) => {
+    const factor = (ELECTRICAL_REDUNDANCY as Record<string, { factor: number }>)[key].factor;
+    // Exact: multiplying back by the denominator returns the numerator to the last bit.
+    expect(factor * den).toBe(num);
+  });
+
+  it('fixes the ratio by name wherever no module count is needed', () => {
+    for (const [, table] of tables) {
+      for (const [key, profile] of Object.entries(table)) {
+        if (/^\d?N\/\d$/.test(key) || key === 'N' || key === '2N') {
+          expect(profile.assumedModules, `${key} should need no module count`).toBeNull();
+        }
+      }
+    }
+  });
+
+  /*
+   * Pinned as a known inconsistency rather than tidied. `N+1` and `N+2` were struck on
+   * four modules and `block` on three, so block installs 1.333x where four blocks plus a
+   * catcher would install 1.25x — 6% more plant and a different capex. Aligning them
+   * changes live cases, so it is the engineer's decision; this test is what stops it
+   * being changed by accident in either direction.
+   */
+  it('records that block redundancy assumes a different module count from N+1', () => {
+    const e = ELECTRICAL_REDUNDANCY as Record<string, { assumedModules: number | null; factor: number }>;
+    expect(e['N+1'].assumedModules).toBe(4);
+    expect(e['N+2'].assumedModules).toBe(4);
+    expect(e.block.assumedModules).toBe(3);
+    // The consequence, stated as a number so the cost of the inconsistency is visible.
+    expect(e.block.factor / e['N+1'].factor).toBeCloseTo(1.0667, 4);
+  });
+
+  it('keeps the electrical and mechanical N+1 on the same assumption', () => {
+    expect((MECHANICAL_REDUNDANCY as Record<string, { assumedModules: number | null }>)['N+1'].assumedModules).toBe(
+      (ELECTRICAL_REDUNDANCY as Record<string, { assumedModules: number | null }>)['N+1'].assumedModules,
+    );
+  });
+});

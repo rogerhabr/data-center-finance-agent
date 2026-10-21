@@ -1,9 +1,8 @@
-import { newDb } from 'pg-mem';
+import { freshPool } from '../../__tests__/support/testPool.js';
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resolveFigure } from '../../../../src/knowledge/rules.js';
 import type { KnowledgeDraft } from '../../../../src/knowledge/types.js';
-import { SCHEMA } from '../../db.js';
 import { decide, events, figuresFor, get, list, submit } from '../store.js';
 
 /**
@@ -17,8 +16,7 @@ const COLLEAGUE = { email: 'eng@gdh', isApprover: false };
 
 let pool: Pool;
 beforeEach(async () => {
-  pool = new (newDb().adapters.createPg().Pool)() as Pool;
-  await pool.query(SCHEMA);
+  pool = await freshPool();
 });
 
 const tariff = (over: Partial<KnowledgeDraft> = {}): KnowledgeDraft => ({

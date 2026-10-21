@@ -1,8 +1,7 @@
-import { newDb } from 'pg-mem';
+import { freshPool } from '../../__tests__/support/testPool.js';
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { KnowledgeDraft } from '../../../../src/knowledge/types.js';
-import { SCHEMA } from '../../db.js';
 import { proposeFromRun } from '../run.js';
 import { approvedFor, list } from '../store.js';
 
@@ -18,8 +17,7 @@ const NOW = new Date('2026-10-21T12:00:00Z');
 
 let pool: Pool;
 beforeEach(async () => {
-  pool = new (newDb().adapters.createPg().Pool)() as Pool;
-  await pool.query(SCHEMA);
+  pool = await freshPool();
 });
 
 const run = { runId: 'run-9', ownerEmail: 'roger@gdh', modelId: 'case-7' };

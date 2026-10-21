@@ -1,7 +1,6 @@
-import { newDb } from 'pg-mem';
+import { freshPool } from '../../__tests__/support/testPool.js';
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SCHEMA } from '../../db.js';
 import {
   applyApproved,
   loadMessages,
@@ -56,8 +55,7 @@ const parkedEntry = (toolUseId: string) => ({
 });
 
 beforeEach(async () => {
-  pool = new (newDb().adapters.createPg().Pool)() as unknown as Pool;
-  await pool.query(SCHEMA);
+  pool = await freshPool();
 });
 
 describe('the transcript', () => {

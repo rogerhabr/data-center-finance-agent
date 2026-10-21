@@ -1,4 +1,4 @@
-import { newDb } from 'pg-mem';
+import { freshPool } from '../../_lib/__tests__/support/testPool.js';
 import type { Pool } from 'pg';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,6 @@ vi.mock('../../_lib/auth.js', async () => {
   return { ...actual, authenticate: async () => state.principal };
 });
 
-const { SCHEMA } = await vi.importActual<typeof import('../../_lib/db.js')>('../../_lib/db.js');
 const { default: route } = await import('../[action].js');
 const { default: modelRoute } = await import('../../models/[id].js');
 
@@ -64,8 +63,7 @@ const draft = (value: number) => ({
 });
 
 beforeEach(async () => {
-  state.pool = new (newDb().adapters.createPg().Pool)() as Pool;
-  await state.pool.query(SCHEMA);
+  state.pool = await freshPool();
   for (const [id, owner] of [['m-abc', ABC_OWNER], ['m-xyz', XYZ_OWNER]] as const) {
     await state.pool.query(`INSERT INTO models (id, owner_oid, owner_email, name, inputs) VALUES ($1, $2, $3, $1, '{}')`, [id, owner.oid, owner.email]);
   }

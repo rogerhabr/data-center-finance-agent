@@ -170,6 +170,36 @@ first sixteen here were faulty — one compared against the wrong quantity and
 reported 259 false failures per 2,000, another was a bounds check too loose to
 catch the defect it was written for.
 
+## After the deploy: measure the deployment
+
+Every other check in this repository measures the repository. `npm run audit:deployed`
+measures what the deployed site actually sends, which is a different claim:
+
+```
+npm run audit:deployed                      the production URL
+DEPLOYED_URL=https://… npm run audit:deployed
+SELFTEST=1 npm run audit:deployed           prove the header comparison can fail
+```
+
+It signs in to nothing. It compares every response header against `vercel.json` rather
+than against a copy — two statements of one policy diverge, and the one in the test is the
+one nobody deploys — and it asks every serverless route, unauthenticated, for the one
+thing an outsider can check: that it refuses in words rather than crashing. A 500 there is
+not itself a hole, but it means the route never reached its own auth check, so nothing can
+be concluded about what that check does. An external review of this deployment read a 500
+on `/api/agent/runs` as a missing auth check; it was not that, and it could not be ruled
+out from outside.
+
+**Open finding, 2026-10-21.** `audit:deployed` fails on one route: every action under
+`/api/agent/*` returns `FUNCTION_INVOCATION_FAILED`, including an action the handler does
+not have, so the function dies before the handler runs. The other five functions answer
+correctly. It could not be diagnosed from the sandbox — the module graph loads under
+`tsx`, under plain Node as ESM and as CJS, and from an `@vercel/nft` trace copied into an
+empty tree (707 files, 6.3 MB), and `api/agent/[action].ts` is the only entry point that
+reaches `exceljs` and `fast-formula-parser`, which both load cleanly in all of those. The
+next datum is the function's runtime log in the Vercel dashboard, which names the module
+and the line; nothing short of that distinguishes the candidates.
+
 ## What this does not cover
 
 - **`runPanel` (T2)** is not in the campaign. At 136 ms it is 35x a model run,

@@ -123,19 +123,20 @@ const pct = (gap: number, held: number): number | null =>
 /**
  * The annual energy bill at a given PUE.
  *
- * Re-runs the model rather than scaling the energy line, so the answer carries
- * whatever the case actually does with energy — the tariff escalation, the
- * utilisation ramp, the stabilised year — instead of a proportion taken on the
- * assumption that all of it is linear.
+ * Scales the case's own energy line rather than re-running the model at an overridden PUE,
+ * because there is no PUE input left to override — it is derived from the loops. At a fixed
+ * IT load and tariff the energy cost is exactly linear in PUE, so the ratio is the whole of
+ * it, and the figure it scales is the real one: this case's tariff, its escalation, its
+ * utilisation ramp, in its stabilised year.
+ *
+ * The docblock used to claim the opposite — that it re-ran the model instead of taking a
+ * proportion — which is what the body did before the PUE became derived, and exactly what
+ * it no longer does. Takes the run from its caller for the same reason: both call sites
+ * passed the same inputs, so each was running the whole model a second time to read one
+ * period off it.
  */
-function energyCostAtPue(inputs: ModelInputs, pue: number): number | null {
+function energyCostAtPue(run: ModelResults, pue: number): number | null {
   if (!(pue > 0)) return null;
-  /*
-   * PUE cannot be set any more — it is derived — so this prices a PUE by scaling the
-   * energy line rather than by overriding an input that no longer exists. Energy cost is
-   * exactly linear in PUE at a fixed IT load and tariff, so the ratio is the whole of it.
-   */
-  const run = runModel(inputs);
   // The stabilised year, because a year still leasing up understates the bill
   // and the construction years have no bill at all.
   const index = Math.max(1, run.stabilisedYear) - 1;
@@ -208,8 +209,9 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
     const gap = challenged.value - held.value;
     const gapPct = pct(gap, held.value);
 
-    const heldCost = energyCostAtPue(inputs, held.value);
-    const challengedCost = energyCostAtPue(inputs, challenged.value);
+    const pricedOn = runModel(inputs);
+    const heldCost = energyCostAtPue(pricedOn, held.value);
+    const challengedCost = energyCostAtPue(pricedOn, challenged.value);
     // A gap that cannot be priced is not a gap that costs nothing. With no
     // tariff entered both runs come back at zero energy cost, and reporting
     // their difference as $0 tells the reader this argument is free — which is
@@ -232,23 +234,44 @@ export function runContests(inputs: ModelInputs, results: ModelResults): Contest
       gapPct,
       consequenceUsd,
       consequenceBasis: consequenceUsd === null ? null : 'per year',
-      severity: severityOf(gapPct, gap),
+      /*
+       * Keyed to the shortfall, not only to the size of the PUE gap.
+       *
+       * The two are not the same question and reading one off the other produced a flat
+       * contradiction: on `N` the installed capacity IS the annual facility load, so ANY
+       * positive gap leaves the plant short, and a gap small enough to score 'aligned'
+       * still fails `plant-carries-design-day`. Muscat, air-only, FWS air 48/56°C on `N`
+       * reached exactly that — the design check said "the standby plant cannot carry the
+       * hour it exists for" while the contest beside it said the figures agreed. A contest
+       * whose job is to surface disagreement must not be the thing disagreeing with the
+       * engine, so a shortfall lifts it off 'aligned' and the prose says which it is.
+       */
+      /*
+       * Never 'aligned', because this contest only exists where the plant is short.
+       *
+       * The guard above emits it only when `shortfallMw > 0`, so the two figures disagreeing
+       * by too little to score on their own size does not make them agree — on `N` the
+       * installed capacity IS the annual facility load, and any positive gap leaves the
+       * plant short. Muscat, air-only, FWS air 48/56°C on `N` reached exactly that, and said
+       * so: severity 'aligned' and "the annual figure and the peak agree", beside a design
+       * check reading "the standby plant cannot carry the hour it exists for". A contest
+       * whose job is to surface disagreement must not be the thing disagreeing with the
+       * engine.
+       *
+       * The branch that said they agreed was unreachable from the moment this guard moved to
+       * the shortfall, so it is gone rather than corrected. A finding of no disagreement is
+       * expressed by emitting no contest, which is what the guard does.
+       */
+      severity: severityOf(gapPct, gap) === 'aligned' ? 'watch' : severityOf(gapPct, gap),
       soWhat:
-        // Kept rather than removed: a climate with no free cooling to lose would reach it,
-        // and none of the 21 shipped regions does — the smallest gap is 0.0289, at
-        // Singapore with no liquid loop. Correct if it ever becomes reachable, and not
-        // claimed as tested.
-        Math.abs(gap) < 0.005
-          ? 'The design day costs this plant nothing extra — there is effectively no free ' +
-            'cooling in this climate to lose, so the annual figure and the peak agree.'
-          : `The standby plant is ${shortfallMw.toFixed(1)} MW short of the design day. At it ` +
-            `the plant draws ${Math.abs(gap).toFixed(2)} more PUE than the ` +
-            'annual average the facility load is struck on. ' +
-            (costText === null
-              ? 'What the extra draw costs cannot be priced until a delivered tariff is entered on Assumptions.'
-              : `Holding it for a whole year would cost ${costText}, which is not the bill — the ` +
-                'design day is one hour, not a year — but it is the scale of the capacity the ' +
-                'electrical plant has to be bought for and the energy line never sees.'),
+        `The standby plant is ${shortfallMw.toFixed(1)} MW short of the design day. At it ` +
+        `the plant draws ${Math.abs(gap).toFixed(2)} more PUE than the ` +
+        'annual average the facility load is struck on. ' +
+        (costText === null
+          ? 'What the extra draw costs cannot be priced until a delivered tariff is entered on Assumptions.'
+          : `Holding it for a whole year would cost ${costText}, which is not the bill — the ` +
+            'design day is one hour, not a year — but it is the scale of the capacity the ' +
+            'electrical plant has to be bought for and the energy line never sees.'),
     });
 
     // ------------------------------------------------------- incoming capacity

@@ -10,6 +10,7 @@ import {
   REGION_GROUPS,
   TIER_LABELS,
   overallTierLevel,
+  pueBandFor,
 } from '../engine/reference';
 import type {
   Architecture,
@@ -65,6 +66,8 @@ export function ArchitectureStage({
   const electrical = ELECTRICAL_REDUNDANCY[t.electricalRedundancy];
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
+  // The band `pue-vs-climate` judges against. See the note on the derived PUE field.
+  const pueBand = pueBandFor(region, architecture.deployment.liquidHeatSharePct);
   const supportedTier = overallTierLevel(t.electricalRedundancy, t.mechanicalRedundancy);
   const thermal = architecture.thermal;
   const deployment = architecture.deployment;
@@ -452,7 +455,16 @@ export function ArchitectureStage({
           label="PUE, annual"
           value={architecture.thermal.indicativePue.toFixed(3)}
           unit="×"
-          note={`From the loop temperatures and ${region.label}'s design conditions. ${region.label} band ${region.puePlausible[0].toFixed(2)}–${region.puePlausible[1].toFixed(2)}. At the design day this configuration draws ${architecture.thermal.designDayPue.toFixed(3)}×, which is what the plant must carry.`}
+          /*
+            The band the design check judges against, not the raw climate band.
+
+            `region.puePlausible` is the air-cooled anchor; `pueBandFor` narrows it for how
+            much heat this configuration takes to liquid, and that is what `pue-vs-climate`
+            tests. Showing the raw one here meant the panel read "1.263× … Dubai band
+            1.28–1.55" while the check beside it passed at "1.26 vs 1.15–1.30" — two bands
+            for one quantity, disagreeing on the shipped default.
+          */
+          note={`From the loop temperatures and ${region.label}'s design conditions. ${region.label} band ${pueBand[0].toFixed(2)}–${pueBand[1].toFixed(2)} for this cooling topology. At the design day this configuration draws ${architecture.thermal.designDayPue.toFixed(3)}×, which is what the plant must carry.`}
         />
         <NumberField
           label="Average IT utilisation"

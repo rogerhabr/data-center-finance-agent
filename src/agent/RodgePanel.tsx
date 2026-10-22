@@ -13,6 +13,7 @@ import {
   timelineOf,
   type RunEntryView,
   type RunView,
+  type AttachedChecks,
   type TimelineItem,
 } from './runView';
 import type { MetricDelta, ScenarioDiff } from './scenarioDiff';
@@ -293,6 +294,7 @@ export function RodgePanel({ onClose, client = httpClient, conversation, initial
                       <div>
                         <b>{item.title}</b>
                         {item.detail ? <div className="rodgeItemDetail">{item.detail}</div> : null}
+                        <AttachedChecksList checks={item.checks ?? null} />
                       </div>
                     </li>
                   ))}
@@ -345,6 +347,61 @@ export function RodgePanel({ onClose, client = httpClient, conversation, initial
 }
 
 /** The approval gate: what it wants, and what that would do. */
+/**
+ * The design checks the finish gate attached to a conclusion.
+ *
+ * Rendered beside the prose rather than folded into it, because these are the engine's
+ * words and the prose is Rodge's. The gate's promise is that a failing check reaches the
+ * reader whether or not the agent chose to mention it; until this existed that promise held
+ * only in the entry log, which nobody reads. Failures first, warnings after, and what Rodge
+ * claims to have dealt with last — labelled as a claim, because acknowledging a failure
+ * does not clear it.
+ */
+function AttachedChecksList({ checks }: { checks: AttachedChecks | null }) {
+  if (!checks) return null;
+  const { failing, warning, acknowledged, acknowledgedNotFailing } = checks;
+  if (!failing.length && !warning.length) return null;
+  return (
+    <div className="rodgeAttached">
+      {failing.length ? (
+        <>
+          <b className="rodgeAttachedHead">
+            The engine says this case fails {failing.length} check{failing.length === 1 ? '' : 's'}
+          </b>
+          <ul>
+            {failing.map((c) => (
+              <li key={c.id} className="is-fail">
+                <b>{c.label}</b> <span>{c.value}</span>
+                {c.detail ? <small>{c.detail}</small> : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {warning.length ? (
+        <>
+          <b className="rodgeAttachedHead">And warns on {warning.length}</b>
+          <ul>
+            {warning.map((c) => (
+              <li key={c.id} className="is-warn">
+                <b>{c.label}</b> <span>{c.value}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {acknowledged.length ? (
+        <small className="rodgeAttachedClaim">
+          Rodge says it dealt with {acknowledged.join(', ')} — its claim, not a check.
+          {acknowledgedNotFailing.length
+            ? ` Of those, ${acknowledgedNotFailing.join(', ')} ${acknowledgedNotFailing.length === 1 ? 'is' : 'are'} not failing.`
+            : ''}
+        </small>
+      ) : null}
+    </div>
+  );
+}
+
 function Gate({
   item,
   busy,

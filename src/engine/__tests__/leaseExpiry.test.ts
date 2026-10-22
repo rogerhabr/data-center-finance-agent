@@ -364,3 +364,84 @@ describe('the lease-runs-to-the-exit check', () => {
     expect(c.value).toContain('no exit modelled');
   });
 });
+
+/*
+ * The debt-tenor check, which was giving false reassurance rather than crying wolf.
+ *
+ * It compared `debtTenorYears` with `leaseTermYears`: two durations counted from
+ * different starts. Amortisation begins after the LAST phase's COD — `year > codYear` in
+ * model.ts — while each lease runs from its OWN phase's COD, so the bare comparison
+ * flatters the debt. Measured across 1,801 generated cases carrying both a lease and
+ * debt, it said `pass` on 198 of them (11.0%) where the facility actually matures after
+ * the contracted income has begun to go, and it never once warned about a case that was
+ * in fact fine. The direction is the point: this was the dangerous way round.
+ */
+describe('the debt-amortises-inside-the-lease check', () => {
+  const at = (lease: number, tenor: number) => {
+    const inputs = withDerivedInputs(
+      base((i) => {
+        i.commercial.leaseTermYears = lease;
+        i.finance.debtTenorYears = tenor;
+      }),
+    );
+    return runChecks(inputs, runModel(inputs)).find((c) => c.id === 'debt-tenor-vs-lease-term');
+  };
+
+  it('passes a facility repaid before the first lease expires', () => {
+    const c = at(15, 11)!;
+    expect(c.status).toBe('pass');
+    expect(c.detail).toMatch(/fully contracted income/);
+  });
+
+  /*
+   * The corrected cases. A 12-year tenor on a 15-year lease reads as comfortable on the
+   * durations — and the facility matures in year 17, after the first phase's lease has
+   * expired in 16.8.
+   */
+  it.each([12, 13, 14])('warns on a %s-year tenor the old comparison passed', (tenor) => {
+    const c = at(15, tenor)!;
+    expect(c.status).toBe('warn');
+    // The old test: tenor <= term said this was fine.
+    expect(tenor).toBeLessThanOrEqual(15);
+  });
+
+  it('distinguishes a tail that overlaps the roll-off from one that outlives it', () => {
+    const tail = at(15, 13)!;
+    expect(tail.detail).toMatch(/depend on space being re-let/);
+    const outlives = at(15, 20)!;
+    expect(outlives.detail).toMatch(/outlives the contracted income entirely/);
+    // Both warn, but they are different credits and must not read alike.
+    expect(tail.detail).not.toBe(outlives.detail);
+  });
+
+  it('reports both sides as dates, so the reader can judge the materiality', () => {
+    const c = at(15, 14)!;
+    expect(c.value).toMatch(/debt matures year 19/);
+    expect(c.value).toMatch(/16\.8 to 19\.1/);
+  });
+
+  it('is absent on a rolling book, which has no term for debt to outlive', () => {
+    expect(at(0, 12)).toBeUndefined();
+  });
+
+  /*
+   * The property that makes the check meaningful at all: whatever the inputs, a `pass`
+   * must mean the facility really is repaid before any capacity rolls off. Checked over
+   * the generated cases rather than on fixtures, with a denominator.
+   */
+  it('never passes a case whose debt outlives any contracted income', () => {
+    let passes = 0;
+    for (let seed = 1n; seed <= 400n; seed += 1n) {
+      const { inputs } = generateCase(seed);
+      if (!(inputs.commercial.leaseTermYears > 0) || !(inputs.finance.debtTenorYears > 0)) continue;
+      const results = runModel(inputs);
+      const c = runChecks(inputs, results).find((x) => x.id === 'debt-tenor-vs-lease-term');
+      if (c?.status !== 'pass') continue;
+      passes += 1;
+      const maturity =
+        Math.ceil(results.architecture.finalCodMonth / 12) + inputs.finance.debtTenorYears;
+      expect(maturity, `seed ${seed}`).toBeLessThanOrEqual(leaseExpiryDates(inputs)!.firstYear);
+    }
+    expect(passes, 'no case passed, so the invariant was never exercised').toBeGreaterThan(20);
+  });
+});

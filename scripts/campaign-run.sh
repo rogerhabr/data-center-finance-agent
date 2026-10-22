@@ -9,8 +9,9 @@
 # running between changes produced three runs closed at 86,000, 8,000 and zero scored
 # cases: three populations, none of them supporting the claim the campaign is for.
 #
-# For every push, the `fuzz` job in CI runs the 100k sweep and the mutation check. That
-# is where regressions get caught. This is for the one sentence a release needs.
+# For every push, the `fuzz` job in CI runs the 2k detection sweep and the mutation check.
+# That is where regressions get caught. This was for the one sentence a release needs, and
+# it is retired — see the guard below.
 #
 # The campaign is about fifty-four hours of measurement and the container it runs in is
 # reclaimed every twenty to forty minutes. Nothing inside the container survives that, so
@@ -41,6 +42,31 @@
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
+
+# ---------------------------------------------------------------- RETIRED, 2026-10-22
+#
+# This drives the multi-million-case campaign, and the campaign is retired. It never
+# reached its target: every run ever recorded bounds the rate near 1 in 30,000, and three
+# separate campaigns were closed at 86,000, 8,000 and zero scored cases — three
+# populations, none supporting the claim it existed for.
+#
+# What settled it was a measurement rather than a budget argument. Across six deliberate
+# engine defects, every one the invariants catch fails 82% to 100% of scored cases, so
+# detection saturates within the first fifty; and the engine suite caught 6 of those 6
+# while the invariants caught 4. Fifty-four hours of measurement buys a bound, not a
+# catch. See docs/sdlc/05-deploy.md.
+#
+# The machinery is kept rather than deleted, because it is sound and a release that
+# genuinely needs a stated bound on a frozen engine would want it. It refuses to start by
+# default so that nobody spends two days of cores rediscovering the above. If that is
+# really what you want, set the override and read the doc first.
+if [ "${CAMPAIGN_RETIRED_OVERRIDE:-0}" != "1" ]; then
+  echo "The fuzz campaign is retired — see docs/sdlc/05-deploy.md for the measurement that retired it."
+  echo "For regression detection use: npm run fuzz   (2,000 cases, ~20 s)"
+  echo "For confidence in the maths use: npm run parity   (50 seeds against the workbook, ~3 min)"
+  echo "To run it anyway, on a frozen engine and deliberately: CAMPAIGN_RETIRED_OVERRIDE=1 $0"
+  exit 1
+fi
 
 # Seeds per block, and the chunk within it. The block is the merge unit; the chunk is what
 # an interruption costs. Both are overridable for a shorter run.

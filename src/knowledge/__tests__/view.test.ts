@@ -86,6 +86,18 @@ describe('what an entry says on screen', () => {
     expect(v.source).toBe('MEW · Schedule · mew.pdf, p. 2 · 2026-09-01');
   });
 
+  /*
+   * Who filed it, on every row. The agent can propose an entry now
+   * (src/agent/propose.ts), so an approver weighing one has to be able to see whether a
+   * person wrote it or a model proposed it — without reading the run.
+   */
+  it('says who filed it and when, person or agent alike', () => {
+    expect(describeEntry(entry({ submittedBy: 'eng@gdh' }), NOW).submitted).toBe('Filed by eng@gdh on 2026-10-11');
+    expect(describeEntry(entry({ submittedBy: 'agent run r9 (for roger@gdh)' }), NOW).submitted).toBe(
+      'Filed by agent run r9 (for roger@gdh) on 2026-10-11',
+    );
+  });
+
   it('says why a case would not use it', () => {
     expect(describeEntry(entry({ status: 'submitted' }), NOW)).toMatchObject({ live: false, note: 'Waiting for the approver.' });
     expect(describeEntry(entry({ status: 'rejected', decisionNote: 'Send the schedule.' }), NOW).note).toBe('Rejected: Send the schedule.');

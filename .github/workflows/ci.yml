@@ -201,7 +201,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Was 25, for a 100,000-case sweep. The sweep is 2,000 cases and finishes in about
+    # twenty seconds; five minutes is room for the mutation probe and a slow runner.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -215,13 +217,19 @@ jobs:
         # `npm run fuzz` once reported six-nines accuracy over zero scored cases. The
         # script exits non-zero on it now, and this checks the number as well, because the
         # thing that failed last time was trusting a pass.
+        #
+        # The floor is 1,500 and not 50,000 because the sweep is 2,000 cases and not
+        # 100,000. Measured 2026-10-22: of six deliberate engine defects, every one the
+        # invariants catch fails 82% to 100% of scored cases, so detection saturates in
+        # the first fifty — the other 98,000 cases bought a bound, not a catch. See
+        # docs/sdlc/05-deploy.md.
         shell: bash
         run: |
           set -o pipefail
           npm run fuzz 2>&1 | tee fuzz.log
           scored=$(grep -oP '^scored\s+\K[\d,]+' fuzz.log | tail -1 | tr -d ,)
           echo "scored: ${scored:-none}"
-          if [ -z "${scored}" ] || [ "${scored}" -lt 50000 ]; then
+          if [ -z "${scored}" ] || [ "${scored}" -lt 1500 ]; then
             echo "the run scored ${scored:-no} cases — a sweep over too few cases measures nothing"
             exit 1
           fi

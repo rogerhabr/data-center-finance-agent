@@ -115,6 +115,65 @@ describe('the timeline', () => {
     expect(timelineOf(entries)).toHaveLength(4);
   });
 
+  /*
+   * A filed proposal is the only durable thing a run leaves behind, and it needs a person.
+   * The timeline has to say so, because "propose_knowledge returned" reads as a result and
+   * the owner would never go and look.
+   */
+  it('says a knowledge proposal is waiting for the owner', () => {
+    const [item] = timelineOf([entry('tool_result', { tool: 'propose_knowledge', ok: true, result: { filed: 31, status: 'submitted' } })]);
+    expect(item.tone).toBe('gate');
+    expect(item.title).toContain('#31');
+    expect(item.detail).toMatch(/until you approve it/);
+  });
+
+  it('reads a refused knowledge proposal like any other refusal', () => {
+    const [item] = timelineOf([
+      entry('tool_result', { tool: 'propose_knowledge', ok: false, result: { refused: true, problems: ['Quote the passage you read it in, verbatim.'] } }),
+    ]);
+    expect(item.tone).toBe('bad');
+    expect(item.detail).toMatch(/Quote the passage/);
+  });
+
+  /*
+   * The finish gate re-runs the design checks and writes every failing one onto the
+   * conclusion "so you cannot leave them out". That was true of the record and not of the
+   * screen: nothing read the field, so the timeline showed the prose alone. A guarantee
+   * nobody can see is not a guarantee.
+   */
+  it('carries the checks the finish gate attached to a conclusion', () => {
+    const [item] = timelineOf([
+      entry('note', {
+        conclusion: 'The case clears its hurdle.',
+        failingChecks: [{ id: 'plant-carries-design-day', label: 'Installed plant carries the design-day load', value: '40.0 MW vs 43.6 MW', detail: 'Cannot carry the hour.' }],
+        warningChecks: [{ id: 'pue-vs-climate', label: 'PUE consistent with climate band', value: '1.36 vs 1.14–1.30', detail: '' }],
+        acknowledged: ['plant-carries-design-day', 'dscr-covenant'],
+        acknowledgedNotFailing: ['dscr-covenant'],
+      }),
+    ]);
+    expect(item.detail).toBe('The case clears its hurdle.');
+    expect(item.checks?.failing.map((c) => c.id)).toEqual(['plant-carries-design-day']);
+    expect(item.checks?.warning.map((c) => c.id)).toEqual(['pue-vs-climate']);
+    expect(item.checks?.acknowledged).toEqual(['plant-carries-design-day', 'dscr-covenant']);
+    expect(item.checks?.acknowledgedNotFailing).toEqual(['dscr-covenant']);
+  });
+
+  // A conclusion the engine says is broken is not good news, whatever the prose says.
+  it('does not dress a conclusion with a failing check as good', () => {
+    const failing = timelineOf([
+      entry('note', { conclusion: 'All well.', failingChecks: [{ id: 'a', label: 'A', value: 'x', detail: '' }], warningChecks: [] }),
+    ])[0];
+    expect(failing.tone).toBe('bad');
+    expect(failing.title).toMatch(/1 failing check\b/);
+
+    const clean = timelineOf([entry('note', { conclusion: 'All well.', failingChecks: [], warningChecks: [] })])[0];
+    expect(clean.tone).toBe('good');
+    expect(clean.title).toBe('Concluded');
+    // An empty list is the engine saying it found nothing, which is not the same as the
+    // field being absent — so the structure is still there to render.
+    expect(clean.checks).toEqual({ failing: [], warning: [], acknowledged: [], acknowledgedNotFailing: [] });
+  });
+
   it('reads a denied tool as a refusal, not an error', () => {
     const [item] = timelineOf([
       entry('tool_call', { tool: 'wire_money', decision: 'deny', why: 'no such tool' }),

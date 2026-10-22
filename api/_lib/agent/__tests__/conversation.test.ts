@@ -1,8 +1,7 @@
-import { newDb } from 'pg-mem';
+import { freshPool } from '../../__tests__/support/testPool.js';
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { defaultInputs } from '../../../../src/engine/defaults.js';
-import { SCHEMA } from '../../db.js';
 import { createRun, decide, getRun, readEntries, step, type AgentRun } from '../runStore.js';
 import { loadSession, saveMessages, saveScenario } from '../session.js';
 import { makeStepper, type ModelBlock, type ModelCall } from '../stepper.js';
@@ -91,8 +90,7 @@ const seed = (mode: AgentRun['mode']) =>
   });
 
 beforeEach(async () => {
-  pool = new (newDb().adapters.createPg().Pool)() as unknown as Pool;
-  await pool.query(SCHEMA);
+  pool = await freshPool();
 });
 
 describe('a whole supervised run', () => {

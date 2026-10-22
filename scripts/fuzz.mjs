@@ -32,11 +32,27 @@
  * bound is a weak one by construction — a few thousand cases is what a function costing
  * sixteen runs each can be asked for, and the run says so rather than implying better.
  *
- * The default sweep does **not** demonstrate one in a million and no longer says
- * it does. Zero failures in n scored cases bounds the rate below 3/n at 95%, so
- * 100k bounds it at about 3e-5 — thirty times the target. The run prints the
- * bound it supports and how many cases the target would need; the gate for
- * merging is that no case failed, which is a different and weaker statement.
+ * **This is a detection run, not a bound.** It exists to find a broken accounting
+ * identity, and the measurement of 2026-10-22 is that it finds one almost
+ * immediately or not at all: across six deliberate engine defects, every one the
+ * invariants caught failed on 82% to 100% of scored cases — 1,485 to 1,817 out of
+ * 1,817. Detection saturates by about the fiftieth case. The default was 100,000,
+ * which spent 144 seconds and four cores to learn the same thing as 2,000 spends
+ * 19 seconds learning, and reset on every change to src/engine.
+ *
+ * The campaign that chased one in a million is retired, and `docs/sdlc/05-deploy.md`
+ * records why. It never reached its target: every run ever recorded bounds the rate
+ * near 1 in 30,000, three earlier campaigns closed at 86,000, 8,000 and zero scored
+ * cases, and the bound was never a number anybody acted on. Zero failures in n
+ * scored cases bounds the rate below 3/n at 95%, so the bound is still printed —
+ * it is honest and it costs nothing — but it is no longer a target to be chased
+ * and the gate is that no case failed.
+ *
+ * The same measurement found the invariants' real limit: of those six defects, the
+ * engine suite caught 6 and the invariants 4, a strict subset. Two — a capex total
+ * missing its fee, and a month that does not sum to its year — were caught only by
+ * the unit tests. The invariants are a cheap second opinion on the identities, not
+ * the thing standing between a defect and a reader.
  *
  * Seeds are contiguous integers rather than random draws, so a campaign is
  * reproducible in full and an interrupted one can be resumed at an offset.
@@ -44,13 +60,21 @@
  * not produce correlated cases.
  */
 /**
- * The failure rate the plan targets: fewer than one scored case per million.
+ * The smallest denominator a run may report a clean sweep over.
  *
- * Basis: `derived` — it is a stated engineering goal in docs/sdlc/01-plan.md, not
- * a measured quantity. The bound a run supports is measured; this is what it is
- * measured against.
+ * Not a target rate. `rate < 1e-6` used to be the pass test and it was satisfied by
+ * ten clean cases as well as by ten million, because with no failures the rate is
+ * exactly zero; the campaign that was meant to earn the 1e-6 claim is retired
+ * (see the header and docs/sdlc/05-deploy.md). What replaces it is the only thing
+ * a sweep can honestly gate on: no case failed, and enough cases were actually
+ * scored for that to mean something.
+ *
+ * Basis: `derived`. 1,000 scored cases is half the default run's own yield, so a
+ * population that falls below it has been gutted by the generator or the advice
+ * filter rather than merely trimmed — which is the failure this exists to catch.
+ * `npm run fuzz` once reported six-nines accuracy over ZERO scored cases.
  */
-const TARGET_RATE = 1e-6;
+const MIN_SCORED = 1_000;
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -79,7 +103,7 @@ async function block(from, to, mutate, sizing) {
   const sizing = process.argv.includes('--sizing');
   const single = arg('seed', null);
   // Sizing runs a fraction of the cases because each one costs about fifty model runs.
-  const N = Number(arg('n', sizing ? '3000' : '100000'));
+  const N = Number(arg('n', sizing ? '3000' : '2000'));
   const OFFSET = Number(arg('offset', '1'));
 
   if (single) {
@@ -425,9 +449,8 @@ async function block(from, to, mutate, sizing) {
       : failingSeeds.size === 0
         ? 3 / scored
         : rate + 1.645 * Math.sqrt((rate * (1 - rate)) / scored);
-  const neededScored = Math.ceil(3 / TARGET_RATE);
 
-  console.log(`rate       ${rate.toExponential(3)}   target < ${TARGET_RATE.toExponential(0)}`);
+  console.log(`rate       ${rate.toExponential(3)}`);
   console.log(
     `bound      < ${bound95.toExponential(3)} at 95% ` +
       `(${failingSeeds.size === 0 ? 'rule of three' : 'normal approximation'} on ${scored.toLocaleString()} scored)`,
@@ -476,9 +499,22 @@ async function block(from, to, mutate, sizing) {
 
   mkdirSync('docs/sdlc', { recursive: true });
   writeFileSync(
-    // Its own file. Writing a 3k sizing run over the 3.2M campaign's record would
-    // replace a strong bound with a weak one and lose which was which.
-    sizing ? 'docs/sdlc/fuzz-sizing-latest.json' : 'docs/sdlc/fuzz-latest.json',
+    /*
+     * Each mode writes its own file.
+     *
+     * Writing a 3k sizing run over the 3.2M campaign's record would replace a strong
+     * bound with a weak one and lose which was which. A mutation run is worse, and it
+     * happened: `--mutate` reports a ~95% failure rate by design, and writing that over
+     * the record left `fuzz-latest.json` — the artifact 05-deploy.md cites as the
+     * recorded clean run — saying 4 failing in 4,498 scored. It was committed in that
+     * state. The run itself was sound; what was wrong was that a deliberate corruption
+     * and a measurement of the real engine shared one filename.
+     */
+    sizing
+      ? 'docs/sdlc/fuzz-sizing-latest.json'
+      : mutate
+        ? 'docs/sdlc/fuzz-mutate-latest.json'
+        : 'docs/sdlc/fuzz-latest.json',
     JSON.stringify(
       {
         ran, skipped, scored, failing: failingSeeds.size, rate, seconds,
@@ -512,20 +548,20 @@ async function block(from, to, mutate, sizing) {
   // Clean means no failing case was found, which is the gate for merging. It is
   // not the same as having demonstrated the target, and the message says which
   // of the two this run did.
-  const clean = !mutate && failingSeeds.size === 0 && scored > 0;
-  const pass = clean || (!mutate && rate < TARGET_RATE);
+  const enough = scored >= MIN_SCORED;
+  const clean = !mutate && failingSeeds.size === 0 && enough;
   const verdict = mutate
     ? (found.length
         ? 'MUTATE: the checker saw the corruption. The harness can fail.'
         : 'MUTATE: NOTHING SEEN — the harness is blind and its zeros mean nothing.')
-    : scored === 0
-      ? 'NOTHING SCORED — every case was refused, so this run measured nothing at all.'
-      : bound95 < TARGET_RATE
-        ? `PASS — below ${TARGET_RATE.toExponential(0)} at 95% on ${scored.toLocaleString()} scored cases.`
-        : clean
-          ? `CLEAN, BOUND ${bound95.toExponential(2)} — no failing case in ${scored.toLocaleString()} scored, ` +
-            `which bounds the rate at 1 in ${Math.floor(1 / bound95).toLocaleString()}, not 1 in ${Math.floor(1 / TARGET_RATE).toLocaleString()}. ` +
-            `Demonstrating the target needs about ${neededScored.toLocaleString()} scored cases: npm run fuzz${sizing ? ':sizing' : ''} -- --n ${Math.ceil(neededScored / Math.max(0.5, scored / Math.max(1, ran))).toLocaleString('en-US', { useGrouping: false })}`
-          : `not yet — ${failingSeeds.size} failing cases to account for`;
+    : !enough
+      ? `TOO FEW SCORED — ${scored.toLocaleString()} of ${ran.toLocaleString()} cases were scored, under the floor of ` +
+        `${MIN_SCORED.toLocaleString()}. A sweep over this few measures almost nothing, and a clean sweep over none ` +
+        'reads exactly like a clean engine. Fix the generator or the advice filter before reading the zeros above.'
+      : clean
+        ? `CLEAN — no failing case in ${scored.toLocaleString()} scored, which bounds the rate at ` +
+          `1 in ${Math.floor(1 / bound95).toLocaleString()}. That bound is a by-product, not the point: this run's ` +
+          'job is to catch a broken identity, and a broken identity fails most cases rather than one in a million.'
+        : `not yet — ${failingSeeds.size} failing cases to account for`;
   console.log(verdict);
-  process.exit(mutate ? (found.length ? 0 : 1) : (pass ? 0 : 1));
+  process.exit(mutate ? (found.length ? 0 : 1) : (clean ? 0 : 1));

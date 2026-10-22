@@ -1,5 +1,4 @@
-import { newDb } from 'pg-mem';
-import { SCHEMA } from '../../db.js';
+import { DATABASE_ENGINE, freshPool } from '../../__tests__/support/testPool.js';
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -63,10 +62,7 @@ async function seed(overrides: Partial<Parameters<typeof createRun>[1]> = {}): P
 }
 
 beforeEach(async () => {
-  const mem = newDb();
-  const pg = mem.adapters.createPg();
-  pool = new pg.Pool() as unknown as Pool;
-  await pool.query(SCHEMA);
+  pool = await freshPool();
 });
 
 describe('creating and reading a run', () => {
@@ -105,29 +101,33 @@ describe('the append-only entry log', () => {
   });
 
   /*
-   * A divergence, pinned so nobody "fixes" the store to match the test double.
+   * The dedup count, and a real divergence between the two engines.
    *
    * Postgres returns no row from `INSERT ... ON CONFLICT DO NOTHING RETURNING`
-   * when the row conflicts. pg-mem returns one, and also reports rowCount 1,
-   * while correctly storing nothing. So `appendEntries`' return value — the
-   * count of rows actually written — cannot be verified here, and the
-   * assertions above deliberately do not depend on it.
+   * when the row conflicts, so a replay reports nothing written — which is the
+   * behaviour `appendEntries` means by its return value. pg-mem returns a row
+   * and reports rowCount 1, while correctly storing nothing.
    *
-   * This test asserts the divergence rather than the correct behaviour. If it
-   * ever fails, pg-mem has been fixed, and the dedup count can then be asserted
-   * directly: change the expectation to 0 and add it back above. Verifying the
-   * count as Postgres actually behaves needs a real Postgres, which CI has not
-   * got; that is a stated gap, not a solved one.
+   * This used to assert pg-mem's number and say that checking Postgres' needed
+   * a real server CI has not got. It is now checked on both: `npm run test:pg`
+   * with POSTGRES_TEST_URL set runs this file against a real PostgreSQL and
+   * takes the first branch. So the count is verified where it is verifiable,
+   * and the emulator's divergence is pinned rather than mistaken for Postgres.
    */
-  it('documents that this engine over-reports a conflicting insert', async () => {
+  it('reports what it actually wrote when an entry is replayed', async () => {
     const run = await seed();
     const uuid = 'divergence-probe';
     await appendEntries(pool, run.runId, 1, [{ kind: 'note', payload: {}, uuid }]);
     const reported = await appendEntries(pool, run.runId, 1, [{ kind: 'note', payload: {}, uuid }]);
-    expect(
-      reported,
-      'pg-mem appears to have been fixed — see the comment above this test',
-    ).toBe(1);
+    if (DATABASE_ENGINE === 'postgres') {
+      expect(reported, 'a conflicting insert writes nothing and must report nothing').toBe(0);
+    } else {
+      expect(
+        reported,
+        'pg-mem appears to have been fixed — if so, drop this branch and assert 0 on both',
+      ).toBe(1);
+    }
+    // True on both engines, and the claim that matters: the replay was not stored.
     expect(await readEntries(pool, run.runId)).toHaveLength(1);
   });
 

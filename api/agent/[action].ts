@@ -16,7 +16,7 @@ import { loadSession, saveMessages, saveScenario } from '../_lib/agent/session.j
 import { makeStepper } from '../_lib/agent/stepper.js';
 import { step } from '../_lib/agent/runStore.js';
 import { accessToModel } from '../_lib/access.js';
-import { runKnowledge } from '../_lib/knowledge/run.js';
+import { proposeFromRun, runKnowledge } from '../_lib/knowledge/run.js';
 import { knowledgeRoute } from '../_lib/knowledge/route.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
@@ -253,7 +253,8 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     // `decide` is what makes the change land against the scenario as it stands now.
     const session = await loadSession(pool, before);
     const messagesBefore = session.messages.length;
-    const knowledge = await runKnowledge(pool, principal, before.modelId, new Date());
+    const at = new Date();
+    const knowledge = await runKnowledge(pool, principal, before.modelId, at);
 
     const result = await step(
       pool,
@@ -265,6 +266,10 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         recorded: session.recorded,
         messages: session.messages,
         knowledge,
+        // The client comes from the same resolution the knowledge did — read from the
+        // case after checking this caller can still open it — so a proposal lands under
+        // the client a run may actually see, and under no other.
+        propose: proposeFromRun(pool, { runId, ownerEmail: principal.email, modelId: before.modelId }, knowledge.client, at),
       }),
     );
 

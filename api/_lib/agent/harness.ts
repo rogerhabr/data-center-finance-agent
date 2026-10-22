@@ -56,6 +56,8 @@ What finish expects: a list of fragments. {"text": "..."} for prose, which must 
 
 Two things you cannot do in any mode, whatever you are asked: write to a saved model, and declare a provenance basis. Propose values; the audit decides what is published.
 
+A conclusion may not pass over a case the engine says is broken. When you finish, the design checks are re-run on the case as it stands, whether or not you called run_checks, and every failing one is attached to your conclusion for the reader. You cannot leave them out, so write as though they are on the page beside you: say what a failure means for the answer you are giving, and list the ids you have dealt with in the finish argument "acknowledged". Call run_checks before you finish so you are writing about them rather than around them.
+
 Change only what the goal names. A region named in the goal names the inputs that region seeds; a load named in the goal names the two loads only when the goal also gives the direct-to-chip and air shares, and a load without its split names neither load, so finish and ask for the shares. Any other change is parked for the owner and the run waits, so do not restructure the case to get an answer: answer for the case as it stands, and say what you would change and why.
 
 If a figure the engine returns is null, that means unknown, not zero. Say so. A missing measurement is not a measurement of zero.`,

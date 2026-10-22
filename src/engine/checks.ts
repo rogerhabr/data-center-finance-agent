@@ -3,8 +3,8 @@ import { CDU_APPROACH_C } from './thermal';
 import { plausibilityChecks } from './plausibility';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
-import { KW_PER_TON, designDayShortfallMw } from './architecture';
-import { leaseExpiryAt } from './leaseExpiry';
+import { KW_PER_TON, designDayShortfallMw, loopsNotEnteredFor } from './architecture';
+import { leaseExpiryAt, leaseExpiryDates } from './leaseExpiry';
 import { stageRef as stageRefLabel } from '../state';
 import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
 import {
@@ -50,6 +50,28 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const mechanical = MECHANICAL_REDUNDANCY[t.mechanicalRedundancy];
   const region = REGIONS[t.region];
   const checks: CheckResult[] = [];
+
+  /*
+   * Nothing deployed means there is no case to render a verdict on.
+   *
+   * A check is an opinion about a building. On a case where nothing has been entered
+   * there is no building to hold one about, and three checks were holding one anyway: the
+   * electrical rooms failed because their duty "cannot be worked out", the levelised
+   * spread failed because nothing minus nothing is not positive, and the project IRR
+   * failed because a project with no cash flows has no IRR. All three stated an absence
+   * as a verdict, which is the same mistake as reading an unentered tariff as free power.
+   *
+   * The house answer is to say nothing rather than to say something false: the
+   * `lease-term-vs-exit` check is already absent on a rolling book for the same reason,
+   * and the Architecture panel says what each discipline is waiting for rather than
+   * printing figures derived from zeros. A blank case now carries no failures at all,
+   * which is the truthful reading — nothing has been entered, so nothing is wrong yet.
+   *
+   * Only these three are gated. The rest either pass vacuously on an empty case, which is
+   * harmless, or are about inputs rather than outcomes and are worth saying from the
+   * start.
+   */
+  const nothingDeployed = results.architecture.deployment.totalItKw <= 0;
 
   // Each side is held to its own ceiling. A 230 kW liquid compute rack and a
   // 15 kW leaf-switch rack in the same row are different tests.
@@ -97,20 +119,32 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * being too high. A check that fires on almost every default is not a check.
    */
   const [climateLo, climateHi] = pueBandFor(region, results.architecture.deployment.liquidHeatSharePct);
+  /*
+   * Absent on a case whose loops are not entered, for the same reason the Architecture
+   * panel says "Nothing to review yet" on those inputs: the PUE being judged is derived
+   * from 0°C water and a 0°C design day. A blank Dublin project warned "1.36 vs 1.14–1.30,
+   * site design dry-bulb 0°C", which reads as a modelling fault and is nothing of the
+   * kind — it is the arithmetic of an absence. The predicate is the panel's own, so the
+   * two cannot disagree about whether there is anything to judge.
+   */
+  const loopsNotEntered =
+    nothingDeployed || loopsNotEnteredFor(t, results.architecture, cooling.maxRackDensityKw);
   const climateStatus: CheckStatus =
     derivedPue < climateLo || derivedPue > climateHi ? 'warn' : 'pass';
-  checks.push({
-    id: 'pue-vs-climate',
-    label: 'PUE consistent with climate band',
-    status: climateStatus,
-    value: `${derivedPue.toFixed(2)} vs ${climateLo.toFixed(2)}–${climateHi.toFixed(2)}`,
-    detail: `Site design dry-bulb ${t.designDryBulbC}°C. ${
-      climateStatus === 'pass'
-        ? 'Inside the observed band for the market.'
-        : 'Outside the observed band — the loop temperatures are producing a figure unlike ' +
-          'anything built in this climate, so check them against a vendor selection.'
-    }`,
-  });
+  if (!loopsNotEntered) {
+    checks.push({
+      id: 'pue-vs-climate',
+      label: 'PUE consistent with climate band',
+      status: climateStatus,
+      value: `${derivedPue.toFixed(2)} vs ${climateLo.toFixed(2)}–${climateHi.toFixed(2)}`,
+      detail: `Site design dry-bulb ${t.designDryBulbC}°C. ${
+        climateStatus === 'pass'
+          ? 'Inside the observed band for the market.'
+          : 'Outside the observed band — the loop temperatures are producing a figure unlike ' +
+            'anything built in this climate, so check them against a vendor selection.'
+      }`,
+    });
+  }
 
   // A facility is only as resilient as its weaker discipline, so this check
   // names which side sets the ceiling rather than reporting a single topology.
@@ -292,26 +326,36 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const shortfallMw = designDayShortfallMw(results.architecture);
   const designDayFacilityMw = installedStandbyMw + shortfallMw;
   const carriesDesignDay = shortfallMw <= 0;
+  /*
+   * Null, not nought, when there is no design-day load to have a margin against. On an
+   * empty case this check used to pass and say "the redundancy margin absorbs it with 0%
+   * to spare" — an absent measurement printed as a measured margin, and the most
+   * alarming-sounding number it could have chosen. The check itself is now absent on an
+   * empty case, alongside the three others that were gated for the same reason, and the
+   * fallback is gone rather than made plausible.
+   */
   const headroomPct =
     designDayFacilityMw > 0
       ? ((installedStandbyMw - designDayFacilityMw) / designDayFacilityMw) * 100
-      : 0;
-  checks.push({
-    id: 'plant-carries-design-day',
-    label: 'Installed plant carries the design-day load',
-    status: carriesDesignDay ? 'pass' : 'fail',
-    value: `${installedStandbyMw.toFixed(1)} MW installed vs ${designDayFacilityMw.toFixed(1)} MW at the design day`,
-    detail: carriesDesignDay
-      ? `The facility load is struck on the annual PUE of ${thermal.indicativePue.toFixed(2)}; at ` +
-        `the ${t.designDryBulbC}°C design day the same plant carries ` +
-        `${thermal.designDayPue.toFixed(2)}. The redundancy margin absorbs it with ` +
-        `${headroomPct.toFixed(0)}% to spare.`
-      : `The facility load is struck on the annual PUE of ${thermal.indicativePue.toFixed(2)}, but ` +
-        `at the ${t.designDryBulbC}°C design day it rises to ${thermal.designDayPue.toFixed(2)} — ` +
-        `${designDayFacilityMw.toFixed(1)} MW against ${installedStandbyMw.toFixed(1)} MW installed. ` +
-        'The standby plant cannot carry the hour it exists for. Add redundancy, or size the ' +
-        'generators and the incomer off the design-day figure rather than the annual one.',
-  });
+      : null;
+  if (!nothingDeployed) {
+    checks.push({
+      id: 'plant-carries-design-day',
+      label: 'Installed plant carries the design-day load',
+      status: carriesDesignDay ? 'pass' : 'fail',
+      value: `${installedStandbyMw.toFixed(1)} MW installed vs ${designDayFacilityMw.toFixed(1)} MW at the design day`,
+      detail: carriesDesignDay
+        ? `The facility load is struck on the annual PUE of ${thermal.indicativePue.toFixed(2)}; at ` +
+          `the ${t.designDryBulbC}°C design day the same plant carries ` +
+          `${thermal.designDayPue.toFixed(2)}. The redundancy margin absorbs it` +
+          `${headroomPct === null ? '.' : ` with ${headroomPct.toFixed(0)}% to spare.`}`
+        : `The facility load is struck on the annual PUE of ${thermal.indicativePue.toFixed(2)}, but ` +
+          `at the ${t.designDryBulbC}°C design day it rises to ${thermal.designDayPue.toFixed(2)} — ` +
+          `${designDayFacilityMw.toFixed(1)} MW against ${installedStandbyMw.toFixed(1)} MW installed. ` +
+          'The standby plant cannot carry the hour it exists for. Add redundancy, or size the ' +
+          'generators and the incomer off the design-day figure rather than the annual one.',
+    });
+  }
 
   /*
    * Does the air plant still carry the deployed air load with a unit out?
@@ -353,7 +397,10 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
    * nothing.
    */
   const erc = air.electricalRoomCrahs;
-  if (air.electricalRoomHeatKw === null) {
+  if (air.electricalRoomHeatKw === null && nothingDeployed) {
+    // No racks, so no UPS and no switchgear, so no electrical room heat to reject. The
+    // duty is not unknown here, it is absent, and the two must not read alike.
+  } else if (air.electricalRoomHeatKw === null) {
     /*
      * The duty is unknown, so nothing can be said about the plant carrying it. This is a
      * fail rather than a silent omission: a case whose electrical room load cannot be
@@ -681,20 +728,24 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const levRevenue = results.levelisedRevenueUsdPerKwMonth;
   const spread = levRevenue - levCost;
   const spreadPct = levRevenue > 0 ? spread / levRevenue : 0;
-  checks.push({
-    id: 'price-vs-levelised-cost',
-    label: 'Operating economics clear levelised cost',
-    status: spread <= 0 ? 'fail' : spreadPct < 0.05 ? 'warn' : 'pass',
-    value: `$${levRevenue.toFixed(0)} vs $${levCost.toFixed(0)}/kW/mo`,
-    detail:
-      spread <= 0
-        ? `${
-            results.effectivePriceUsdPerKwMonth === null
-              ? 'With no contract rate entered'
-              : `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo`
-          } the rent does not cover capex plus retained opex over the life, so the return depends on the exit rather than on operations. The exit is in the four IRRs above; it is deliberately not in this number.`
-        : `${(spreadPct * 100).toFixed(1)}% levelised spread over the full horizon, before any exit. Below 5% the return is carried by the terminal value rather than by the lease.`,
-  });
+  // Nothing on either side of the comparison: no rate entered and no cost basis, so the
+  // spread is nought minus nought. That is not a case that fails to clear its cost.
+  if (!nothingDeployed) {
+    checks.push({
+      id: 'price-vs-levelised-cost',
+      label: 'Operating economics clear levelised cost',
+      status: spread <= 0 ? 'fail' : spreadPct < 0.05 ? 'warn' : 'pass',
+      value: `$${levRevenue.toFixed(0)} vs $${levCost.toFixed(0)}/kW/mo`,
+      detail:
+        spread <= 0
+          ? `${
+              results.effectivePriceUsdPerKwMonth === null
+                ? 'With no contract rate entered'
+                : `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo`
+            } the rent does not cover capex plus retained opex over the life, so the return depends on the exit rather than on operations. The exit is in the four IRRs above; it is deliberately not in this number.`
+          : `${(spreadPct * 100).toFixed(1)}% levelised spread over the full horizon, before any exit. Below 5% the return is carried by the terminal value rather than by the lease.`,
+    });
+  }
 
   // The plausible band depends entirely on what is in the revenue base, so the
   // basis has to be read before the number is judged. Grossing a cost-recovery
@@ -776,27 +827,31 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   const irrHurdle = results.discountRatePctUsed;
   const onWacc = f.discountRateBasis === 'wacc';
   const basis = onWacc ? 'WACC' : 'entered discount rate';
-  checks.push({
-    id: 'irr-vs-hurdle',
-    label: `Project IRR above the ${basis}`,
-    status:
-      results.projectIrrWithTvPct === null
-        ? 'fail'
-        : results.projectIrrWithTvPct >= irrHurdle
-          ? 'pass'
-          : 'fail',
-    // "n/a vs 0.0%" states the failure as a missing value and leaves the reader
-    // to work out which side is missing and why. No IRR exists is the result,
-    // and it is what the check says.
-    value:
-      results.projectIrrWithTvPct === null
-        ? `no IRR exists · hurdle ${irrHurdle.toFixed(1)}%`
-        : `${pct(results.projectIrrWithTvPct)} vs ${irrHurdle.toFixed(1)}%`,
-    detail:
-      results.projectIrrWithTvPct === null
-        ? 'No IRR exists in a real range — the project never returns its capital.'
-        : `NPV at ${irrHurdle.toFixed(1)}%: ${money(results.projectNpv)}. Without the terminal value the same case returns ${pct(results.projectIrrNoTvPct)}.`,
-  });
+  // A project with no cash flows has no IRR because there is no project, not because it
+  // never returns its capital.
+  if (!nothingDeployed) {
+    checks.push({
+      id: 'irr-vs-hurdle',
+      label: `Project IRR above the ${basis}`,
+      status:
+        results.projectIrrWithTvPct === null
+          ? 'fail'
+          : results.projectIrrWithTvPct >= irrHurdle
+            ? 'pass'
+            : 'fail',
+      // "n/a vs 0.0%" states the failure as a missing value and leaves the reader
+      // to work out which side is missing and why. No IRR exists is the result,
+      // and it is what the check says.
+      value:
+        results.projectIrrWithTvPct === null
+          ? `no IRR exists · hurdle ${irrHurdle.toFixed(1)}%`
+          : `${pct(results.projectIrrWithTvPct)} vs ${irrHurdle.toFixed(1)}%`,
+      detail:
+        results.projectIrrWithTvPct === null
+          ? 'No IRR exists in a real range — the project never returns its capital.'
+          : `NPV at ${irrHurdle.toFixed(1)}%: ${money(results.projectNpv)}. Without the terminal value the same case returns ${pct(results.projectIrrNoTvPct)}.`,
+    });
+  }
 
   // An entered rate far from the cost of the capital structure is not wrong — a
   // committee hurdle sits above the WACC on purpose — but a wide gap is usually
@@ -884,15 +939,53 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
             : 'The contracted term covers the holding period, so the exit is struck on fully let capacity.',
     });
 
-    const tenorFitsLease = f.debtTenorYears <= k.leaseTermYears;
+    /*
+     * Both sides as dates, which turns this from reassuring to useful.
+     *
+     * It compared `debtTenorYears` with `leaseTermYears`: two durations, counted from
+     * different starts. Amortisation begins after the LAST phase's COD — `year > codYear`
+     * in model.ts — while each lease runs from its OWN phase's COD, so the debt's reach is
+     * pushed out further than the lease's and the bare comparison flatters the debt.
+     *
+     * It gave FALSE REASSURANCE, not false alarms, and that was the wrong way round from
+     * how it looked: across 1,801 generated cases carrying both a lease and debt, it said
+     * `pass` on 198 — 11.0% — where the facility actually matures after the contracted
+     * income has begun to go, and it never once warned about a case that was fine.
+     *
+     * Three states, because the middle one is a real position rather than a rounding of
+     * the other two: a facility repaid entirely out of fully-let income is a different
+     * credit from one whose last two years ride on space that has to be re-let.
+     *
+     * The worst case stays `warn` rather than becoming `fail`. The fix already moves 198
+     * cases from pass to warn, and `fail` feeds the panel's blocked verdict — escalating
+     * severity is a separate decision from correcting the comparison, and this is the
+     * correction.
+     */
+    /*
+     * Non-null inside this block, and narrowed rather than asserted: `leaseExpiryDates`
+     * returns null exactly when `leaseTermYears` is zero, which the enclosing `if` has
+     * already excluded. A rolling book has no term for a facility to outlive, so the
+     * check is correctly absent there rather than passing vacuously.
+     */
+    const dates = leaseExpiryDates(inputs) ?? { firstYear: Infinity, lastYear: Infinity };
+    const maturityYear = codYear + f.debtTenorYears;
+    const tenorState: 'inside' | 'tail' | 'outlives' =
+      maturityYear <= dates.firstYear
+        ? 'inside'
+        : maturityYear > dates.lastYear
+          ? 'outlives'
+          : 'tail';
     checks.push({
       id: 'debt-tenor-vs-lease-term',
       label: 'Debt amortises inside the lease term',
-      status: tenorFitsLease ? 'pass' : 'warn',
-      value: `${f.debtTenorYears}y debt vs ${k.leaseTermYears}y lease`,
-      detail: tenorFitsLease
-        ? 'The facility is repaid out of contracted cash flow.'
-        : 'Debt outlives the contracted income. The tail is refinancing or re-letting risk, and no lender will size on it.',
+      status: tenorState === 'inside' ? 'pass' : 'warn',
+      value: `debt matures year ${maturityYear}, leases run off from year ${dates.firstYear.toFixed(1)} to ${dates.lastYear.toFixed(1)}`,
+      detail:
+        tenorState === 'inside'
+          ? `The facility is repaid in year ${maturityYear}, before the first lease expires in year ${dates.firstYear.toFixed(1)}, so every pound of debt service comes out of fully contracted income.`
+          : tenorState === 'outlives'
+            ? `The facility matures in year ${maturityYear}, after the last lease has expired in year ${dates.lastYear.toFixed(1)}. Debt outlives the contracted income entirely: the tail is refinancing or re-letting risk, and no lender will size on it. Shorten the tenor, lengthen the term, or fund the tail with equity.`
+            : `The facility matures in year ${maturityYear}, by which point capacity has been rolling off since year ${dates.firstYear.toFixed(1)} and the last lease runs to ${dates.lastYear.toFixed(1)}. The final years of debt service depend on space being re-let at a rent nobody has signed yet. A lender will size on the contracted period, not this one.`,
     });
   }
 

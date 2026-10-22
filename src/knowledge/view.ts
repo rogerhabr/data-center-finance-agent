@@ -120,6 +120,15 @@ export interface EntryView {
   scope: string;
   region: string;
   source: string;
+  /**
+   * Who filed it, as the approver needs to see it.
+   *
+   * On the list because the agent can now file one (src/agent/propose.ts), and an approver
+   * weighing an entry has to know whether a person wrote it or a model proposed it. Shown
+   * for every entry, not only the agent's: a line that appears only on the agent's would be
+   * read as a warning rather than as attribution.
+   */
+  submitted: string;
   status: KnowledgeEntry['status'];
   /** Whether a case would use it now. */
   live: boolean;
@@ -155,6 +164,7 @@ export function describeEntry(e: KnowledgeEntry, now: Date): EntryView {
     scope: e.scope.kind === 'shared' ? 'Shared expertise' : `Client: ${e.scope.client}`,
     region: e.region ? REGIONS[e.region]?.label ?? e.region : 'Every region',
     source: `${s.from} · ${s.description}${s.document ? ` · ${s.document}${s.page ? `, p. ${s.page}` : ''}` : ''} · ${s.receivedAt.slice(0, 10)}`,
+    submitted: `Filed by ${e.submittedBy} on ${e.submittedAt.slice(0, 10)}`,
     status: e.status,
     live: e.status === 'approved' && !lapsed,
     note,

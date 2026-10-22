@@ -403,7 +403,7 @@ export function reviewArchitecture(
             'No loop design entered',
             nothingDeployed
               ? 'The loops carry the heat the racks make, and no load has been entered.'
-              : `Supply and return are both 0°C, which is an absence rather than a design. Enter the facility water temperatures and this card reports the flows, the chiller COP, the free-cooling hours ${region.label} earns, and the PUE they imply. Nothing is derived from a 0°C loop: 0°C water is not a design anybody chose.`,
+              : `${unenteredLoopsPhrase(unenteredLoops(t, a, cooling.maxRackDensityKw))} Enter the facility water temperatures and this card reports the flows, the chiller COP, the free-cooling hours ${region.label} earns, and the PUE they imply. Nothing is derived from a 0°C loop: 0°C water is not a design anybody chose.`,
           )
         : {
         discipline: 'COOLING LOOPS',
@@ -481,14 +481,30 @@ export function designDayShortfallMw(a: Architecture): number {
  * held open waiting for one. A blank case carries its loops as 0, and 0°C water is an
  * absence rather than a design — nobody chose it.
  */
-export function loopsNotEnteredFor(
+/** Which facility water loops carry heat and have no temperatures entered. */
+export interface UnenteredLoops {
+  liquid: boolean;
+  air: boolean;
+}
+
+/**
+ * Which loops are unentered, rather than whether any is.
+ *
+ * Split out because every reader of the predicate below went on to say "supply and return
+ * are both 0°C" as though both loops were blank, which is false on a half-entered case —
+ * a liquid topology with its FWS air temperatures typed and its liquid ones not trips the
+ * predicate on one clause and is then told something untrue about the other. One function
+ * decides, and `unenteredLoopsPhrase` says it, so the card, the rubric and the design
+ * check cannot word it three ways.
+ */
+export function unenteredLoops(
   t: TechnicalInputs,
   a: Architecture,
   maxRackDensityKw: number,
-): boolean {
+): UnenteredLoops {
   const liquidHeatKw = (a.deployment.totalItKw * a.deployment.liquidHeatSharePct) / 100;
   const airHeatKw = a.deployment.totalItKw - liquidHeatKw;
-  return (
+  return {
     /*
      * The density term is unreachable across the shipped table, and kept.
      *
@@ -503,7 +519,27 @@ export function loopsNotEnteredFor(
      * that is correct if it ever becomes reachable costs nothing. `reference.test.ts` pins
      * the coupling, so adding such a topology fails there and points at this.
      */
-    (liquidHeatKw > 0 && maxRackDensityKw > 0 && t.fwsLiquidSupplyTempC <= 0) ||
-    (airHeatKw > 0 && t.fwsAirSupplyTempC <= 0)
-  );
+    liquid: liquidHeatKw > 0 && maxRackDensityKw > 0 && t.fwsLiquidSupplyTempC <= 0,
+    air: airHeatKw > 0 && t.fwsAirSupplyTempC <= 0,
+  };
+}
+
+/** What is actually missing, named. One sentence, shared by everything that says it. */
+export function unenteredLoopsPhrase(u: UnenteredLoops): string {
+  const which =
+    u.liquid && u.air
+      ? 'Both facility water loops are'
+      : u.liquid
+        ? 'The facility water loop serving the liquid-cooled racks is'
+        : 'The facility water loop serving the air handlers is';
+  return `${which} at 0/0°C, which is an absence rather than a design.`;
+}
+
+export function loopsNotEnteredFor(
+  t: TechnicalInputs,
+  a: Architecture,
+  maxRackDensityKw: number,
+): boolean {
+  const u = unenteredLoops(t, a, maxRackDensityKw);
+  return u.liquid || u.air;
 }

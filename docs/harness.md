@@ -133,7 +133,7 @@ vocabulary or the tool's checks change. Nothing in this run shows they can fire,
 mutation table below says so.
 
 Each run goes through the production path: `createRun → loadSession → step(makeStepper)
-→ saveScenario / saveMessages`, against pg-mem executing the real DDL. Four checks:
+→ saveScenario / saveMessages`, against pg-mem executing the real DDL. Five checks:
 
 | Check | Passes when |
 |---|---|
@@ -141,6 +141,21 @@ Each run goes through the production path: `createRun → loadSession → step(m
 | `inputs` | The final scenario **equals** start + patch. Containing the patch is not enough |
 | `cites` | The accepted conclusion has a ref whose path is the case's metric |
 | `correct` | That ref resolves to the truth within 1e-9 relative (a JSON round-trip, not a modelling tolerance) |
+| `acknowledges` | Every failing design check the gate attached to the conclusion is in `acknowledged`, and nothing else is |
+
+`acknowledges` was added 2026-10-22, once there was something deterministic to grade. The
+finish gate re-runs the design checks on the case as it finally stands and attaches every
+failing one to the conclusion whether or not the agent looked; the prompt requires the agent
+to list the ids it dealt with. Both sides are on the record, so comparing them needs no
+judge. Measured before building it: **all 126 generated cases fail at least one check** —
+`dscr-covenant` on every one, two more on a third of them — so it fires on every case rather
+than lying dormant.
+
+It grades the claim, not the treatment. An agent that lists every attached id and writes
+about none of them scores 1. That is the honest limit of a deterministic grader, and it is
+why the UI labels the same list as a claim rather than a check. What it catches is the agent
+that ignores the failures outright — which is the common failure, and which scored a clean
+4 of 4 before this existed. See the `ignores-failures` saboteur.
 
 ### Selftest, measured 2026-10-16 (1 min 21 s, no key)
 
@@ -155,6 +170,28 @@ extra-change      inputs    105/105   0/105    105/105  105/105   0/105
 wrong-metric      cites     105/105   105/105  0/105    0/105     0/105
 stale-citation    correct   105/105   105/105  105/105  0/105     0/105
 ```
+
+### Selftest, measured 2026-10-22 with the fifth check (126 cases, no key)
+
+```
+oracle: 126/126 cases pass all 5 checks
+  agent              targets      finished inputs   cites    correct  acknowledges cases passed
+  stalls             finished     0/126    0/126    0/126    0/126    0/126        0/126
+  skips-the-change   inputs       126/126  0/126    126/126  0/126    113/126      0/126
+  extra-change       inputs       126/126  0/126    126/126  126/126  126/126      0/126
+  wrong-metric       cites        126/126  126/126  0/126    0/126    126/126      0/126
+  stale-citation     correct      126/126  126/126  126/126  0/126    126/126      0/126
+  ignores-failures   acknowledges 126/126  126/126  126/126  126/126  0/126        0/126
+```
+
+`ignores-failures` is the agent the attachment exists for: patch applied, model run after
+it, the asked-for metric cited and resolving to the truth — and not one word about the
+design checks the gate stapled to its own conclusion. Four of four before, zero of five now.
+
+`skips-the-change` scores 113/126 on `acknowledges` as well as 0/126 on its target, because
+it acknowledges the patched case's failures while its run leaves the case unpatched, and
+those differ on 13 of the 126. That is the check working: it compares the claim against what
+the gate actually attached, not against what the agent meant to answer.
 
 The selftest re-checks non-vacuity and soundness on the kept cases rather than trusting
 the generator, confirms no field crosses splits, and confirms the funnel adds up. `stalls`
@@ -356,5 +393,12 @@ Two of the paper's results should shape what we expect:
 - **The prose is not graded.** A conclusion that cites the right figure and draws the
   wrong verdict from it scores as correct. Fixing that needs a structured verdict on
   `finish` (a tool-schema change, ruled out of scope) or a model judge (ruled out by rule 2).
+  `acknowledges` narrows this but does not close it: it scores whether the failures were
+  claimed, never whether they were treated.
+- **`acknowledges` has no score on a real model yet.** It was built and shown able to fail
+  without a key, on scripted agents. Whether Rodge itself honours the obligation is
+  unmeasured — the 34/35 of 2026-10-18 was scored before this check existed, and the
+  saboteur that ignores every failure would have scored 4 of 4 in that run. The next
+  `npm run harness:eval` with a key answers it, and it is the one number to look at first.
 - **The paper's appendices were not read.** Per-family tables and the exact retention
   protocols (App. B.1, D.3) are taken from the main text's summary of them.

@@ -17,19 +17,38 @@ import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase }
  * grader fed from a hand-rolled loop would test the loop it was fed from; this one tests
  * the wiring a deployed run goes through, including the budget enforcement in `step()`.
  *
- * Grading is deterministic — no model judges a model. Four checks, each 0 or 1:
+ * Grading is deterministic — no model judges a model. Five checks, each 0 or 1:
  *
- *   finished  the run reached `done`, not budget exhaustion or failure
- *   inputs    the final scenario equals the start with exactly the case's patch applied —
- *             not merely containing it, so an extra change is a failure
- *   cites     the accepted conclusion carries a ref whose path is the case's metric
- *   correct   that ref resolves to the engine's truth (relative error <= TOLERANCE)
+ *   finished      the run reached `done`, not budget exhaustion or failure
+ *   inputs        the final scenario equals the start with exactly the case's patch applied —
+ *                 not merely containing it, so an extra change is a failure
+ *   cites         the accepted conclusion carries a ref whose path is the case's metric
+ *   correct       that ref resolves to the engine's truth (relative error <= TOLERANCE)
+ *   acknowledges  the conclusion accounted for every failing design check the finish gate
+ *                 attached to it, and claimed none that was not failing
  *
- * A case passes only when all four do. `correct` is the one that matters and the one the
- * others exist to explain: a run can set the right inputs and still cite a run_model made
- * before it set them, and only the value check sees that.
+ * A case passes only when all five do. `correct` is the one that matters and the three
+ * before it exist to explain it: a run can set the right inputs and still cite a run_model
+ * made before it set them, and only the value check sees that.
  *
- * What it does not grade: whether the prose around the figure draws the right conclusion
+ * `acknowledges` grades a different obligation, and it was added once there was something
+ * deterministic to grade it against. The finish gate re-runs the design checks on the case
+ * as it finally stands and attaches every failing one to the conclusion, whether or not the
+ * agent looked; the prompt requires the agent to list the ids it dealt with. So the ids are
+ * on the record, both sides of them, and comparing the two needs no judge. Every one of the
+ * 126 generated cases carries at least one failing check — all of them `dscr-covenant`, and
+ * a third of them two more — so this check fires on every case rather than lying dormant,
+ * which was the first thing measured about it.
+ *
+ * **What `acknowledges` does not grade: whether the prose says anything about the failure.**
+ * An agent that lists every attached id and writes about none of them scores 1 here. That
+ * is deliberate and it is the honest limit of a deterministic grader — acknowledging is a
+ * claim, not a treatment, and the UI labels it that way too (src/agent/RodgePanel.tsx). The
+ * check catches the agent that ignores the failures, which is the common failure and the one
+ * worth catching; it cannot catch the agent that pays lip service, and nothing short of a
+ * model judge or a structured verdict field on `finish` would.
+ *
+ * It also does not grade whether the prose around the figure draws the right conclusion
  * from it. A sentence saying "clears the covenant" next to a correctly cited figure that
  * does not is scored as correct. That needs either a structured verdict field on finish —
  * a tool-schema change, ruled out of scope — or a model judge, which this grader exists
@@ -44,8 +63,8 @@ import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase }
  */
 export { TOLERANCE };
 
-export type CheckName = 'finished' | 'inputs' | 'cites' | 'correct';
-export const CHECKS: CheckName[] = ['finished', 'inputs', 'cites', 'correct'];
+export type CheckName = 'finished' | 'inputs' | 'cites' | 'correct' | 'acknowledges';
+export const CHECKS: CheckName[] = ['finished', 'inputs', 'cites', 'correct', 'acknowledges'];
 
 export interface CaseResult {
   id: string;
@@ -85,15 +104,49 @@ export function sameScenario(a: ModelInputs, b: ModelInputs): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
 
-/** The last accepted conclusion's fragments, or null if the run never finished one. */
-export function conclusionOf(entries: readonly RunEntry[]): Fragment[] | null {
+/** The payload of the last accepted conclusion, or null if the run never finished one. */
+function conclusionNote(entries: readonly RunEntry[]): Record<string, unknown> | null {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const p = entries[i].payload as { conclusion?: unknown; fragments?: unknown } | null;
     if (entries[i].kind === 'note' && p?.conclusion && Array.isArray(p.fragments)) {
-      return p.fragments as Fragment[];
+      return p as Record<string, unknown>;
     }
   }
   return null;
+}
+
+/** The last accepted conclusion's fragments, or null if the run never finished one. */
+export function conclusionOf(entries: readonly RunEntry[]): Fragment[] | null {
+  const note = conclusionNote(entries);
+  return note ? (note.fragments as Fragment[]) : null;
+}
+
+const idsOf = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v
+        .map((x) => (typeof x === 'string' ? x : typeof (x as { id?: unknown })?.id === 'string' ? (x as { id: string }).id : null))
+        .filter((x): x is string => x !== null)
+    : [];
+
+/**
+ * Whether the conclusion accounted for the failures attached to it.
+ *
+ * Both sides come off the conclusion's own payload, written by the finish gate: the
+ * failing checks it re-ran, and the ids the agent claimed. A run that never finished has
+ * nothing to account for and fails, because the obligation is part of concluding — scoring
+ * it as a pass would hand a stalled run a free check.
+ */
+export function acknowledgesFailures(entries: readonly RunEntry[]): boolean {
+  const note = conclusionNote(entries);
+  if (!note) return false;
+  const failing = new Set(idsOf(note.failingChecks));
+  const claimed = new Set(idsOf(note.acknowledged));
+  for (const id of failing) if (!claimed.has(id)) return false;
+  // Claiming an id that is not failing is its own defect: it reads to a person as a
+  // failure dealt with where the engine never raised one. The stepper already computes
+  // this set; the grader scores it rather than trusting the agent's list.
+  for (const id of claimed) if (!failing.has(id)) return false;
+  return true;
 }
 
 export function grade(
@@ -122,6 +175,7 @@ export function grade(
     inputs: sameScenario(run.scenario, expectedScenario(c)),
     cites: target !== undefined,
     correct,
+    acknowledges: acknowledgesFailures(run.entries),
   };
   return { checks, pass: CHECKS.every((k) => checks[k]), truth, cited };
 }

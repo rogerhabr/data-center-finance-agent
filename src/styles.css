@@ -6543,6 +6543,52 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+/*
+  The design checks the finish gate attaches to a conclusion.
+
+  Set apart from the prose above it, because it is the engine speaking and the prose is the
+  agent's. Tokens only — the failure colour is the one every other failing verdict in the
+  app uses, so a reader who has learnt it here reads it the same way on the review stage.
+*/
+.rodgeAttached {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--fail-text);
+  background: var(--panel-2);
+  border-radius: 0 4px 4px 0;
+}
+
+.rodgeAttachedHead {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.rodgeAttached ul {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.rodgeAttached li {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rodgeAttached li.is-fail b { color: var(--fail-text); }
+.rodgeAttached li.is-warn b { color: var(--amber); }
+.rodgeAttached li span { font-variant-numeric: tabular-nums; }
+.rodgeAttached li small { display: block; color: var(--muted-2); line-height: 1.45; }
+
+.rodgeAttachedClaim {
+  display: block;
+  color: var(--muted-2);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .rodgePlanStep {
   display: flex;
   justify-content: space-between;

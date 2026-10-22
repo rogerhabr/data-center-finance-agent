@@ -1,4 +1,4 @@
-import { loopsNotEnteredFor } from '../engine/architecture';
+import { loopsNotEnteredFor, unenteredLoops, unenteredLoopsPhrase } from '../engine/architecture';
 import { HOURS_PER_YEAR } from '../engine/climate';
 import { coolingProfileFor } from '../engine/coolingProfile';
 import { FREE_COOLING_COP } from '../engine/thermal';
@@ -55,10 +55,11 @@ export function FreeCoolingRubric({ inputs, architecture }: Props) {
         <p className="fieldNote">
           {architecture.deployment.totalItKw <= 0
             ? 'No load has been entered, so there is no heat to reject and no economiser hours to count.'
-            : `Supply and return are both 0°C, which is an absence rather than a design. Enter the
-               facility water temperatures and this panel counts the hours ${region.label}'s
-               ASHRAE design conditions give you, what they are worth against compressor
-               running, and the PUE they imply.`}
+            : `${unenteredLoopsPhrase(
+                unenteredLoops(t, architecture, coolingProfileFor(t, architecture.deployment).maxRackDensityKw),
+              )} Enter the facility water temperatures and this panel counts the hours
+               ${region.label}'s ASHRAE design conditions give you, what they are worth against
+               compressor running, and the PUE they imply.`}
         </p>
         <p className="fieldNote">
           No figure is shown above, because a PUE derived from 0°C water is not a figure

@@ -1,5 +1,5 @@
 import { runFinancing } from '../engine/financing';
-import { COOLING_FIELD_LABEL } from '../engine/reference';
+import { COOLING_FIELD_LABEL, ELECTRICAL_REDUNDANCY } from '../engine/reference';
 import { stageRef } from '../state';
 import { resolveCriterion, type Resolution, type ResolutionStep } from './resolve';
 import type { ModelInputs, ModelResults } from '../engine/types';
@@ -122,7 +122,11 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
     step(
       'Or raise the electrical redundancy, which buys the margin as a by-product',
       ARCHITECTURE,
-      `A topology above N installs more than the facility load — N+1 carries 1.25 times it — and that margin absorbs the design-day gap without sizing anything specially. This case is on ${inputs.technical.electricalRedundancy}, where the installed capacity is the annual load and the design day exceeds it outright.`,
+      `A topology above N installs more than the facility load — N+1 carries 1.25 times it — and that margin absorbs the design-day gap without sizing anything specially. This case is on ${inputs.technical.electricalRedundancy}${
+        inputs.technical.electricalRedundancy === 'N'
+          ? ', where the installed capacity is the annual load, so the design day exceeds it outright'
+          : `, whose ${ELECTRICAL_REDUNDANCY[inputs.technical.electricalRedundancy].factor.toFixed(2)}× margin is not enough for this design day`
+      }.`,
     ),
     step(
       'Or warm the loops, which lowers the design-day figure itself',

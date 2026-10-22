@@ -137,6 +137,31 @@ export function spendOf(run: RunView): SpendView {
 
 export type TimelineTone = 'neutral' | 'engine' | 'refused' | 'gate' | 'good' | 'bad';
 
+/** One design check as the conclusion carries it. */
+export interface AttachedCheck {
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
+}
+
+/**
+ * The checks the finish gate attached to a conclusion.
+ *
+ * The gate re-runs the design checks when Rodge finishes and writes every failing one onto
+ * the conclusion, "so you cannot leave them out" — which was true of the record and not of
+ * the screen: nothing read the field, so the timeline showed the prose alone and the reader
+ * never saw what the engine had attached. A guarantee nobody can see is not a guarantee.
+ */
+export interface AttachedChecks {
+  failing: AttachedCheck[];
+  warning: AttachedCheck[];
+  /** Ids Rodge claims to have dealt with. Not verified — a reader compares them. */
+  acknowledged: string[];
+  /** Ids it acknowledged that are not failing, which is worth seeing on its own. */
+  acknowledgedNotFailing: string[];
+}
+
 export interface TimelineItem {
   seq: number;
   step: number;
@@ -146,7 +171,33 @@ export interface TimelineItem {
   detail: string | null;
   /** Present on a gate: what the proposed change would do. */
   diff?: ScenarioDiff | null;
+  /** Present on a conclusion: the design checks the gate attached to it. */
+  checks?: AttachedChecks | null;
   at: string;
+}
+
+const checkList = (v: unknown): AttachedCheck[] =>
+  Array.isArray(v)
+    ? v
+        .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === 'object')
+        .map((c) => ({
+          id: String(c.id ?? ''),
+          label: String(c.label ?? ''),
+          value: String(c.value ?? ''),
+          detail: String(c.detail ?? ''),
+        }))
+    : [];
+
+const idList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+function attachedChecks(p: Record<string, unknown>): AttachedChecks {
+  return {
+    failing: checkList(p.failingChecks),
+    warning: checkList(p.warningChecks),
+    acknowledged: idList(p.acknowledged),
+    acknowledgedNotFailing: idList(p.acknowledgedNotFailing),
+  };
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
@@ -254,7 +305,17 @@ export function timelineOf(entries: readonly RunEntryView[]): TimelineItem[] {
       case 'note': {
         const conclusion = str(p.conclusion);
         if (conclusion) {
-          return { ...base, tone: 'good' as const, title: 'Concluded', detail: conclusion };
+          const checks = attachedChecks(p);
+          return {
+            ...base,
+            // A conclusion the engine says is broken is not good news, whatever it says.
+            tone: checks.failing.length ? ('bad' as const) : ('good' as const),
+            title: checks.failing.length
+              ? `Concluded, with ${checks.failing.length} failing check${checks.failing.length === 1 ? '' : 's'}`
+              : 'Concluded',
+            detail: conclusion,
+            checks,
+          };
         }
         const steer = str(p.steerApplied);
         if (steer) {

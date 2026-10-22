@@ -28,6 +28,19 @@ const declared = new Map(
 
 const findings = [];
 const checked = { pages: 0, routes: 0, headers: 0 };
+/*
+ * Which commit is actually out there.
+ *
+ * Every other line in this file measures what the deployment DOES. This one measures which
+ * deployment it is, and it is here because its absence cost a day: a change to `api/` alone
+ * leaves the client bundle byte-identical, so the hashed asset name — the only signal there
+ * was — cannot move whether the deploy landed or not. A merged change, an unmoved symptom,
+ * and no way to tell "the change is wrong" from "the change is not deployed".
+ *
+ * `dist/build.json` is written at build time by a vite plugin and served as a static asset,
+ * so it answers even while every function on the deployment is failing — which is exactly
+ * when the question gets asked.
+ */
 const note = (where, what) => findings.push(`${where}: ${what}`);
 
 async function get(path) {
@@ -104,8 +117,50 @@ for (const [path, expectation] of ROUTES) {
   }
 }
 
+/** What the deployment says it is, compared with the checkout this is run from. */
+async function deployed() {
+  const res = await fetch(`${BASE}/build.json`).catch(() => null);
+  if (!res || !res.ok) {
+    note('/build.json', `not served (${res ? res.status : 'unreachable'}) — so which commit is deployed cannot be read from outside`);
+    return null;
+  }
+  /*
+   * The SPA fallback answers for anything it has no file for, so a missing stamp comes back
+   * as the index page with a 200 on it. Saying "names no commit" for that would send the
+   * next reader looking for a bug in the plugin; what it means is that this deployment was
+   * built before the stamp existed, or was not built at all.
+   */
+  const type = res.headers.get('content-type') ?? '';
+  if (!type.includes('json')) {
+    note('/build.json', 'the page answered instead of the file — this deployment has no build stamp, so it predates one or never built');
+    return null;
+  }
+  const stamp = await res.json().catch(() => null);
+  if (!stamp?.commit) {
+    note('/build.json', 'served as JSON but names no commit');
+    return null;
+  }
+  return stamp;
+}
+
 const label = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const stamp = await deployed();
+let local = null;
+try {
+  const { execFileSync } = await import('node:child_process');
+  local = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+} catch {
+  // Run from somewhere without git. The deployed commit is still worth printing.
+}
+
 console.log(`\n${BASE}`);
+if (stamp) {
+  const same = local && stamp.commit === local;
+  console.log(
+    `deployed ${String(stamp.commit).slice(0, 8)} (${stamp.on}, built ${String(stamp.builtAt).slice(0, 19)}Z)` +
+      (local ? ` · this checkout ${local.slice(0, 8)}${same ? ' — the same' : ' — DIFFERENT, so what is live is not what is here'}` : ''),
+  );
+}
 console.log(
   `checked ${label(checked.pages, 'page', 'pages')}, ${label(checked.headers, 'declared header', 'declared headers')}, ${label(checked.routes, 'API route', 'API routes')}`,
 );

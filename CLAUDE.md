@@ -225,31 +225,35 @@ npm run build
 After changing anything in `src/engine`, add:
 
 ```
-npm run fuzz                  # 100k cases against the invariants, ~3 min
+npm run fuzz                  # 2,000 cases against the invariants, ~20 s
 npm run fuzz -- --mutate      # prove the harness can still fail
+npm run parity                # 50 seeds, engine against the workbook, ~3 min
 ```
 
-Both also run in CI on every push, as the `fuzz` job. Running them locally is still
-worth it on an engine change, because finding a violation before the push is cheaper
-than finding it after.
+All three also run in CI, as the `fuzz` and `flex-parity` jobs. Running them locally is
+still worth it on an engine change, because finding a violation before the push is
+cheaper than finding it after.
 
-**The multi-million-case campaign is a release gate, not a background activity.** Run
-it once, on a frozen engine, and record the bound it supports:
+**The sweep is a detection run, and 2,000 cases is the whole of it.** Measured
+2026-10-22 against six deliberate engine defects: every one the invariants catch fails
+82% to 100% of scored cases, so the fiftieth case knows what the hundred-thousandth
+knows. The same measurement bounds what the invariants are for — the engine suite caught
+6 of 6 and the invariants 4 of 6, a strict subset, missing a capex total short of its fee
+and a month that does not sum to its year. They are a cheap second opinion on the
+identities, not the thing standing between a defect and a reader. Do not re-size the
+sweep upwards to buy confidence; it does not sell any.
 
-```
-npm run fuzz -- --n 1000000   # ~25 min on 4 cores
-```
-
-Do not leave it running between changes. It is keyed to a content hash of `src/engine`
-plus the fuzz worker, so every engine change makes its chunks a different population
-and resets it; `GENERATOR_VERSION` does the same, separately. Four engine changes in
-one day reset it four times, and three separate runs were closed at 86,000, 8,000 and
-zero scored cases — three populations, none supporting the claim the campaign exists
-for. It also cannot run unattended here: the container is reclaimed every twenty to
-forty minutes, and a self-bound scheduled trigger queues a notification without waking
-an idle session (seventy-nine firings, zero chunks). The checkpointing is sound and
-resumes correctly; what is missing is something to restart it.
+**The multi-million-case campaign is retired.** It never reached its target: every run
+ever recorded bounds the rate near 1 in 30,000, and three separate campaigns were closed
+at 86,000, 8,000 and zero scored cases — three populations, none supporting the claim the
+campaign existed for. It resets on every change to `src/engine` or `GENERATOR_VERSION`,
+and it cannot run unattended here, because the container is reclaimed every twenty to
+forty minutes. Do not start another one. `docs/sdlc/05-deploy.md` keeps the history and
+`src/engine/__tests__/campaign.test.ts` still recomputes the one bound that was closed
+properly, so the historical claim cannot drift.
 
 Read `scored`, not just `rate`, and **state the bound the run supports rather than the
-target** — zero violations in 91,481 scored bounds the rate below about 1 in 30,000,
-which is not 1 in a million. See `docs/sdlc/05-deploy.md`.
+target**: 1,817 scored bounds the rate below about 1 in 600, which is a detection result
+and not a confidence claim. Where confidence about the maths is wanted, spend it on
+`npm run parity` — the one check that reads the second implementation, and the one that
+caught the only defect this whole effort has found.

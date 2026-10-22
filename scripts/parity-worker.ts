@@ -83,8 +83,24 @@ interface Mismatch {
   relative: number | null;
 }
 
+/*
+ * Fifty seeds by default, not ten.
+ *
+ * This is the seam with a confirmed catch: widening the GENERATOR to draw an exit (v11)
+ * exposed that three million fuzz cases had never touched the exit path, and the break it
+ * then revealed — the Returns sheet caching a breakeven count over the whole horizon while
+ * its row is blank past the exit — was found HERE, by comparing the workbook against the
+ * engine on the newly reachable seeds. Not by the fuzz invariants, which never saw it.
+ *
+ * Measured 2026-10-22: ten seeds compare 24,167 cells in 53s; fifty compare about 120,000
+ * in roughly three minutes, on 46 cases rather than 10. Seeds 11..50 were run for the first
+ * time that day and came back clean, so this widening buys coverage rather than a backlog.
+ * Three minutes is what the 100,000-case fuzz sweep used to cost for a bound nobody acted
+ * on, and it is spent on the only check in this repository that reads the second
+ * implementation of the maths.
+ */
 const from = Number(arg('from', '1'));
-const to = Number(arg('to', '11'));
+const to = Number(arg('to', '51'));
 const REL = Number(arg('tolerance', '1e-6'));
 
 const mismatches: Mismatch[] = [];

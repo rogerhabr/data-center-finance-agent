@@ -5,6 +5,7 @@ import { ProvenanceGrid } from './provenance/ProvenanceGrid';
 import { RodgeMark } from './agent/RodgeMark';
 import { RodgePanel } from './agent/RodgePanel';
 import { MatrixGrid } from './agent/MatrixGrid';
+import { Brief } from './agent/Brief';
 import type { MatrixRow } from './agent/matrix';
 import { useConversation } from './agent/useConversation';
 import type { Change } from './agent/voice';
@@ -156,6 +157,8 @@ export default function App() {
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [rodgeOpen, setRodgeOpen] = useState(false);
   const [gridOpen, setGridOpen] = useState(false);
+  /** True while Rodge is taking the brief, which is a screen of its own and not a stage. */
+  const [briefing, setBriefing] = useState(false);
   const [rodgeGoal, setRodgeGoal] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
@@ -718,13 +721,15 @@ export default function App() {
         onStartNew={startNew}
         onBuildWithRodge={() => {
           /*
-           * One path, not two. The interview is started by submitting the same sentence a
-           * user would say, so the button and the voice reach the grammar through exactly
-           * the same door and cannot drift apart.
+           * Straight into the conversation, which is what the button says.
+           *
+           * It used to start a new case, open the agent panel and submit "build me a model"
+           * into the voice grammar — which landed the person on the architecture form with
+           * an interview running somewhere behind it. The button promised a conversation
+           * and delivered a form, and that was the one dishonest thing left on this page.
            */
           startNew();
-          setRodgeOpen(true);
-          conversation.submit('build me a model');
+          setBriefing(true);
         }}
         onOpen={open}
         onDelete={remove}
@@ -753,6 +758,22 @@ export default function App() {
   const blank = isBlank(inputs);
   const copy = STAGE_COPY[stage];
   const stageIndex = STAGES.findIndex((s) => s.key === stage);
+
+  if (briefing) {
+    return (
+      <main className="engineeringApp">
+        <Brief
+          inputs={inputs}
+          onDone={(taken) => {
+            // Whatever was recorded is kept, however the screen is left — including when
+            // somebody gives up on talking and goes to fill the forms.
+            setInputs(taken);
+            setBriefing(false);
+          }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="engineeringApp">

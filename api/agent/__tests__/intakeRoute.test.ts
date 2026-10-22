@@ -1,0 +1,93 @@
+import type { Pool } from 'pg';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { freshPool } from '../../_lib/__tests__/support/testPool.js';
+import { defaultInputs } from '../../../src/engine/defaults.js';
+
+/**
+ * The intake route, at its edges.
+ *
+ * The turn itself is tested in api/_lib/agent/__tests__/intake.test.ts. What is tested here
+ * is what the route does before and around it: that a deployment with no model says so
+ * rather than pretending, that it refuses a request with no case to take the brief against,
+ * and that the case goes back with the turn — which is the only way the browser learns what
+ * was recorded.
+ */
+
+const state = vi.hoisted(() => ({ pool: null as unknown as Pool, principal: null as unknown, reply: '' }));
+vi.mock('../../_lib/db.js', async () => {
+  const actual = await vi.importActual<typeof import('../../_lib/db.js')>('../../_lib/db.js');
+  return { ...actual, db: () => state.pool, ensureSchema: async () => undefined };
+});
+vi.mock('../../_lib/auth.js', async () => {
+  const actual = await vi.importActual<typeof import('../../_lib/auth.js')>('../../_lib/auth.js');
+  return { ...actual, authenticate: async () => state.principal };
+});
+vi.mock('../../_lib/agent/anthropic.js', async () => {
+  const actual = await vi.importActual<typeof import('../../_lib/agent/anthropic.js')>('../../_lib/agent/anthropic.js');
+  return { ...actual, anthropicCall: () => async () => ({ content: [{ type: 'text', text: state.reply }] }) };
+});
+
+const { default: route } = await import('../[action].js');
+
+const OWNER = { oid: 'o', email: 'a@gdh', name: 'A', isAdmin: false };
+
+async function call(body: unknown) {
+  const out = { status: 0, body: {} as Record<string, unknown> };
+  const res = {
+    status(code: number) { out.status = code; return this; },
+    setHeader() { return this; },
+    send(payload: string) { out.body = JSON.parse(payload); return this; },
+  } as unknown as VercelResponse;
+  await route({ method: 'POST', query: { action: 'intake' }, headers: {}, body } as unknown as VercelRequest, res);
+  return out;
+}
+
+beforeEach(async () => {
+  state.pool = await freshPool();
+  state.principal = OWNER;
+  state.reply = JSON.stringify({ say: [{ text: 'Noted.' }], writes: [], want: null, done: false });
+  process.env.ANTHROPIC_API_KEY = 'test-key-not-used';
+});
+
+describe('the route around a turn of the brief', () => {
+  it('says so when the deployment has no model, rather than failing', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const r = await call({ said: 'Dubai', scenario: defaultInputs('dubai'), transcript: [] });
+    expect(r.status).toBe(501);
+    expect(String(r.body.error)).toMatch(/no model is configured/i);
+  });
+
+  it('refuses a request with no case to take the brief against', async () => {
+    const r = await call({ said: 'Dubai', transcript: [] });
+    expect(r.status).toBe(400);
+  });
+
+  /*
+   * The case goes back with the turn. The server applies the turn's writes to the copy it
+   * was sent and returns it; without that the browser would show a line about a figure it
+   * had not recorded.
+   */
+  it('returns the case with what the turn recorded on it', async () => {
+    state.reply = JSON.stringify({
+      say: [{ text: 'A hall, not a room.' }],
+      writes: [{ section: 'technical', key: 'dlcLoadKw', value: 36000 }],
+      want: 'technical.airLoadKw',
+      done: false,
+    });
+    const r = await call({ said: 'thirty six megawatts of direct-to-chip', scenario: defaultInputs('dubai'), transcript: [] });
+    expect(r.status).toBe(200);
+    const { result, scenario } = r.body as { result: { kind: string; want: string }; scenario: { technical: { dlcLoadKw: number } } };
+    expect(result.kind).toBe('turn');
+    expect(result.want).toBe('technical.airLoadKw');
+    expect(scenario.technical.dlcLoadKw).toBe(36_000);
+  });
+
+  it('hands a refusal back rather than throwing it', async () => {
+    state.reply = JSON.stringify({ say: [{ text: 'Fine.' }], writes: [{ section: 'technical', key: 'vibes', value: 1 }] });
+    const r = await call({ said: 'some vibes', scenario: defaultInputs('dubai'), transcript: [] });
+    expect(r.status).toBe(200);
+    expect((r.body.result as { kind: string; why: string }).kind).toBe('refused');
+    expect((r.body.result as { why: string }).why).toMatch(/no field/);
+  });
+});

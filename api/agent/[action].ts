@@ -21,6 +21,7 @@ import { knowledgeRoute } from '../_lib/knowledge/route.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import { extract, type ExtractDocument, type ExtractField } from '../_lib/agent/extract.js';
+import { intake } from '../_lib/agent/intake.js';
 
 /**
  * The agent's durable surface: create a run, read it, steer it, decide a gate,
@@ -47,6 +48,8 @@ import { extract, type ExtractDocument, type ExtractField } from '../_lib/agent/
 const MAX_GOAL = 2_000;
 const MAX_STEER = 2_000;
 const MAX_SAID = 1_000;
+/** Turns of the brief carried back to the model. Enough to keep a thread, not a session. */
+const MAX_TRANSCRIPT = 40;
 /** Enough for the whole metric registry, bounded so a caller cannot send a prompt. */
 const MAX_CITABLE = 64;
 
@@ -196,6 +199,54 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       },
     );
     json(res, 200, { result });
+    return;
+  }
+
+  /*
+   * One turn of the brief, taken by talking.
+   *
+   * Placed beside `converse` and for the same reasons: it holds no state, it needs no run,
+   * and it writes nothing here. The case arrives from the browser, the turn's writes are
+   * applied to that copy and it goes straight back — so a person's unsaved case never
+   * rests on this server, exactly as it does not for `converse` or `extract`.
+   *
+   * Absent a key it is a 501 and says so. There is no deterministic fallback on this path
+   * on purpose: the old interview was a question list with a grammar behind it, and
+   * degrading a conversation into one would be offering the thing this replaced while
+   * calling it Rodge.
+   */
+  if (action === 'intake') {
+    if (req.method !== 'POST') {
+      methodNotAllowed(res, ['POST']);
+      return;
+    }
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+    const body = readJsonBody(req);
+    const said = typeof body.said === 'string' ? body.said.trim() : '';
+    if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
+    const scenario = body.scenario;
+    if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) {
+      throw new AuthError(400, 'The case to take the brief against is required.');
+    }
+    const transcript = Array.isArray(body.transcript)
+      ? (body.transcript as unknown[])
+          .filter((t): t is { role: string; text: string } => Boolean(t) && typeof t === 'object')
+          .filter((t) => (t.role === 'rodge' || t.role === 'person') && typeof t.text === 'string')
+          .slice(-MAX_TRANSCRIPT)
+          .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID) }))
+      : [];
+
+    const result = await intake(
+      { call: anthropicCall(key) },
+      { said, scenario: scenario as never, transcript },
+    );
+    // The scenario goes back with the turn's writes on it: the browser owns the case and
+    // this is the only way it learns what was recorded.
+    json(res, 200, { result, scenario });
     return;
   }
 

@@ -2,6 +2,8 @@ import type { RunEntryView, RunView } from './runView';
 import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech';
 import type { ConverseOutcome } from './voice';
 import type { ExtractOutcome } from './extraction';
+import type { ModelInputs } from '../engine/types';
+import type { IntakeResult } from '../../api/_lib/agent/intake';
 
 export type { ConverseOutcome };
 
@@ -39,6 +41,19 @@ export interface ConverseRequest {
   results: unknown;
 }
 
+/** One turn of the brief. The case travels with it; the server keeps none of it. */
+export interface IntakeRequest {
+  said: string;
+  scenario: ModelInputs;
+  transcript: ReadonlyArray<{ role: 'rodge' | 'person'; text: string }>;
+}
+
+/** What came back: the turn, and the case with the turn's writes on it. */
+export interface IntakeOutcome {
+  result: IntakeResult;
+  scenario: ModelInputs;
+}
+
 export interface ExtractRequest {
   document: { name: string; mediaType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp'; base64: string };
   fields: ReadonlyArray<{ path: string; label: string; unit: string; hint: string }>;
@@ -46,6 +61,7 @@ export interface ExtractRequest {
 
 export interface RodgeClient {
   converse(request: ConverseRequest): Promise<ConverseOutcome>;
+  intake(request: IntakeRequest): Promise<IntakeOutcome>;
   extract(request: ExtractRequest): Promise<ExtractOutcome>;
   create(goal: string, mode: RunView['mode']): Promise<RunView>;
   read(runId: string, afterSeq?: number): Promise<RunAndEntries>;
@@ -113,6 +129,15 @@ export const httpClient: RodgeClient = {
       CONVERSE_TIMEOUT_MS,
     )) as { result: ConverseOutcome };
     return body.result;
+  },
+  async intake(request) {
+    // A turn of the brief is somebody waiting at a field, not a run: it gets the spoken
+    // deadline rather than the minute a run is allowed.
+    return (await call(
+      '/api/agent/intake',
+      { method: 'POST', body: JSON.stringify(request) },
+      CONVERSE_TIMEOUT_MS,
+    )) as IntakeOutcome;
   },
   async extract(request) {
     // Reading a document is a long call; it gets the run deadline, not the spoken one.

@@ -19,20 +19,38 @@ import { BEATS, beatFor } from './opening';
  */
 
 export interface OpeningProps {
-  /** Answers already given, oldest first, as `{ id, said }`. */
-  answered: readonly { id: string; said: string }[];
-  /** The question now being asked, by its interview step id. */
+  /** What has been said so far, oldest first. `line` is what Rodge said; `said` the reply. */
+  answered: readonly { id: string; line?: string; said: string }[];
+  /**
+   * The line now on screen.
+   *
+   * A string is what Rodge just said, which is the live path: the model writes the line and
+   * there is nothing to look up. An id falls back to a written beat, which is only used by
+   * a caller that has no model behind it.
+   */
   current: string;
-  /** Hands the typed answer up. The parsing and the retries stay in the interview. */
+  /** What the field wants, in as few words as will do. Overrides the beat's own label. */
+  label?: string;
+  /** Hands the typed answer up. */
   onSay: (said: string) => void;
-  /** Shown under the field when the last answer could not be read. */
+  /** Shown under the field when the last answer could not be taken. */
   retry?: string | null;
+  /** True while the turn is in flight: the field waits rather than taking a second answer. */
+  busy?: boolean;
 }
 
-export function Opening({ answered, current, onSay, retry = null }: OpeningProps) {
+export function Opening({ answered, current, label, onSay, retry = null, busy = false }: OpeningProps) {
   const [said, setSaid] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  const beat = beatFor(current);
+  /*
+   * A written line if one is written for this id, otherwise the text itself.
+   *
+   * The generative path passes the model's own sentence here and nothing is looked up;
+   * `beatFor` returns an empty line for an id it does not know, which is what makes the
+   * fallthrough safe rather than a silent blank.
+   */
+  const written = beatFor(current);
+  const beat = written.line ? written : { id: current, line: current, label: label ?? '' };
 
   // The field takes focus on every beat, so answering is typing and nothing else.
   useEffect(() => {
@@ -42,7 +60,7 @@ export function Opening({ answered, current, onSay, retry = null }: OpeningProps
 
   const submit = () => {
     const text = said.trim();
-    if (!text) return;
+    if (!text || busy) return;
     onSay(text);
   };
 
@@ -56,7 +74,7 @@ export function Opening({ answered, current, onSay, retry = null }: OpeningProps
       <div className="openingPast" aria-hidden="true">
         {answered.slice(-4).map((a, i, all) => (
           <p key={a.id} className="openingPastLine" style={{ ['--depth' as string]: String(all.length - i) }}>
-            <span>{beatFor(a.id).line}</span>
+            <span>{a.line ?? beatFor(a.id).line}</span>
             <b>{a.said}</b>
           </p>
         ))}
@@ -82,10 +100,11 @@ export function Opening({ answered, current, onSay, retry = null }: OpeningProps
           }}
           // No question mark and no instruction. The label under it says what it wants.
           placeholder=""
-          aria-label={beat.label}
+          aria-label={label ?? beat.label}
           autoComplete="off"
+          disabled={busy}
         />
-        <label className="openingLabel">{retry ?? beat.label}</label>
+        <label className="openingLabel">{retry ?? label ?? beat.label}</label>
       </div>
     </section>
   );

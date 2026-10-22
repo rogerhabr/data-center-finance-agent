@@ -106,7 +106,13 @@ export const NUMBER_WORDS: readonly string[] = Object.freeze([
   'eleventh', 'twelfth', 'twentieth', 'thirtieth', 'fortieth', 'fiftieth', 'hundredth',
 ]);
 
-const NUMBER_WORD = new RegExp(`\\b(${NUMBER_WORDS.join('|')})\\b`, 'gi');
+/*
+ * The optional `s` matters: `\bdouble\b` does not match "doubles", because the trailing
+ * letter is a word character and the boundary is not there. So "that doubles the plant"
+ * passed a gate written to stop exactly that sentence, in conclusions as well as here.
+ * Found by a test of the intake turn, 2026-10-22.
+ */
+const NUMBER_WORD = new RegExp(`\\b(${NUMBER_WORDS.join('|')})s?\\b`, 'gi');
 
 /**
  * Every digit in a text fragment is a finding, and so is every number written as a word.

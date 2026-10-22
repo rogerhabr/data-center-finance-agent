@@ -476,9 +476,22 @@ async function block(from, to, mutate, sizing) {
 
   mkdirSync('docs/sdlc', { recursive: true });
   writeFileSync(
-    // Its own file. Writing a 3k sizing run over the 3.2M campaign's record would
-    // replace a strong bound with a weak one and lose which was which.
-    sizing ? 'docs/sdlc/fuzz-sizing-latest.json' : 'docs/sdlc/fuzz-latest.json',
+    /*
+     * Each mode writes its own file.
+     *
+     * Writing a 3k sizing run over the 3.2M campaign's record would replace a strong
+     * bound with a weak one and lose which was which. A mutation run is worse, and it
+     * happened: `--mutate` reports a ~95% failure rate by design, and writing that over
+     * the record left `fuzz-latest.json` — the artifact 05-deploy.md cites as the
+     * recorded clean run — saying 4 failing in 4,498 scored. It was committed in that
+     * state. The run itself was sound; what was wrong was that a deliberate corruption
+     * and a measurement of the real engine shared one filename.
+     */
+    sizing
+      ? 'docs/sdlc/fuzz-sizing-latest.json'
+      : mutate
+        ? 'docs/sdlc/fuzz-mutate-latest.json'
+        : 'docs/sdlc/fuzz-latest.json',
     JSON.stringify(
       {
         ran, skipped, scored, failing: failingSeeds.size, rate, seconds,

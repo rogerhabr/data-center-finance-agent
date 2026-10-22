@@ -137,7 +137,7 @@ export function Landing({
             Leading with it would have been the better advert and the worse change: a team
             already using this opens the landing page and reaches for the first choice
             without reading it, and moving what sits there moves their hands. So the
-            established path keeps its place and the offer to be interviewed sits directly
+            established path keeps its place and the offer to talk it through sits directly
             beneath it, where it is impossible to miss and costs nobody a misclick.
           */}
           <button type="button" className="loginChoice rodgeChoice" onClick={onBuildWithRodge}>
@@ -146,7 +146,16 @@ export function Landing({
             </span>
             <span>
               <b>Build it with Rodge</b>
-              <small>Seventeen questions, out loud or typed — he fills the rest of the case as you answer</small>
+              {/*
+                No count, and no description of a method.
+
+                This said "Seventeen questions, out loud or typed", which was a promise
+                about a form — and a stale one twice over: the interview it described held
+                eighteen, and it is being replaced by a conversation that has no fixed
+                number of anything. A landing page that advertises how many questions it
+                will ask is advertising the part nobody wants.
+              */}
+              <small>Tell him about the project. He takes it down as you talk.</small>
             </span>
             <em>→</em>
           </button>

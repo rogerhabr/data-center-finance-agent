@@ -4,13 +4,16 @@ import { HelpPanel } from './help/HelpPanel';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid';
 import { RodgeMark } from './agent/RodgeMark';
 import { RodgePanel } from './agent/RodgePanel';
+import { MatrixGrid } from './agent/MatrixGrid';
+import { Brief } from './agent/Brief';
+import type { MatrixRow } from './agent/matrix';
 import { useConversation } from './agent/useConversation';
 import type { Change } from './agent/voice';
 import { runChecks } from './engine/checks';
 import { SECTION_STAGE, adviseInputs } from './engine/advice';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
 import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks';
-import { blankInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } from './engine/defaults';
+import { blankInputs, defaultInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } from './engine/defaults';
 import { findPlatform, sizeFromPlatform } from './engine/platforms';
 import { tierRedundancyDefaults } from './engine/reference';
 import { runModel } from './engine/model';
@@ -153,6 +156,9 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [rodgeOpen, setRodgeOpen] = useState(false);
+  const [gridOpen, setGridOpen] = useState(false);
+  /** True while Rodge is taking the brief, which is a screen of its own and not a stage. */
+  const [briefing, setBriefing] = useState(false);
   const [rodgeGoal, setRodgeGoal] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
@@ -324,6 +330,25 @@ export default function App() {
   });
 
   const results = useMemo(() => runModel(inputs), [inputs]);
+
+  /*
+   * The rows of the grid: this case, and the shipped reference cases beside it.
+   *
+   * The references are each region's own defaults, labelled as references rather than as
+   * anybody's project, because the alternative — re-seeding THIS case into another region
+   * — would move the technical inputs and leave the tariff, the cost index and the tax
+   * rate where they were, and print the difference as though a market had been compared.
+   * A comparison that quietly holds half the market constant is worse than no comparison.
+   */
+  const gridRows = useMemo<MatrixRow[]>(
+    () => [
+      { id: 'this', label: inputs.technical.projectName.trim() || 'This case', inputs },
+      ...(['dubai', 'dublin', 'singapore'] as const)
+        .filter((r) => r !== inputs.technical.region)
+        .map((r) => ({ id: r, label: `${REGIONS[r].label}, reference case`, inputs: defaultInputs(r) })),
+    ],
+    [inputs],
+  );
   const checks = useMemo(() => runChecks(inputs, results), [inputs, results]);
   // Input-level advice, recomputed with the inputs. Never blocks: it flags the
   // value and offers one, and overriding it is a design decision.
@@ -696,13 +721,15 @@ export default function App() {
         onStartNew={startNew}
         onBuildWithRodge={() => {
           /*
-           * One path, not two. The interview is started by submitting the same sentence a
-           * user would say, so the button and the voice reach the grammar through exactly
-           * the same door and cannot drift apart.
+           * Straight into the conversation, which is what the button says.
+           *
+           * It used to start a new case, open the agent panel and submit "build me a model"
+           * into the voice grammar — which landed the person on the architecture form with
+           * an interview running somewhere behind it. The button promised a conversation
+           * and delivered a form, and that was the one dishonest thing left on this page.
            */
           startNew();
-          setRodgeOpen(true);
-          conversation.submit('build me a model');
+          setBriefing(true);
         }}
         onOpen={open}
         onDelete={remove}
@@ -731,6 +758,22 @@ export default function App() {
   const blank = isBlank(inputs);
   const copy = STAGE_COPY[stage];
   const stageIndex = STAGES.findIndex((s) => s.key === stage);
+
+  if (briefing) {
+    return (
+      <main className="engineeringApp">
+        <Brief
+          inputs={inputs}
+          onDone={(taken) => {
+            // Whatever was recorded is kept, however the screen is left — including when
+            // somebody gives up on talking and goes to fill the forms.
+            setInputs(taken);
+            setBriefing(false);
+          }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="engineeringApp">
@@ -828,6 +871,13 @@ export default function App() {
           >
             <b>§</b>
             Sources
+          </button>
+          {/* The case against other cases, a question to a column. Outside the sequence
+              because comparing is not a step in building: it is what you do once there is
+              something to compare, and from wherever you happen to be standing. */}
+          <button type="button" className="helpButton" onClick={() => setGridOpen(true)}>
+            <b>▦</b>
+            Grid
           </button>
           {/* What the organisation has learned, across every case: outside the sequence for
               the same reason as the sources are — it is consulted, not passed through. */}
@@ -1110,6 +1160,7 @@ export default function App() {
       {rodgeOpen ? (
         <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} initialGoal={rodgeGoal} />
       ) : null}
+      {gridOpen ? <MatrixGrid rows={gridRows} onClose={() => setGridOpen(false)} /> : null}
       {historyOpen ? (
         <VersionHistory
           modelId={openModel?.id ?? null}

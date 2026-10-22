@@ -8134,3 +8134,250 @@ textarea::placeholder {
 }
 .brandHome:hover,
 .brandHome:focus-visible { border-color: var(--mint); outline: none; }
+
+/*
+  The opening: one line, one field, and what is behind you receding.
+
+  Tokens only. The look is depth and restraint — no borders, no panels, no progress rail.
+  `--depth` is set per answered line by the component, counting back from the live one, so
+  the stack falls away without a media query or a second class per level.
+*/
+.opening {
+  display: grid;
+  gap: 28px;
+  min-height: 60vh;
+  align-content: center;
+  justify-items: start;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.openingPast {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+}
+
+.openingPastLine {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-2);
+  /* Each step back loses a little scale and a lot of presence. */
+  opacity: calc(0.62 - 0.12 * var(--depth, 1));
+  transform: scale(calc(1 - 0.02 * var(--depth, 1)));
+  transform-origin: left center;
+  transition: opacity 600ms ease, transform 600ms ease;
+}
+
+.openingPastLine b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/*
+  The live line. Large, quiet, and the only thing with full contrast on the screen —
+  which is what makes the field underneath it read as the one thing being asked for.
+*/
+.openingLine {
+  margin: 0;
+  font-size: clamp(22px, 4.2vw, 38px);
+  line-height: 1.22;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  text-wrap: balance;
+  animation: openingRise 700ms ease both;
+}
+
+@keyframes openingRise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.openingAsk {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 24rem;
+}
+
+/*
+  A rule, not a box. A bordered input on this screen reads as a form, which is the thing
+  this replaces.
+*/
+.openingField {
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 20px;
+  padding: 6px 2px;
+  width: 100%;
+  transition: border-color 220ms ease;
+}
+
+.openingField:focus {
+  outline: none;
+  border-bottom-color: var(--cyan);
+}
+
+.openingLabel {
+  font-size: 12px;
+  color: var(--muted-2);
+  letter-spacing: 0.01em;
+}
+
+/* Stillness was asked for, so nothing moves. Everything is still legible. */
+@media (prefers-reduced-motion: reduce) {
+  .openingLine { animation: none; }
+  .openingPastLine { transition: none; }
+}
+
+/*
+  The grid.
+
+  Laid out for scanning: the header and the row labels stay put while the body scrolls, so
+  a figure can always be attributed to a case and a question. Tokens only; the one colour
+  decision is that a failing check reads in the same red as every other failing verdict in
+  the app, so a reader who has learnt it on the review stage reads it here unchanged.
+*/
+.matrixOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 52;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 12px;
+  padding: 3vh 3vw;
+  background: rgba(4, 10, 17, 0.97);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.matrixHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.matrixHead h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.matrixLede {
+  margin: 0;
+  max-width: 46rem;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.matrixScroll {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.matrixTable {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+}
+
+.matrixTable th,
+.matrixTable td {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  padding: 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+/* The question headers, and the case down the side: both stay while the body moves. */
+.matrixTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 500;
+  padding: 10px 12px;
+  min-width: 11rem;
+  line-height: 1.35;
+}
+
+.matrixTable tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 500;
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+
+.matrixCorner {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--panel-2);
+  min-width: 12rem;
+}
+
+/* Every cell is a button, because the citation is the point of the format. */
+.matrixCell {
+  appearance: none;
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  width: 100%;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.matrixCell:hover { background: var(--panel-2); }
+.matrixCell:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
+.matrixCell.is-on { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--cyan); }
+
+.matrixEmpty { color: var(--muted-2); font-style: italic; }
+
+.matrixTable td.is-fail .matrixCell { color: var(--fail-text); }
+.matrixTable td.is-warn .matrixCell { color: var(--amber); }
+.matrixTable td.is-pass .matrixCell { color: var(--mint); }
+
+.matrixCite {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--cyan);
+  background: var(--panel-2);
+  border-radius: 0 4px 4px 0;
+  min-height: 4.5rem;
+}
+
+.matrixCite b { color: var(--text); font-size: 13px; }
+.matrixCite small { color: var(--muted-2); font-size: 12px; }
+.matrixCiteValue { margin: 2px 0 0; font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.matrixCiteWhy { margin: 2px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.matrixCitePath code { color: var(--muted); font-size: 11px; }
+
+@media (max-width: 720px) {
+  .matrixTable thead th { min-width: 9rem; }
+  .matrixCorner { min-width: 8rem; }
+}

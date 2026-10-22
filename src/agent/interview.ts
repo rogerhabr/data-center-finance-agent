@@ -482,6 +482,16 @@ export const DEPENDANTS: Readonly<Record<string, readonly string[]>> = Object.fr
   dlcSharePct: ['airSharePct'],
 });
 
+/**
+ * Every question, in the order it is asked.
+ *
+ * Exported so the opening narration can be keyed to it (src/agent/opening.ts): one beat
+ * per question, and a test that fails if the two lists drift. `FIELD_STEPS` below is a
+ * subset — it drops the load and the two shares, which do not fill a stored field directly
+ * — so it is the wrong list to narrate against and gave three beats no question.
+ */
+export const QUESTION_IDS: readonly string[] = QUESTIONS.map((q) => q.id);
+
 /** Steps that fill a stored field directly, which is what the registry test checks. */
 export const FIELD_STEPS: readonly InterviewStep[] = QUESTIONS.filter(
   (q) => (q.kind ?? 'field') === 'field' || q.kind === 'offer',

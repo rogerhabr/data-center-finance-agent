@@ -184,7 +184,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
         section: 'technical', key: 'switchgearLossPct', label: 'Switchgear and distribution loss', level: 'stop',
         message: 'Without a switchgear and distribution loss the model cannot work out the electrical room heat, which is unknown rather than zero — no transformer dissipates nothing. Take the no-load and load losses off the transformer schedule and apply them at your loading.',
         recommended: AIR_COOLING_DESIGN.switchgearLossPct,
-        basis: 'a cast-resin transformer at typical loading, labelled as an estimate',
+        basis: 'a cast-resin transformer at the loading this model assumes — an estimate, not a selection',
       });
     }
     if (t.upsEfficiencyPct >= 100) {
@@ -273,33 +273,33 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'technical', key: 'airRackKw', label: 'Air rack density', level: 'stop',
       message: 'Air racks need a density before they can be counted.',
-      recommended: 12, basis: 'typical network, storage and management racks',
+      recommended: 12, basis: 'a starting figure for network, storage and management racks; your own layout decides it',
     });
   }
   if (t.horizonYears <= 0) {
     add({
       section: 'technical', key: 'horizonYears', label: 'Model horizon', level: 'stop',
       message: 'A horizon of zero means there are no periods to model, so every schedule and every return is empty.',
-      recommended: 20, basis: 'standard hold period for a stabilised colocation asset',
+      recommended: 20, basis: 'a starting figure — the hold period is the owner\'s decision, not a market fact',
     });
   } else if (t.horizonYears < 5 || t.horizonYears > 40) {
     add({
       section: 'technical', key: 'horizonYears', label: 'Model horizon', level: 'check',
       message: 'Horizons under 5 or over 40 years rarely reflect how these assets are held, and short ones cut off the stabilised period entirely.',
-      recommended: 20, basis: 'standard hold period',
+      recommended: 20, basis: 'a starting figure — the hold period is the owner\'s decision',
     });
   }
   if (t.constructionMonths <= 0) {
     add({
       section: 'technical', key: 'constructionMonths', label: 'Construction duration per phase', level: 'stop',
       message: 'With zero construction duration no capex is drawn, so there is no debt, no equity and no return.',
-      recommended: 24, basis: 'typical notice-to-proceed to COD for one phase',
+      recommended: 24, basis: 'a starting figure for notice-to-proceed to COD; your programme decides it',
     });
   } else if (t.constructionMonths < 9 || t.constructionMonths > 48) {
     add({
       section: 'technical', key: 'constructionMonths', label: 'Construction duration per phase', level: 'check',
       message: 'Under 9 months is faster than a hyperscale shell normally builds; over 48 pushes interest during construction well above market.',
-      recommended: 24, basis: 'typical single-phase programme',
+      recommended: 24, basis: 'a starting figure for a single-phase programme; your programme decides it',
     });
   }
   if (t.phases <= 0) {
@@ -325,13 +325,13 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'technical', key: 'itUtilisationPct', label: 'Average IT utilisation', level: 'stop',
       message: 'At zero utilisation the halls draw no energy, so the entire operating cost base is understated.',
-      recommended: 80, basis: 'typical average draw against contracted capacity',
+      recommended: 80, basis: 'a starting figure for average draw against contracted capacity; the tenant decides it',
     });
   } else if (t.itUtilisationPct > 100) {
     add({
       section: 'technical', key: 'itUtilisationPct', label: 'Average IT utilisation', level: 'check',
       message: 'Average draw cannot exceed contracted capacity for long without breaching the contract.',
-      recommended: 85, basis: 'upper end of sustained utilisation',
+      recommended: 85, basis: 'the highest sustained draw this model will accept without warning',
     });
   }
   if (t.designDryBulbC <= 0 || t.designDryBulbC > 60) {
@@ -403,13 +403,13 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       add({
         section: 'cost', key, label, level: 'stop',
         message: `This field is a percentage of cost, not an amount. ${value.toLocaleString()}% turns a normal build into a figure in the billions per MW.`,
-        recommended: reference, basis: 'typical turnkey allowance',
+        recommended: reference, basis: 'a starting allowance, unpriced — a bill of quantities replaces it',
       });
     } else if (value > 40) {
       add({
         section: 'cost', key, label, level: 'check',
         message: 'Above 40% of direct cost is high for a turnkey build — confirm the basis before this leaves the room.',
-        recommended: reference, basis: 'typical turnkey allowance',
+        recommended: reference, basis: 'a starting allowance, unpriced — a bill of quantities replaces it',
       });
     }
   }
@@ -441,20 +441,20 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'commercial', key: 'targetYieldOnCostPct', label: 'Target yield on cost', level: 'stop',
       message: 'The contract rate is solved from this target, so at zero there is no rate, no revenue and every return reads n/a.',
-      recommended: 12, basis: 'typical development yield on a contracted asset',
+      recommended: 12, basis: 'a starting figure for development yield; it is a target, not a market reading',
     });
   }
   if (k.targetOccupancyPct <= 0) {
     add({
       section: 'commercial', key: 'targetOccupancyPct', label: 'Stabilised occupancy', level: 'stop',
       message: 'At zero occupancy the case earns nothing however high the price — this is the usual reason a whole sensitivity grid reads n/a.',
-      recommended: 90, basis: 'stabilised occupancy on a contracted book',
+      recommended: 90, basis: 'a starting figure for stabilised occupancy; the lease-up decides it',
     });
   } else if (k.targetOccupancyPct > 100) {
     add({
       section: 'commercial', key: 'targetOccupancyPct', label: 'Stabilised occupancy', level: 'check',
       message: 'You cannot let more capacity than you built.',
-      recommended: 95, basis: 'practical ceiling',
+      recommended: 95, basis: 'the highest this model will accept without warning',
     });
   }
   /*
@@ -562,7 +562,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
       add({
         section: 'finance', key: 'debtTenorYears', label: 'Debt tenor', level: 'stop',
         message: 'Debt with no repayment period cannot be amortised, so DSCR cannot be computed.',
-        recommended: 10, basis: 'typical senior tenor from COD',
+        recommended: 10, basis: 'a starting figure for senior tenor; the lender sets it',
       });
     }
   }
@@ -570,7 +570,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'finance', key: 'gearingPct', label: 'Debt / equity', level: 'check',
       message: 'Above 90% gearing is beyond what a lender will fund against a contracted colocation asset.',
-      recommended: 65, basis: 'typical project finance gearing',
+      recommended: 65, basis: 'a starting figure for gearing; the lender sets it against the cover test',
     });
   }
   // A zero life is not a choice, it is a hole. It silently switches off the tax
@@ -581,14 +581,14 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'finance', key: 'shellDepreciationYears', label: 'Shell depreciation life', level: 'stop',
       message: 'A zero life charges no depreciation at all, so the case pays tax on EBITDA with no shield and the exported workbook divides by zero.',
-      recommended: 40, basis: 'conventional life for structure and land improvements',
+      recommended: 40, basis: 'a starting life for structure and land improvements; the tax code and your auditor set it',
     });
   }
   if (f.taxRatePct > 0 && f.meDepreciationYears <= 0) {
     add({
       section: 'finance', key: 'meDepreciationYears', label: 'M&E depreciation life', level: 'stop',
       message: 'A zero life charges no depreciation at all, so the case pays tax on EBITDA with no shield and the exported workbook divides by zero.',
-      recommended: 15, basis: 'conventional life for M&E and fit-out',
+      recommended: 15, basis: 'a starting life for M&E and fit-out; the tax code and your auditor set it',
     });
   }
   // On a WACC basis the cost of equity is the only term the model cannot see for
@@ -598,14 +598,14 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'finance', key: 'costOfEquityPct', label: 'Cost of equity', level: 'stop',
       message: 'The WACC is built from this, so at zero the discount rate collapses to the after-tax cost of debt and every NPV is overstated.',
-      recommended: 15, basis: 'typical equity requirement on a contracted asset',
+      recommended: 15, basis: 'a starting figure for the equity requirement; your own cost of capital decides it',
     });
   }
   if (f.discountRateBasis === 'entered' && f.discountRatePct <= 0) {
     add({
       section: 'finance', key: 'discountRatePct', label: 'Discount rate', level: 'check',
       message: 'A zero discount rate makes NPV a plain sum of undiscounted cash, which is not a valuation.',
-      recommended: 10, basis: 'typical hurdle for a contracted asset',
+      recommended: 10, basis: 'a starting figure for the hurdle; the committee sets it',
     });
   }
   // The exit counts from the first phase going live and the horizon from contract
@@ -665,7 +665,7 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'finance', key: 'exitEbitdaMultiple', label: 'Exit EBITDA multiple', level: 'stop',
       message: 'An exit is set but the multiple is zero, so the asset is sold for nothing and every "with TV" return is understated.',
-      recommended: 18, basis: 'stabilised colocation trading multiple',
+      recommended: 18, basis: 'a starting figure for the exit multiple; a transaction comparable replaces it',
     });
   }
   if (f.exitYear >= 1 && f.terminalValueBasis === 'entered' && f.terminalValueUsd <= 0) {

@@ -12,8 +12,31 @@ import {
 } from '../_lib/agent/runStore.js';
 import { anthropicCall } from '../_lib/agent/anthropic.js';
 import { converse, type OutstandingQuestion } from '../_lib/agent/converse.js';
-import { loadSession, saveMessages, saveScenario } from '../_lib/agent/session.js';
-import { makeStepper } from '../_lib/agent/stepper.js';
+/*
+ * The stepper and the session are loaded when a run is stepped, not when the module is.
+ *
+ * They are the function's only route to `tools.ts`, and `tools.ts` imports the workbook
+ * writer and the formula evaluator — ExcelJS and fast-formula-parser, several megabytes of
+ * them. Every other action on this route (creating a run, reading one, steering it,
+ * deciding a gate, cancelling, conversing, extracting, taking a brief) paid to load both
+ * and touched neither.
+ *
+ * The edge is exactly one import, traced rather than guessed:
+ *   api/agent/[action].ts -> session.ts -> tools.ts -> src/excel/workbook.ts -> exceljs
+ * Every other path from here to those packages is an `import type`, which is erased.
+ *
+ * It is also an experiment. Every action under /api/agent/* currently answers
+ * FUNCTION_INVOCATION_FAILED in production — the function dies before the handler runs,
+ * including on an action the handler does not have — and nothing reachable from the build
+ * environment reproduces it: the graph loads under tsx, under plain Node as ESM and as
+ * CJS, and from an @vercel/nft trace copied into an empty tree. This route is the only
+ * entry point in the project that reaches either package. If the deployment answers after
+ * this, the cause was in that graph and the next step is to find which of the two; if it
+ * still dies, the cause is somewhere else and the search is much smaller. Either way the
+ * cold start of eight actions stops paying for a spreadsheet library.
+ */
+const stepperModules = () =>
+  Promise.all([import('../_lib/agent/session.js'), import('../_lib/agent/stepper.js')]);
 import { step } from '../_lib/agent/runStore.js';
 import { accessToModel } from '../_lib/access.js';
 import { proposeFromRun, runKnowledge } from '../_lib/knowledge/run.js';
@@ -302,6 +325,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     // Loading settles an approved gate: it applies the parked change and closes the
     // tool call the model is still holding open. Doing that here rather than in
     // `decide` is what makes the change land against the scenario as it stands now.
+    const [{ loadSession, saveMessages, saveScenario }, { makeStepper }] = await stepperModules();
     const session = await loadSession(pool, before);
     const messagesBefore = session.messages.length;
     const at = new Date();

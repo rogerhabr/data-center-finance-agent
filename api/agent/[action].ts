@@ -10,17 +10,11 @@ import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
 /* ---------------------------------------------------------------- BISECT PROBE
  * Deliberately loading these at module scope to find which one kills the function in
  * production. Side-effect imports, so no call site changes and the probe is one block to
- * delete. Removed when the bisect finishes; see the commit that adds it.
+ * delete. Removed when the bisect finishes.
  */
 import '../_lib/agent/runStore.js';
 import '../_lib/agent/session.js';
 import '../_lib/agent/stepper.js';
-import '../_lib/agent/anthropic.js';
-import '../_lib/agent/converse.js';
-import '../_lib/agent/extract.js';
-import '../_lib/agent/intake.js';
-import '../_lib/knowledge/route.js';
-import '../_lib/knowledge/run.js';
 /* -------------------------------------------------------------- END BISECT PROBE */
 
 

@@ -7,97 +7,30 @@ import type { RunMode } from '../_lib/agent/runStore.js';
 import type { OutstandingQuestion } from '../_lib/agent/converse.js';
 import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
 
-/* ---------------------------------------------------------------- BISECT PROBE
- * Nothing at module scope. The probe is now the `loadcheck` action in the handler, which
- * reports what each import actually does instead of killing the function. Removed, with
- * that action, in the commit that closes the bisect.
- */
-/* -------------------------------------------------------------- END BISECT PROBE */
-
-/*
- * Every import this function makes, attempted one at a time with the error kept.
- *
- * Ten deployments of the module-scope bisect bought ten bits, and the tenth contradicted
- * the nine before it: a module that cannot throw killed the function, and a module that
- * another route loads in production killed it too. A failure at module scope cannot say
- * why, because there is no handler left to say it in — so the question moves inside one,
- * where the error can be caught and read.
- *
- * Each specifier is written out literally so the trace that builds this function still
- * sees it; a variable here would be invisible to the bundler and the absence would be the
- * thing under test. The result carries the error's message and code and nothing else.
- */
-const LOADS: readonly (readonly [string, () => Promise<unknown>])[] = [
-  ['agent/runStore', () => import('../_lib/agent/runStore.js')],
-  ['agent/session', () => import('../_lib/agent/session.js')],
-  ['agent/stepper', () => import('../_lib/agent/stepper.js')],
-  ['agent/anthropic', () => import('../_lib/agent/anthropic.js')],
-  ['agent/converse', () => import('../_lib/agent/converse.js')],
-  ['agent/extract', () => import('../_lib/agent/extract.js')],
-  ['agent/intake', () => import('../_lib/agent/intake.js')],
-  ['agent/tools', () => import('../_lib/agent/tools.js')],
-  ['knowledge/route', () => import('../_lib/knowledge/route.js')],
-  ['knowledge/run', () => import('../_lib/knowledge/run.js')],
-  ['src/knowledge/rules', () => import('../../src/knowledge/rules.js')],
-  ['src/excel/sheets', () => import('../../src/excel/sheets.js')],
-  ['src/excel/index', () => import('../../src/excel/index.js')],
-  ['src/excel/evaluate', () => import('../../src/excel/evaluate.js')],
-  ['src/excel/workbook', () => import('../../src/excel/workbook.js')],
-  ['src/engine/model', () => import('../../src/engine/model.js')],
-  ['pkg/exceljs', () => import('exceljs')],
-  ['pkg/fast-formula-parser', () => import('fast-formula-parser')],
-];
-
-async function loadCheck(): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const [name, load] of LOADS) {
-    try {
-      await load();
-      out[name] = 'ok';
-    } catch (error) {
-      const e = error as { code?: unknown; message?: unknown };
-      const code = typeof e?.code === 'string' ? e.code : 'no code';
-      const message = typeof e?.message === 'string' ? e.message : String(error);
-      out[name] = `${code}: ${message.slice(0, 300)}`;
-    }
-  }
-  return out;
-}
-
 
 /*
  * NOTHING THIS FUNCTION ALONE NEEDS IS LOADED BEFORE IT IS ASKED FOR.
  *
- * Every action under /api/agent/* answers FUNCTION_INVOCATION_FAILED in production. The
- * function dies before the handler runs — an action the handler does not have gets the
- * same 500 — while the other eleven functions on the deployment answer correctly.
+ * Kept because it is right on its own — an action that reads a run should not pay to load
+ * the agent, the document reader and the knowledge base to do it — and not because it fixes
+ * anything. It was introduced as a fix and it was not one.
  *
- * Nothing reachable from the build environment reproduces it, and a good deal has been
- * ruled out with evidence rather than by inspection: the module graph loads under tsx,
- * under plain Node as ESM and as CJS, and from an @vercel/nft trace copied into an empty
- * tree; no npm package is unique to this function (only `node:crypto`); the engine and the
- * knowledge modules are loaded by api/models/[id].ts, which answers; the one import cycle
- * in the graph is benign, since neither side dereferences the other at evaluation; there
- * is no filesystem read, no require() and no module-scope throw in the files unique to it;
- * and the whole graph initialises in 281 ms, so it is not an init timeout.
+ * Every action here answered FUNCTION_INVOCATION_FAILED for two days. Deferring these
+ * imports appeared to cure it, and what it actually did was move the failure behind the
+ * authentication check, where an unauthenticated request could no longer see it: the route
+ * returned 401 and looked healthy, and the first caller to get past auth would have hit the
+ * same error at the first dynamic import. Nothing had been fixed; the symptom had been made
+ * harder to reach.
  *
- * What is left is the size and shape of the graph itself, which is the one thing about
- * this function that is unusual: 63 files against the next largest function's 23.
+ * The cause was `ERR_MODULE_NOT_FOUND` on extensionless relative imports inside `src/`,
+ * which the serverless runtime cannot resolve and every local toolchain can. It is recorded
+ * in `src/__tests__/nodeEsm.test.ts`, which holds the rule that prevents it.
  *
- * So the static imports above are now exactly the modules that ANOTHER, WORKING function
- * on this deployment already loads — auth, access, db and http are proven to load in
- * production because /api/me, /api/models and the rest answer with them. Everything else
- * is imported inside the branch that uses it. `loadGraph.test.ts` holds that property:
- * this function may load nothing at module scope that a working one does not.
- *
- * It is an experiment with a definite reading either way. If the deployment answers after
- * this, the cause is in the graph and the next step bisects it by moving one import back.
- * If it still dies with a module scope that loads nothing unproven, the cause is not the
- * code at all — it is the route, its configuration or how this function is built — and
- * that is a far smaller place to look.
- *
- * It is also right on its own: an action that reads a run should not pay to load the
- * agent, the document reader and the knowledge base to do it.
+ * Two things are worth keeping from how long that took. A failure at module scope cannot
+ * say why, so twelve deployments of bisecting module scope bought one bit each and pointed
+ * twice at modules that turned out to be innocent; what found it in a single deployment was
+ * a handler that imported each module in a `try` and returned the error. And a route that
+ * answers 401 has not been shown to work — only to refuse.
  */
 
 /**
@@ -181,16 +114,6 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
    * own authentication and its own errors exactly as it would on a route of its own.
    */
   const asked = typeof req.query.action === 'string' ? req.query.action : '';
-  /*
-   * The bisect's reporting endpoint, answered before authentication because the failure it
-   * is diagnosing happens before a request can be authenticated. It reads nothing, writes
-   * nothing and returns only module names with the error each one raised. It comes out in
-   * the commit that closes the bisect.
-   */
-  if (asked === 'loadcheck') {
-    json(res, 200, { loads: await loadCheck() });
-    return;
-  }
   if (asked.startsWith('knowledge-')) {
     req.query.action = asked.slice('knowledge-'.length);
     const { knowledgeRoute } = await import('../_lib/knowledge/route.js');

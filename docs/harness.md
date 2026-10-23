@@ -186,45 +186,59 @@ cost. It is now recorded per case — a parked case costs a fraction of a conclu
 the average of the two describes neither — and printed with cache reads kept apart from fresh
 input, since the two are not priced alike.
 
-### The first full run, 2026-10-23
+### The first complete run, 2026-10-23
 
-126 cases under the seed harness, `claude-sonnet-5-5`, step budget 40. The account ran out of
-credit 88 cases in, so 38 were never served and are excluded from every rate below.
+126 cases under the seed harness, `claude-sonnet-5-5`, step budget 40. Every case served.
 
 ```
-ended     47 done, 41 awaiting_approval          (of the 88 that ran)
-never ran 38  "Your credit balance is too low to access the Anthropic API"
+ended     72 done, 54 awaiting_approval
 
-eval      5/28  (18%, 95% CI 6%-37%)             <- the number to report
-all       17/88 (19%, 95% CI 12%-29%)
+eval      7/42  (17%, 95% CI 7%-31%)            <- the number to report
+score     13/42 (31%)
+feedback  10/42 (24%)
+all       30/126 (24%, 95% CI 17%-32%)
 
-correct      47/47 (100%) over the 47 that concluded
-acknowledges 17/47  (36%) over the 47 that concluded
+finished     72/126 (57%)  over the 126 that ran
+inputs       72/72 (100%)  over the 72 that concluded
+cites        72/72 (100%)
+correct      72/72 (100%, 95% CI 95%-100%)
+acknowledges 30/72  (42%, 95% CI 30%-54%)
 
-tokens    808 fresh input, 3,019,829 read from cache, 1,700,704 written to it, 119,260 output
+tokens    1,188 fresh input, 4,709,009 read from cache, 2,602,080 written to it, 184,295 output
 ```
 
-Three things are worth taking from it.
+Three readings.
 
-**The agent does not get numbers wrong.** 47 of 47 concluded cases cited the right figure to
-the last bit — `cited` equal to `truth` as the same float. Whatever is weak here, it is not
-the arithmetic or the citation.
+**The agent does not get numbers wrong.** 72 of 72 concluded cases cited the right figure as
+the same float — `cited` equal to `truth`, not close to it. Whatever is weak here, it is not
+the arithmetic or the citation, and at 72 cases that is a firm statement rather than a hint.
 
-**Parking is the dominant failure mode.** 41 of 88 served cases stopped at an approval gate
-rather than answering: the agent reached for a field the goal does not name, which goal
-confinement correctly refuses, instead of finishing and saying what it would have changed —
-which is what the prompt asks for. That is a prompt-and-harness problem, and the harness is
-the part that may be revised.
+**Parking is the dominant failure mode.** 54 of 126 stopped at an approval gate instead of
+answering: the agent reached for a field the goal does not name, which goal confinement
+correctly refuses, rather than finishing and saying what it would have changed — which is
+what the prompt asks for. More than two cases in five end this way, and it accounts for most
+of the distance between `finished` at 57% and `correct` at 100%. That is a prompt-and-harness
+problem, and the harness is the part that may be revised.
 
-**`acknowledges` is the weakest check that runs**, at 17 of 47. An earlier five-case sample
-read 0 of 2 and would have supported "it never passes"; it passes about a third of the time.
+**`acknowledges` is the weakest check that runs**, at 30 of 72.
 
-A note on how this run was read first. The summary originally printed `eval 5/42` and
-`all 17/126`, dividing by cases the API had refused to serve — 12% where the cases that ran
-supported 18%. That is the same defect as counting a gated run as a wrong answer, one level
-further down, and introduced by the fix for it. A case that never ran is now excluded from
-every rate and the count is printed above them, loudly, because a rate over a partial set
-that does not say so is worse than no rate at all.
+#### What this run cost to learn, twice over
+
+The run was attempted once before and the account ran out of credit 88 cases in, so 38 were
+never served. Two defects came out of finishing it, and both are worth keeping in mind
+because both were in the machinery built to measure, not in the thing measured.
+
+The summary first reported `eval 5/42` and `all 17/126`, dividing by cases the API had
+refused to serve — 12% where the 28 served eval cases supported 18%. That is the same defect
+as counting a gated run as a wrong answer, one level further down, and introduced by the fix
+for it. Cases that never ran are now out of every rate with the count printed above them.
+The partial figure of 18% against this complete run's 17% is the check on that: excluding
+the unserved cases gave an estimate that held.
+
+And resume skipped them. The checkpoint skipped every id it held, errors included, so
+resuming would have kept the 38 as failures and declared the set complete over 88 — a partial
+measurement made permanent by the thing meant to rescue it. Resume keeps what ran and retries
+the rest.
 
 ### A comparison is computed, not asserted
 

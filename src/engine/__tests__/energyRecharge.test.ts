@@ -48,7 +48,7 @@ describe('the presentation changes nothing economic', () => {
     const gross = on('gross');
     expect(net.equityIrrWithTvPct).toBeCloseTo(gross.equityIrrWithTvPct ?? 0, 9);
     expect(net.projectIrrWithTvPct).toBeCloseTo(gross.projectIrrWithTvPct ?? 0, 9);
-    expect(net.projectNpv).toBeCloseTo(gross.projectNpv, 4);
+    expect(net.projectNpv!).toBeCloseTo(gross.projectNpv!, 4);
     expect(net.minDscr).toBeCloseTo(gross.minDscr ?? 0, 9);
     net.periods.forEach((p, i) => {
       expect(p.cfads).toBeCloseTo(gross.periods[i].cfads, 4);

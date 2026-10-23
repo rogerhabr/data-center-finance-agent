@@ -364,6 +364,18 @@ function metricsFor(stage: Stage, inputs: ModelInputs, results: ModelResults, ch
         known('Checks failing', checks.filter((c) => c.status === 'fail').length, 'count', 'An identity or a bound that does not hold.'),
         known('Checks warning', checks.filter((c) => c.status === 'warn').length, 'count', 'Worth a look rather than a stop.'),
         known('Checks passing', checks.filter((c) => c.status === 'pass').length, 'count'),
+        /*
+         * Counted beside the other three, so they add up to the number of checks. Without
+         * it a case where nothing could be assessed reads as "0 failing, 0 warning" with
+         * the passing count silently short, which is the most reassuring way to say
+         * nothing was checked.
+         */
+        known(
+          'Checks not testable',
+          checks.filter((c) => c.status === 'untestable').length,
+          'count',
+          'The case does not carry what the check is an opinion about.',
+        ),
       ];
 
     case 'panel':

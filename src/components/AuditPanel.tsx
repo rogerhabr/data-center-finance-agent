@@ -53,6 +53,14 @@ export function AuditPanel({ modelId, dirty }: { modelId: string; dirty: boolean
   const tone = (s: string) =>
     s === 'critical' || s === 'fail' ? 'red' : s === 'warning' || s === 'warn' ? 'amber' : '';
 
+  /*
+   * A check that could not be tested is neither green nor red. The ternary below used to
+   * end in FAIL, so the fourth status would have read as a failure — the same false
+   * statement as the pass it replaced, pointing the other way.
+   */
+  const verdict = (s: string) =>
+    s === 'pass' ? 'PASS' : s === 'warn' ? 'REVIEW' : s === 'untestable' ? 'NOT TESTED' : 'FAIL';
+
   return (
     <section className="modelChecks">
       <h2>Independent audit</h2>
@@ -96,7 +104,7 @@ export function AuditPanel({ modelId, dirty }: { modelId: string; dirty: boolean
           {audit.integrity.map((c) => (
             <div key={c.id}>
               <span>{c.label}</span>
-              <b className={tone(c.status)}>{c.status === 'pass' ? 'PASS' : c.status === 'warn' ? 'REVIEW' : 'FAIL'}</b>
+              <b className={tone(c.status)}>{verdict(c.status)}</b>
               <small>{c.detail}</small>
             </div>
           ))}

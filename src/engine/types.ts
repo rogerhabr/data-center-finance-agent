@@ -1135,7 +1135,8 @@ export interface ModelResults {
   equityIrrWithTvPct: number | null;
   /** Levered IRR on operating cash flow alone, no terminal value. */
   equityIrrNoTvPct: number | null;
-  projectNpv: number;
+  /** Null when the case has no cash flows at all: unvalued, rather than worth nothing. */
+  projectNpv: number | null;
   minDscr: number | null;
   /**
    * Worst cover from the stabilised year onward.
@@ -1246,7 +1247,7 @@ export interface ModelResults {
   unpriced: UnpricedLine[];
 }
 
-export type CheckStatus = 'pass' | 'warn' | 'fail';
+export type CheckStatus = 'pass' | 'warn' | 'fail' | 'untestable';
 
 export interface CheckResult {
   id: string;

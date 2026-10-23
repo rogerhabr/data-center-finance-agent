@@ -1835,7 +1835,7 @@ export function buildWorkbook(
     'Project NPV at the discount rate',
     'USD',
     `NPV(${pct(IN.discountRateUsedPct)},${projRange})`,
-    results.projectNpv,
+    results.projectNpv ?? 'n/a',
     { bold: true },
   );
   // No debt service anywhere is "n/a", as the engine reports it: MIN over a row
@@ -3350,7 +3350,7 @@ function buildCoverSheet(
   // stays at the generation case while every sheet behind it moves (T3b).
   line('Project IRR', `Returns!C${refs.rowProjIrr}`, results.projectIrrWithTvPct ?? 'n/a', FMT.pct1, 'With terminal value.');
   line('Equity IRR', `Returns!C${refs.rowEqIrr}`, results.equityIrrWithTvPct ?? 'n/a', FMT.pct1);
-  line('Project NPV at the discount rate', `Returns!C${refs.rowNpv}`, results.projectNpv);
+  line('Project NPV at the discount rate', `Returns!C${refs.rowNpv}`, results.projectNpv ?? 'n/a');
   line('Equity multiple', `Returns!C${refs.rowMoic}`, results.equityMoic ?? 'n/a', FMT.ratio);
   line(
     'Equity payback',
@@ -3518,7 +3518,14 @@ function buildCoverSheet(
       bold: true,
       color: {
         argb:
-          check.status === 'pass' ? 'FF12614E' : check.status === 'warn' ? 'FFB66D1F' : 'FF8D372E',
+          check.status === 'pass'
+            ? 'FF12614E'
+            : check.status === 'warn'
+              ? 'FFB66D1F'
+              : // Grey, not red: an untested check is not a failing one.
+                check.status === 'untestable'
+                ? 'FF6B7280'
+                : 'FF8D372E',
       },
     };
     ws.getCell(`C${row}`).value = check.value;

@@ -629,7 +629,13 @@ describe('empty case', () => {
       'exitEquityValue',
       'levelisedCostUsdPerKwMonth',
     ] as const) {
-      if (!Number.isFinite(r[key] as number)) bad.push(key);
+      /*
+       * Null passes, because this test is about NaN and Infinity — figures that read as
+       * magnitudes. `projectNpv` is null on this case by design: an unpriced case is
+       * unvalued rather than worth zero, which emptyCase.test.ts asserts directly.
+       */
+      const v = r[key] as number | null;
+      if (v !== null && !Number.isFinite(v)) bad.push(key);
     }
     expect(bad).toEqual([]);
   });

@@ -1039,7 +1039,25 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
     projectIrrNoTvPct: projectIrrNoTv === null ? null : projectIrrNoTv * 100,
     equityIrrWithTvPct: equityIrrPct === null ? null : equityIrrPct * 100,
     equityIrrNoTvPct: equityIrrNoTv === null ? null : equityIrrNoTv * 100,
-    projectNpv: npv(discount, [0, ...projectFlows.slice(1)]),
+    /*
+     * Null when there is nothing to value, which is not the same as a value of nothing.
+     *
+     * A blank case returned 0 here while every return beside it returned null, so a case
+     * with no load, no priced BOQ and no revenue presented a valuation. Gated on whether
+     * any cash flow exists rather than on whether the answer comes out at zero: an NPV of
+     * zero on a real case is a result and must still print, and conflating the two would
+     * hide a genuine break-even behind the same null as an empty form.
+     *
+     * NOT COVERED BY A TEST, and worth knowing which part. A mutation that gates on the
+     * answer instead — `npv(...) !== 0` — passes every test here, because telling the two
+     * apart needs a priced case whose NPV lands on exactly 0.0, and nothing in this engine
+     * produces one without contrivance at the magnitudes it works in. The mutant is
+     * practically equivalent and the distinction is still real, so the condition is written
+     * the way that is correct rather than the way that happens to be indistinguishable.
+     */
+    projectNpv: projectFlows.slice(1).some((flow) => flow !== 0)
+      ? npv(discount, [0, ...projectFlows.slice(1)])
+      : null,
     minDscr: dscrValues.length ? Math.min(...dscrValues) : null,
     minDscrStabilised: (() => {
       const settled = held

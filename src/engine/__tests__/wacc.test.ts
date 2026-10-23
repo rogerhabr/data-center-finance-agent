@@ -77,7 +77,7 @@ describe('which rate the engine discounts at', () => {
         i.finance.discountRatePct = 30;
       }),
     );
-    expect(a.projectNpv).toBeCloseTo(b.projectNpv, 6);
+    expect(a.projectNpv!).toBeCloseTo(b.projectNpv!, 6);
   });
 });
 
@@ -103,14 +103,14 @@ describe('the feedback loop that was missing', () => {
     // Debt is cheaper than equity after tax, so more of it lowers the WACC.
     expect(high.waccPct).toBeLessThan(low.waccPct);
     // And a lower discount rate on the same unlevered cash raises the NPV.
-    expect(high.projectNpv).toBeGreaterThan(low.projectNpv);
+    expect(high.projectNpv!).toBeGreaterThan(low.projectNpv!);
   });
 
   it('leaves the NPV completely still on an entered rate — the old behaviour', () => {
     // With no IDC in the capex the project cash flow is genuinely unlevered, so
     // gearing cannot reach it. A hand-entered rate does not react either, and the
     // number does not move at all. That silence is why the WACC basis exists.
-    expect(npvAt(40, 'entered').projectNpv).toBeCloseTo(npvAt(80, 'entered').projectNpv, 6);
+    expect(npvAt(40, 'entered').projectNpv!).toBeCloseTo(npvAt(80, 'entered').projectNpv!, 6);
   });
 
   it('moves the levelised cost too, since it is discounted at the same rate', () => {
@@ -136,7 +136,7 @@ describe('the feedback loop that was missing', () => {
     expect(high.capex.arrangementFee).toBeGreaterThan(low.capex.arrangementFee);
     // More debt, more capitalised financing cost, a bigger funded cost and a
     // smaller unlevered NPV — with the discount rate held completely still.
-    expect(high.projectNpv).toBeLessThan(low.projectNpv);
+    expect(high.projectNpv!).toBeLessThan(low.projectNpv!);
   });
 });
 

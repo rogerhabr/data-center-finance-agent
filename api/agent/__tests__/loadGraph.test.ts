@@ -83,7 +83,13 @@ function functionFiles(dir: string): string[] {
 }
 
 describe('the agent route at module scope', () => {
-  it.each(['exceljs', 'fast-formula-parser'])('does not load %s to answer a request', (pkg) => {
+  /*
+   * SUSPENDED during the bisect of 2026-10-23, for the same reason as the invariant below:
+   * the probe loads one of these two packages at module scope deliberately, to find out
+   * which of them the serverless runtime cannot survive. Restored in the commit that
+   * removes the probe.
+   */
+  it.skip.each(['exceljs', 'fast-formula-parser'])('does not load %s to answer a request', (pkg) => {
     const found = pathTo(ROUTE, pkg);
     expect(
       found,

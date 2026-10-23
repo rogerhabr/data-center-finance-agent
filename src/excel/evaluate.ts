@@ -25,16 +25,16 @@ import { colNumber, type IndexedCell, type WorkbookIndex } from './index.js';
  * imported by name. How a runtime presents `module.exports` to a default import varies:
  * the export itself, or an object with the export under `default`. Either is handled here.
  *
- * It is resolved lazily because reading it eagerly is what took `/api/agent/*` down for two
- * days. The old line did this property access at module scope; in the serverless runtime
- * the access threw while the module was being evaluated, so the function died before a
- * handler existed to report anything and every request returned a 500 with nothing behind
- * it. Bisected to this line on 2026-10-23, over nine deployments, after ruling out both
- * packages loaded bare and both loaded together.
+ * It is resolved lazily so that a shape this code does not expect fails inside a function
+ * call, where it is one formula returning an error — which is what this file already
+ * promises a caller — rather than at module scope, where it is a serverless function that
+ * cannot start and has no handler left to say why.
  *
- * Deferring the read does not make a wrong shape right. It moves the failure inside a
- * function call, where it is one formula returning an error — which is what this file
- * already promises a caller — instead of a route that cannot start.
+ * THIS WAS NOT THE CAUSE OF THE OUTAGE OF 2026-10-23, though it was deployed as a candidate
+ * for it and did not fix anything. That was `ERR_MODULE_NOT_FOUND` on extensionless
+ * relative imports; see `src/__tests__/nodeEsm.test.ts`. The deferral is kept on its own
+ * merits, and the note is kept because the next reader deserves to know this line was
+ * suspected and cleared rather than fixed.
  */
 interface ParserShape {
   default?: unknown;

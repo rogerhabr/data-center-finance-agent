@@ -83,13 +83,7 @@ function functionFiles(dir: string): string[] {
 }
 
 describe('the agent route at module scope', () => {
-  /*
-   * SUSPENDED during the bisect of 2026-10-23, for the same reason as the invariant below:
-   * the probe loads one of these two packages at module scope deliberately, to find out
-   * which of them the serverless runtime cannot survive. Restored in the commit that
-   * removes the probe.
-   */
-  it.skip.each(['exceljs', 'fast-formula-parser'])('does not load %s to answer a request', (pkg) => {
+  it.each(['exceljs', 'fast-formula-parser'])('does not load %s to answer a request', (pkg) => {
     const found = pathTo(ROUTE, pkg);
     expect(
       found,
@@ -100,24 +94,22 @@ describe('the agent route at module scope', () => {
   /*
    * The invariant, and the stronger form of the one above.
    *
-   * Every action under /api/agent/* answers FUNCTION_INVOCATION_FAILED in production while
-   * the other eleven functions answer correctly, and nothing reachable from the build
-   * environment reproduces it. The one thing that was unusual about this function was the
-   * size of its module graph: 63 files against the next largest function's 23.
+   * It is kept for what it is worth rather than for what it was introduced to do. It was
+   * added while /api/agent/* was answering FUNCTION_INVOCATION_FAILED in production, on the
+   * theory that the size of this function's module graph was the cause — 63 files against
+   * the next largest function's 23. It was not. The cause was `ERR_MODULE_NOT_FOUND` on
+   * extensionless relative imports, which `src/__tests__/nodeEsm.test.ts` now rules out
+   * repository-wide, and this property neither caused nor cured it.
    *
-   * So it may now load nothing at module scope that another function does not already
-   * load. Those other functions are the evidence: /api/me, /api/models and the rest answer
-   * in production, so everything they load demonstrably loads there. Anything else this
-   * one needs is imported inside the branch that uses it.
+   * What it is still good for: an action that reads a run should not pay to load the agent,
+   * the document reader and the knowledge base to do it, and that is the kind of regression
+   * nothing in a review catches, because adding one import at the top brings a whole
+   * subgraph back silently.
    *
-   * If a reader ever needs to undo this, the thing to know is that the undoing is
-   * invisible: adding one import at the top brings a subgraph back and nothing in a review
-   * says so. That is what this test is for.
+   * What it is not good for: evidence that this function works. It says what loads, not
+   * that anything resolves at runtime — and during the outage it passed throughout.
    */
-  // SUSPENDED during the bisect of 2026-10-23: the probe deliberately violates it, one
-  // group at a time, to find which module kills the function in production. Restored in
-  // the commit that removes the probe.
-  it.skip('loads nothing at module scope that a working function does not', () => {
+  it('loads nothing at module scope that a working function does not', () => {
     const others = new Set<string>();
     for (const f of functionFiles(path.join(ROOT, 'api'))) {
       if (f === ROUTE) continue;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { concluded, outcomes, type CaseResult } from '../grade.js';
+import { concluded, outcomes, ran, type CaseResult } from '../grade.js';
 
 /**
  * What a run that never answered is allowed to count towards.
@@ -136,5 +136,44 @@ describe('how the runs ended', () => {
 
   it('counts nothing when nothing ran', () => {
     expect(outcomes([])).toEqual({});
+  });
+});
+
+describe('a case the model API never served', () => {
+  /*
+   * The first full run of the set, 2026-10-23: 38 of 126 cases came back with "Your credit
+   * balance is too low to access the Anthropic API". The summary reported eval 5/42 and all
+   * 17/126, dividing by cases that never ran, where the 28 and 88 that did ran supported 18%
+   * and 19%. A reader would have drawn a conclusion about the agent from the state of an
+   * account — and it is the same defect as counting a gated run as a wrong answer, which the
+   * tests above were written for, reappearing one level down.
+   */
+  const billing = (): CaseResult =>
+    result({
+      status: 'failed',
+      checks: { finished: false, inputs: false, cites: false, correct: false, acknowledges: false },
+      pass: false,
+      cited: null,
+      stepsUsed: 1,
+      failure: 'Anthropic API returned 400: Your credit balance is too low to access the Anthropic API.',
+    });
+
+  it('did not run, so it is not a result', () => {
+    expect(ran(billing())).toBe(false);
+    expect(ran(answered())).toBe(true);
+    expect(ran(gated()), 'a gate is a run that happened and stopped').toBe(true);
+  });
+
+  it('is left out of the pass denominator, where a stall is not', () => {
+    const r = [answered(), answered(), gated(), billing(), billing()];
+    const served = r.filter(ran);
+    expect(served).toHaveLength(3);
+    expect(served.filter((x) => x.pass).length).toBe(0);
+    // The reading the old denominator gave, kept as the thing being prevented.
+    expect(r).toHaveLength(5);
+  });
+
+  it('keeps its reason, so the run can say why the set was partial', () => {
+    expect(billing().failure).toMatch(/credit balance/);
   });
 });

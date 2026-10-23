@@ -2,7 +2,8 @@
  * Harness evaluation — how good is Rodge, under a given harness, on cases with a known answer?
  *
  *   npx tsx scripts/harness-eval/run.ts --selftest
- *   npx tsx scripts/harness-eval/run.ts [--harness <file.json>] [--split eval] [--limit N] [--out <dir>]
+ *   npx tsx scripts/harness-eval/run.ts [--harness <file.json>] [--split eval] [--limit N]
+ *                                       [--skip N] [--restart] [--out <dir>]
  *
  * `--selftest` needs no key and costs nothing. It proves the grader can fail before any
  * score from it is believed: the generation funnel is printed with its denominators, every
@@ -24,12 +25,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { anthropicCall, AGENT_MODEL } from '../../api/_lib/agent/anthropic.js';
+import type { ModelCall } from '../../api/_lib/agent/stepper.js';
 import { BASE_HARNESS, harnessId, validateHarness, type Harness } from '../../api/_lib/agent/harness.js';
 import { ORACLE, SABOTEURS, type ScriptedAgent } from './agents.js';
 import { checkInvariants } from '../../src/engine/fuzz/invariants.js';
 import { runModel } from '../../src/engine/model.js';
 import { CASES, caseSetId, expectedScenario, fieldOf, GATES, GENERATION, moves, SPLITS, truthOf, untouchedOf, type HarnessCase, type Split } from './cases.js';
-import { CHECKS, concluded, freshPool, outcomes, runCase, type CaseResult } from './grade.js';
+import { CHECKS, concluded, freshPool, outcomes, ran, runCase, type CaseResult } from './grade.js';
 import { describeRate } from './stats.js';
 
 const arg = (flag: string) => {
@@ -54,7 +56,8 @@ function loadHarness(): Harness {
 function bySplit(results: CaseResult[]): Record<Split, { passed: number; n: number }> {
   const t = {} as Record<Split, { passed: number; n: number }>;
   for (const s of SPLITS) {
-    const rows = results.filter((r) => r.split === s);
+    // Only cases that ran. A case the API refused to serve is not a case the agent failed.
+    const rows = results.filter((r) => r.split === s && ran(r));
     t[s] = { passed: rows.filter((r) => r.pass).length, n: rows.length };
   }
   return t;
@@ -170,7 +173,92 @@ function chosenCases(): HarnessCase[] {
     console.error(`--limit must be a positive number; got ${arg('--limit')}.`);
     process.exit(2);
   }
-  return CASES.filter((c) => !split || c.split === split).slice(0, limit);
+  /*
+   * An offset, so a run can be taken in pieces.
+   *
+   * `--limit` alone always takes the FIRST n of the chosen cases, which is what makes two
+   * limited runs comparable and also what made the full set unreachable here: the container
+   * is reclaimed every twenty to forty minutes and the whole set needs longer, so without
+   * somewhere to start from, the only runs that ever finished were the same five cases.
+   */
+  const skip = arg('--skip') === undefined ? 0 : Number(arg('--skip'));
+  if (!(skip >= 0)) {
+    console.error(`--skip must be zero or a positive number; got ${arg('--skip')}.`);
+    process.exit(2);
+  }
+  return CASES.filter((c) => !split || c.split === split).slice(skip, skip + limit);
+}
+
+/**
+ * Results already scored, so a reclaimed container costs the cases it was running rather
+ * than every case before them.
+ *
+ * Keyed by harness and case set, and refused when either differs — the same guard `fuzz`
+ * keeps on its own checkpoints, for the same reason: two harnesses aggregated into one
+ * score is two populations in one denominator, which is the measurement this whole
+ * directory exists to avoid.
+ */
+interface Checkpoint {
+  harnessId: string;
+  caseSetId: string;
+  model: string;
+  results: CaseResult[];
+}
+
+function checkpointPath(out: string, id: string, setId: string): string {
+  return join(out, `checkpoint-${id}-${setId}.json`);
+}
+
+function loadCheckpoint(file: string, id: string, setId: string): CaseResult[] {
+  if (process.argv.includes('--restart')) return [];
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const cp = JSON.parse(raw) as Checkpoint;
+  if (cp.harnessId !== id || cp.caseSetId !== setId) {
+    console.error(
+      `refusing to resume: ${file} holds results for harness ${cp.harnessId} on case set ${cp.caseSetId},\n` +
+        `and this run is harness ${id} on case set ${setId}. Scoring both together would put two\n` +
+        'populations in one denominator. Re-run with --restart to discard it.',
+    );
+    process.exit(2);
+  }
+  return cp.results ?? [];
+}
+
+/**
+ * The same call, counting what it spends.
+ *
+ * The usage is in every response and was thrown away until 2026-10-23, so no run had ever
+ * reported its own cost. Taken per case rather than summed over the run, because a case
+ * that stalls at a gate costs a fraction of one that concludes and the average of the two
+ * tells you about neither.
+ */
+function metered(call: ModelCall): { call: ModelCall; take: () => CaseResult['usage'] } {
+  let acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  return {
+    call: async (req) => {
+      const reply = await call(req);
+      const u = reply.usage;
+      if (u) {
+        acc = {
+          inputTokens: acc.inputTokens + u.inputTokens,
+          outputTokens: acc.outputTokens + u.outputTokens,
+          cacheReadTokens: acc.cacheReadTokens + u.cacheReadTokens,
+          cacheWriteTokens: acc.cacheWriteTokens + u.cacheWriteTokens,
+        };
+      }
+      return reply;
+    },
+    take: () => {
+      const taken = acc;
+      acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+      return taken;
+    },
+  };
 }
 
 async function runLive(): Promise<number> {
@@ -186,14 +274,26 @@ async function runLive(): Promise<number> {
   const id = harnessId(harness);
   const setId = caseSetId();
   const cases = chosenCases();
-  const call = anthropicCall(key);
+  const meter = metered(anthropicCall(key));
+
+  mkdirSync(out, { recursive: true });
+  const cpFile = checkpointPath(out, id, setId);
+  const resumed = loadCheckpoint(cpFile, id, setId);
+  const already = new Set(resumed.map((r) => r.id));
+  const todo = cases.filter((c) => !already.has(c.id));
 
   console.log(`\nharness ${id}  case set ${setId}  model ${AGENT_MODEL}  step budget ${harness.stepBudget}  tools/turn ${harness.maxToolsPerTurn}`);
-  console.log(`running ${cases.length} of ${CASES.length} cases\n`);
-  const results: CaseResult[] = [];
-  for (const c of cases) {
-    const r = await runCase(await freshPool(), c, harness, call);
+  console.log(`running ${todo.length} of ${CASES.length} cases` + (resumed.length ? `, resuming over ${resumed.length} already scored` : '') + '\n');
+  const results: CaseResult[] = [...resumed];
+  for (const c of todo) {
+    const r = { ...(await runCase(await freshPool(), c, harness, meter.call)), usage: meter.take() };
     results.push(r);
+    /*
+     * Written after every case. The run used to write once at the end, so a container
+     * reclaimed at minute thirty-five of a forty-minute run lost every case it had scored
+     * and left no file behind.
+     */
+    writeFileSync(cpFile, JSON.stringify({ harnessId: id, caseSetId: setId, model: AGENT_MODEL, results }, null, 2));
     const marks = CHECKS.map((k) => (r.checks[k] ? k : `-${k}`)).join(' ');
     // The status, whenever it is not a conclusion. A run that stalled at a gate shows every
     // check false and used to be indistinguishable here from one that answered wrongly.
@@ -202,10 +302,23 @@ async function runLive(): Promise<number> {
   }
 
   const splits = bySplit(results);
+  const served = results.filter(ran);
+  const errored = results.filter((r) => !ran(r));
   const done = results.filter(concluded);
+  if (errored.length) {
+    /*
+     * Printed before the rates, not after. A rate over a partial set that does not say so
+     * is worse than no rate: the first full run lost 38 of 126 cases to an exhausted
+     * account and reported 12% where the cases that ran supported 18%.
+     */
+    console.log(
+      `\n  !! ${errored.length} of ${results.length} cases never ran and are NOT in any rate below.` +
+        `\n     first reason: ${(errored[0].failure ?? 'not recorded').slice(0, 160)}`,
+    );
+  }
   console.log('');
   for (const s of SPLITS) console.log(`  ${s.padEnd(9)} ${describeRate(splits[s].passed, splits[s].n)}`);
-  console.log(`  ${'all'.padEnd(9)} ${describeRate(results.filter((r) => r.pass).length, results.length)}`);
+  console.log(`  ${'all'.padEnd(9)} ${describeRate(served.filter((r) => r.pass).length, served.length)}`);
 
   /*
    * How the runs ended, printed before any check rate.
@@ -223,10 +336,31 @@ async function runLive(): Promise<number> {
     .map(([status, n]) => `${n} ${status}`)
     .join(', ');
   console.log(`\n  ended     ${ended}`);
-  console.log(`  ${'finished'.padEnd(9)} ${describeRate(results.filter((r) => r.checks.finished).length, results.length)}   over all ${results.length}`);
+  console.log(`  ${'finished'.padEnd(9)} ${describeRate(served.filter((r) => r.checks.finished).length, served.length)}   over the ${served.length} that ran`);
   for (const k of CHECKS.filter((k) => k !== 'finished')) {
     console.log(`  ${k.padEnd(9)} ${describeRate(done.filter((r) => r.checks[k]).length, done.length)}   over the ${done.length} that concluded`);
   }
+  /*
+   * What it cost, from the usage the API already reports. A cache read is a fraction of a
+   * fresh input token, so the two are printed apart rather than added: a run whose input is
+   * mostly cache reads cost a fraction of one that resent the same bytes, and a single
+   * total would hide which it was.
+   */
+  const spend = results.reduce(
+    (a, r) => ({
+      inputTokens: a.inputTokens + (r.usage?.inputTokens ?? 0),
+      outputTokens: a.outputTokens + (r.usage?.outputTokens ?? 0),
+      cacheReadTokens: a.cacheReadTokens + (r.usage?.cacheReadTokens ?? 0),
+      cacheWriteTokens: a.cacheWriteTokens + (r.usage?.cacheWriteTokens ?? 0),
+    }),
+    { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  );
+  const k = (n: number) => n.toLocaleString('en-US');
+  console.log(
+    `\n  tokens    ${k(spend.inputTokens)} fresh input, ${k(spend.cacheReadTokens)} read from cache, ` +
+      `${k(spend.cacheWriteTokens)} written to it, ${k(spend.outputTokens)} output` +
+      `\n            over ${results.length} cases${results.some((r) => !r.usage) ? ' (some cases reported none)' : ''}`,
+  );
   console.log(
     '\n  eval is the number to report: its fields are never shown to a proposer. score is in-sample' +
       '\n  once a proposer has selected on it; feedback is in-sample from the moment one reads it.' +

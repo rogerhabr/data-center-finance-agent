@@ -157,6 +157,75 @@ why the UI labels the same list as a claim rather than a check. What it catches 
 that ignores the failures outright — which is the common failure, and which scored a clean
 4 of 4 before this existed. See the `ignores-failures` saboteur.
 
+### Running it on the full set
+
+The full set could not be run here before 2026-10-23, for three reasons that had nothing to
+do with the grader.
+
+**It wrote once, at the end.** A container is reclaimed every twenty to forty minutes and the
+set needs longer, so a run interrupted at the thirty-fifth minute lost every case it had
+scored and left no file. Each case is now written to a checkpoint in `--out` as it finishes,
+and a later run over the same harness and case set resumes across it. `--restart` discards it.
+A checkpoint from a different harness or case set is refused rather than merged — the guard
+`fuzz` already keeps, because two populations in one denominator is the thing this directory
+exists to avoid.
+
+**It could not be chunked.** `--limit` takes the first N of the chosen cases, which is what
+makes two limited runs comparable and also meant the only runs that ever finished were the
+same five cases. `--skip N` starts further in.
+
+**It resent everything every turn.** No prompt caching: the system prompt, ten tool schemas
+and the whole transcript — including a `run_model` result of 56,751 characters, about 27,000
+tokens — went up uncached on every call. A six-turn run was measured sending a quarter of a
+million input tokens to answer one question. Two cache breakpoints now mark where the prompt
+stops being new, and a real two-turn exchange measured 4,069 tokens written to cache on the
+first call and read back on the second, which sent 2 fresh input tokens instead of 4,100.
+
+The usage every response carries was also being discarded, so no run had ever known its own
+cost. It is now recorded per case — a parked case costs a fraction of a concluded one, and
+the average of the two describes neither — and printed with cache reads kept apart from fresh
+input, since the two are not priced alike.
+
+### The first full run, 2026-10-23
+
+126 cases under the seed harness, `claude-sonnet-5-5`, step budget 40. The account ran out of
+credit 88 cases in, so 38 were never served and are excluded from every rate below.
+
+```
+ended     47 done, 41 awaiting_approval          (of the 88 that ran)
+never ran 38  "Your credit balance is too low to access the Anthropic API"
+
+eval      5/28  (18%, 95% CI 6%-37%)             <- the number to report
+all       17/88 (19%, 95% CI 12%-29%)
+
+correct      47/47 (100%) over the 47 that concluded
+acknowledges 17/47  (36%) over the 47 that concluded
+
+tokens    808 fresh input, 3,019,829 read from cache, 1,700,704 written to it, 119,260 output
+```
+
+Three things are worth taking from it.
+
+**The agent does not get numbers wrong.** 47 of 47 concluded cases cited the right figure to
+the last bit — `cited` equal to `truth` as the same float. Whatever is weak here, it is not
+the arithmetic or the citation.
+
+**Parking is the dominant failure mode.** 41 of 88 served cases stopped at an approval gate
+rather than answering: the agent reached for a field the goal does not name, which goal
+confinement correctly refuses, instead of finishing and saying what it would have changed —
+which is what the prompt asks for. That is a prompt-and-harness problem, and the harness is
+the part that may be revised.
+
+**`acknowledges` is the weakest check that runs**, at 17 of 47. An earlier five-case sample
+read 0 of 2 and would have supported "it never passes"; it passes about a third of the time.
+
+A note on how this run was read first. The summary originally printed `eval 5/42` and
+`all 17/126`, dividing by cases the API had refused to serve — 12% where the cases that ran
+supported 18%. That is the same defect as counting a gated run as a wrong answer, one level
+further down, and introduced by the fix for it. A case that never ran is now excluded from
+every rate and the count is printed above them, loudly, because a rate over a partial set
+that does not say so is worse than no rate at all.
+
 ### A comparison is computed, not asserted
 
 The digit rule stops the agent inventing a figure. It does not stop it being wrong about one

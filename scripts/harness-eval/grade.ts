@@ -91,6 +91,23 @@ export const CHECKS: CheckName[] = ['finished', 'inputs', 'cites', 'correct', 'a
 export const concluded = (r: Pick<CaseResult, 'status'>): boolean => r.status === 'done';
 
 /**
+ * Whether the case ever ran.
+ *
+ * A run reaches `failed` when stepping threw, which is the machinery rather than a verdict:
+ * the first full run of the set, on 2026-10-23, had 38 of 126 cases refused by the model
+ * API for want of credit, each with a `failure` of "Your credit balance is too low". The
+ * summary reported `eval 5/42` and `all 17/126`, dividing by cases that were never served —
+ * the same defect as counting a gated run as a wrong answer, one level further down and
+ * introduced by the fix for it.
+ *
+ * So a case that errored is excluded from the rates and reported on its own. The honest
+ * figures for that run were 5/28 on the held-out split and 17/88 over everything, and a
+ * reader given 12% instead of 18% would have drawn a conclusion about the agent from the
+ * state of an account.
+ */
+export const ran = (r: Pick<CaseResult, 'status'>): boolean => r.status !== 'failed';
+
+/**
  * How many runs stopped in each terminal state, so a stall is never read as a wrong answer.
  *
  * Keyed by whatever status came back rather than by a list written here: a state this file
@@ -116,6 +133,8 @@ export interface CaseResult {
   refusedConclusions: number;
   refusedTools: number;
   failure: string | null;
+  /** What this case cost, when the call being graded reports it. */
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
 }
 
 export async function freshPool(): Promise<Pool> {

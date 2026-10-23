@@ -134,6 +134,14 @@ describe('a relation asserted in prose', () => {
     ['short of', 'the price is short of the levelised cost'],
     ['than', 'the equity return is lower than the project return'],
     ['a bound', 'cover is at least adequate'],
+    // Proximity, drawn from what the model actually wrote on a live run.
+    ['the proximity claim that shipped', 'It looks close to the test'],
+    ['in line with', 'the return is broadly in line with the hurdle'],
+    ['on a par with', 'cover is on a par with the covenant'],
+    ['about the same', 'the margin is about the same as the benchmark'],
+    ['comparable to', 'the cost is comparable to the band'],
+    ['roughly', 'the cover is roughly the covenant'],
+    ['approximately', 'cover is approximately the test'],
   ])('is a finding: %s', (_name, text) => {
     const findings = lintFragments([{ text }]);
     expect(findings.filter((f) => f.kind === 'relation'), text).toHaveLength(1);
@@ -150,6 +158,15 @@ describe('a relation asserted in prose', () => {
     ['structure', 'the answer below is for the case as it stands'],
     ['a direction with no threshold and no verb of position', 'cover climbs as the debt amortises'],
     ['an ordinary preposition', 'the shortfall is in the early repayment years'],
+    /*
+     * Verdicts. Each implies a relation and each is an opinion the agent is asked for, so
+     * none is a finding — see the note on RELATION_PHRASES. If these were banned the agent
+     * could not answer the question it exists to answer.
+     */
+    ['a judgement about headroom', 'the levelised spread over cost is thin'],
+    ['a judgement about the case', 'the case is not bankable as it stands'],
+    ['a judgement about cover', 'cover is comfortable once stabilised'],
+    ['a sensitivity, not a threshold', 'rack density barely moves it'],
   ])('is not a finding: %s', (_name, text) => {
     expect(lintFragments([{ text }]), text).toHaveLength(0);
   });

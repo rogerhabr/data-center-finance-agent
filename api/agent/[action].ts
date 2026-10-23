@@ -12,8 +12,7 @@ import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
  * production. Side-effect imports, so no call site changes and the probe is one block to
  * delete. Removed when the bisect finishes.
  */
-import 'exceljs';
-import 'fast-formula-parser';
+import '../_lib/agent/tools.js';
 /* -------------------------------------------------------------- END BISECT PROBE */
 
 

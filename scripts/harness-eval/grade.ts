@@ -116,6 +116,8 @@ export interface CaseResult {
   refusedConclusions: number;
   refusedTools: number;
   failure: string | null;
+  /** What this case cost, when the call being graded reports it. */
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
 }
 
 export async function freshPool(): Promise<Pool> {

@@ -61,6 +61,23 @@ export interface ModelBlock {
 export interface ModelReply {
   content: ModelBlock[];
   stopReason?: string;
+  /**
+   * What the call cost, when the caller knows.
+   *
+   * Optional because the scripted models in the tests do not have one. The live client
+   * discarded this field until 2026-10-23, so nothing in this repository had ever recorded
+   * its own token spend and the only way to estimate a run was to count the prompt by hand.
+   */
+  usage?: ModelUsage;
+}
+
+export interface ModelUsage {
+  inputTokens: number;
+  outputTokens: number;
+  /** Tokens served from the prompt cache rather than read afresh. */
+  cacheReadTokens: number;
+  /** Tokens written into the cache by this call, which are billed at a premium. */
+  cacheWriteTokens: number;
 }
 
 export type ModelCall = (req: ModelRequest) => Promise<ModelReply>;

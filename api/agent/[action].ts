@@ -1,50 +1,46 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AuthError, authenticate } from '../_lib/auth.js';
-import {
-  cancel,
-  createRun,
-  decide,
-  getRun,
-  listRuns,
-  queueSteer,
-  readEntries,
-  type RunMode,
-} from '../_lib/agent/runStore.js';
-import { anthropicCall } from '../_lib/agent/anthropic.js';
-import { converse, type OutstandingQuestion } from '../_lib/agent/converse.js';
-/*
- * The stepper and the session are loaded when a run is stepped, not when the module is.
- *
- * They are the function's only route to `tools.ts`, and `tools.ts` imports the workbook
- * writer and the formula evaluator — ExcelJS and fast-formula-parser, several megabytes of
- * them. Every other action on this route (creating a run, reading one, steering it,
- * deciding a gate, cancelling, conversing, extracting, taking a brief) paid to load both
- * and touched neither.
- *
- * The edge is exactly one import, traced rather than guessed:
- *   api/agent/[action].ts -> session.ts -> tools.ts -> src/excel/workbook.ts -> exceljs
- * Every other path from here to those packages is an `import type`, which is erased.
- *
- * It is also an experiment. Every action under /api/agent/* currently answers
- * FUNCTION_INVOCATION_FAILED in production — the function dies before the handler runs,
- * including on an action the handler does not have — and nothing reachable from the build
- * environment reproduces it: the graph loads under tsx, under plain Node as ESM and as
- * CJS, and from an @vercel/nft trace copied into an empty tree. This route is the only
- * entry point in the project that reaches either package. If the deployment answers after
- * this, the cause was in that graph and the next step is to find which of the two; if it
- * still dies, the cause is somewhere else and the search is much smaller. Either way the
- * cold start of eight actions stops paying for a spreadsheet library.
- */
-const stepperModules = () =>
-  Promise.all([import('../_lib/agent/session.js'), import('../_lib/agent/stepper.js')]);
-import { step } from '../_lib/agent/runStore.js';
 import { accessToModel } from '../_lib/access.js';
-import { proposeFromRun, runKnowledge } from '../_lib/knowledge/run.js';
-import { knowledgeRoute } from '../_lib/knowledge/route.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
-import { extract, type ExtractDocument, type ExtractField } from '../_lib/agent/extract.js';
-import { intake } from '../_lib/agent/intake.js';
+import type { RunMode } from '../_lib/agent/runStore.js';
+import type { OutstandingQuestion } from '../_lib/agent/converse.js';
+import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
+
+/*
+ * NOTHING THIS FUNCTION ALONE NEEDS IS LOADED BEFORE IT IS ASKED FOR.
+ *
+ * Every action under /api/agent/* answers FUNCTION_INVOCATION_FAILED in production. The
+ * function dies before the handler runs — an action the handler does not have gets the
+ * same 500 — while the other eleven functions on the deployment answer correctly.
+ *
+ * Nothing reachable from the build environment reproduces it, and a good deal has been
+ * ruled out with evidence rather than by inspection: the module graph loads under tsx,
+ * under plain Node as ESM and as CJS, and from an @vercel/nft trace copied into an empty
+ * tree; no npm package is unique to this function (only `node:crypto`); the engine and the
+ * knowledge modules are loaded by api/models/[id].ts, which answers; the one import cycle
+ * in the graph is benign, since neither side dereferences the other at evaluation; there
+ * is no filesystem read, no require() and no module-scope throw in the files unique to it;
+ * and the whole graph initialises in 281 ms, so it is not an init timeout.
+ *
+ * What is left is the size and shape of the graph itself, which is the one thing about
+ * this function that is unusual: 63 files against the next largest function's 23.
+ *
+ * So the static imports above are now exactly the modules that ANOTHER, WORKING function
+ * on this deployment already loads — auth, access, db and http are proven to load in
+ * production because /api/me, /api/models and the rest answer with them. Everything else
+ * is imported inside the branch that uses it. `loadGraph.test.ts` holds that property:
+ * this function may load nothing at module scope that a working one does not.
+ *
+ * It is an experiment with a definite reading either way. If the deployment answers after
+ * this, the cause is in the graph and the next step bisects it by moving one import back.
+ * If it still dies with a module scope that loads nothing unproven, the cause is not the
+ * code at all — it is the route, its configuration or how this function is built — and
+ * that is a far smaller place to look.
+ *
+ * It is also right on its own: an action that reads a run should not pay to load the
+ * agent, the document reader and the knowledge base to do it.
+ */
 
 /**
  * The agent's durable surface: create a run, read it, steer it, decide a gate,
@@ -129,6 +125,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const asked = typeof req.query.action === 'string' ? req.query.action : '';
   if (asked.startsWith('knowledge-')) {
     req.query.action = asked.slice('knowledge-'.length);
+    const { knowledgeRoute } = await import('../_lib/knowledge/route.js');
     await knowledgeRoute(req, res);
     return;
   }
@@ -139,6 +136,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
 
   if (action === 'runs') {
     if (req.method === 'GET') {
+      const { listRuns } = await import('../_lib/agent/runStore.js');
       json(res, 200, { runs: await listRuns(pool, principal.oid) });
       return;
     }
@@ -163,6 +161,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
        */
       const modelId = typeof body.modelId === 'string' && body.modelId ? body.modelId : null;
       if (modelId) await accessToModel(principal, modelId);
+      const { createRun } = await import('../_lib/agent/runStore.js');
       const run = await createRun(pool, {
         ownerOid: principal.oid,
         ownerEmail: principal.email,
@@ -210,6 +209,10 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     if (!said) throw new AuthError(400, 'Nothing was said.');
     if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
 
+    const [{ converse }, { anthropicCall }] = await Promise.all([
+      import('../_lib/agent/converse.js'),
+      import('../_lib/agent/anthropic.js'),
+    ]);
     const result = await converse(
       { call: anthropicCall(key) },
       {
@@ -263,6 +266,10 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
           .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID) }))
       : [];
 
+    const [{ intake }, { anthropicCall }] = await Promise.all([
+      import('../_lib/agent/intake.js'),
+      import('../_lib/agent/anthropic.js'),
+    ]);
     const result = await intake(
       { call: anthropicCall(key) },
       { said, scenario: scenario as never, transcript },
@@ -294,6 +301,10 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     if (!document) throw new AuthError(400, 'A document with a name, a media type and base64 content is required.');
     const fields = parseFields(body.fields);
     if (fields.length === 0) throw new AuthError(400, 'At least one field to look for is required.');
+    const [{ extract }, { anthropicCall }] = await Promise.all([
+      import('../_lib/agent/extract.js'),
+      import('../_lib/agent/anthropic.js'),
+    ]);
     const result = await extract({ call: anthropicCall(key) }, { document, fields });
     json(res, 200, { result });
     return;
@@ -304,6 +315,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   if (!runId) throw new AuthError(400, 'A run id is required.');
 
   if (action === 'run' && req.method === 'GET') {
+    const { getRun, readEntries } = await import('../_lib/agent/runStore.js');
     const run = await getRun(pool, runId, principal.oid);
     if (!run) throw new AuthError(404, 'Run not found.');
     const after = Number(req.query.after ?? 0);
@@ -319,13 +331,20 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       return;
     }
 
+    const { getRun, readEntries, step } = await import('../_lib/agent/runStore.js');
     const before = await getRun(pool, runId, principal.oid);
     if (!before) throw new AuthError(404, 'Run not found.');
 
     // Loading settles an approved gate: it applies the parked change and closes the
     // tool call the model is still holding open. Doing that here rather than in
     // `decide` is what makes the change land against the scenario as it stands now.
-    const [{ loadSession, saveMessages, saveScenario }, { makeStepper }] = await stepperModules();
+    const [{ loadSession, saveMessages, saveScenario }, { makeStepper }, { anthropicCall }, { proposeFromRun, runKnowledge }] =
+      await Promise.all([
+        import('../_lib/agent/session.js'),
+        import('../_lib/agent/stepper.js'),
+        import('../_lib/agent/anthropic.js'),
+        import('../_lib/knowledge/run.js'),
+      ]);
     const session = await loadSession(pool, before);
     const messagesBefore = session.messages.length;
     const at = new Date();
@@ -367,6 +386,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   }
 
   if (action === 'steer' && req.method === 'POST') {
+    const { getRun, queueSteer } = await import('../_lib/agent/runStore.js');
     const run = await getRun(pool, runId, principal.oid);
     if (!run) throw new AuthError(404, 'Run not found.');
     const body = readJsonBody(req);
@@ -386,6 +406,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       throw new AuthError(400, 'A decision requires approved: true or false.');
     }
     const note = typeof body.note === 'string' ? body.note : null;
+    const { decide } = await import('../_lib/agent/runStore.js');
     const run = await decide(pool, runId, principal.oid, body.approved, note, principal.email);
     if (!run) throw new AuthError(409, 'That run is not waiting on a decision.');
     json(res, 200, { run });
@@ -397,6 +418,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     const reason = typeof body.reason === 'string' && body.reason.trim()
       ? body.reason.trim()
       : 'Stopped by the owner.';
+    const { cancel } = await import('../_lib/agent/runStore.js');
     const run = await cancel(pool, runId, principal.oid, reason);
     if (!run) throw new AuthError(409, 'That run has already finished.');
     json(res, 200, { run });

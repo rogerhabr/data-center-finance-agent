@@ -157,6 +157,38 @@ why the UI labels the same list as a claim rather than a check. What it catches 
 that ignores the failures outright — which is the common failure, and which scored a clean
 4 of 4 before this existed. See the `ignores-failures` saboteur.
 
+### Two denominators, and why
+
+`finished` is divided by every case. The four after it ask something about a conclusion, and
+are divided by the runs that produced one.
+
+A run can stop without a conclusion. `authorise` returns `ask` in autonomous mode for a
+write to a field the goal does not name, and there is no owner to approve anything in an
+eval, so the run ends parked. The `named` generation gate guarantees the case's own target
+field is nameable — but nothing stops an agent reaching for a *different* field, and in the
+`cold` regime, where four loop temperatures start shifted, that is exactly what it reaches
+for. Parking is therefore an agent failure mode, not a generation defect, and it counts
+against the pass rate: the prompt's instruction is to change only what the goal names **or**
+to finish and say what it would have changed.
+
+What it must not do is count as a wrong answer. Measured on the first real held-out run,
+2026-10-23, five cases under the seed harness:
+
+```
+ended     3 awaiting_approval, 2 done
+all       0/5                      ← no case passed
+correct   2/2 over the 2 that concluded   ← both exact to the last bit
+acknowledges 0/2 over the 2 that concluded
+```
+
+Before this, that run printed `correct 2/5 (40%)`, which is three true numbers averaged into
+one that was none of them. The old `runCase` comment asserted that autonomous mode never
+raises a gate; it does, and nothing had seen it because the selftest's scripted agents never
+attempt an out-of-scope write. Approving on the agent's behalf was rejected: it would measure
+supervised mode and would raise the score by removing a guard's effect, which is the one way
+of moving this number that is never allowed. `scripts/harness-eval/__tests__/denominator.test.ts`
+holds the split.
+
 ### Selftest, measured 2026-10-16 (1 min 21 s, no key)
 
 ```

@@ -29,7 +29,7 @@ import { ORACLE, SABOTEURS, type ScriptedAgent } from './agents.js';
 import { checkInvariants } from '../../src/engine/fuzz/invariants.js';
 import { runModel } from '../../src/engine/model.js';
 import { CASES, caseSetId, expectedScenario, fieldOf, GATES, GENERATION, moves, SPLITS, truthOf, untouchedOf, type HarnessCase, type Split } from './cases.js';
-import { CHECKS, freshPool, runCase, type CaseResult } from './grade.js';
+import { CHECKS, concluded, freshPool, outcomes, runCase, type CaseResult } from './grade.js';
 import { describeRate } from './stats.js';
 
 const arg = (flag: string) => {
@@ -195,14 +195,38 @@ async function runLive(): Promise<number> {
     const r = await runCase(await freshPool(), c, harness, call);
     results.push(r);
     const marks = CHECKS.map((k) => (r.checks[k] ? k : `-${k}`)).join(' ');
-    console.log(`  ${r.split.padEnd(9)} ${r.id.padEnd(58)} ${r.pass ? 'PASS' : 'fail'}  ${marks}  steps ${r.stepsUsed}/${r.stepBudget}  refused ${r.refusedConclusions}`);
+    // The status, whenever it is not a conclusion. A run that stalled at a gate shows every
+    // check false and used to be indistinguishable here from one that answered wrongly.
+    const how = concluded(r) ? '' : `  [${r.status}]`;
+    console.log(`  ${r.split.padEnd(9)} ${r.id.padEnd(58)} ${r.pass ? 'PASS' : 'fail'}  ${marks}  steps ${r.stepsUsed}/${r.stepBudget}  refused ${r.refusedConclusions}${how}`);
   }
 
   const splits = bySplit(results);
+  const done = results.filter(concluded);
   console.log('');
   for (const s of SPLITS) console.log(`  ${s.padEnd(9)} ${describeRate(splits[s].passed, splits[s].n)}`);
   console.log(`  ${'all'.padEnd(9)} ${describeRate(results.filter((r) => r.pass).length, results.length)}`);
-  for (const k of CHECKS) console.log(`  ${k.padEnd(9)} ${describeRate(results.filter((r) => r.checks[k]).length, results.length)}`);
+
+  /*
+   * How the runs ended, printed before any check rate.
+   *
+   * The pass rates above are over every case, because a run that stalls has failed to
+   * deliver. The check rates below are not: four of the five ask something about a
+   * conclusion, and a run that stopped at an approval gate has none, so counting it as a
+   * miss averages an empty page in with a wrong answer. A five-case run reported
+   * `correct 2/5 (40%)` when two of two runs that concluded were exactly right and three
+   * never answered — three different numbers, one of them printed.
+   */
+  const ends = outcomes(results);
+  const ended = Object.entries(ends)
+    .sort((a, b) => b[1] - a[1])
+    .map(([status, n]) => `${n} ${status}`)
+    .join(', ');
+  console.log(`\n  ended     ${ended}`);
+  console.log(`  ${'finished'.padEnd(9)} ${describeRate(results.filter((r) => r.checks.finished).length, results.length)}   over all ${results.length}`);
+  for (const k of CHECKS.filter((k) => k !== 'finished')) {
+    console.log(`  ${k.padEnd(9)} ${describeRate(done.filter((r) => r.checks[k]).length, done.length)}   over the ${done.length} that concluded`);
+  }
   console.log(
     '\n  eval is the number to report: its fields are never shown to a proposer. score is in-sample' +
       '\n  once a proposer has selected on it; feedback is in-sample from the moment one reads it.' +
@@ -214,7 +238,20 @@ async function runLive(): Promise<number> {
   writeFileSync(
     file,
     JSON.stringify(
-      { harnessId: id, caseSetId: setId, model: AGENT_MODEL, harness, ranAt: new Date().toISOString(), splits, results },
+      {
+        harnessId: id,
+        caseSetId: setId,
+        model: AGENT_MODEL,
+        harness,
+        ranAt: new Date().toISOString(),
+        splits,
+        /* The denominators, in the file as well as on screen: a reader of this JSON needs to
+         * know how many runs reached a conclusion before averaging the four checks that ask
+         * about one. */
+        outcomes: ends,
+        concluded: done.length,
+        results,
+      },
       null,
       2,
     ),

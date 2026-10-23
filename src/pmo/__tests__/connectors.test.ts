@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { programmeFromP6, p6Date, rawFieldNames, type P6Payload } from '../p6Api';
+import { programmeFromP6, p6Date, rawFieldNames, type P6Payload } from '../p6Api.js';
 import {
   commitmentsFromProcore,
   programmeFromProcore,
   type ProcoreCommitmentPayload,
   type ProcoreSchedulePayload,
-} from '../procore';
-import { programmeFromXer } from '../programme';
-import { xerFixture } from './fixture';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { readProgramme } from '../pmo';
-import { runProcurement } from '../../procurement/engine';
+} from '../procore.js';
+import { programmeFromXer } from '../programme.js';
+import { xerFixture } from './fixture.js';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { readProgramme } from '../pmo.js';
+import { runProcurement } from '../../procurement/engine.js';
 
 /**
  * The connectors, against recorded payloads.

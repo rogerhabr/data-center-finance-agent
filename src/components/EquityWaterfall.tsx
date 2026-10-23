@@ -1,4 +1,4 @@
-import type { PeriodResult } from '../engine/types';
+import type { PeriodResult } from '../engine/types.js';
 
 interface Props {
   periods: readonly PeriodResult[];

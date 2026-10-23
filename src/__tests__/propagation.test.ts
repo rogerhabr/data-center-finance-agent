@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { adviseInputs } from '../engine/advice';
-import { runChecks } from '../engine/checks';
-import { defaultInputs } from '../engine/defaults';
-import { buildCapex, runModel } from '../engine/model';
-import { runPrivateEquity } from '../engine/privateEquity';
-import { buildBaseline } from '../pmo/baseline';
-import { baselineToXer } from '../pmo/xerWrite';
-import { readProgramme } from '../pmo/pmo';
-import { runProcurement } from '../procurement/engine';
-import { buildTarps } from '../procurement/tarps';
-import { standardBoq } from '../procurement/boq';
-import { runPanel } from '../agents/panel';
-import { ECONOMIC_VERDICTS, populateProject } from '../agents/populate';
-import { agentProgress, panelProgress } from '../agents/progress';
-import type { ModelInputs } from '../engine/types';
+import { adviseInputs } from '../engine/advice.js';
+import { runChecks } from '../engine/checks.js';
+import { defaultInputs } from '../engine/defaults.js';
+import { buildCapex, runModel } from '../engine/model.js';
+import { runPrivateEquity } from '../engine/privateEquity.js';
+import { buildBaseline } from '../pmo/baseline.js';
+import { baselineToXer } from '../pmo/xerWrite.js';
+import { readProgramme } from '../pmo/pmo.js';
+import { runProcurement } from '../procurement/engine.js';
+import { buildTarps } from '../procurement/tarps.js';
+import { standardBoq } from '../procurement/boq.js';
+import { runPanel } from '../agents/panel.js';
+import { ECONOMIC_VERDICTS, populateProject } from '../agents/populate.js';
+import { agentProgress, panelProgress } from '../agents/progress.js';
+import type { ModelInputs } from '../engine/types.js';
 
 /**
  * Does the pipeline actually join up, forwards and backwards?

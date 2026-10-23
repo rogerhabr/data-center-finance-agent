@@ -3,14 +3,14 @@ import {
   defaultProcurement,
   derivedCostBasis,
   withDerivedInputs,
-} from './engine/defaults';
-import { designDayC } from './engine/climate';
-import { emptyLedger } from './engine/ledger';
-import { heatSplit, topologyCaptureRate } from './engine/deployment';
-import { REGIONS } from './engine/reference';
-import type { ModelInputs, RegionKey, TechnicalInputs } from './engine/types';
-import { coolingProfileFor } from './engine/coolingProfile';
-import { resolveDeployment } from './engine/deployment';
+} from './engine/defaults.js';
+import { designDayC } from './engine/climate.js';
+import { emptyLedger } from './engine/ledger.js';
+import { heatSplit, topologyCaptureRate } from './engine/deployment.js';
+import { REGIONS } from './engine/reference.js';
+import type { ModelInputs, RegionKey, TechnicalInputs } from './engine/types.js';
+import { coolingProfileFor } from './engine/coolingProfile.js';
+import { resolveDeployment } from './engine/deployment.js';
 
 const STORE_KEY = 'dcfa.savedModels.v1';
 

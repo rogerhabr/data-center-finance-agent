@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { present } from '../../engine/__tests__/present';
-import { designDayC } from '../../engine/climate';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runPanel } from '../panel';
-import { runPrivateEquity } from '../../engine/privateEquity';
-import { programmeFromXer } from '../../pmo/programme';
-import { xerFixture } from '../../pmo/__tests__/fixture';
-import { standardBoq } from '../../procurement/boq';
-import { REGIONS } from '../../engine/reference';
-import type { ModelInputs } from '../../engine/types';
-import type { AgentReport, Discipline } from '../types';
-import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
+import { present } from '../../engine/__tests__/present.js';
+import { designDayC } from '../../engine/climate.js';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runPanel } from '../panel.js';
+import { runPrivateEquity } from '../../engine/privateEquity.js';
+import { programmeFromXer } from '../../pmo/programme.js';
+import { xerFixture } from '../../pmo/__tests__/fixture.js';
+import { standardBoq } from '../../procurement/boq.js';
+import { REGIONS } from '../../engine/reference.js';
+import type { ModelInputs } from '../../engine/types.js';
+import type { AgentReport, Discipline } from '../types.js';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue.js';
 
 /**
  * Each agent, on its own, driven to failure.

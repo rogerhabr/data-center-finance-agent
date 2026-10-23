@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults.js';
 import {
   emptyLedger,
   entryFor,
@@ -11,11 +11,11 @@ import {
   rodgeEntry,
   tallyLedger,
   writeField,
-} from '../ledger';
-import { populateProject } from '../../agents/populate';
-import { hydrate } from '../../state';
-import { changedFields } from '../../autosave';
-import type { ModelInputs } from '../types';
+} from '../ledger.js';
+import { populateProject } from '../../agents/populate.js';
+import { hydrate } from '../../state.js';
+import { changedFields } from '../../autosave.js';
+import type { ModelInputs } from '../types.js';
 
 describe('the case ledger', () => {
   it('starts empty on every constructor, and a missing one is backfilled empty rather than left undefined', () => {

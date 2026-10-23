@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { auditRemoteModel, listAudits, triageFinding, type ModelAudit, type TriageVerdict } from '../remote';
+import { auditRemoteModel, listAudits, triageFinding, type ModelAudit, type TriageVerdict } from '../remote.js';
 
 /**
  * Independent review of the saved case: integrity identities proven to the

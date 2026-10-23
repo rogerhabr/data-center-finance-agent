@@ -1,7 +1,7 @@
-import { WorkCalendar, isWorkDay } from './calendar';
-import { schedule, type RelationType, type ScheduleInput, type ScheduleResult } from './schedule';
-import type { ProgrammePhase, ProgrammeSnapshot } from './programme';
-import type { ModelInputs } from '../engine/types';
+import { WorkCalendar, isWorkDay } from './calendar.js';
+import { schedule, type RelationType, type ScheduleInput, type ScheduleResult } from './schedule.js';
+import type { ProgrammePhase, ProgrammeSnapshot } from './programme.js';
+import type { ModelInputs } from '../engine/types.js';
 
 /**
  * The first programme, built so the user has something to change.

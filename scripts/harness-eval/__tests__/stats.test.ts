@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clopperPearson, describeRate } from '../stats';
+import { clopperPearson, describeRate } from '../stats.js';
 
 /**
  * Pinned to closed forms and to published values, so the interval is checkable by hand.

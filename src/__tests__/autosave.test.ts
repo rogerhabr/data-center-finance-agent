@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../engine/defaults';
-import { isBlank } from '../engine/defaults';
-import type { ModelInputs } from '../engine/types';
-import type { SavedModel } from '../state';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../engine/defaults.js';
+import { isBlank } from '../engine/defaults.js';
+import type { ModelInputs } from '../engine/types.js';
+import type { SavedModel } from '../state.js';
 import {
   DRAFT_KEY,
   HISTORY_BUDGET_CHARS,
@@ -22,7 +22,7 @@ import {
   type Draft,
   type Store,
   type Version,
-} from '../autosave';
+} from '../autosave.js';
 
 /**
  * A store with a quota that can actually be reached.

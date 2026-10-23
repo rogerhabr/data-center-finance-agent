@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runChecks } from '../../../../src/engine/checks';
+import { runChecks } from '../../../../src/engine/checks.js';
 import { blankInputs, defaultInputs, withDerivedInputs } from '../../../../src/engine/defaults.js';
 import { runModel } from '../../../../src/engine/model.js';
 import type { RecordedCall } from '../../../../src/agent/valueRef.js';

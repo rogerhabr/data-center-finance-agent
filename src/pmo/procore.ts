@@ -1,4 +1,4 @@
-import type { Milestone, ProgrammeSnapshot } from './programme';
+import type { Milestone, ProgrammeSnapshot } from './programme.js';
 
 /**
  * Procore, read for the two things it is the system of record for.

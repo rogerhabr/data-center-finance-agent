@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { chillerCop, effectiveCop, CONDENSER_APPROACH_C, FREE_COOLING_COP } from '../thermal';
-import { designDayC, freeCoolingHours, meanAmbientAbove } from '../climate';
-import { REGIONS } from '../reference';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import type { RegionKey } from '../types';
+import { chillerCop, effectiveCop, CONDENSER_APPROACH_C, FREE_COOLING_COP } from '../thermal.js';
+import { designDayC, freeCoolingHours, meanAmbientAbove } from '../climate.js';
+import { REGIONS } from '../reference.js';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { RegionKey } from '../types.js';
 
 /**
  * Chiller COP against ambient.

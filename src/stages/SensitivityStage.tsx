@@ -7,12 +7,12 @@ import {
   solveForTarget,
   type SensitivityAxis,
   type SensitivityMetric,
-} from '../engine/sensitivity';
-import { pairIsIncoherent } from '../engine/sensitivityPack';
-import { ScenarioTable } from './ScenarioTable';
-import type { ModelInputs } from '../engine/types';
-import { ratio } from '../format';
-import { stageRef, termAxisNote } from './sensitivityNotes';
+} from '../engine/sensitivity.js';
+import { pairIsIncoherent } from '../engine/sensitivityPack.js';
+import { ScenarioTable } from './ScenarioTable.js';
+import type { ModelInputs } from '../engine/types.js';
+import { ratio } from '../format.js';
+import { stageRef, termAxisNote } from './sensitivityNotes.js';
 
 interface Props {
   inputs: ModelInputs;

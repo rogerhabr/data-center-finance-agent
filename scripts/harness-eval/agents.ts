@@ -1,8 +1,8 @@
-import { runChecks } from '../../src/engine/checks';
-import { runModel } from '../../src/engine/model';
-import type { ModelBlock, ModelCall } from '../../api/_lib/agent/stepper';
-import { expectedScenario, type HarnessCase } from './cases';
-import type { CheckName } from './grade';
+import { runChecks } from '../../src/engine/checks.js';
+import { runModel } from '../../src/engine/model.js';
+import type { ModelBlock, ModelCall } from '../../api/_lib/agent/stepper.js';
+import { expectedScenario, type HarnessCase } from './cases.js';
+import type { CheckName } from './grade.js';
 
 /**
  * Scripted agents for the selftest: one that does the job, and six that each fail it in

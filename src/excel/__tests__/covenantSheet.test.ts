@@ -1,11 +1,11 @@
 import ExcelJS from 'exceljs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../../engine/checks';
-import { defaultInputs } from '../../engine/defaults';
-import { runFinancing } from '../../engine/financing';
-import { runModel } from '../../engine/model';
-import { buildWorkbook, workbookToBuffer } from '../workbook';
-import { yearCol } from '../cells';
+import { runChecks } from '../../engine/checks.js';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runFinancing } from '../../engine/financing.js';
+import { runModel } from '../../engine/model.js';
+import { buildWorkbook, workbookToBuffer } from '../workbook.js';
+import { yearCol } from '../cells.js';
 
 const inputs = defaultInputs('dubai');
 const results = runModel(inputs);

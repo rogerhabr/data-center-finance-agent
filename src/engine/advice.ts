@@ -1,11 +1,11 @@
-import { exitModelYearUncapped } from './exit';
-import { AIR_COOLING_DESIGN, COOLING_FIELD_LABEL, REGIONS } from './reference';
-import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery';
-import { resolveDeployment } from './deployment';
-import { designDayC } from './climate';
-import type { ModelInputs } from './types';
-import { coolingProfileFor, hybridProfile } from './coolingProfile';
-import { leaseExpiryDates, termToCoverYear } from './leaseExpiry';
+import { exitModelYearUncapped } from './exit.js';
+import { AIR_COOLING_DESIGN, COOLING_FIELD_LABEL, REGIONS } from './reference.js';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from './coolingDelivery.js';
+import { resolveDeployment } from './deployment.js';
+import { designDayC } from './climate.js';
+import type { ModelInputs } from './types.js';
+import { coolingProfileFor, hybridProfile } from './coolingProfile.js';
+import { leaseExpiryDates, termToCoverYear } from './leaseExpiry.js';
 
 /**
  * Input-level advice. Every rule here exists because a value in that state

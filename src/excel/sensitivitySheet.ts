@@ -5,12 +5,12 @@ import {
   METRIC_LABELS,
   type SensitivityAxis,
   type SensitivityMetric,
-} from '../engine/sensitivity';
-import { axisValue } from '../engine/scenarios';
-import type { ResolvedPack } from '../engine/sensitivityPack';
-import type { ModelInputs } from '../engine/types';
-import { OVERRIDE_ROW, colLetter, overrideCell, type OverrideAxis } from './cells';
-import type { DataTableSpec } from './dataTable';
+} from '../engine/sensitivity.js';
+import { axisValue } from '../engine/scenarios.js';
+import type { ResolvedPack } from '../engine/sensitivityPack.js';
+import type { ModelInputs } from '../engine/types.js';
+import { OVERRIDE_ROW, colLetter, overrideCell, type OverrideAxis } from './cells.js';
+import type { DataTableSpec } from './dataTable.js';
 
 const INK = 'FF0F2135';
 const PANEL = 'FF17324B';

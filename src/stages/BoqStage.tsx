@@ -1,16 +1,16 @@
-import { FormSection, SelectField } from '../components/fields';
+import { FormSection, SelectField } from '../components/fields.js';
 import {
   BOQ_BASIS_LABELS,
   BOQ_BASIS_ORDER,
   BOQ_DISCIPLINE_LABELS,
   type BoqBasis,
   type BoqDiscipline,
-} from '../boq/taxonomy';
-import type { BoqLine } from '../boq/engine';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { usd } from '../format';
-import { stageRef } from '../state';
-import type { Patch } from './types';
+} from '../boq/taxonomy.js';
+import type { BoqLine } from '../boq/engine.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { usd } from '../format.js';
+import { stageRef } from '../state.js';
+import type { Patch } from './types.js';
 
 interface Props {
   inputs: ModelInputs;

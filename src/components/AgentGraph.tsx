@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Discipline, Handoff, PanelReport } from '../agents/types';
+import type { Discipline, Handoff, PanelReport } from '../agents/types.js';
 
 /**
  * The working diagram: who hands what to whom, with the numbers on the edges.

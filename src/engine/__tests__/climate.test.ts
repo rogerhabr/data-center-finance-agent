@@ -5,11 +5,11 @@ import {
   atSiteDesignCondition,
   freeCoolingHours,
   hoursBelow,
-} from '../climate';
-import { REGIONS } from '../reference';
-import { defaultInputs, loopDefaults } from '../defaults';
-import { runModel } from '../model';
-import type { RegionKey } from '../types';
+} from '../climate.js';
+import { REGIONS } from '../reference.js';
+import { defaultInputs, loopDefaults } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { RegionKey } from '../types.js';
 
 const dubai = REGIONS.dubai.climate;
 const dublin = REGIONS.dublin.climate;

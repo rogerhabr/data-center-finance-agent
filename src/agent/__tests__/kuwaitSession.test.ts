@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, withDerivedInputs } from '../../engine/defaults';
-import { writeField } from '../../engine/ledger';
-import { runModel } from '../../engine/model';
-import { asksHelp, navigationIn, stageNamedIn } from '../explain';
-import { idleInterview } from '../interview';
-import { actOnConverse, interpret, parseSpokenNumber, respond, settleHandoff, type Session } from '../voice';
+import { blankInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { writeField } from '../../engine/ledger.js';
+import { runModel } from '../../engine/model.js';
+import { asksHelp, navigationIn, stageNamedIn } from '../explain.js';
+import { idleInterview } from '../interview.js';
+import { actOnConverse, interpret, parseSpokenNumber, respond, settleHandoff, type Session } from '../voice.js';
 import { NOW, replay } from './kuwaitSession.fixture';
 
 /**
@@ -285,7 +285,7 @@ describe('stage 6: the close says whether the debt is covered, and over-provided
   });
 
   it('agrees with the Review stage\'s covenant check, which it reads rather than re-derives', async () => {
-    const { runChecks } = await import('../../engine/checks');
+    const { runChecks } = await import('../../engine/checks.js');
     for (const gearing of ['80%', '60%', '40%']) {
       const r = closingWith(gearing);
       const check = runChecks(r.inputs, runs(r)).find((c) => c.id === 'dscr-covenant')!;

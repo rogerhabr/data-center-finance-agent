@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatContestValue, runContests } from '../contest';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { standardBoq } from '../../procurement/boq';
-import { programmeFromXer } from '../../pmo/programme';
-import { xerFixture } from '../../pmo/__tests__/fixture';
-import type { ModelInputs } from '../../engine/types';
+import { formatContestValue, runContests } from '../contest.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { standardBoq } from '../../procurement/boq.js';
+import { programmeFromXer } from '../../pmo/programme.js';
+import { xerFixture } from '../../pmo/__tests__/fixture.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 /**
  * The contest layer.

@@ -1,4 +1,4 @@
-import { apiToken, authConfigured } from './auth/msal';
+import { apiToken, authConfigured } from './auth/msal.js';
 
 /**
  * Sharing a model, and who last changed what in it.

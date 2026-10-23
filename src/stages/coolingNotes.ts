@@ -5,8 +5,8 @@
 // density ceiling, a PUE floor and a WUE, and said nothing about the air side at all —
 // which left the field reading as the air-versus-liquid choice when the split is derived
 // somewhere else entirely, two sections further up the same stage.
-import type { DeploymentResult } from '../engine/deployment';
-import type { CoolingProfile } from '../engine/reference';
+import type { DeploymentResult } from '../engine/deployment.js';
+import type { CoolingProfile } from '../engine/reference.js';
 
 /** Where the air/liquid split is actually entered. Named once, used in every branch. */
 const SPLIT_SOURCE = 'the DLC and air load totals above';

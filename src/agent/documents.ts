@@ -17,7 +17,7 @@
  * No figure lives in this file. It names documents and fields; the numbers stay where
  * their provenance is.
  */
-import type { ModelInputs } from '../engine/types';
+import type { ModelInputs } from '../engine/types.js';
 
 /** The steps of a greenfield data centre project, in the order they are decided. */
 export const LIFECYCLE = [

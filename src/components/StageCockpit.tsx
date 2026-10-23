@@ -1,6 +1,6 @@
-import { num, pct, ratio, usd } from '../format';
-import { flowState, type Cockpit, type CockpitMetric } from '../stages/cockpit';
-import { STAGES, stageRef, type Stage } from '../state';
+import { num, pct, ratio, usd } from '../format.js';
+import { flowState, type Cockpit, type CockpitMetric } from '../stages/cockpit.js';
+import { STAGES, stageRef, type Stage } from '../state.js';
 
 /**
  * The panel at the head of every stage: what this page decides, what it has produced, and

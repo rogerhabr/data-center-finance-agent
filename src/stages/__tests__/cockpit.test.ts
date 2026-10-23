@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { adviseInputs } from '../../engine/advice';
-import { runChecks } from '../../engine/checks';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { STAGES, type Stage } from '../../state';
-import { cockpitFor, flowState, orUnknown, touchedOn } from '../cockpit';
-import type { ModelInputs } from '../../engine/types';
+import { adviseInputs } from '../../engine/advice.js';
+import { runChecks } from '../../engine/checks.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { STAGES, type Stage } from '../../state.js';
+import { cockpitFor, flowState, orUnknown, touchedOn } from '../cockpit.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 /**
  * The cockpit's job is to say true things about a stage, including when the true thing is

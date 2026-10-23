@@ -1,4 +1,4 @@
-import { daysBetween, parseXer, rowsOf, xerDate, xerNumber, type XerFile } from './xer';
+import { daysBetween, parseXer, rowsOf, xerDate, xerNumber, type XerFile } from './xer.js';
 
 /**
  * A P6 export, reduced to the programme facts this model can act on.

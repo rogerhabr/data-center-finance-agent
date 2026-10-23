@@ -1,23 +1,23 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../../engine/checks';
-import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { COOLING } from '../../engine/reference';
-import { HYBRID_LABEL, deliveryRatioFor } from '../../engine/coolingProfile';
-import { solveCoolingDelivery } from '../../engine/coolingDelivery';
-import { resolveDeployment } from '../../engine/deployment';
-import { reseedFromReference } from '../../state';
-import { runModel } from '../../engine/model';
+import { runChecks } from '../../engine/checks.js';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { COOLING } from '../../engine/reference.js';
+import { HYBRID_LABEL, deliveryRatioFor } from '../../engine/coolingProfile.js';
+import { solveCoolingDelivery } from '../../engine/coolingDelivery.js';
+import { resolveDeployment } from '../../engine/deployment.js';
+import { reseedFromReference } from '../../state.js';
+import { runModel } from '../../engine/model.js';
 import {
   buildWorkbook,
   mechanicalCapacityFactorFormula,
   workbookFileName,
   workbookToBuffer,
-} from '../workbook';
-import { SHEET_NAMES } from '../sheets';
-import { IN, yearCol } from '../cells';
-import type { ModelInputs } from '../../engine/types';
+} from '../workbook.js';
+import { SHEET_NAMES } from '../sheets.js';
+import { IN, yearCol } from '../cells.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 const inputs = defaultInputs('dubai');
 const results = runModel(inputs);
@@ -1518,8 +1518,8 @@ describe('flows excluding exit when the case is held to the horizon', () => {
 
 describe('the cooling capacities on the Inputs sheet, in both statements', () => {
   it('labels the stored rows as heat and writes the stated shares as formulas that recalculate', async () => {
-    const { indexWorkbook } = await import('../index');
-    const { evaluateFormula } = await import('../evaluate');
+    const { indexWorkbook } = await import('../index.js');
+    const { evaluateFormula } = await import('../evaluate.js');
     const raw = defaultInputs('dubai');
     raw.technical.coolingType = 'hybrid';
     raw.technical.dlcLoadKw = 4550;

@@ -1,13 +1,13 @@
-import { blankInputs, withDerivedInputs } from '../defaults';
-import { REGIONS } from '../reference';
-import { captureRateFor, heatSplit } from '../deployment';
+import { blankInputs, withDerivedInputs } from '../defaults.js';
+import { REGIONS } from '../reference.js';
+import { captureRateFor, heatSplit } from '../deployment.js';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
   MechanicalRedundancyKey,
   ModelInputs,
   RegionKey,
-} from '../types';
+} from '../types.js';
 
 /**
  * Model cases drawn from the whole declared input space.

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
 import {
   applyAxis,
   defaultColumns,
   metricValue,
   runSensitivity,
   solveForTarget,
-} from '../sensitivity';
+} from '../sensitivity.js';
 
 const base = defaultInputs('dubai');
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { DOCUMENTS } from '../documents';
-import { changesFromFindings } from '../extraction';
-import { FIELD_HINTS, fieldsFor } from '../fieldHints';
+import { defaultInputs } from '../../engine/defaults.js';
+import { DOCUMENTS } from '../documents.js';
+import { changesFromFindings } from '../extraction.js';
+import { FIELD_HINTS, fieldsFor } from '../fieldHints.js';
 
 describe('field hints', () => {
   it('brief the extractor on every field any document settles, and on nothing else', () => {
@@ -61,7 +61,7 @@ describe('changes from findings', () => {
  * The unit guard, added after the first live run read the DEWA table as 0.38 AED/kWh and
  * Apply would have written 0.38 into a field stored in USD per kWh.
  */
-import { unitMismatch } from '../extraction';
+import { unitMismatch } from '../extraction.js';
 
 describe('the unit guard', () => {
   const finding = (path: string, unit: string | null, value = 1): Parameters<typeof unitMismatch>[0] =>
@@ -160,7 +160,7 @@ describe('the unit guard', () => {
   });
 });
 
-import { applyBlocker } from '../extraction';
+import { applyBlocker } from '../extraction.js';
 
 describe('a document finding for a field the engine derives', () => {
   it('cannot be applied, and says what to set instead', () => {

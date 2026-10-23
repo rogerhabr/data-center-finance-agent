@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { buildBaseline, baselineSnapshot } from '../baseline';
-import { baselineToXer } from '../xerWrite';
-import { parseXer, rowsOf, xerNumber } from '../xer';
-import { summarise } from '../programme';
-import { HOURS_PER_WORK_DAY } from '../calendar';
-import type { ModelInputs } from '../../engine/types';
+import { defaultInputs } from '../../engine/defaults.js';
+import { buildBaseline, baselineSnapshot } from '../baseline.js';
+import { baselineToXer } from '../xerWrite.js';
+import { parseXer, rowsOf, xerNumber } from '../xer.js';
+import { summarise } from '../programme.js';
+import { HOURS_PER_WORK_DAY } from '../calendar.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 const base = defaultInputs('dubai');
 const inputsFor = (over: Partial<ModelInputs['technical']>): ModelInputs => ({

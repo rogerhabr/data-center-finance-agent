@@ -1,18 +1,18 @@
 import { useMemo, useState } from 'react';
-import { InfoHint, NumberField } from '../components/fields';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { buildBaseline } from '../pmo/baseline';
-import { runProcurement, packageBudget } from '../procurement/engine';
-import type { PackagePosition } from '../procurement/engine';
-import { procurementFindings } from '../procurement/agent';
-import { newPackage, newQuote, standardBoq, INDICATIVE_LEAD_TIMES } from '../procurement/boq';
+import { InfoHint, NumberField } from '../components/fields.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { buildBaseline } from '../pmo/baseline.js';
+import { runProcurement, packageBudget } from '../procurement/engine.js';
+import type { PackagePosition } from '../procurement/engine.js';
+import { procurementFindings } from '../procurement/agent.js';
+import { newPackage, newQuote, standardBoq, INDICATIVE_LEAD_TIMES } from '../procurement/boq.js';
 import {
   buildTarps,
   TARPS_MILESTONES,
   TARPS_MILESTONE_LABEL,
   TARPS_MILESTONE_SHORT,
   type TarpsRow,
-} from '../procurement/tarps';
+} from '../procurement/tarps.js';
 import {
   DISCIPLINES,
   DISCIPLINE_LABEL,
@@ -22,8 +22,8 @@ import {
   type PackageStatus,
   type ProcurementPackage,
   type VendorQuote,
-} from '../procurement/types';
-import type { Patch } from './types';
+} from '../procurement/types.js';
+import type { Patch } from './types.js';
 
 interface Props {
   inputs: ModelInputs;

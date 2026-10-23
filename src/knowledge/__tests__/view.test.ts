@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { problemsWith } from '../rules';
-import type { KnowledgeEntry } from '../types';
-import { describeEntry, draftFromForm, emptyForm, matches, orderForList, type KnowledgeForm } from '../view';
+import { problemsWith } from '../rules.js';
+import type { KnowledgeEntry } from '../types.js';
+import { describeEntry, draftFromForm, emptyForm, matches, orderForList, type KnowledgeForm } from '../view.js';
 
 const NOW = new Date('2026-10-16T12:00:00Z');
 const form = (over: Partial<KnowledgeForm> = {}): KnowledgeForm => ({

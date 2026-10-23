@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { present } from './present';
-import { defaultInputs, withDerivedInputs } from '../defaults';
+import { present } from './present.js';
+import { defaultInputs, withDerivedInputs } from '../defaults.js';
 import {
   DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT,
   captureBasis,
@@ -8,13 +8,13 @@ import {
   loadSharesFromHeatCapacity,
   mechanicalCapacityFactor,
   solveCoolingDelivery,
-} from '../coolingDelivery';
-import { resolveDeployment } from '../deployment';
-import { buildCapex, runModel } from '../model';
-import { runChecks } from '../checks';
-import type { ModelInputs } from '../types';
-import { coolingProfileFor, deliveryCostSharePct } from '../coolingProfile';
-import { COOLING } from '../reference';
+} from '../coolingDelivery.js';
+import { resolveDeployment } from '../deployment.js';
+import { buildCapex, runModel } from '../model.js';
+import { runChecks } from '../checks.js';
+import type { ModelInputs } from '../types.js';
+import { coolingProfileFor, deliveryCostSharePct } from '../coolingProfile.js';
+import { COOLING } from '../reference.js';
 
 const at = (liquidPct: number, airPct: number, edit: (i: ModelInputs) => void = () => {}) => {
   const i = structuredClone(defaultInputs('dubai'));

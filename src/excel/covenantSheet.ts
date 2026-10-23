@@ -1,10 +1,10 @@
-import type { ModelInputs, ModelResults } from '../engine/types';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
 import {
   COVENANT_EPSILON_RELATIVE,
   runFinancing,
   type Criterion,
-} from '../engine/financing';
-import { EXIT_MODEL_YEAR, FMT, IN, colLetter, yearCol } from './cells';
+} from '../engine/financing.js';
+import { EXIT_MODEL_YEAR, FMT, IN, colLetter, yearCol } from './cells.js';
 
 /** The row every schedule writes its model-year numbers on. */
 const HEADER_ROW = 4;

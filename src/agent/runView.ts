@@ -9,7 +9,7 @@
 // vocabulary. An append-only event stream is the history; a mutable panel is the state;
 // and progress for work of unknown length is a fraction with a denominator, never a
 // synthesised percentage. All three are here.
-import type { ScenarioDiff } from './scenarioDiff';
+import type { ScenarioDiff } from './scenarioDiff.js';
 
 /** Mirrors the server's run row. Kept narrow: the UI needs less than the store holds. */
 export interface RunView {

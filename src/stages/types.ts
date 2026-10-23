@@ -1,4 +1,4 @@
-import type { LedgerEntry, ModelInputs } from '../engine/types';
+import type { LedgerEntry, ModelInputs } from '../engine/types.js';
 
 /**
  * The one way a stage writes a field.

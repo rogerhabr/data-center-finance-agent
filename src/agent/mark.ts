@@ -10,8 +10,8 @@
 // video, so it says the product's thesis without a caption: Rodge is always there, it is
 // never pretending to work when it is not, and when it is waiting on a person it says so
 // in a different colour and a different rhythm.
-import type { RunView } from './runView';
-import { voiceMarkView, type VoiceState } from './voice';
+import type { RunView } from './runView.js';
+import { voiceMarkView, type VoiceState } from './voice.js';
 
 export type MarkState =
   | 'idle'

@@ -13,10 +13,10 @@
  * IT load is derived from the two loads and is not an input anybody moves. Each is
  * reported as not measured, with the reason, and never as moving nothing.
  */
-import { runModel } from '../engine/model';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { FIELD_SECTIONS } from '../engine/ledger';
-import { optionsFor } from './model';
+import { runModel } from '../engine/model.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { FIELD_SECTIONS } from '../engine/ledger.js';
+import { optionsFor } from './model.js';
 
 /** One output the grid watches, read off the results without arithmetic. */
 export interface OutputProbe {

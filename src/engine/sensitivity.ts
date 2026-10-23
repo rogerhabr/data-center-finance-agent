@@ -1,6 +1,6 @@
-import { runModel } from './model';
-import { REGIONS } from './reference';
-import type { ModelInputs, ModelResults } from './types';
+import { runModel } from './model.js';
+import { REGIONS } from './reference.js';
+import type { ModelInputs, ModelResults } from './types.js';
 
 /**
  * The four return measures a proposal of this kind is expected to quote. Keeping

@@ -1,7 +1,7 @@
-import { exitModelYear } from './exit';
+import { exitModelYear } from './exit.js';
 import type { CriteriaInputs, ModelInputs, ModelResults, PeriodResult,
   CoverDenominator,
-} from './types';
+} from './types.js';
 
 /**
  * The financing criteria a project is actually judged against.

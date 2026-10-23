@@ -12,15 +12,15 @@ import {
   installedDeliveryRatio,
   pureDeliveryFactors,
   purePathScalar,
-} from '../coolingProfile';
-import { mechanicalCapacityFactor, solveCoolingDelivery } from '../coolingDelivery';
-import { defaultInputs, derivedCostBasis, withDerivedInputs } from '../defaults';
-import { resolveDeployment } from '../deployment';
-import { runChecks } from '../checks';
-import { runModel } from '../model';
-import { BASE_DIRECT_COST_USD_PER_MW, COOLING, MECHANICAL_REDUNDANCY, liquidPathKey } from '../reference';
-import type { ModelInputs, StaticCoolingKey } from '../types';
-import { reseedFromReference } from '../../state';
+} from '../coolingProfile.js';
+import { mechanicalCapacityFactor, solveCoolingDelivery } from '../coolingDelivery.js';
+import { defaultInputs, derivedCostBasis, withDerivedInputs } from '../defaults.js';
+import { resolveDeployment } from '../deployment.js';
+import { runChecks } from '../checks.js';
+import { runModel } from '../model.js';
+import { BASE_DIRECT_COST_USD_PER_MW, COOLING, MECHANICAL_REDUNDANCY, liquidPathKey } from '../reference.js';
+import type { ModelInputs, StaticCoolingKey } from '../types.js';
+import { reseedFromReference } from '../../state.js';
 
 /*
  * The hybrid profile is arithmetic on three estimates, so what can be proven about it is

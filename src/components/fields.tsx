@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { readNumberInput } from './numberInput';
-import type { Advice } from '../engine/advice';
-import { formatBenchmark, type BenchmarkGap } from '../engine/benchmark';
-import { initials, since, type FieldEdit } from '../collab';
+import { readNumberInput } from './numberInput.js';
+import type { Advice } from '../engine/advice.js';
+import { formatBenchmark, type BenchmarkGap } from '../engine/benchmark.js';
+import { initials, since, type FieldEdit } from '../collab.js';
 
 /**
  * Who last changed this input. A marker sits on the field permanently — a

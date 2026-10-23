@@ -1,4 +1,4 @@
-import type { AgentReport, Discipline, PanelReport, Verdict } from './types';
+import type { AgentReport, Discipline, PanelReport, Verdict } from './types.js';
 
 /**
  * What each specialist has settled, as a number that moves.

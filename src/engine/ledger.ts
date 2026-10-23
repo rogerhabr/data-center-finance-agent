@@ -24,10 +24,10 @@
  * Two copies of a quantity is the defect this repository keeps paying for, and a ledger
  * that carried the figure beside the field would be the next one.
  */
-import type { Basis } from './provenance';
-import type { LedgerEntry, LedgerSection, ModelInputs } from './types';
+import type { Basis } from './provenance.js';
+import type { LedgerEntry, LedgerSection, ModelInputs } from './types.js';
 
-export type { LedgerAgent, LedgerEntry, LedgerSection } from './types';
+export type { LedgerAgent, LedgerEntry, LedgerSection } from './types.js';
 
 /** The input sections whose fields the ledger records. Scope, schedule, policy and metadata sections are not figures a case is driven by. */
 export const FIELD_SECTIONS = ['technical', 'cost', 'commercial', 'energy', 'opex', 'finance', 'criteria'] as const;

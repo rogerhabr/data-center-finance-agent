@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { runPanel } from '../agents/panel';
-import type { AgentReport, Discipline } from '../agents/types';
-import { AgentGraph } from '../components/AgentGraph';
-import { ContestChart } from '../components/ContestChart';
-import { narrativeAvailability, narrativeConfigured, requestNarrative } from '../agents/narrative';
-import { GuidedResolution } from '../components/GuidedResolution';
-import type { ModelInputs, ModelResults } from '../engine/types';
+import { runPanel } from '../agents/panel.js';
+import type { AgentReport, Discipline } from '../agents/types.js';
+import { AgentGraph } from '../components/AgentGraph.js';
+import { ContestChart } from '../components/ContestChart.js';
+import { narrativeAvailability, narrativeConfigured, requestNarrative } from '../agents/narrative.js';
+import { GuidedResolution } from '../components/GuidedResolution.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
 
 interface Props {
   inputs: ModelInputs;

@@ -1,7 +1,7 @@
-import { COOLING, liquidPathKey, type CoolingProfile } from './reference';
-import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT, type CoolingDelivery } from './coolingDelivery';
-import type { DeploymentResult } from './deployment';
-import type { CoolingKey, TechnicalInputs } from './types';
+import { COOLING, liquidPathKey, type CoolingProfile } from './reference.js';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT, type CoolingDelivery } from './coolingDelivery.js';
+import type { DeploymentResult } from './deployment.js';
+import type { CoolingKey, TechnicalInputs } from './types.js';
 
 /**
  * The cooling profile a hall is actually priced, checked and watered on.

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { httpClient } from '../agent/client';
-import { REGIONS } from '../engine/reference';
-import type { RegionKey } from '../engine/types';
-import { fieldLabel } from '../grid/labels';
-import { remoteEnabled } from '../remote';
-import { toExtractable } from './files';
-import { draftsFromFindings, knowledgeFields } from './intake';
-import { decideKnowledge, listKnowledge, setCaseClient, submitKnowledge } from './remote';
-import { problemsWith } from './rules';
-import { SOURCE_FORMATS, type KnowledgeDraft, type KnowledgeEntry, type SourceFormat } from './types';
-import { describeEntry, draftFromForm, emptyForm, matches, orderForList, type KnowledgeForm } from './view';
+import { httpClient } from '../agent/client.js';
+import { REGIONS } from '../engine/reference.js';
+import type { RegionKey } from '../engine/types.js';
+import { fieldLabel } from '../grid/labels.js';
+import { remoteEnabled } from '../remote.js';
+import { toExtractable } from './files.js';
+import { draftsFromFindings, knowledgeFields } from './intake.js';
+import { decideKnowledge, listKnowledge, setCaseClient, submitKnowledge } from './remote.js';
+import { problemsWith } from './rules.js';
+import { SOURCE_FORMATS, type KnowledgeDraft, type KnowledgeEntry, type SourceFormat } from './types.js';
+import { describeEntry, draftFromForm, emptyForm, matches, orderForList, type KnowledgeForm } from './view.js';
 
 interface Props {
   /** The open case, if it has been saved: captures from it are kept with its client. */

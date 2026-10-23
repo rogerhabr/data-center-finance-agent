@@ -1,6 +1,6 @@
-import { COOLING, liquidPathKey } from './reference';
-import { findPlatform } from './platforms';
-import type { TechnicalInputs } from './types';
+import { COOLING, liquidPathKey } from './reference.js';
+import { findPlatform } from './platforms.js';
+import type { TechnicalInputs } from './types.js';
 
 /**
  * The IT load split by how it is cooled.

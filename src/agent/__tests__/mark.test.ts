@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { eccentricityOf, markStateOf, PETALS, ratesAreDistinct } from '../mark';
-import type { RunView } from '../runView';
+import { eccentricityOf, markStateOf, PETALS, ratesAreDistinct } from '../mark.js';
+import type { RunView } from '../runView.js';
 
 const run = (status: RunView['status']): RunView => ({
   runId: 'r1',

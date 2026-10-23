@@ -1,6 +1,6 @@
-import { call, type RemoteOutcome } from '../remote';
-import type { KnowledgeAction } from './rules';
-import type { KnowledgeDraft, KnowledgeEntry, KnowledgeStatus } from './types';
+import { call, type RemoteOutcome } from '../remote.js';
+import type { KnowledgeAction } from './rules.js';
+import type { KnowledgeDraft, KnowledgeEntry, KnowledgeStatus } from './types.js';
 
 /**
  * The browser's half of the knowledge API. The case id is sent, never a client name: the

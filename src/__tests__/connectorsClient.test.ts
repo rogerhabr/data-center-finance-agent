@@ -5,7 +5,7 @@ import {
   p6ProgrammeFrom,
   procoreImportFrom,
   type ConnectorState,
-} from '../connectors';
+} from '../connectors.js';
 
 /**
  * What the connector rows tell the user.

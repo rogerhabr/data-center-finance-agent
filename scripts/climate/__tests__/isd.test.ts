@@ -27,8 +27,8 @@ import {
   parseStationYear,
   QC_FLOOR,
   STATIONS,
-} from '../isd';
-import { compare, readReferenceBlocks, type Manifest } from '../derive-climate';
+} from '../isd.js';
+import { compare, readReferenceBlocks, type Manifest } from '../derive-climate.js';
 
 const FIXTURE = join('scripts', 'climate', '__tests__', 'fixtures', '405820-99999-2024.gz');
 const MANIFEST = join('scripts', 'climate', 'derived.json');

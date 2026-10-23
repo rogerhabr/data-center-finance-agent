@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { runChecks } from '../../engine/checks';
-import { runModel } from '../../engine/model';
-import { buildMatrix, cellAt, OPENING_COLUMNS, type MatrixColumn, type MatrixRow } from '../matrix';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { runChecks } from '../../engine/checks.js';
+import { runModel } from '../../engine/model.js';
+import { buildMatrix, cellAt, OPENING_COLUMNS, type MatrixColumn, type MatrixRow } from '../matrix.js';
 
 /**
  * The grid: one row per case, one column per question, one cited answer per cell.
@@ -115,7 +115,7 @@ describe('the grid is cheap enough to ask many questions of', () => {
     const ran = { count: 0 };
     vi.resetModules();
     vi.doMock('../../engine/model', async () => {
-      const actual = await vi.importActual<typeof import('../../engine/model')>('../../engine/model');
+      const actual = await vi.importActual<typeof import('../../engine/model.js')>('../../engine/model');
       return {
         ...actual,
         runModel: (...args: Parameters<typeof actual.runModel>) => {
@@ -124,7 +124,7 @@ describe('the grid is cheap enough to ask many questions of', () => {
         },
       };
     });
-    const { buildMatrix: counted } = await import('../matrix');
+    const { buildMatrix: counted } = await import('../matrix.js');
 
     const many: MatrixColumn[] = Array.from({ length: 40 }, (_, i) => ({
       id: `c${i}`,

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { agentProgress, panelProgress } from '../progress';
-import { runPanel } from '../panel';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { DISCIPLINES } from '../types';
-import type { ModelInputs } from '../../engine/types';
-import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
+import { agentProgress, panelProgress } from '../progress.js';
+import { runPanel } from '../panel.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { DISCIPLINES } from '../types.js';
+import type { ModelInputs } from '../../engine/types.js';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue.js';
 
 /**
  * The progress strip's measure.

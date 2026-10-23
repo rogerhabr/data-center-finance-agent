@@ -1,7 +1,7 @@
-import type { KnowledgeDraft, SourceFormat } from '../knowledge/types';
-import { SOURCE_FORMATS } from '../knowledge/types';
-import type { RegionKey } from '../engine/types';
-import { digitsAppearInQuote } from '../provenance/quote';
+import type { KnowledgeDraft, SourceFormat } from '../knowledge/types.js';
+import { SOURCE_FORMATS } from '../knowledge/types.js';
+import type { RegionKey } from '../engine/types.js';
+import { digitsAppearInQuote } from '../provenance/quote.js';
 
 /**
  * The one path from the agent into anything durable, and the rules that make it safe.

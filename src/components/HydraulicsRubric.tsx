@@ -1,8 +1,8 @@
-import { AI_PLATFORMS } from '../engine/platforms';
-import { typicalPressureDropKpa } from '../engine/thermal';
-import type { Architecture, ModelInputs, PressureBand } from '../engine/types';
-import { num } from '../format';
-import type { Patch } from '../stages/types';
+import { AI_PLATFORMS } from '../engine/platforms.js';
+import { typicalPressureDropKpa } from '../engine/thermal.js';
+import type { Architecture, ModelInputs, PressureBand } from '../engine/types.js';
+import { num } from '../format.js';
+import type { Patch } from '../stages/types.js';
 
 interface Props {
   inputs: ModelInputs;

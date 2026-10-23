@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { designDayC } from '../climate';
+import { designDayC } from '../climate.js';
 import {
   REGIONS,
   REGION_GROUPS,
@@ -8,10 +8,10 @@ import {
   MECHANICAL_REDUNDANCY,
   DLC_PUE_OVERHEAD_RATIO,
   pueBandFor,
-} from '../reference';
-import { defaultInputs, derivedCostBasis } from '../defaults';
-import { runModel } from '../model';
-import type { RegionKey } from '../types';
+} from '../reference.js';
+import { defaultInputs, derivedCostBasis } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { RegionKey } from '../types.js';
 
 const keys = Object.keys(REGIONS) as RegionKey[];
 

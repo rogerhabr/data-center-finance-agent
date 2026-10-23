@@ -1,4 +1,4 @@
-import { QUESTION_IDS } from './interview';
+import { QUESTION_IDS } from './interview.js';
 
 /**
  * The opening, as a trailer rather than a form.

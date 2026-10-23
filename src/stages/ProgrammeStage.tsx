@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
-import { InfoHint } from '../components/fields';
-import { ConnectorPanel } from '../components/Connectors';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { programmeFromXer } from '../pmo/programme';
-import type { ProgrammeSnapshot } from '../pmo/programme';
-import { readProgramme } from '../pmo/pmo';
-import { buildBaseline, type BaselineActivity } from '../pmo/baseline';
-import { baselineToXer } from '../pmo/xerWrite';
-import { runProcurement } from '../procurement/engine';
+import { InfoHint } from '../components/fields.js';
+import { ConnectorPanel } from '../components/Connectors.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { programmeFromXer } from '../pmo/programme.js';
+import type { ProgrammeSnapshot } from '../pmo/programme.js';
+import { readProgramme } from '../pmo/pmo.js';
+import { buildBaseline, type BaselineActivity } from '../pmo/baseline.js';
+import { baselineToXer } from '../pmo/xerWrite.js';
+import { runProcurement } from '../procurement/engine.js';
 
 interface Props {
   inputs: ModelInputs;

@@ -10,9 +10,9 @@
 // It is nearly free here only because the engine is deterministic and pure: run it twice,
 // on a copy, and compare. Nothing is committed, nothing is cached, and the scenario the
 // user is looking at is untouched until they say yes.
-import { runModel } from '../engine/model';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import type { RefFormat } from './valueRef';
+import { runModel } from '../engine/model.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import type { RefFormat } from './valueRef.js';
 
 /** One input the change would move. */
 export interface InputChange {

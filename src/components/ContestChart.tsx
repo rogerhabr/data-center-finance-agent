@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { formatContestValue, type Contest } from '../agents/contest';
+import { formatContestValue, type Contest } from '../agents/contest.js';
 
 /**
  * Where the disciplines disagree.

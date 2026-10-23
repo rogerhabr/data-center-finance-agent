@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { applyFailure, applyTurn, FIRST_LINE, labelFor, openBrief, requestFor } from '../brief';
-import type { IntakeOutcome } from '../client';
+import { defaultInputs } from '../../engine/defaults.js';
+import { applyFailure, applyTurn, FIRST_LINE, labelFor, openBrief, requestFor } from '../brief.js';
+import type { IntakeOutcome } from '../client.js';
 
 /**
  * The turn loop, without a browser.

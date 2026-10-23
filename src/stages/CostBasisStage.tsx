@@ -1,16 +1,16 @@
 import { FormSection, NumberField,
   NullableNumberField,
-} from '../components/fields';
-import { derivedCostBasis } from '../engine/defaults';
-import { CAPEX_BENCHMARK_USD_PER_MW } from '../engine/reference';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { num, usd, usdExact } from '../format';
-import { adviceFor, type Advice } from '../engine/advice';
-import { gapFor, type BenchmarkGap } from '../engine/benchmark';
-import type { FieldEdit } from '../collab';
-import type { Patch } from './types';
-import { coolingProfileFor } from '../engine/coolingProfile';
-import { mechanicalSplit } from './mechanicalSplit';
+} from '../components/fields.js';
+import { derivedCostBasis } from '../engine/defaults.js';
+import { CAPEX_BENCHMARK_USD_PER_MW } from '../engine/reference.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { num, usd, usdExact } from '../format.js';
+import { adviceFor, type Advice } from '../engine/advice.js';
+import { gapFor, type BenchmarkGap } from '../engine/benchmark.js';
+import type { FieldEdit } from '../collab.js';
+import type { Patch } from './types.js';
+import { coolingProfileFor } from '../engine/coolingProfile.js';
+import { mechanicalSplit } from './mechanicalSplit.js';
 
 interface Props {
   inputs: ModelInputs;

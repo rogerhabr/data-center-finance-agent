@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { VERDICT_CLASS, VERDICT_LABEL } from '../../stages/AgentsStage';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runPanel } from '../panel';
-import type { Verdict } from '../types';
-import type { ModelInputs } from '../../engine/types';
+import { VERDICT_CLASS, VERDICT_LABEL } from '../../stages/AgentsStage.js';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runPanel } from '../panel.js';
+import type { Verdict } from '../types.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 const VERDICTS: Verdict[] = ['clear', 'conditional', 'blocked', 'pending'];
 

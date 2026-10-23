@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../engine/defaults';
-import { runModel } from '../engine/model';
-import { runChecks } from '../engine/checks';
-import { runPanel } from '../agents/panel';
-import { runProcurement } from '../procurement/engine';
-import { readProgramme } from '../pmo/pmo';
-import { hydrate } from '../state';
-import type { ModelInputs } from '../engine/types';
+import { defaultInputs } from '../engine/defaults.js';
+import { runModel } from '../engine/model.js';
+import { runChecks } from '../engine/checks.js';
+import { runPanel } from '../agents/panel.js';
+import { runProcurement } from '../procurement/engine.js';
+import { readProgramme } from '../pmo/pmo.js';
+import { hydrate } from '../state.js';
+import type { ModelInputs } from '../engine/types.js';
 
 /**
  * A model saved against the account before the delivery section existed.

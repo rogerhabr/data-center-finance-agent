@@ -6,7 +6,7 @@
  * grid reads the same as the field on its stage. A field with no name here shows its raw
  * key, which the test forbids: a new input arrives with a name or the suite fails.
  */
-import { FIELD_HINTS } from '../agent/fieldHints';
+import { FIELD_HINTS } from '../agent/fieldHints.js';
 
 interface FieldLabel {
   label: string;

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { buildWorkbook, renderedWidth } from '../workbook';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runChecks } from '../../engine/checks';
-import type { ModelInputs } from '../../engine/types';
+import { buildWorkbook, renderedWidth } from '../workbook.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runChecks } from '../../engine/checks.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 /**
  * Does the workbook fit inside itself?

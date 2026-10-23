@@ -21,11 +21,11 @@
  * Anything the owner says in a steer counts the same as the goal: a steer is the goal
  * continued.
  */
-import { defaultInputs } from '../engine/defaults';
-import { FIELD_SECTIONS } from '../engine/ledger';
-import { REGIONS } from '../engine/reference';
-import type { ModelInputs, RegionKey } from '../engine/types';
-import { SETTABLE } from './voice';
+import { defaultInputs } from '../engine/defaults.js';
+import { FIELD_SECTIONS } from '../engine/ledger.js';
+import { REGIONS } from '../engine/reference.js';
+import type { ModelInputs, RegionKey } from '../engine/types.js';
+import { SETTABLE } from './voice.js';
 
 /** Inputs whose default differs between regions: what choosing a region sets. Measured. */
 export const REGION_SEEDED: ReadonlySet<string> = (() => {

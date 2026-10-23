@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { adviseInputs } from '../advice';
-import { blankInputs, defaultInputs } from '../defaults';
+import { adviseInputs } from '../advice.js';
+import { blankInputs, defaultInputs } from '../defaults.js';
 
 /**
  * What the advice says a recommended figure stands on.

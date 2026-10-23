@@ -1,8 +1,8 @@
-import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
-import { exitModelYearUncapped } from '../engine/exit';
-import { REGIONS } from '../engine/reference';
-import type { CoolingKey, ModelInputs } from '../engine/types';
-import type { Change } from './voice';
+import { heatCapacityFromLoadShares } from '../engine/coolingDelivery.js';
+import { exitModelYearUncapped } from '../engine/exit.js';
+import { REGIONS } from '../engine/reference.js';
+import type { CoolingKey, ModelInputs } from '../engine/types.js';
+import type { Change } from './voice.js';
 
 /**
  * Building a case from nothing, one question at a time.

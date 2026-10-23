@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { deriveArchitecture } from '../architecture';
-import { defaultInputs } from '../defaults';
-import { resolvePressureDrop, solveFlows, solveHydraulics, typicalPressureDropKpa } from '../thermal';
-import type { ModelInputs, PressureBand } from '../types';
+import { deriveArchitecture } from '../architecture.js';
+import { defaultInputs } from '../defaults.js';
+import { resolvePressureDrop, solveFlows, solveHydraulics, typicalPressureDropKpa } from '../thermal.js';
+import type { ModelInputs, PressureBand } from '../types.js';
 
 /**
  * TCS hydraulics.

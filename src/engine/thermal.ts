@@ -19,8 +19,8 @@ import {
   meanAmbientAbove,
   type ClimateProfile,
   type FreeCoolingHours,
-} from './climate';
-import type { PressureBand } from './types';
+} from './climate.js';
+import type { PressureBand } from './types.js';
 
 /** Specific heat of water, kJ/kg·K. Density is taken as 1 kg/L. */
 const CP_WATER = 4.18;

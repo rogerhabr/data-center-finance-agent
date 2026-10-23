@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { adviceFor, adviseInputs } from '../advice';
-import { blankInputs, defaultInputs } from '../defaults';
-import { COOLING } from '../reference';
-import { runModel } from '../model';
-import type { CoolingKey, ModelInputs } from '../types';
+import { adviceFor, adviseInputs } from '../advice.js';
+import { blankInputs, defaultInputs } from '../defaults.js';
+import { COOLING } from '../reference.js';
+import { runModel } from '../model.js';
+import type { CoolingKey, ModelInputs } from '../types.js';
 
 const architecture = (cooling: CoolingKey, dlcLoadKw: number, dlcRackKw: number): ModelInputs => {
   const i = blankInputs('dammam');

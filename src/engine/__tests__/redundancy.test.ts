@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { present } from './present';
+import { present } from './present.js';
 import {
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   overallTierLevel,
   tierRedundancyDefaults,
-} from '../reference';
-import { runChecks } from '../checks';
-import { defaultInputs, derivedCostBasis } from '../defaults';
-import { runModel } from '../model';
-import { reseedFromReference } from '../../state';
-import type { ElectricalRedundancyKey, MechanicalRedundancyKey } from '../types';
-import { COOLING } from '../reference';
-import { coolingProfileFor } from '../coolingProfile';
-import { resolveDeployment } from '../deployment';
+} from '../reference.js';
+import { runChecks } from '../checks.js';
+import { defaultInputs, derivedCostBasis } from '../defaults.js';
+import { runModel } from '../model.js';
+import { reseedFromReference } from '../../state.js';
+import type { ElectricalRedundancyKey, MechanicalRedundancyKey } from '../types.js';
+import { COOLING } from '../reference.js';
+import { coolingProfileFor } from '../coolingProfile.js';
+import { resolveDeployment } from '../deployment.js';
 
 const electricalKeys = Object.keys(ELECTRICAL_REDUNDANCY) as ElectricalRedundancyKey[];
 const mechanicalKeys = Object.keys(MECHANICAL_REDUNDANCY) as MechanicalRedundancyKey[];

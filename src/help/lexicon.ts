@@ -7,7 +7,7 @@
  * as a constant, the entry imports it rather than retyping it, so renaming the field on
  * screen cannot leave the lexicon describing a term nobody can find.
  */
-import { COOLING_FIELD_LABEL } from '../engine/reference';
+import { COOLING_FIELD_LABEL } from '../engine/reference.js';
 
 export interface LexiconEntry {
   term: string;

@@ -23,14 +23,14 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { anthropicCall, AGENT_MODEL } from '../../api/_lib/agent/anthropic';
-import { BASE_HARNESS, harnessId, validateHarness, type Harness } from '../../api/_lib/agent/harness';
-import { ORACLE, SABOTEURS, type ScriptedAgent } from './agents';
-import { checkInvariants } from '../../src/engine/fuzz/invariants';
-import { runModel } from '../../src/engine/model';
-import { CASES, caseSetId, expectedScenario, fieldOf, GATES, GENERATION, moves, SPLITS, truthOf, untouchedOf, type HarnessCase, type Split } from './cases';
-import { CHECKS, freshPool, runCase, type CaseResult } from './grade';
-import { describeRate } from './stats';
+import { anthropicCall, AGENT_MODEL } from '../../api/_lib/agent/anthropic.js';
+import { BASE_HARNESS, harnessId, validateHarness, type Harness } from '../../api/_lib/agent/harness.js';
+import { ORACLE, SABOTEURS, type ScriptedAgent } from './agents.js';
+import { checkInvariants } from '../../src/engine/fuzz/invariants.js';
+import { runModel } from '../../src/engine/model.js';
+import { CASES, caseSetId, expectedScenario, fieldOf, GATES, GENERATION, moves, SPLITS, truthOf, untouchedOf, type HarnessCase, type Split } from './cases.js';
+import { CHECKS, freshPool, runCase, type CaseResult } from './grade.js';
+import { describeRate } from './stats.js';
 
 const arg = (flag: string) => {
   const i = process.argv.indexOf(flag);

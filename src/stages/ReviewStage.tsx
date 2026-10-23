@@ -1,8 +1,8 @@
-import { checkSummary } from '../engine/checks';
-import { EquityWaterfall } from '../components/EquityWaterfall';
-import { GuidedResolution } from '../components/GuidedResolution';
-import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
-import { num, pct, ratio, usd, years } from '../format';
+import { checkSummary } from '../engine/checks.js';
+import { EquityWaterfall } from '../components/EquityWaterfall.js';
+import { GuidedResolution } from '../components/GuidedResolution.js';
+import type { CheckResult, ModelInputs, ModelResults } from '../engine/types.js';
+import { num, pct, ratio, usd, years } from '../format.js';
 
 interface Props {
   inputs: ModelInputs;

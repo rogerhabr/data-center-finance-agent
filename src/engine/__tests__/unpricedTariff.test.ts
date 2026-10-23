@@ -1,13 +1,13 @@
 import ExcelJS from 'exceljs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../checks';
-import { adviseInputs } from '../advice';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
-import { runModel } from '../model';
-import { hydrate } from '../../state';
-import { buildWorkbook, workbookToBuffer } from '../../excel/workbook';
-import { BOQ_TEMPLATE, DERIVED_LINE_IDS } from '../../boq/taxonomy';
-import type { ModelInputs } from '../types';
+import { runChecks } from '../checks.js';
+import { adviseInputs } from '../advice.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { hydrate } from '../../state.js';
+import { buildWorkbook, workbookToBuffer } from '../../excel/workbook.js';
+import { BOQ_TEMPLATE, DERIVED_LINE_IDS } from '../../boq/taxonomy.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * The sentinel fix: a tariff nobody entered is an absence, not free power.

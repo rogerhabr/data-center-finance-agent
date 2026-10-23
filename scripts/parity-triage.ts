@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateCase } from '../src/engine/fuzz/generate';
-import { runModel } from '../src/engine/model';
-import { runChecks } from '../src/engine/checks';
-import { adviseInputs } from '../src/engine/advice';
-import { buildWorkbook } from '../src/excel/workbook';
+import { generateCase } from '../src/engine/fuzz/generate.js';
+import { runModel } from '../src/engine/model.js';
+import { runChecks } from '../src/engine/checks.js';
+import { adviseInputs } from '../src/engine/advice.js';
+import { buildWorkbook } from '../src/excel/workbook.js';
 
 /**
  * Where the workbook and the engine still disagree, grouped by row.

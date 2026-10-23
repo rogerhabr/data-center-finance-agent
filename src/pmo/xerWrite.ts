@@ -1,5 +1,5 @@
-import { HOURS_PER_WORK_DAY } from './calendar';
-import { WBS, type BaselineProgramme, type WbsKey } from './baseline';
+import { HOURS_PER_WORK_DAY } from './calendar.js';
+import { WBS, type BaselineProgramme, type WbsKey } from './baseline.js';
 
 /**
  * The baseline, written as a Primavera P6 XER so a planner can open it and work.

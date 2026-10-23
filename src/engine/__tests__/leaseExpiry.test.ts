@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs, withDerivedInputs } from '../defaults';
-import { runModel } from '../model';
-import { runChecks } from '../checks';
-import { generateCase } from '../fuzz/generate';
+import { defaultInputs, withDerivedInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { runChecks } from '../checks.js';
+import { generateCase } from '../fuzz/generate.js';
 import {
   CONTRACTED_YIELD_TIGHTENING_PCT,
   exitValuation,
   leaseExpiryAt,
   leaseExpiryDates,
   termToCoverYear,
-} from '../leaseExpiry';
-import type { ModelInputs } from '../types';
+} from '../leaseExpiry.js';
+import type { ModelInputs } from '../types.js';
 
 const base = (edit: (i: ModelInputs) => void): ModelInputs => {
   const i = structuredClone(defaultInputs('dubai'));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { COOLING, REGIONS } from '../reference';
-import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '../provenance';
-import type { RegionKey } from '../types';
+import { COOLING, REGIONS } from '../reference.js';
+import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '../provenance.js';
+import type { RegionKey } from '../types.js';
 
 /**
  * Provenance is a contract, not a comment.

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { programmeFromXer } from '../programme';
-import { modelFinishDate, readProgramme } from '../pmo';
-import { parseXer, rowsOf, xerDate } from '../xer';
-import { xerFixture } from './fixture';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { programmeFromXer } from '../programme.js';
+import { modelFinishDate, readProgramme } from '../pmo.js';
+import { parseXer, rowsOf, xerDate } from '../xer.js';
+import { xerFixture } from './fixture.js';
 
 const snapshot = () => programmeFromXer(xerFixture());
 

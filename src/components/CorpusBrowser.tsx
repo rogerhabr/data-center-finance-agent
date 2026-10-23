@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { listCorpus, openCorpusModel, type CorpusModel, type CorpusVersion } from '../corpus';
-import { since } from '../collab';
+import { listCorpus, openCorpusModel, type CorpusModel, type CorpusVersion } from '../corpus.js';
+import { since } from '../collab.js';
 
 /**
  * Every model in the tenant, for whoever may read the corpus.

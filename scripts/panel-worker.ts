@@ -1,10 +1,10 @@
-import { generateCase } from '../src/engine/fuzz/generate';
-import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants';
-import { checkPanelInvariants } from '../src/agents/fuzz/agentInvariants';
-import { runModel } from '../src/engine/model';
-import { runChecks } from '../src/engine/checks';
-import { adviseInputs } from '../src/engine/advice';
-import { runPanel } from '../src/agents/panel';
+import { generateCase } from '../src/engine/fuzz/generate.js';
+import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants.js';
+import { checkPanelInvariants } from '../src/agents/fuzz/agentInvariants.js';
+import { runModel } from '../src/engine/model.js';
+import { runChecks } from '../src/engine/checks.js';
+import { adviseInputs } from '../src/engine/advice.js';
+import { runPanel } from '../src/agents/panel.js';
 
 /**
  * T2 — the panel, its agents, and the work passing between them.

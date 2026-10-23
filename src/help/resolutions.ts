@@ -1,8 +1,8 @@
-import { runFinancing } from '../engine/financing';
-import { COOLING_FIELD_LABEL, ELECTRICAL_REDUNDANCY } from '../engine/reference';
-import { stageRef } from '../state';
-import { resolveCriterion, type Resolution, type ResolutionStep } from './resolve';
-import type { ModelInputs, ModelResults } from '../engine/types';
+import { runFinancing } from '../engine/financing.js';
+import { COOLING_FIELD_LABEL, ELECTRICAL_REDUNDANCY } from '../engine/reference.js';
+import { stageRef } from '../state.js';
+import { resolveCriterion, type Resolution, type ResolutionStep } from './resolve.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
 
 /**
  * Guided resolution for the engineering checks and the panel's findings.

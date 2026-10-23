@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runFinancing } from '../../engine/financing';
-import { applyAxis } from '../../engine/sensitivity';
-import { resolveCriterion, stepClears } from '../resolve';
-import { STAGES } from '../../state';
-import type { ModelInputs } from '../../engine/types';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runFinancing } from '../../engine/financing.js';
+import { applyAxis } from '../../engine/sensitivity.js';
+import { resolveCriterion, stepClears } from '../resolve.js';
+import { STAGES } from '../../state.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 /**
  * The help agent that walks a reader out of a failed test.

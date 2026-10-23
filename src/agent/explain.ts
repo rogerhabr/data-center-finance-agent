@@ -11,8 +11,8 @@
  * term, or the acronym it carries, is in the sentence. The meaning spoken is the lexicon's
  * own line, authored and reviewed with the rest of the help; nothing is composed here.
  */
-import { LEXICON, type LexiconEntry } from '../help/lexicon';
-import { STAGES, type Stage } from '../state';
+import { LEXICON, type LexiconEntry } from '../help/lexicon.js';
+import { STAGES, type Stage } from '../state.js';
 
 /** Asking what something is or means, rather than answering with a figure. */
 export const EXPLAINS =

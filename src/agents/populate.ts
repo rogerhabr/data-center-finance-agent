@@ -6,29 +6,29 @@ import {
   loopDefaults,
   pressureDefaults,
   withDerivedInputs,
-} from '../engine/defaults';
-import { designDayC } from '../engine/climate';
-import { ledgerFromFields } from '../engine/ledger';
-import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
-import { HYBRID_LABEL, hybridProfile } from '../engine/coolingProfile';
-import type { CoolingProfile } from '../engine/reference';
-import { captureRate, heatSplit } from '../engine/deployment';
-import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms';
-import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference';
-import { buildCapex, runModel } from '../engine/model';
-import { runChecks } from '../engine/checks';
-import { sizeDebt } from '../engine/debtSizing';
-import { standardBoq } from '../procurement/boq';
-import { deriveArchitecture } from '../engine/architecture';
-import { TEMPLATE_WINDOW_MONTHS } from '../pmo/baseline';
-import { provenanceFor, type Basis } from '../engine/provenance';
+} from '../engine/defaults.js';
+import { designDayC } from '../engine/climate.js';
+import { ledgerFromFields } from '../engine/ledger.js';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery.js';
+import { HYBRID_LABEL, hybridProfile } from '../engine/coolingProfile.js';
+import type { CoolingProfile } from '../engine/reference.js';
+import { captureRate, heatSplit } from '../engine/deployment.js';
+import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from '../engine/platforms.js';
+import { AIR_COOLING_DESIGN, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, TIER_LABELS } from '../engine/reference.js';
+import { buildCapex, runModel } from '../engine/model.js';
+import { runChecks } from '../engine/checks.js';
+import { sizeDebt } from '../engine/debtSizing.js';
+import { standardBoq } from '../procurement/boq.js';
+import { deriveArchitecture } from '../engine/architecture.js';
+import { TEMPLATE_WINDOW_MONTHS } from '../pmo/baseline.js';
+import { provenanceFor, type Basis } from '../engine/provenance.js';
 import type {
   CoolingKey,
   ElectricalRedundancyKey,
   MechanicalRedundancyKey,
   ModelInputs,
   RegionKey,
-} from '../engine/types';
+} from '../engine/types.js';
 
 /**
  * The first agent: it fills a new project in, and shows its working.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GUIDE } from '../guide';
-import { LEXICON, LEXICON_ENTRIES } from '../lexicon';
-import { STAGES } from '../../state';
+import { GUIDE } from '../guide.js';
+import { LEXICON, LEXICON_ENTRIES } from '../lexicon.js';
+import { STAGES } from '../../state.js';
 
 /**
  * Help that has gone stale is worse than no help, because it is followed.

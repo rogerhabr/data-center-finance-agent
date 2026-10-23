@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import { runFinancing } from '../financing';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { runFinancing } from '../financing.js';
 
 /**
  * The headline minimum cover is struck over the years the project is held.

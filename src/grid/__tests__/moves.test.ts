@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { PROBES, differs, measureMoves, nudge, readProbes } from '../moves';
-import { fieldPaths } from '../model';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { PROBES, differs, measureMoves, nudge, readProbes } from '../moves.js';
+import { fieldPaths } from '../model.js';
 
 const inputs = () => defaultInputs('abu-dhabi');
 

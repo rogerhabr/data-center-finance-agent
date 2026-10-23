@@ -15,7 +15,7 @@
  * never a guess.
  */
 import FormulaParser from 'fast-formula-parser';
-import { colNumber, type IndexedCell, type WorkbookIndex } from './index';
+import { colNumber, type IndexedCell, type WorkbookIndex } from './index.js';
 
 /*
  * The package's real shape, resolved when first used rather than when this module loads.

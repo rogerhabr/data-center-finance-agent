@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import type { ModelInputs } from '../../engine/types';
-import { mechanicalSplit } from '../mechanicalSplit';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import type { ModelInputs } from '../../engine/types.js';
+import { mechanicalSplit } from '../mechanicalSplit.js';
 
 const at = (coolingType: ModelInputs['technical']['coolingType'], liquidPct: number, airPct: number, sharePct?: number) => {
   const i = defaultInputs('abu-dhabi');

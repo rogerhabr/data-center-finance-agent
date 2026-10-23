@@ -1,6 +1,6 @@
-import { captureRateFor, type DeploymentResult } from './deployment';
-import { findPlatform } from './platforms';
-import type { TechnicalInputs } from './types';
+import { captureRateFor, type DeploymentResult } from './deployment.js';
+import { findPlatform } from './platforms.js';
+import type { TechnicalInputs } from './types.js';
 
 /**
  * The two ways a cooling capacity is stated, and the one constant between them.

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Basis } from '../engine/provenance';
-import { buildGrid, tallyColumn, type GridCell } from './grid';
+import type { Basis } from '../engine/provenance.js';
+import { buildGrid, tallyColumn, type GridCell } from './grid.js';
 
 interface Props {
   onClose: () => void;

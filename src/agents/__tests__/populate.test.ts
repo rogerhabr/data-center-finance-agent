@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { runModel } from '../../engine/model';
-import { adviseInputs } from '../../engine/advice';
-import { runChecks } from '../../engine/checks';
-import { AI_PLATFORMS } from '../../engine/platforms';
-import { COOLING, REGIONS, TIER_LABELS } from '../../engine/reference';
-import { buildBaseline } from '../../pmo/baseline';
-import { runProcurement } from '../../procurement/engine';
-import { buildTarps } from '../../procurement/tarps';
-import { provenanceFor } from '../../engine/provenance';
-import { ECONOMIC_VERDICTS, populateProject, type ProjectBrief } from '../populate';
-import { gearingForCovenant } from '../../engine/debtSizing';
-import type { RegionKey } from '../../engine/types';
-import { coolingProfileFor } from '../../engine/coolingProfile';
-import { resolveDeployment } from '../../engine/deployment';
+import { runModel } from '../../engine/model.js';
+import { adviseInputs } from '../../engine/advice.js';
+import { runChecks } from '../../engine/checks.js';
+import { AI_PLATFORMS } from '../../engine/platforms.js';
+import { COOLING, REGIONS, TIER_LABELS } from '../../engine/reference.js';
+import { buildBaseline } from '../../pmo/baseline.js';
+import { runProcurement } from '../../procurement/engine.js';
+import { buildTarps } from '../../procurement/tarps.js';
+import { provenanceFor } from '../../engine/provenance.js';
+import { ECONOMIC_VERDICTS, populateProject, type ProjectBrief } from '../populate.js';
+import { gearingForCovenant } from '../../engine/debtSizing.js';
+import type { RegionKey } from '../../engine/types.js';
+import { coolingProfileFor } from '../../engine/coolingProfile.js';
+import { resolveDeployment } from '../../engine/deployment.js';
 
 /**
  * The populate agent, held to the standard that makes it safe rather than merely

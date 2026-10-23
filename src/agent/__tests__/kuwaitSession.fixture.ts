@@ -1,9 +1,9 @@
-import { blankInputs, withDerivedInputs } from '../../engine/defaults';
-import { writeField } from '../../engine/ledger';
-import { runModel } from '../../engine/model';
-import type { ModelInputs } from '../../engine/types';
-import { idleInterview } from '../interview';
-import { interpret, respond, type Reply, type Session } from '../voice';
+import { blankInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { writeField } from '../../engine/ledger.js';
+import { runModel } from '../../engine/model.js';
+import type { ModelInputs } from '../../engine/types.js';
+import { idleInterview } from '../interview.js';
+import { interpret, respond, type Reply, type Session } from '../voice.js';
 
 /**
  * Roger's Kuwait City session, 2026-10-16, as a fixture: the utterances exactly as the

@@ -1,12 +1,12 @@
-import { MIN_FUNDING_DENOMINATOR } from './model';
-import { CDU_APPROACH_C } from './thermal';
-import { plausibilityChecks } from './plausibility';
+import { MIN_FUNDING_DENOMINATOR } from './model.js';
+import { CDU_APPROACH_C } from './thermal.js';
+import { plausibilityChecks } from './plausibility.js';
 // The same constant the rejection duty was sized with, so the invariant check below
 // compares across the seam rather than against a second copy of it.
-import { KW_PER_TON, designDayShortfallMw, loopsNotEnteredFor } from './architecture';
-import { leaseExpiryAt, leaseExpiryDates } from './leaseExpiry';
-import { stageRef as stageRefLabel } from '../state';
-import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy';
+import { KW_PER_TON, designDayShortfallMw, loopsNotEnteredFor } from './architecture.js';
+import { leaseExpiryAt, leaseExpiryDates } from './leaseExpiry.js';
+import { stageRef as stageRefLabel } from '../state.js';
+import { BOQ_RATE_STALE_MONTHS } from '../boq/taxonomy.js';
 import {
   AIR_DESIGN,
   CAPEX_BENCHMARK_USD_PER_MW,
@@ -16,9 +16,9 @@ import {
   TIER_LABELS,
   overallTierLevel,
   pueBandFor,
-} from './reference';
-import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types';
-import { coolingProfileFor } from './coolingProfile';
+} from './reference.js';
+import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types.js';
+import { coolingProfileFor } from './coolingProfile.js';
 
 const money = (v: number) => `$${(v / 1_000_000).toFixed(1)}M`;
 // A number that has gone wrong by orders of magnitude is unreadable in millions,

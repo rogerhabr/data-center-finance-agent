@@ -8,8 +8,8 @@ import {
   resolveFigure,
   scopeAllowed,
   visibleTo,
-} from '../rules';
-import type { KnowledgeDraft, KnowledgeEntry } from '../types';
+} from '../rules.js';
+import type { KnowledgeDraft, KnowledgeEntry } from '../types.js';
 
 const NOW = new Date('2026-10-16T12:00:00Z');
 

@@ -20,14 +20,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { runChecks } from '../../src/engine/checks';
-import { runFinancing } from '../../src/engine/financing';
-import { runModel } from '../../src/engine/model';
-import type { ModelInputs } from '../../src/engine/types';
-import { hydrate } from '../../src/state';
-import { AUDIT_SYSTEM, auditPacket } from '../../api/_lib/audit';
-import { CHECK_TAGS, CRITERION_TAGS, INTEGRITY_TAGS } from '../../api/_lib/auditTags';
-import { runIntegrity, type StoredResults } from '../../api/_lib/integrity';
+import { runChecks } from '../../src/engine/checks.js';
+import { runFinancing } from '../../src/engine/financing.js';
+import { runModel } from '../../src/engine/model.js';
+import type { ModelInputs } from '../../src/engine/types.js';
+import { hydrate } from '../../src/state.js';
+import { AUDIT_SYSTEM, auditPacket } from '../../api/_lib/audit.js';
+import { CHECK_TAGS, CRITERION_TAGS, INTEGRITY_TAGS } from '../../api/_lib/auditTags.js';
+import { runIntegrity, type StoredResults } from '../../api/_lib/integrity.js';
 
 const args = process.argv.slice(2);
 const outFlag = args.indexOf('--out');

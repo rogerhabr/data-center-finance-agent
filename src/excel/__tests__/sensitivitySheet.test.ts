@@ -1,11 +1,11 @@
 import JSZip from 'jszip';
 import { describe, expect, it, beforeAll } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { defaultColumns, runSensitivity } from '../../engine/sensitivity';
-import { buildWorkbook, workbookToBuffer } from '../workbook';
-import { IN, OVERRIDE_ROW } from '../cells';
-import type { SensitivityRequest } from '../../engine/sensitivity';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { defaultColumns, runSensitivity } from '../../engine/sensitivity.js';
+import { buildWorkbook, workbookToBuffer } from '../workbook.js';
+import { IN, OVERRIDE_ROW } from '../cells.js';
+import type { SensitivityRequest } from '../../engine/sensitivity.js';
 
 const inputs = defaultInputs('abu-dhabi');
 const results = runModel(inputs);

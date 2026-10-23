@@ -13,7 +13,7 @@
  * workbook it downloads and indexes it; the agent's tool does the same on the server.
  */
 import type ExcelJS from 'exceljs';
-import { SHEET_DESCRIPTIONS, type SheetName } from './sheets';
+import { SHEET_DESCRIPTIONS, type SheetName } from './sheets.js';
 
 /** The row the schedule sheets and the Monthly sheet head their columns on. */
 const HEADER_ROW = 4;

@@ -1,8 +1,8 @@
-import { sizeDebt, type DebtSizing } from '../debtSizing';
-import { COVENANT_EPSILON_RELATIVE } from '../financing';
-import { runModel } from '../model';
-import { checkInvariants, type Violation } from './invariants';
-import type { ModelInputs, ModelResults } from '../types';
+import { sizeDebt, type DebtSizing } from '../debtSizing.js';
+import { COVENANT_EPSILON_RELATIVE } from '../financing.js';
+import { runModel } from '../model.js';
+import { checkInvariants, type Violation } from './invariants.js';
+import type { ModelInputs, ModelResults } from '../types.js';
 
 /**
  * What must be true of a debt the model sized itself.

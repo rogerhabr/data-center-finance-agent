@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { generateCase } from '../../engine/fuzz/generate';
-import { checkPanelInvariants } from '../fuzz/agentInvariants';
-import { checkInvariants } from '../../engine/fuzz/invariants';
-import { runModel } from '../../engine/model';
-import { runPanel } from '../panel';
-import { adviseInputs } from '../../engine/advice';
-import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { DISCIPLINES } from '../types';
+import { generateCase } from '../../engine/fuzz/generate.js';
+import { checkPanelInvariants } from '../fuzz/agentInvariants.js';
+import { checkInvariants } from '../../engine/fuzz/invariants.js';
+import { runModel } from '../../engine/model.js';
+import { runPanel } from '../panel.js';
+import { adviseInputs } from '../../engine/advice.js';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { DISCIPLINES } from '../types.js';
 
 /**
  * The panel, end to end: five agents, their verdicts, and the work between them.

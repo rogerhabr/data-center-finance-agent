@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import type { SensitivityRequest } from '../engine/sensitivity';
-import { SHEET_DESCRIPTIONS, SHEET_NAMES } from '../excel/sheets';
-import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
-import { bytes, usd } from '../format';
+import type { SensitivityRequest } from '../engine/sensitivity.js';
+import { SHEET_DESCRIPTIONS, SHEET_NAMES } from '../excel/sheets.js';
+import type { CheckResult, ModelInputs, ModelResults } from '../engine/types.js';
+import { bytes, usd } from '../format.js';
 
 interface Props {
   inputs: ModelInputs;
@@ -32,7 +32,7 @@ export function ExportStage({ inputs, results, checks, appVersion, sensitivity }
       // The workbook writer carries ExcelJS with it, so it is only fetched when
       // the user actually asks for a file.
       const { buildWorkbook, workbookFileName, workbookToBlob } = await import(
-        '../excel/workbook'
+        '../excel/workbook.js'
       );
       const at = new Date();
       const wb = buildWorkbook(

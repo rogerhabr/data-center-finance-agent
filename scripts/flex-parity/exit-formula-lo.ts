@@ -20,9 +20,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ExcelJS from 'exceljs';
-import { EXIT_MODEL_YEAR, IN } from '../../src/excel/cells';
-import { exitModelYear } from '../../src/engine/exit';
-import type { ModelInputs } from '../../src/engine/types';
+import { EXIT_MODEL_YEAR, IN } from '../../src/excel/cells.js';
+import { exitModelYear } from '../../src/engine/exit.js';
+import type { ModelInputs } from '../../src/engine/types.js';
 
 const SELFTEST = process.env.SELFTEST === '1';
 const formula = SELFTEST ? `MIN(${IN.horizonYears},MAX(0,${IN.exitYear}))` : EXIT_MODEL_YEAR;

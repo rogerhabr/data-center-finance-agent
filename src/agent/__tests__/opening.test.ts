@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEATS, beatFor, STEP_IDS } from '../opening';
+import { BEATS, beatFor, STEP_IDS } from '../opening.js';
 
 /**
  * The opening's copy, held to the two rules that are not stylistic.

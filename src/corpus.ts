@@ -1,6 +1,6 @@
-import { apiToken, authConfigured } from './auth/msal';
-import { hydrate } from './state';
-import type { ModelInputs } from './engine/types';
+import { apiToken, authConfigured } from './auth/msal.js';
+import { hydrate } from './state.js';
+import type { ModelInputs } from './engine/types.js';
 
 /**
  * The corpus, as a screen rather than an endpoint.

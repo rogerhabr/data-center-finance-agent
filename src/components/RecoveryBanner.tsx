@@ -1,4 +1,4 @@
-import { agoInWords, sectionsTouched, type Recovery } from '../autosave';
+import { agoInWords, sectionsTouched, type Recovery } from '../autosave.js';
 
 const SECTION_LABELS: Record<string, string> = {
   technical: 'architecture',

@@ -24,7 +24,7 @@ vi.mock('../auth/msal', () => ({
   apiToken: () => token(),
 }));
 
-const { whoAmI, listCorpus, openCorpusModel } = await import('../corpus');
+const { whoAmI, listCorpus, openCorpusModel } = await import('../corpus.js');
 
 interface Reply {
   status: number;

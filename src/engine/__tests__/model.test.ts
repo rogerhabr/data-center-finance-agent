@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, isBlank, withDerivedInputs } from '../defaults';
-import { runChecks } from '../checks';
-import { buildCapex, runModel } from '../model';
-import { loopsNotEnteredFor, reviewArchitecture } from '../architecture';
-import { coolingProfileFor } from '../coolingProfile';
-import type { ModelInputs } from '../types';
+import { blankInputs, defaultInputs, isBlank, withDerivedInputs } from '../defaults.js';
+import { runChecks } from '../checks.js';
+import { buildCapex, runModel } from '../model.js';
+import { loopsNotEnteredFor, reviewArchitecture } from '../architecture.js';
+import { coolingProfileFor } from '../coolingProfile.js';
+import type { ModelInputs } from '../types.js';
 
 const base = defaultInputs('dubai');
 const results = runModel(base);

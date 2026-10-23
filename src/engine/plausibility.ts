@@ -1,6 +1,6 @@
-import { gapsFor } from './benchmark';
-import { isBlank } from './defaults';
-import type { CheckResult, ModelInputs, ModelResults } from './types';
+import { gapsFor } from './benchmark.js';
+import { isBlank } from './defaults.js';
+import type { CheckResult, ModelInputs, ModelResults } from './types.js';
 
 /**
  * Is each assumption one a reviewer would accept without asking?

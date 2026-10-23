@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { captureRateFor } from '../../engine/deployment';
-import { populateProject } from '../../agents/populate';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { captureRateFor } from '../../engine/deployment.js';
+import { populateProject } from '../../agents/populate.js';
 import {
   DEPENDANTS,
   FIELD_STEPS,
@@ -29,7 +29,7 @@ import {
   type AskContext,
   type InterviewState,
   type InterviewStep,
-} from '../interview';
+} from '../interview.js';
 import {
   SETTABLE,
   changeFor,
@@ -39,10 +39,10 @@ import {
   respond,
   settableByKey,
   type Session,
-} from '../voice';
-import { runModel } from '../../engine/model';
-import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../../engine/reference';
-import type { RegionKey } from '../../engine/types';
+} from '../voice.js';
+import { runModel } from '../../engine/model.js';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../../engine/reference.js';
+import type { RegionKey } from '../../engine/types.js';
 
 /*
  * The converter and the number parser the product injects, wired up here exactly as

@@ -1,8 +1,8 @@
-import { runModel } from '../engine/model';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import type { AgentFinding, Verdict } from '../agents/types';
-import type { ProgrammeSnapshot } from './programme';
-import { buildBaseline } from './baseline';
+import { runModel } from '../engine/model.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import type { AgentFinding, Verdict } from '../agents/types.js';
+import type { ProgrammeSnapshot } from './programme.js';
+import { buildBaseline } from './baseline.js';
 
 /**
  * What the PMO reads out of a programme, and what it costs.

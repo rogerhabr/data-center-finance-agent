@@ -1,6 +1,6 @@
-import { apiToken, authConfigured } from './auth/msal';
-import type { ModelInputs } from './engine/types';
-import type { SavedModel } from './state';
+import { apiToken, authConfigured } from './auth/msal.js';
+import type { ModelInputs } from './engine/types.js';
+import type { SavedModel } from './state.js';
 
 /**
  * Server-side models. The same shape the local store uses, so a model can move

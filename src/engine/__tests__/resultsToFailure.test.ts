@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
-import { runModel } from '../model';
-import type { ModelInputs, ModelResults } from '../types';
-import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { ModelInputs, ModelResults } from '../types.js';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue.js';
 
 /**
  * The results, driven to failure.

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { buildMatrix, cellAt, OPENING_COLUMNS, type MatrixColumn, type MatrixRow } from './matrix';
+import { buildMatrix, cellAt, OPENING_COLUMNS, type MatrixColumn, type MatrixRow } from './matrix.js';
 
 /**
  * The grid, on screen: a row per case, a column per question, a cited answer per cell.

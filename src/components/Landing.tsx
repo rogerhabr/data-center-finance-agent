@@ -1,6 +1,6 @@
-import { RodgeMark } from '../agent/RodgeMark';
+import { RodgeMark } from '../agent/RodgeMark.js';
 import type { ReactNode } from 'react';
-import type { MergedModel } from '../models';
+import type { MergedModel } from '../models.js';
 
 interface LandingProps {
   savedModels: readonly MergedModel[];

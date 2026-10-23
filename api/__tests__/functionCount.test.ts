@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FUNCTION_CEILING, functionFiles } from './functionFiles';
+import { FUNCTION_CEILING, functionFiles } from './functionFiles.js';
 
 describe('serverless functions', () => {
   it(`stays within the plan's ${FUNCTION_CEILING}`, () => {

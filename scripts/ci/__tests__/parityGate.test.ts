@@ -93,8 +93,12 @@ describe('the CI gate on flex-parity', () => {
     expect(local.length).toBeGreaterThan(0);
 
     for (const spec of local) {
-      // '../../src/engine/model' -> 'src/engine/model.ts'
-      const resolved = `${spec.replace(/^(\.\.\/)+/, '')}.ts`;
+      /*
+       * '../../src/engine/model.js' -> 'src/engine/model.ts'. The specifier carries the
+       * extension Node resolves at runtime; the repository carries the TypeScript it was
+       * written in, which is what the workflow's path filter matches against.
+       */
+      const resolved = `${spec.replace(/^(\.\.\/)+/, '').replace(/\.js$/, '')}.ts`;
       expect(
         pattern.test(resolved),
         `${spec} is imported by the parity scripts but the CI gate would not run them when ` +

@@ -4,9 +4,9 @@
 // the engine's by a test rather than by eye: the two slices must add back to the line
 // exactly, and the rejection slice must be the (1 − d)/F share the engine's own uplift
 // implies. A split computed inline in a component is a figure nobody can test.
-import { mechanicalCapacityFactor } from '../engine/coolingDelivery';
-import { deliveryRatioFor } from '../engine/coolingProfile';
-import type { ModelInputs, ModelResults } from '../engine/types';
+import { mechanicalCapacityFactor } from '../engine/coolingDelivery.js';
+import { deliveryRatioFor } from '../engine/coolingProfile.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
 
 export interface MechanicalSplit {
   /** Heat rejection and the primary side: chillers, towers, dry coolers. USD. */

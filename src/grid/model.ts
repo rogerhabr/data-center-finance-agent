@@ -19,13 +19,13 @@
  *
  * Nothing here computes a figure. It is a view of the case, built fresh from the case.
  */
-import { DOCUMENTS, LIFECYCLE, documentStatus, type DocumentStatus, type LifecycleStep } from '../agent/documents';
-import { COOLING_OPTIONS } from '../engine/coolingProfile';
-import { entryFor, FIELD_SECTIONS, type FieldSection } from '../engine/ledger';
-import { AI_PLATFORMS } from '../engine/platforms';
-import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
-import type { LedgerEntry, ModelInputs } from '../engine/types';
-import { fieldLabel } from './labels';
+import { DOCUMENTS, LIFECYCLE, documentStatus, type DocumentStatus, type LifecycleStep } from '../agent/documents.js';
+import { COOLING_OPTIONS } from '../engine/coolingProfile.js';
+import { entryFor, FIELD_SECTIONS, type FieldSection } from '../engine/ledger.js';
+import { AI_PLATFORMS } from '../engine/platforms.js';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference.js';
+import type { LedgerEntry, ModelInputs } from '../engine/types.js';
+import { fieldLabel } from './labels.js';
 
 /** What a cell is standing on. The three bases, or no record at all. */
 export type CellState = 'published' | 'derived' | 'estimated' | 'unrecorded';

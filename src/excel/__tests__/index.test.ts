@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../../engine/checks';
-import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { buildWorkbook } from '../workbook';
-import { cellsOf, derive, findRows, formulaInWords, indexWorkbook, referencesOf, type WorkbookIndex } from '../index';
+import { runChecks } from '../../engine/checks.js';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { buildWorkbook } from '../workbook.js';
+import { cellsOf, derive, findRows, formulaInWords, indexWorkbook, referencesOf, type WorkbookIndex } from '../index.js';
 
 /*
  * The index is read off the workbook the writer built, so every expectation here is a

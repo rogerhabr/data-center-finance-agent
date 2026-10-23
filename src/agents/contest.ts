@@ -1,10 +1,10 @@
-import { buildCapex, runModel } from '../engine/model';
-import { designDayShortfallMw } from '../engine/architecture';
-import { ELECTRICAL_REDUNDANCY } from '../engine/reference';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { readProgramme } from '../pmo/pmo';
-import { runProcurement } from '../procurement/engine';
-import type { Discipline } from './types';
+import { buildCapex, runModel } from '../engine/model.js';
+import { designDayShortfallMw } from '../engine/architecture.js';
+import { ELECTRICAL_REDUNDANCY } from '../engine/reference.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { readProgramme } from '../pmo/pmo.js';
+import { runProcurement } from '../procurement/engine.js';
+import type { Discipline } from './types.js';
 
 /**
  * Where the disciplines disagree.

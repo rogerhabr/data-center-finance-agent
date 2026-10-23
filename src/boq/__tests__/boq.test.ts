@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { present } from '../../engine/__tests__/present';
-import { defaultInputs } from '../../engine/defaults';
-import { buildCapex, runModel } from '../../engine/model';
-import { runChecks } from '../../engine/checks';
-import { deriveArchitecture } from '../../engine/architecture';
-import { BOQ_TEMPLATE, type BoqDiscipline } from '../taxonomy';
-import { solveBoq, type BoqInputs } from '../engine';
-import type { ModelInputs } from '../../engine/types';
+import { present } from '../../engine/__tests__/present.js';
+import { defaultInputs } from '../../engine/defaults.js';
+import { buildCapex, runModel } from '../../engine/model.js';
+import { runChecks } from '../../engine/checks.js';
+import { deriveArchitecture } from '../../engine/architecture.js';
+import { BOQ_TEMPLATE, type BoqDiscipline } from '../taxonomy.js';
+import { solveBoq, type BoqInputs } from '../engine.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 const base = (edit: (i: ModelInputs) => void = () => {}): ModelInputs => {
   const i = structuredClone(defaultInputs('dubai'));

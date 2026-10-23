@@ -31,7 +31,7 @@ import { ORACLE, SABOTEURS, type ScriptedAgent } from './agents.js';
 import { checkInvariants } from '../../src/engine/fuzz/invariants.js';
 import { runModel } from '../../src/engine/model.js';
 import { CASES, caseSetId, expectedScenario, fieldOf, GATES, GENERATION, moves, SPLITS, truthOf, untouchedOf, type HarnessCase, type Split } from './cases.js';
-import { CHECKS, concluded, freshPool, outcomes, runCase, type CaseResult } from './grade.js';
+import { CHECKS, concluded, freshPool, outcomes, ran, runCase, type CaseResult } from './grade.js';
 import { describeRate } from './stats.js';
 
 const arg = (flag: string) => {
@@ -56,7 +56,8 @@ function loadHarness(): Harness {
 function bySplit(results: CaseResult[]): Record<Split, { passed: number; n: number }> {
   const t = {} as Record<Split, { passed: number; n: number }>;
   for (const s of SPLITS) {
-    const rows = results.filter((r) => r.split === s);
+    // Only cases that ran. A case the API refused to serve is not a case the agent failed.
+    const rows = results.filter((r) => r.split === s && ran(r));
     t[s] = { passed: rows.filter((r) => r.pass).length, n: rows.length };
   }
   return t;
@@ -301,10 +302,23 @@ async function runLive(): Promise<number> {
   }
 
   const splits = bySplit(results);
+  const served = results.filter(ran);
+  const errored = results.filter((r) => !ran(r));
   const done = results.filter(concluded);
+  if (errored.length) {
+    /*
+     * Printed before the rates, not after. A rate over a partial set that does not say so
+     * is worse than no rate: the first full run lost 38 of 126 cases to an exhausted
+     * account and reported 12% where the cases that ran supported 18%.
+     */
+    console.log(
+      `\n  !! ${errored.length} of ${results.length} cases never ran and are NOT in any rate below.` +
+        `\n     first reason: ${(errored[0].failure ?? 'not recorded').slice(0, 160)}`,
+    );
+  }
   console.log('');
   for (const s of SPLITS) console.log(`  ${s.padEnd(9)} ${describeRate(splits[s].passed, splits[s].n)}`);
-  console.log(`  ${'all'.padEnd(9)} ${describeRate(results.filter((r) => r.pass).length, results.length)}`);
+  console.log(`  ${'all'.padEnd(9)} ${describeRate(served.filter((r) => r.pass).length, served.length)}`);
 
   /*
    * How the runs ended, printed before any check rate.
@@ -322,7 +336,7 @@ async function runLive(): Promise<number> {
     .map(([status, n]) => `${n} ${status}`)
     .join(', ');
   console.log(`\n  ended     ${ended}`);
-  console.log(`  ${'finished'.padEnd(9)} ${describeRate(results.filter((r) => r.checks.finished).length, results.length)}   over all ${results.length}`);
+  console.log(`  ${'finished'.padEnd(9)} ${describeRate(served.filter((r) => r.checks.finished).length, served.length)}   over the ${served.length} that ran`);
   for (const k of CHECKS.filter((k) => k !== 'finished')) {
     console.log(`  ${k.padEnd(9)} ${describeRate(done.filter((r) => r.checks[k]).length, done.length)}   over the ${done.length} that concluded`);
   }

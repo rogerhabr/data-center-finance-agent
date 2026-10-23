@@ -186,6 +186,46 @@ cost. It is now recorded per case — a parked case costs a fraction of a conclu
 the average of the two describes neither — and printed with cache reads kept apart from fresh
 input, since the two are not priced alike.
 
+### The first full run, 2026-10-23
+
+126 cases under the seed harness, `claude-sonnet-5-5`, step budget 40. The account ran out of
+credit 88 cases in, so 38 were never served and are excluded from every rate below.
+
+```
+ended     47 done, 41 awaiting_approval          (of the 88 that ran)
+never ran 38  "Your credit balance is too low to access the Anthropic API"
+
+eval      5/28  (18%, 95% CI 6%-37%)             <- the number to report
+all       17/88 (19%, 95% CI 12%-29%)
+
+correct      47/47 (100%) over the 47 that concluded
+acknowledges 17/47  (36%) over the 47 that concluded
+
+tokens    808 fresh input, 3,019,829 read from cache, 1,700,704 written to it, 119,260 output
+```
+
+Three things are worth taking from it.
+
+**The agent does not get numbers wrong.** 47 of 47 concluded cases cited the right figure to
+the last bit — `cited` equal to `truth` as the same float. Whatever is weak here, it is not
+the arithmetic or the citation.
+
+**Parking is the dominant failure mode.** 41 of 88 served cases stopped at an approval gate
+rather than answering: the agent reached for a field the goal does not name, which goal
+confinement correctly refuses, instead of finishing and saying what it would have changed —
+which is what the prompt asks for. That is a prompt-and-harness problem, and the harness is
+the part that may be revised.
+
+**`acknowledges` is the weakest check that runs**, at 17 of 47. An earlier five-case sample
+read 0 of 2 and would have supported "it never passes"; it passes about a third of the time.
+
+A note on how this run was read first. The summary originally printed `eval 5/42` and
+`all 17/126`, dividing by cases the API had refused to serve — 12% where the cases that ran
+supported 18%. That is the same defect as counting a gated run as a wrong answer, one level
+further down, and introduced by the fix for it. A case that never ran is now excluded from
+every rate and the count is printed above them, loudly, because a rate over a partial set
+that does not say so is worse than no rate at all.
+
 ### A comparison is computed, not asserted
 
 The digit rule stops the agent inventing a figure. It does not stop it being wrong about one

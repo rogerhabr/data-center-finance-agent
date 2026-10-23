@@ -39,7 +39,14 @@ describe('the lint on text fragments', () => {
     ['a hedged quantity', 'Roughly 20 megawatts.'],
     ['a digit inside a word', 'Phase2 is funded.'],
   ])('rejects %s', (_label, text) => {
-    expect(lintFragments([{ text }])).toHaveLength(1);
+    /*
+     * One FIGURE finding, which is what these cases are about. Two of the fixtures hedge
+     * with "roughly", which is also a relation finding since 2026-10-23 — a hedge is a
+     * claim about distance and the engine can give the distance. Counting only the figure
+     * findings keeps the guard against reporting one figure twice while letting the second
+     * kind through.
+     */
+    expect(lintFragments([{ text }]).filter((f) => f.kind === 'figure')).toHaveLength(1);
   });
 
   // No exceptions for the convenient cases. A rule that lets years and counts through is
@@ -272,7 +279,7 @@ describe('numbers written as words', () => {
     ['a large round word', 'a hundred racks'],
     ['capitalised', 'Twenty chillers.'],
   ])('rejects %s', (_label, text) => {
-    const findings = lintFragments([{ text }]);
+    const findings = lintFragments([{ text }]).filter((f) => f.kind === 'figure');
     expect(findings).toHaveLength(1);
   });
 

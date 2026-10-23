@@ -168,6 +168,29 @@ export const RELATION_PHRASES: readonly RegExp[] = Object.freeze([
   /\bshort\s+of\b/gi,
   /\b(?:higher|lower|greater|less|more|fewer)\s+than\b/gi,
   /\bat\s+(?:least|most)\b/gi,
+  /*
+   * Proximity, which is a relation with the direction left out.
+   *
+   * Added 2026-10-23 after reading what the model actually writes. A live run produced "It
+   * looks close to the test, but the covenant applies to the minimum" — a claim about the
+   * distance between two figures, made in prose, where the engine can compute it exactly.
+   * "Roughly" and "about" are on this list for the reason CLAUDE.md already gives for
+   * refusing them in a basis: they are not a quantity, and the quantity is available.
+   *
+   * VERDICTS ARE DELIBERATELY NOT HERE. "Thin", "comfortable", "adequate", "not bankable"
+   * all imply a relation too, and all of them are opinions the agent is asked for. A word
+   * ban on those would stop it answering the question it exists to answer, and the control
+   * for an opinion is the failing-check list that travels with the conclusion, not a regex.
+   * The distinction drawn here is between a claim about two numbers, which is checkable,
+   * and a judgement about a case, which is not.
+   */
+  /\bclose\s+to\b/gi,
+  /\bin\s+line\s+with\b/gi,
+  /\bon\s+a\s+par\s+with\b/gi,
+  /\babout\s+the\s+same\b/gi,
+  /\b(?:comparable|similar)\s+to\b/gi,
+  /\broughly\b/gi,
+  /\bapproximately\b/gi,
 ]);
 
 /** Relation-asserting phrases in a piece of prose. */

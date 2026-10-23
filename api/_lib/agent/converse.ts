@@ -2,8 +2,7 @@ import {
   renderStatement,
   resolveRef,
   type Fragment,
-  type RecordedCall,
-} from '../../../src/agent/valueRef.js';
+  type RecordedCall, lintReason,} from '../../../src/agent/valueRef.js';
 import type { ModelCall } from './stepper.js';
 import { LEXICON } from '../../../src/help/lexicon.js';
 
@@ -263,12 +262,13 @@ ${glossary()}`;
      */
     const rendered = renderStatement(parsed.fragments as Fragment[], input.recorded);
     if (!rendered.ok) {
-      const digits = rendered.lint.map((f) => f.offending).join(', ');
       return {
         kind: 'unclear',
-        why: digits
-          ? `the answer stated a figure in prose rather than citing it (${digits})`
-          : 'the answer cited a figure the engine has not computed',
+        why: rendered.lint.length
+          ? `the answer was not written down: ${rendered.lint.map(lintReason).join('; ')}`
+          : rendered.wrong.length
+            ? `the answer claimed a comparison the figures do not support: ${rendered.wrong[0].detail}`
+            : 'the answer cited a figure the engine has not computed',
       };
     }
     return { kind: 'answer', text: rendered.text };

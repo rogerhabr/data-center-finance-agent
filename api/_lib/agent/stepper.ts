@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   renderStatement,
   type Fragment,
-  type RecordedCall,
-} from '../../../src/agent/valueRef.js';
+  type RecordedCall, lintReason,} from '../../../src/agent/valueRef.js';
 import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { fieldsNamedBy } from '../../../src/agent/named.js';
@@ -374,15 +373,15 @@ function finish(
   const rendered = renderStatement(fragments as Fragment[], recorded);
   if (!rendered.ok) {
     const why = [
-      ...rendered.lint.map(
-        (f) =>
-          `Fragment ${f.index} contains the figure ${f.offending} in prose. Every figure must be a ref to a tool result.`,
+      ...rendered.lint.map((f) => `Rejected: ${lintReason(f)}.`),
+      ...rendered.wrong.map(
+        (w) => `Fragment ${w.index} claims the figure is ${w.claimed}. It is not: ${w.detail} Say what the figures say, or check them again.`,
       ),
       ...rendered.unresolved.map((u) => `A ref did not resolve: ${u.detail}`),
     ];
     entries.push({
       kind: 'error',
-      payload: { rejected: 'finish', why, lint: rendered.lint, unresolved: rendered.unresolved },
+      payload: { rejected: 'finish', why, lint: rendered.lint, unresolved: rendered.unresolved, wrong: rendered.wrong },
     });
     return null;
   }

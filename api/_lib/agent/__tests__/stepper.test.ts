@@ -386,7 +386,7 @@ describe('finishing', () => {
           fragments: [
             { text: 'Equity IRR is ' },
             { ref: { call: 'm1', path: 'equityIrrWithTvPct', format: 'percent' } },
-            { text: ', which clears the hurdle.' },
+            { text: ', and the return depends on the exit.' },
           ],
         }),
       ]),
@@ -398,7 +398,77 @@ describe('finishing', () => {
     const conclusion = (note as { conclusion: string }).conclusion;
     // The figure in the sentence is the engine's, to the digit.
     const expected = (engineResult.equityIrrWithTvPct as number).toFixed(2);
-    expect(conclusion).toBe(`Equity IRR is ${expected}%, which clears the hurdle.`);
+    expect(conclusion).toBe(`Equity IRR is ${expected}%, and the return depends on the exit.`);
+  });
+
+  /*
+   * The covenant comparison, end to end through the gate.
+   *
+   * This is the sentence a live run got wrong on 2026-10-23: a correctly cited average
+   * cover, and a prose claim that it fell the wrong side of a covenant it clears. Here the
+   * agent states which way it believes the figures fall and the renderer works it out, so
+   * the claim is checked rather than read.
+   */
+  it('renders a comparison the agent got right, with the threshold on the page', async () => {
+    const withScenario: RecordedCall[] = [
+      ...recorded,
+      { id: 's1', tool: 'get_scenario', result: defaultInputs() as unknown as Record<string, unknown> },
+    ];
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', {
+          fragments: [
+            { text: 'Average cover over the debt life is ' },
+            {
+              compare: {
+                value: { call: 'm1', path: 'avgDscr', format: 'ratio' },
+                against: { call: 's1', path: 'finance.dscrCovenant', format: 'ratio' },
+                claim: 'above',
+                label: 'the covenant',
+              },
+            },
+            { text: '.' },
+          ],
+        }),
+      ]),
+      withScenario,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    expect(outcome.kind).toBe('done');
+    const note = payloads(outcome).find((p) => (p as { conclusion?: string })?.conclusion);
+    expect((note as { conclusion: string }).conclusion).toMatch(/above the covenant of/);
+  });
+
+  it('refuses the conclusion when the claimed direction is not the figures', async () => {
+    const withScenario: RecordedCall[] = [
+      ...recorded,
+      { id: 's1', tool: 'get_scenario', result: defaultInputs() as unknown as Record<string, unknown> },
+    ];
+    const d = deps(
+      scriptedModel([
+        use('f1', 'finish', {
+          fragments: [
+            { text: 'Average cover is ' },
+            {
+              compare: {
+                value: { call: 'm1', path: 'avgDscr', format: 'ratio' },
+                against: { call: 's1', path: 'finance.dscrCovenant', format: 'ratio' },
+                // The live run's mistake, stated as a claim so it can be caught.
+                claim: 'below',
+                label: 'the covenant',
+              },
+            },
+          ],
+        }),
+      ]),
+      withScenario,
+    );
+    const outcome = await makeStepper(d)({ run: run(), steers: [] });
+    // Refused, and the run continues rather than ending on a false statement.
+    expect(outcome.kind).not.toBe('done');
+    const why = JSON.stringify(payloads(outcome));
+    expect(why).toMatch(/is above/);
+    expect(why).toMatch(/not below/);
   });
 
   // The case the product is built for: the model states a figure from memory.

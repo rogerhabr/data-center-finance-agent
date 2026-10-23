@@ -1,4 +1,4 @@
-import { renderStatement, type Fragment, type RecordedCall } from '../../../src/agent/valueRef.js';
+import { renderStatement, type Fragment, type RecordedCall, lintReason,} from '../../../src/agent/valueRef.js';
 import { SETTABLE } from '../../../src/agent/voice.js';
 import { DERIVED_INPUTS, defaultInputs } from '../../../src/engine/defaults.js';
 import { REGIONS } from '../../../src/engine/reference.js';
@@ -351,9 +351,15 @@ export async function intake(deps: { call: ModelCall }, input: IntakeInput): Pro
   if (!rendered.ok) {
     return {
       kind: 'refused',
+      /*
+       * `rendered.lint[0]` used to be interpolated straight into this sentence, so a person
+       * was shown "A figure was written in prose: [object Object]".
+       */
       why: rendered.lint.length
-        ? `A figure was written in prose: ${rendered.lint[0]}. Point at it with a ref instead.`
-        : `A reference did not resolve: ${rendered.unresolved[0]?.detail ?? 'unknown path'}.`,
+        ? `That turn could not be written down: ${lintReason(rendered.lint[0])}.`
+        : rendered.wrong.length
+          ? `That turn claimed a comparison the figures do not support: ${rendered.wrong[0].detail}`
+          : `A reference did not resolve: ${rendered.unresolved[0]?.detail ?? 'unknown path'}.`,
     };
   }
 

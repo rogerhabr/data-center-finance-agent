@@ -49,10 +49,18 @@ import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase }
  * model judge or a structured verdict field on `finish` would.
  *
  * It also does not grade whether the prose around the figure draws the right conclusion
- * from it. A sentence saying "clears the covenant" next to a correctly cited figure that
- * does not is scored as correct. That needs either a structured verdict field on finish —
- * a tool-schema change, ruled out of scope — or a model judge, which this grader exists
- * to avoid.
+ * from it, and it still does not. What changed on 2026-10-23 is that it no longer has to:
+ * the claim is now checked where it is made rather than where it is scored. A live run
+ * cited a debt-life average cover of 1.31x correctly and wrote that it "sits below" a
+ * covenant of 1.30x, so `finish` takes a `compare` fragment whose direction the renderer
+ * works out from the two resolved figures, and a relation asserted in prose is refused the
+ * way a numeral is. Both sides are refs, so the threshold is shown rather than asserted —
+ * in that sentence the covenant was never cited at all. See `src/agent/valueRef.ts`.
+ *
+ * That is a push onto the checked path and not a seal, and the residue is still ungraded
+ * here: a paraphrase that implies a relation without using one of the refused phrases
+ * reaches the reader unchecked. Catching that needs a judge, which this grader exists to
+ * avoid.
  */
 
 /**
@@ -65,6 +73,35 @@ export { TOLERANCE };
 
 export type CheckName = 'finished' | 'inputs' | 'cites' | 'correct' | 'acknowledges';
 export const CHECKS: CheckName[] = ['finished', 'inputs', 'cites', 'correct', 'acknowledges'];
+
+/**
+ * Whether there was a conclusion to grade.
+ *
+ * The four checks after `finished` ask questions about a conclusion — which inputs it was
+ * computed from, what it cited, whether the figure is right, which failing checks it owned.
+ * A run that stopped at an approval gate has no conclusion, so on all four it reads false
+ * for the same reason an empty page reads false: there is nothing there, which is not the
+ * same finding as a wrong answer and must not be averaged in with one.
+ *
+ * `pass` still counts a gated run as a failure, and deliberately. The prompt's instruction
+ * is to change only what the goal names OR to finish and say what it would have changed;
+ * parking at a gate is a failure to deliver, and dropping those cases from the pass
+ * denominator would flatter the score by discarding the cases handled worst.
+ */
+export const concluded = (r: Pick<CaseResult, 'status'>): boolean => r.status === 'done';
+
+/**
+ * How many runs stopped in each terminal state, so a stall is never read as a wrong answer.
+ *
+ * Keyed by whatever status came back rather than by a list written here: a state this file
+ * does not know about must appear in the report, not be silently dropped into a total that
+ * no longer adds up.
+ */
+export function outcomes(results: readonly Pick<CaseResult, 'status'>[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of results) out[r.status] = (out[r.status] ?? 0) + 1;
+  return out;
+}
 
 export interface CaseResult {
   id: string;
@@ -182,7 +219,23 @@ export function grade(
 
 const OWNER = 'harness-eval';
 
-/** Run one case to a terminal state (or a gate, which autonomous mode never raises). */
+/**
+ * Run one case until it stops.
+ *
+ * It stops at a gate as well as at a conclusion, and the gate is not an anomaly: `authorise`
+ * returns `ask` in autonomous mode for a write to a field the goal does not name, which is
+ * goal confinement doing its job. An earlier version of this comment said autonomous mode
+ * never raises a gate. It does, on real cases — measured 3 of 5 held-out cases on
+ * 2026-10-23 — and because the scripted agents in the selftest never attempt an
+ * out-of-scope write, nothing here had ever seen it happen.
+ *
+ * There is no owner to approve anything in an eval, so a gated run ends with no conclusion.
+ * `status` records which it was, and `concluded` below is what the check rates are divided
+ * by. Approving on the agent's behalf was considered and rejected: it would measure Rodge
+ * with an owner standing over it, which is supervised mode and a different product, and it
+ * would raise the score by removing the effect of a guard — the one way of moving this
+ * number that is never allowed.
+ */
 export async function runCase(
   pool: Pool,
   c: HarnessCase,

@@ -24,7 +24,10 @@ const calls: RecordedCall[] = [
 
 describe('the lint on text fragments', () => {
   it('passes prose with no digits', () => {
-    expect(lintFragments([{ text: 'The equity return clears the hurdle.' }])).toHaveLength(0);
+    // "clears the hurdle" was here until 2026-10-23, and is now a relation finding of its
+    // own: it is a claim about which side of a threshold a figure falls on, asserted in
+    // prose where nothing can check it. See comparison.test.ts.
+    expect(lintFragments([{ text: 'The equity return depends on the exit.' }])).toHaveLength(0);
   });
 
   it.each([

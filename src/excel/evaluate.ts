@@ -15,11 +15,52 @@
  * never a guess.
  */
 import FormulaParser from 'fast-formula-parser';
-
-// The package is CommonJS: under native ESM only the default export is statically known,
-// so the error class is read off it rather than imported by name.
-const FormulaError = (FormulaParser as unknown as { FormulaError: { VALUE: unknown; NUM: unknown } }).FormulaError;
 import { colNumber, type IndexedCell, type WorkbookIndex } from './index';
+
+/*
+ * The package's real shape, resolved when first used rather than when this module loads.
+ *
+ * It is CommonJS, so under native ESM only its default export is statically known and both
+ * the constructor and the error sentinels have to be read off that export rather than
+ * imported by name. How a runtime presents `module.exports` to a default import varies:
+ * the export itself, or an object with the export under `default`. Either is handled here.
+ *
+ * It is resolved lazily because reading it eagerly is what took `/api/agent/*` down for two
+ * days. The old line did this property access at module scope; in the serverless runtime
+ * the access threw while the module was being evaluated, so the function died before a
+ * handler existed to report anything and every request returned a 500 with nothing behind
+ * it. Bisected to this line on 2026-10-23, over nine deployments, after ruling out both
+ * packages loaded bare and both loaded together.
+ *
+ * Deferring the read does not make a wrong shape right. It moves the failure inside a
+ * function call, where it is one formula returning an error — which is what this file
+ * already promises a caller — instead of a route that cannot start.
+ */
+interface ParserShape {
+  default?: unknown;
+  FormulaError?: { VALUE?: unknown; NUM?: unknown };
+}
+const shape = (): ParserShape => {
+  const m = FormulaParser as unknown as ParserShape;
+  return (m?.default ?? m) as ParserShape;
+};
+
+/** The constructor, however the runtime chose to present it. */
+const parserCtor = (): typeof FormulaParser => shape() as unknown as typeof FormulaParser;
+
+/*
+ * The sentinels the parser recognises as Excel errors, behind getters so the read happens
+ * at the throw site. The fallback is a plain Error rather than a guessed value: an absent
+ * sentinel is a packaging problem a reader needs to see named, not one to paper over.
+ */
+const FormulaError = {
+  get VALUE(): unknown {
+    return shape().FormulaError?.VALUE ?? new Error('fast-formula-parser did not expose FormulaError.VALUE');
+  },
+  get NUM(): unknown {
+    return shape().FormulaError?.NUM ?? new Error('fast-formula-parser did not expose FormulaError.NUM');
+  },
+};
 
 export interface ReadCell {
   ref: string;
@@ -183,7 +224,8 @@ export function evaluateFormula(index: WorkbookIndex, formula: string, sheet = '
     }
     return value;
   };
-  const parser = new FormulaParser({
+  const Parser = parserCtor();
+  const parser = new Parser({
     functions: {
       // The parser declares these but does not implement them.
       MAX: (...a: unknown[]) => { const v = flat(a); return v.length ? Math.max(...v) : 0; },

@@ -13,7 +13,7 @@
  *
  * Without `--selftest` it runs Rodge against the real model: one run per case, on the
  * generated set (cases.ts), under the seed harness or the one in `--harness`. That needs
- * ANTHROPIC_API_KEY (or RODGE_ANTHROPIC_KEY) and costs real money — up to stepBudget model
+ * the model key under any of the names in MODEL_KEY_ENV, and costs real money — up to stepBudget model
  * calls per case, over a hundred cases. `--split` and `--limit` cut the spend; `--limit`
  * takes the first N of the chosen cases in their fixed order, so two limited runs score
  * the same cases.
@@ -24,7 +24,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { anthropicCall, AGENT_MODEL } from '../../api/_lib/agent/anthropic.js';
+import { anthropicCall, AGENT_MODEL, modelKeyFromEnv, noModelKeyMessage } from '../../api/_lib/agent/anthropic.js';
 import type { ModelCall } from '../../api/_lib/agent/stepper.js';
 import { BASE_HARNESS, harnessId, validateHarness, type Harness } from '../../api/_lib/agent/harness.js';
 import { ORACLE, SABOTEURS, type ScriptedAgent } from './agents.js';
@@ -262,10 +262,10 @@ function metered(call: ModelCall): { call: ModelCall; take: () => CaseResult['us
 }
 
 async function runLive(): Promise<number> {
-  const key = process.env.ANTHROPIC_API_KEY || process.env.RODGE_ANTHROPIC_KEY;
+  const key = modelKeyFromEnv();
   if (!key) {
     console.error(
-      'harness:eval needs ANTHROPIC_API_KEY (or RODGE_ANTHROPIC_KEY) to run Rodge.\n' +
+      `${noModelKeyMessage('harness:eval')}\n` +
         'Nothing was scored. Run --selftest to check the grader without a key.',
     );
     return 2;
@@ -278,7 +278,16 @@ async function runLive(): Promise<number> {
 
   mkdirSync(out, { recursive: true });
   const cpFile = checkpointPath(out, id, setId);
-  const resumed = loadCheckpoint(cpFile, id, setId);
+  /*
+   * Resume over the cases that RAN, and retry the ones that did not.
+   *
+   * The first version skipped every id in the checkpoint, errors included. That is wrong in
+   * the exact situation the checkpoint exists for: the first full run lost 38 cases to an
+   * exhausted account, and resuming it would have skipped all 38 and declared the set
+   * complete over 88 — a partial measurement made permanent by the thing meant to rescue
+   * it. An errored case is not a result, here as in the rates.
+   */
+  const resumed = loadCheckpoint(cpFile, id, setId).filter(ran);
   const already = new Set(resumed.map((r) => r.id));
   const todo = cases.filter((c) => !already.has(c.id));
 

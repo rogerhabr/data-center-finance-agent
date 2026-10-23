@@ -96,7 +96,15 @@ describe('checks do not fire on a sound case', () => {
     });
     const r = runModel(i);
     expect(r.hasDebtService).toBe(false);
-    expect(runChecks(i, r).find((c) => c.id === 'dscr-covenant')?.status).toBe('pass');
+    /*
+     * The assertion now agrees with the name. It read 'pass' until 2026-10-23, while the
+     * check's own detail said "there is no cover to test" — a covenant test reported as
+     * passed because it did not happen. On a panel a lender reads, that is the one row
+     * that matters most.
+     */
+    const cover = runChecks(i, r).find((c) => c.id === 'dscr-covenant');
+    expect(cover?.status).toBe('untestable');
+    expect(cover?.detail).toMatch(/no debt service/);
   });
 
   /*

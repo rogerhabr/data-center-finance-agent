@@ -385,6 +385,19 @@ describe('a figure Rodge says out loud is an engine figure', () => {
    * the error in the other direction. A mutation turning the guard on for everything
    * survived until this case existed.
    */
+  /*
+   * A case that is fully priced and genuinely loses money, so its NPV is a real figure that
+   * happens to be negative. This is what the two tests below are really protecting: the
+   * engine must keep saying a bad number out loud, and must not start calling it unknown.
+   */
+  const pricedButPoor = () => {
+    const base = defaultInputs('dubai');
+    return withDerivedInputs({
+      ...base,
+      commercial: { ...base.commercial, priceUsdPerKwMonth: 1 },
+    });
+  };
+
   const costless = () => {
     const base = blankInputs();
     // A load, so the case is not blank; no cost basis and no price, so the money is zero.
@@ -394,17 +407,42 @@ describe('a figure Rodge says out loud is an engine figure', () => {
     });
   };
 
-  it('still says a real zero where zero is a real answer', () => {
+  /*
+   * Rewritten 2026-10-23. It used to assert that an NPV on a costless case is spoken as a
+   * figure, on the reasoning that "an NPV of nothing on a case with no cash flows is an
+   * arithmetic answer rather than an absence". That was the wrong way round: this fixture
+   * has no price and no cost basis, so its flows are zero because nothing has been entered,
+   * and a valuation of $0.0M on an unpriced case is the same error as reading an unentered
+   * tariff as free power.
+   *
+   * The engine now draws the line where it belongs — `projectNpv` is null when no cash flow
+   * exists at all, and a number whenever one does — so `zeroMeansUnset`, which could only
+   * guess from the value, no longer has to carry this case.
+   */
+  it('says a priced case that loses money out loud, and does not call it unknown', () => {
+    const inputs = pricedButPoor();
+    const r = results(inputs);
+    expect(r.projectNpv, 'the control: a priced case must still be valued').not.toBeNull();
+    // And genuinely bad, or this fixture would prove nothing about a negative NPV being
+    // spoken. It was silently the default case until a typecheck caught the field name.
+    expect(r.projectNpv!).toBeLessThan(0);
+    const spoken = answerFor(METRICS.find((m) => m.key === 'npv')!, r, inputs);
+    expect(spoken.text).not.toMatch(/unknown/i);
+  });
+
+  it('still says a real margin where zero is a real answer', () => {
     const inputs = costless();
     const r = results(inputs);
-    for (const key of ['npv', 'margin']) {
-      const metric = METRICS.find((m) => m.key === key)!;
-      expect(metric.zeroMeansUnset, key).toBeUndefined();
-      const spoken = answerFor(metric, r, inputs);
-      // Spoken as a figure, because an NPV of nothing on a case with no cash flows is an
-      // arithmetic answer rather than an absence.
-      expect(spoken.text, key).not.toMatch(/unknown/i);
-    }
+    const metric = METRICS.find((m) => m.key === 'margin')!;
+    expect(metric.zeroMeansUnset).toBeUndefined();
+    expect(answerFor(metric, r, inputs).text).not.toMatch(/unknown/i);
+  });
+
+  it('calls an unpriced case unvalued rather than putting a figure on it', () => {
+    const inputs = costless();
+    const r = results(inputs);
+    expect(r.projectNpv).toBeNull();
+    expect(answerFor(METRICS.find((m) => m.key === 'npv')!, r, inputs).text).toMatch(/unknown/i);
   });
 
   it('guards every figure that cannot physically be zero, and only those', () => {
@@ -445,8 +483,16 @@ describe('a figure Rodge says out loud is an engine figure', () => {
     expect(names).toContain('revenue');
     // And the direct answer says the same thing.
     expect(answerFor(METRICS.find((m) => m.key === 'capex')!, r, inputs).text).toMatch(/unknown/i);
-    // While a figure that is legitimately zero is not called unknown by either route.
-    expect(names).not.toContain('npv');
+    /*
+     * The NPV of an unpriced case is among them now, and by both routes — the engine
+     * returns null for it rather than zero. The property this test is named for is what
+     * matters: the list and the direct answer must say the same thing.
+     */
+    expect(names).toContain('npv');
+    expect(answerFor(METRICS.find((m) => m.key === 'npv')!, r, inputs).text).toMatch(/unknown/i);
+    // And on a case that is priced, a bad NPV is a figure by both routes.
+    const poor = pricedButPoor();
+    expect(unknownsIn(results(poor), METRICS, poor)).not.toContain('npv');
   });
 
   it('shapes the engine result as the call a reference resolves against', () => {

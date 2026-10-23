@@ -20,7 +20,7 @@ import {
 import type { CheckResult, CheckStatus, ModelInputs, ModelResults } from './types.js';
 import { coolingProfileFor } from './coolingProfile.js';
 
-const money = (v: number) => `$${(v / 1_000_000).toFixed(1)}M`;
+const money = (v: number | null) => (v === null ? 'n/a' : `$${(v / 1_000_000).toFixed(1)}M`);
 // A number that has gone wrong by orders of magnitude is unreadable in millions,
 // and unreadable is what let it through in the first place.
 const scaledMoney = (v: number) =>
@@ -1037,17 +1037,79 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
   // consistent with itself (plausibility.ts).
   checks.push(...plausibilityChecks(inputs, results));
 
-  return checks;
+  /*
+   * What a check needs before it is entitled to an opinion.
+   *
+   * The comment at the top of this function used to say the rest "pass vacuously on an
+   * empty case, which is harmless". Measured on `blankInputs()` on 2026-10-23, it is not:
+   * sixteen of eighteen checks reported pass on a case with no load, no priced BOQ and no
+   * debt. A reader sees a page of green and reads it as a design that has been checked.
+   * Two of those passes contradicted each other — `fws-air-delta` said "No air-side load to
+   * reject" while `free-cooling` said "All heat is on the air side", both green — and
+   * `dscr-covenant` said pass while its own detail said "there is no cover to test". A
+   * covenant test that passes because there is no debt is a covenant test that did not
+   * happen, and it is the one sentence on this panel a lender would act on.
+   *
+   * So each entry here names the quantity the check is an opinion about, and the reason
+   * reaches the reader instead of a verdict. The check above still computes; what changes
+   * is whether its answer is published as one.
+   *
+   * Three checks are deliberately absent from this table. `redundancy-vs-tier`,
+   * `tier-target` and `redundancy-balance` ask whether the chosen topology supports the
+   * chosen tier, which a blank case can answer — it still carries a topology, and no load,
+   * cost or debt is needed to judge it. Marking those untestable would be a different lie.
+   */
+  const nothingPriced = results.capex.directTotal <= 0;
+  const noDebt = !results.hasDebtService;
+  const nothingScheduled = results.architecture.finalCodMonth <= 0;
+
+  const UNTESTED: Record<string, string | false> = {
+    'density-vs-cooling': nothingDeployed && 'no IT load has been entered, so there is no rack density to place inside a cooling envelope',
+    'pue-vs-topology': nothingDeployed && 'no IT load has been entered, so these loops imply no PUE to compare against the floor',
+    'liquid-fraction-vs-topology': nothingDeployed && 'no IT load has been entered, so there is no split between liquid and air to check',
+    'fws-air-delta': nothingDeployed && 'no IT load has been entered, so there is no air-side duty to strike a delta against',
+    'free-cooling': nothingDeployed && 'no IT load has been entered, so there is no heat to reject and no hours to count',
+    'reaches-stabilised': nothingDeployed && 'no capacity has been entered, so there is nothing to let and no stabilised target to reach',
+    'ebitda-margin': nothingDeployed && 'no capacity has been entered, so there is no revenue to strike a margin on',
+    'indirects-plausible': nothingPriced && 'no direct cost has been priced, so there is nothing for soft cost and contingency to be a share of',
+    'capex-benchmark': nothingPriced && 'no direct cost has been priced, so there is no cost per MW to compare with the band',
+    'capex-financing-closes': nothingPriced && 'nothing is being funded, so the financing solve has nothing to converge on',
+    'gearing': nothingPriced && 'no capital has been raised, so there is no ratio of debt to equity',
+    'dscr-covenant': noDebt && 'the case carries no debt service, so there is no cover to test against the covenant',
+    'tenor-vs-horizon': noDebt && 'the case carries no debt, so there is no tenor to fit inside the horizon',
+    'debt-repaid-in-horizon': noDebt && 'the case carries no debt, so there is nothing to amortise',
+    'build-inside-horizon': nothingScheduled && 'nothing is scheduled, so there is no completion date to fit inside the horizon',
+  };
+
+  return checks.map((check) => {
+    const missing = UNTESTED[check.id];
+    return missing
+      ? { ...check, status: 'untestable' as const, value: 'not tested', detail: `Not tested: ${missing}.` }
+      : check;
+  });
 }
 
 export function checkSummary(checks: readonly CheckResult[]): {
   pass: number;
   warn: number;
   fail: number;
+  untestable: number;
   verdict: CheckStatus;
 } {
   const pass = checks.filter((c) => c.status === 'pass').length;
   const warn = checks.filter((c) => c.status === 'warn').length;
   const fail = checks.filter((c) => c.status === 'fail').length;
-  return { pass, warn, fail, verdict: fail > 0 ? 'fail' : warn > 0 ? 'warn' : 'pass' };
+  /*
+   * Counted, not dropped. Three counts that no longer add up to the number of checks is
+   * how a panel comes to show "0 failing" over a case where nothing was assessed.
+   */
+  const untestable = checks.filter((c) => c.status === 'untestable').length;
+  /*
+   * A verdict of pass needs something to have passed. Without this, a case where every
+   * check was untestable falls through to pass — which is the defect this whole table
+   * exists to remove, rebuilt one level up.
+   */
+  const verdict: CheckStatus =
+    fail > 0 ? 'fail' : warn > 0 ? 'warn' : pass > 0 ? 'pass' : 'untestable';
+  return { pass, warn, fail, untestable, verdict };
 }

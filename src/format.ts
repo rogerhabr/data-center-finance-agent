@@ -1,10 +1,13 @@
 /** Display formatting. The engine never formats; every formatter lives here. */
 
-export function usd(value: number, digits = 1): string {
+export function usd(value: number | null, digits = 1): string {
   // Every other formatter here refuses a non-finite number; this one did not,
   // so a per-MW figure divided by a zero load rendered as "$InfinityB/MW" —
   // a number-shaped thing that reads as a magnitude rather than as no answer.
-  if (!Number.isFinite(value)) return 'n/a';
+  //
+  // Null joins it, for `ratio` and `years`' reason: an unvalued case now returns null for
+  // its NPV rather than zero, and "$0.0M" is the same kind of number-shaped thing.
+  if (value === null || !Number.isFinite(value)) return 'n/a';
   const abs = Math.abs(value);
   if (abs >= 1e9) return `$${(value / 1e9).toFixed(digits)}B`;
   if (abs >= 1e6) return `$${(value / 1e6).toFixed(digits)}M`;

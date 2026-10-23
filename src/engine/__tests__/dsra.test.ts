@@ -45,7 +45,7 @@ describe('where the reserve sits in the waterfall', () => {
     six.periods.forEach((p, i) => {
       expect(p.projectCashFlow).toBeCloseTo(none.periods[i].projectCashFlow, 6);
     });
-    expect(six.projectNpv).toBeCloseTo(none.projectNpv, 4);
+    expect(six.projectNpv!).toBeCloseTo(none.projectNpv!, 4);
     expect(six.projectIrrWithTvPct).toBeCloseTo(none.projectIrrWithTvPct ?? 0, 9);
   });
 

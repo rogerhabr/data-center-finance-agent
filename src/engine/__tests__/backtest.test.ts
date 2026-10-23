@@ -442,7 +442,7 @@ describe('the whole engine, on a case with a closed-form answer', () => {
     const tailAtYear4 = (level * (1 - Math.pow(1 + rate, -n))) / rate;
     const tail = tailAtYear4 / Math.pow(1 + rate, 4);
 
-    expect(head + tail).toBeCloseTo(r.projectNpv, 2);
+    expect(head + tail).toBeCloseTo(r.projectNpv!, 2);
   });
 
   /*
@@ -482,10 +482,10 @@ describe('the whole engine, on a case with a closed-form answer', () => {
     const r = runModel(strippedCase());
     const flows = r.periods.map((p) => p.equityCashFlow);
     const rate = 0.09;
-    expect(npv(rate, [0, ...flows])).toBeCloseTo(r.projectNpv, 2);
+    expect(npv(rate, [0, ...flows])).toBeCloseTo(r.projectNpv!, 2);
     // And the undiscounted reading, which is what a dropped zero would produce.
-    expect(npv(rate, flows)).toBeCloseTo(r.projectNpv * (1 + rate), 2);
-    expect(npv(rate, flows)).not.toBeCloseTo(r.projectNpv, 2);
+    expect(npv(rate, flows)).toBeCloseTo(r.projectNpv! * (1 + rate), 2);
+    expect(npv(rate, flows)).not.toBeCloseTo(r.projectNpv!, 2);
   });
 
   /*

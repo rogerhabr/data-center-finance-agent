@@ -9,9 +9,9 @@ import {
   type Draft,
   type Store,
   type VersionReason,
-} from './autosave';
-import type { ModelInputs } from './engine/types';
-import type { Stage } from './state';
+} from './autosave.js';
+import type { ModelInputs } from './engine/types.js';
+import type { Stage } from './state.js';
 
 /**
  * How long the version history should reach back over a continuous session.

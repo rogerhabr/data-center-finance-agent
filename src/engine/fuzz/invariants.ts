@@ -1,7 +1,7 @@
-import { FREE_COOLING_COP } from '../thermal';
-import { COOLING } from '../reference';
-import { coolingProfileFor, installedDeliveryRatio, pureDeliveryFactors, purePathScalar } from '../coolingProfile';
-import { HOURS_PER_YEAR } from '../climate';
+import { FREE_COOLING_COP } from '../thermal.js';
+import { COOLING } from '../reference.js';
+import { coolingProfileFor, installedDeliveryRatio, pureDeliveryFactors, purePathScalar } from '../coolingProfile.js';
+import { HOURS_PER_YEAR } from '../climate.js';
 import {
   COVENANT_EPSILON_RELATIVE,
   MARGIN,
@@ -9,8 +9,8 @@ import {
   runFinancing,
   type Criterion,
   type FinancingPosition,
-} from '../financing';
-import type { ModelInputs, ModelResults } from '../types';
+} from '../financing.js';
+import type { ModelInputs, ModelResults } from '../types.js';
 
 /**
  * What must be true of any answer, for any valid input.

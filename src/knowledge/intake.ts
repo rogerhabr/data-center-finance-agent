@@ -1,9 +1,9 @@
-import { applyBlocker, type Finding } from '../agent/extraction';
-import { FIELD_HINTS } from '../agent/fieldHints';
-import { DERIVED_INPUTS, defaultInputs } from '../engine/defaults';
-import type { RegionKey } from '../engine/types';
-import { fieldLabel } from '../grid/labels';
-import type { KnowledgeBasis, KnowledgeDraft, KnowledgeOrigin, KnowledgeScope, SourceFormat } from './types';
+import { applyBlocker, type Finding } from '../agent/extraction.js';
+import { FIELD_HINTS } from '../agent/fieldHints.js';
+import { DERIVED_INPUTS, defaultInputs } from '../engine/defaults.js';
+import type { RegionKey } from '../engine/types.js';
+import { fieldLabel } from '../grid/labels.js';
+import type { KnowledgeBasis, KnowledgeDraft, KnowledgeOrigin, KnowledgeScope, SourceFormat } from './types.js';
 
 /**
  * Knowledge in, from whatever it arrived as.

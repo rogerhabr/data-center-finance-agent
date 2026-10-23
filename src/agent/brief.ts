@@ -1,6 +1,6 @@
-import type { ModelInputs } from '../engine/types';
-import { fieldLabel } from '../grid/labels';
-import type { IntakeOutcome, IntakeRequest } from './client';
+import type { ModelInputs } from '../engine/types.js';
+import { fieldLabel } from '../grid/labels.js';
+import type { IntakeOutcome, IntakeRequest } from './client.js';
 
 /**
  * Taking the brief, as a state machine rather than as a component.

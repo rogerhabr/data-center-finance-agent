@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluate, summarise } from '../../../scripts/audit-eval/evaluate';
+import { evaluate, summarise } from '../../../scripts/audit-eval/evaluate.js';
 
 /**
  * A ratchet on how much of the seeded-defect set the deterministic review stack

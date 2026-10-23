@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../../src/engine/defaults';
-import { generateCase } from '../../../src/engine/fuzz/generate';
-import { runModel } from '../../../src/engine/model';
-import { runIntegrity, type StoredResults } from '../integrity';
+import { defaultInputs } from '../../../src/engine/defaults.js';
+import { generateCase } from '../../../src/engine/fuzz/generate.js';
+import { runModel } from '../../../src/engine/model.js';
+import { runIntegrity, type StoredResults } from '../integrity.js';
 
 const statusOf = (results: StoredResults, inputs = defaultInputs('dubai')) =>
   Object.fromEntries(runIntegrity(inputs, results).map((r) => [r.id, r.status]));

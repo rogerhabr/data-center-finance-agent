@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runSensitivity, type SensitivityRequest } from '../sensitivity';
+import { defaultInputs } from '../defaults.js';
+import { runSensitivity, type SensitivityRequest } from '../sensitivity.js';
 import {
   PACK_AXES,
   PACK_METRICS,
@@ -10,7 +10,7 @@ import {
   resolvePack,
   samples,
   standardPack,
-} from '../sensitivityPack';
+} from '../sensitivityPack.js';
 
 const inputs = defaultInputs('dubai');
 

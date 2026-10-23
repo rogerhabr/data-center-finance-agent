@@ -1,5 +1,5 @@
-import type { Architecture, CapexBreakdown, ModelInputs } from '../engine/types';
-import type { Discipline, ProcurementPackage, VendorQuote } from './types';
+import type { Architecture, CapexBreakdown, ModelInputs } from '../engine/types.js';
+import type { Discipline, ProcurementPackage, VendorQuote } from './types.js';
 
 /**
  * A starting bill of quantities for a data centre, from the cost basis.

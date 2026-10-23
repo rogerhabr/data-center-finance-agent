@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { authConfigured, currentAccount, msal, signIn, signOut } from './msal';
+import { authConfigured, currentAccount, msal, signIn, signOut } from './msal.js';
 
 interface Props {
   children: (identity: { email: string; name: string } | null) => ReactNode;

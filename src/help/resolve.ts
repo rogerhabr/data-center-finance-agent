@@ -1,9 +1,9 @@
-import { coverShortfall, sizeDebt } from '../engine/debtSizing';
-import { stageRef } from '../state';
-import { runFinancing, type Criterion } from '../engine/financing';
-import { runModel } from '../engine/model';
-import { applyAxis, type SensitivityAxis } from '../engine/sensitivity';
-import type { ModelInputs, ModelResults } from '../engine/types';
+import { coverShortfall, sizeDebt } from '../engine/debtSizing.js';
+import { stageRef } from '../state.js';
+import { runFinancing, type Criterion } from '../engine/financing.js';
+import { runModel } from '../engine/model.js';
+import { applyAxis, type SensitivityAxis } from '../engine/sensitivity.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
 
 /**
  * The help agent: how to resolve a value that failed its test.

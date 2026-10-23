@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../../src/engine/defaults';
-import { runModel } from '../../../src/engine/model';
-import { auditParams, parseAuditMessage } from '../audit';
-import { runIntegrity, type StoredResults } from '../integrity';
+import { defaultInputs } from '../../../src/engine/defaults.js';
+import { runModel } from '../../../src/engine/model.js';
+import { auditParams, parseAuditMessage } from '../audit.js';
+import { runIntegrity, type StoredResults } from '../integrity.js';
 
 describe('audit request and parsing', () => {
   const inputs = defaultInputs('dubai');

@@ -1,11 +1,11 @@
-import type { ClimateProfile, WeatherStation } from './climate';
+import type { ClimateProfile, WeatherStation } from './climate.js';
 import type {
   CoolingKey,
   StaticCoolingKey,
   ElectricalRedundancyKey,
   MechanicalRedundancyKey,
   RegionKey,
-} from './types';
+} from './types.js';
 
 /**
  * When the tables in this file were last re-sourced.

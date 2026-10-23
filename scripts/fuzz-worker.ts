@@ -1,13 +1,13 @@
-import { generateCase, GENERATOR_VERSION } from '../src/engine/fuzz/generate';
-import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants';
+import { generateCase, GENERATOR_VERSION } from '../src/engine/fuzz/generate.js';
+import { checkInvariants, type Violation } from '../src/engine/fuzz/invariants.js';
 import {
   checkSizing,
   checkSizingContext,
   sizingContextFor,
-} from '../src/engine/fuzz/sizingInvariants';
-import { runModel } from '../src/engine/model';
-import { runChecks } from '../src/engine/checks';
-import { adviseInputs } from '../src/engine/advice';
+} from '../src/engine/fuzz/sizingInvariants.js';
+import { runModel } from '../src/engine/model.js';
+import { runChecks } from '../src/engine/checks.js';
+import { adviseInputs } from '../src/engine/advice.js';
 
 /**
  * One contiguous block of seeds, as its own process.

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { runPanel } from './agents/panel';
-import type { PanelReport } from './agents/types';
-import type { ModelInputs, ModelResults } from './engine/types';
+import { runPanel } from './agents/panel.js';
+import type { PanelReport } from './agents/types.js';
+import type { ModelInputs, ModelResults } from './engine/types.js';
 
 /**
  * The panel, computed off the render path.

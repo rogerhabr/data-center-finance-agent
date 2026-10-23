@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { proposalFrom, proposedBy, quoteIsFromAPerson, type ProposalContext } from '../propose';
+import { proposalFrom, proposedBy, quoteIsFromAPerson, type ProposalContext } from '../propose.js';
 
 /**
  * The agent proposing a knowledge entry — the one path from Rodge into anything durable.

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { effectiveAnnual, irr, xirr } from '../finance';
-import { buildCapex, runModel, spendShape } from '../model';
-import type { ModelInputs } from '../types';
+import { defaultInputs } from '../defaults.js';
+import { effectiveAnnual, irr, xirr } from '../finance.js';
+import { buildCapex, runModel, spendShape } from '../model.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * Timing. The annual grid books every flow at its year end, which is a fiction

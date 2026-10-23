@@ -1,31 +1,31 @@
-import { runChecks } from '../engine/checks';
-import { designDayC } from '../engine/climate';
-import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity';
-import { withDerivedInputs } from '../engine/defaults';
-import { runModel } from '../engine/model';
+import { runChecks } from '../engine/checks.js';
+import { designDayC } from '../engine/climate.js';
+import { runPrivateEquity, type PrivateEquityAnalysis } from '../engine/privateEquity.js';
+import { withDerivedInputs } from '../engine/defaults.js';
+import { runModel } from '../engine/model.js';
 import {
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
   REGIONS,
   TIER_LABELS,
   overallTierLevel,
-} from '../engine/reference';
-import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
-import { analyseNvidiaRequirements, type NvidiaAnalysis } from '../engine/nvidia/analyse';
-import { AI_PLATFORMS } from '../engine/platforms';
-import { buildCapex } from '../engine/model';
-import { readProgramme } from '../pmo/pmo';
-import { runProcurement } from '../procurement/engine';
-import { formatContestValue, runContests, type Contest } from './contest';
+} from '../engine/reference.js';
+import type { CheckResult, ModelInputs, ModelResults } from '../engine/types.js';
+import { analyseNvidiaRequirements, type NvidiaAnalysis } from '../engine/nvidia/analyse.js';
+import { AI_PLATFORMS } from '../engine/platforms.js';
+import { buildCapex } from '../engine/model.js';
+import { readProgramme } from '../pmo/pmo.js';
+import { runProcurement } from '../procurement/engine.js';
+import { formatContestValue, runContests, type Contest } from './contest.js';
 import {
   procurementFindings,
   procurementSummary,
   procurementVerdict,
   tarpsFindings,
-} from '../procurement/agent';
-import { buildTarps } from '../procurement/tarps';
-import { buildBaseline } from '../pmo/baseline';
-import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types';
+} from '../procurement/agent.js';
+import { buildTarps } from '../procurement/tarps.js';
+import { buildBaseline } from '../pmo/baseline.js';
+import type { AgentFinding, AgentReport, Discipline, Handoff, PanelReport, Verdict } from './types.js';
 
 /**
  * Three specialists over one model.

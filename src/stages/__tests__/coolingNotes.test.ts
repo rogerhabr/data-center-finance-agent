@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { DeploymentResult } from '../../engine/deployment';
-import { resolveDeployment } from '../../engine/deployment';
-import { defaultInputs } from '../../engine/defaults';
-import { COOLING, COOLING_FIELD_LABEL } from '../../engine/reference';
-import { coolingTechnologyNote } from '../coolingNotes';
-import { coolingProfileFor } from '../../engine/coolingProfile';
+import type { DeploymentResult } from '../../engine/deployment.js';
+import { resolveDeployment } from '../../engine/deployment.js';
+import { defaultInputs } from '../../engine/defaults.js';
+import { COOLING, COOLING_FIELD_LABEL } from '../../engine/reference.js';
+import { coolingTechnologyNote } from '../coolingNotes.js';
+import { coolingProfileFor } from '../../engine/coolingProfile.js';
 
 // Built through resolveDeployment rather than as a literal, so a field added to
 // DeploymentResult cannot be silently absent here. A fixture whose field is undefined

@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import type { ModelInputs } from '../engine/types';
-import { applyFailure, applyTurn, labelFor, openBrief, requestFor, type BriefState } from './brief';
-import { Opening } from './Opening';
-import { httpClient, RodgeUnavailable, type RodgeClient } from './client';
+import type { ModelInputs } from '../engine/types.js';
+import { applyFailure, applyTurn, labelFor, openBrief, requestFor, type BriefState } from './brief.js';
+import { Opening } from './Opening.js';
+import { httpClient, RodgeUnavailable, type RodgeClient } from './client.js';
 
 /**
  * Taking the brief: the screen over the conversation.

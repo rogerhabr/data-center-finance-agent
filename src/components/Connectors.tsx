@@ -10,8 +10,8 @@ import {
   type ConnectorProject,
   type ConnectorState,
   type ProcoreImport,
-} from '../connectors';
-import type { ProgrammeSnapshot } from '../pmo/programme';
+} from '../connectors.js';
+import type { ProgrammeSnapshot } from '../pmo/programme.js';
 
 /**
  * The P6 and Procore rows on the delivery section.

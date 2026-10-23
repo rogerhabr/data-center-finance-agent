@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { VoiceState } from './voice';
-import { closesSession, wakeIn } from './wake';
+import type { VoiceState } from './voice.js';
+import { closesSession, wakeIn } from './wake.js';
 import {
   MAX_RESTARTS_WITHOUT_RESULT,
   SPEECH_LANG,
@@ -12,7 +12,7 @@ import {
   restartDelayMs,
   speechWatchdogMs,
   type VoiceLike,
-} from './speech';
+} from './speech.js';
 
 /**
  * The browser half of talking to Rodge. Deliberately thin.

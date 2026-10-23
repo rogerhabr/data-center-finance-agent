@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
 import {
   MIN_DEFENSIBLE_DSCR_COVENANT,
   coverShortfall,
   gearingForCovenant,
   sizeDebt,
   withSizedDebt,
-} from '../debtSizing';
-import { captureRateFor, heatSplit } from '../deployment';
-import { REGIONS } from '../reference';
-import { generateCase } from '../fuzz/generate';
-import type { RegionKey } from '../types';
-import type { ModelInputs } from '../types';
+} from '../debtSizing.js';
+import { captureRateFor, heatSplit } from '../deployment.js';
+import { REGIONS } from '../reference.js';
+import { generateCase } from '../fuzz/generate.js';
+import type { RegionKey } from '../types.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * The prompt the Financing section raises when the debt is too large, as data.

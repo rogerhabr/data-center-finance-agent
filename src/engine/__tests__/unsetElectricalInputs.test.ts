@@ -10,12 +10,12 @@
 // 96% and 1.2%, so the branch that fabricated the number was never entered by a test. The
 // cases here enter it deliberately.
 import { describe, expect, it } from 'vitest';
-import { deriveArchitecture } from '../architecture';
-import { adviseInputs } from '../advice';
-import { runChecks } from '../checks';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import type { ModelInputs } from '../types';
+import { deriveArchitecture } from '../architecture.js';
+import { adviseInputs } from '../advice.js';
+import { runChecks } from '../checks.js';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { ModelInputs } from '../types.js';
 
 function withInputs(mutate: (i: ModelInputs) => void): ModelInputs {
   const i = defaultInputs();

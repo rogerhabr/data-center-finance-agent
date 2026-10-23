@@ -1,5 +1,5 @@
-import type { Contest } from './contest';
-import type { CheckStatus } from '../engine/types';
+import type { Contest } from './contest.js';
+import type { CheckStatus } from '../engine/types.js';
 
 /**
  * The disciplines a data centre proposal is actually argued by.

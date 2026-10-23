@@ -1,6 +1,6 @@
 import { AssumptionRow, InfoHint,
   NullableAssumptionRow,
-} from '../components/fields';
+} from '../components/fields.js';
 import type {
   CoverDenominator,
   DiscountBasis,
@@ -9,12 +9,12 @@ import type {
   ModelResults,
   PricingMode,
   TerminalValueBasis,
-} from '../engine/types';
-import { ratio, usd } from '../format';
-import { adviceFor, type Advice } from '../engine/advice';
-import { gapFor, type BenchmarkGap } from '../engine/benchmark';
-import type { FieldEdit } from '../collab';
-import type { Patch } from './types';
+} from '../engine/types.js';
+import { ratio, usd } from '../format.js';
+import { adviceFor, type Advice } from '../engine/advice.js';
+import { gapFor, type BenchmarkGap } from '../engine/benchmark.js';
+import type { FieldEdit } from '../collab.js';
+import type { Patch } from './types.js';
 
 interface Props {
   inputs: ModelInputs;

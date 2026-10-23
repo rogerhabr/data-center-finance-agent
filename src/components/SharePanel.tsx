@@ -5,7 +5,7 @@ import {
   revokeShare,
   since,
   type ShareState,
-} from '../collab';
+} from '../collab.js';
 
 interface Props {
   modelId: string;

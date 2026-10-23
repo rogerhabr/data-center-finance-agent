@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { LIFECYCLE, documentsFor } from '../agent/documents';
-import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client';
-import { applyBlocker, changesFromFindings, type Finding } from '../agent/extraction';
-import { fieldsFor } from '../agent/fieldHints';
-import { extractEntry } from '../engine/ledger';
-import type { ModelInputs } from '../engine/types';
-import type { Patch } from './types';
+import { LIFECYCLE, documentsFor } from '../agent/documents.js';
+import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client.js';
+import { applyBlocker, changesFromFindings, type Finding } from '../agent/extraction.js';
+import { fieldsFor } from '../agent/fieldHints.js';
+import { extractEntry } from '../engine/ledger.js';
+import type { ModelInputs } from '../engine/types.js';
+import type { Patch } from './types.js';
 
 interface Props {
   inputs: ModelInputs;

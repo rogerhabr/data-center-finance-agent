@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { workDaysInMonths } from '../calendar';
+import { defaultInputs } from '../../engine/defaults.js';
+import { workDaysInMonths } from '../calendar.js';
 import {
   TEMPLATE_CRITICAL_PATH_DAYS,
   TEMPLATE_WINDOW_MONTHS,
   baselineSnapshot,
   buildBaseline,
   modelCodDate,
-} from '../baseline';
-import type { ModelInputs } from '../../engine/types';
+} from '../baseline.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 const base = defaultInputs('dubai');
 

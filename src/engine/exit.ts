@@ -1,4 +1,4 @@
-import type { ModelInputs } from './types';
+import type { ModelInputs } from './types.js';
 
 /**
  * The model year in which the terminal value is taken.

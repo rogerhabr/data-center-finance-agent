@@ -7,8 +7,8 @@ import {
   type FieldChange,
   type Store,
   type Version,
-} from '../autosave';
-import type { ModelInputs } from '../engine/types';
+} from '../autosave.js';
+import type { ModelInputs } from '../engine/types.js';
 
 const REASON: Record<Version['reason'], { badge: string; title: string }> = {
   save: { badge: 'SAVED', title: 'Written when the model was saved' },

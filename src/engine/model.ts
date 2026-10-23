@@ -1,9 +1,9 @@
-import { deriveArchitecture } from './architecture';
-import { MATERIAL_DEBT_USD } from './financing';
-import { exitValuation, leaseExpiryDates } from './leaseExpiry';
-import { mechanicalCapacityFactor, solveCoolingDelivery } from './coolingDelivery';
-import { resolveDeployment } from './deployment';
-import { solveBoq } from '../boq/engine';
+import { deriveArchitecture } from './architecture.js';
+import { MATERIAL_DEBT_USD } from './financing.js';
+import { exitValuation, leaseExpiryDates } from './leaseExpiry.js';
+import { mechanicalCapacityFactor, solveCoolingDelivery } from './coolingDelivery.js';
+import { resolveDeployment } from './deployment.js';
+import { solveBoq } from '../boq/engine.js';
 
 /**
  * Floor on `1 - loopGain` when solving the funded cost.
@@ -34,7 +34,7 @@ export function fundingLoopGain(inputs: ModelInputs, avgOutstandingYears: number
     (idcRate * avgOutstandingYears + inputs.finance.arrangementFeePct / 100)
   );
 }
-import { withDerivedInputs } from './defaults';
+import { withDerivedInputs } from './defaults.js';
 import {
   clamp,
   effectiveAnnual,
@@ -44,9 +44,9 @@ import {
   straightLineCharge,
   weightedAverageCostOfCapital,
   xirr,
-} from './finance';
-import { priceForYieldOnCost, yieldOnCostPct } from './pricing';
-import { exitModelYear } from './exit';
+} from './finance.js';
+import { priceForYieldOnCost, yieldOnCostPct } from './pricing.js';
+import { exitModelYear } from './exit.js';
 import type {
   CapexBreakdown,
   CapexCurve,
@@ -56,8 +56,8 @@ import type {
   MonthlyFlow,
   PeriodResult,
   ReturnTiming,
-} from './types';
-import { deliveryRatioFor } from './coolingProfile';
+} from './types.js';
+import { deliveryRatioFor } from './coolingProfile.js';
 
 const MONTHS = 12;
 

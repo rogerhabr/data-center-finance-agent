@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { designDayC } from '../climate';
+import { designDayC } from '../climate.js';
 import {
   benchmarkSummary,
   benchmarksFor,
   formatBenchmark,
   gapFor,
   gapsFor,
-} from '../benchmark';
-import { blankInputs, defaultInputs, derivedCostBasis, withDerivedInputs } from '../defaults';
-import { REGIONS } from '../reference';
-import { AI_PLATFORMS } from '../platforms';
-import { reseedFromReference } from '../../state';
-import type { ModelInputs } from '../types';
-import { coolingProfileFor } from '../coolingProfile';
-import { resolveDeployment } from '../deployment';
+} from '../benchmark.js';
+import { blankInputs, defaultInputs, derivedCostBasis, withDerivedInputs } from '../defaults.js';
+import { REGIONS } from '../reference.js';
+import { AI_PLATFORMS } from '../platforms.js';
+import { reseedFromReference } from '../../state.js';
+import type { ModelInputs } from '../types.js';
+import { coolingProfileFor } from '../coolingProfile.js';
+import { resolveDeployment } from '../deployment.js';
 
 /**
  * The benchmark gaps.

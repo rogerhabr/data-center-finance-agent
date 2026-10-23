@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
 import {
   MATRIX_METRICS,
   SCENARIOS,
@@ -13,14 +13,14 @@ import {
   scenarioMoves,
   type Scenario,
   type ScenarioMove,
-} from '../scenarios';
+} from '../scenarios.js';
 import {
   METRIC_FORMATS,
   METRIC_SOLVE_TOLERANCE,
   applyAxis,
   metricValue,
   solveForTarget,
-} from '../sensitivity';
+} from '../sensitivity.js';
 
 const base = defaultInputs('dubai');
 

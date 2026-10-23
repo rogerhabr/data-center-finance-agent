@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import { adviseInputs } from '../advice';
-import { resolvePack } from '../sensitivityPack';
-import { hydrate } from '../../state';
-import type { ModelInputs } from '../types';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { adviseInputs } from '../advice.js';
+import { resolvePack } from '../sensitivityPack.js';
+import { hydrate } from '../../state.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * A terminal value can be underwritten or it can be known.

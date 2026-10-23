@@ -9,7 +9,7 @@ import {
   committedMonths,
   rampMonthSum,
   straightLineCharge,
-} from '../finance';
+} from '../finance.js';
 
 describe('npv', () => {
   it('discounts each period once', () => {

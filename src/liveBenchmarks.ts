@@ -1,4 +1,4 @@
-import type { Metric } from './engine/benchmark';
+import type { Metric } from './engine/benchmark.js';
 
 /**
  * Live benchmark values, merged over the bundled reference tables.

@@ -22,8 +22,8 @@ import {
   type Basis,
   type Provenance,
   type ProvenanceTally,
-} from '../engine/provenance';
-import { REGIONS } from '../engine/reference';
+} from '../engine/provenance.js';
+import { REGIONS } from '../engine/reference.js';
 
 export interface GridCell {
   /** The provenance id, `regions.<region>.<field>`. */

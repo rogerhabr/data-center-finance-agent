@@ -1,8 +1,8 @@
-import { REGIONS } from '../engine/reference';
-import type { RegionKey } from '../engine/types';
-import { fieldLabel } from '../grid/labels';
-import { isExpired, normaliseClient } from './rules';
-import type { KnowledgeBasis, KnowledgeDraft, KnowledgeEntry, SourceFormat } from './types';
+import { REGIONS } from '../engine/reference.js';
+import type { RegionKey } from '../engine/types.js';
+import { fieldLabel } from '../grid/labels.js';
+import { isExpired, normaliseClient } from './rules.js';
+import type { KnowledgeBasis, KnowledgeDraft, KnowledgeEntry, SourceFormat } from './types.js';
 
 /**
  * What the Knowledge panel shows and sends, as pure functions, so every decision the

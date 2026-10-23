@@ -10,8 +10,8 @@
  *
  * Pure. The caller builds the index; this only reads it.
  */
-import { derive, findRows, formulaInWords, referencesOf, tokens, type Derivation, type IndexedCell, type RowHit, type WorkbookIndex } from '../excel/index';
-import type { ModelInputs } from '../engine/types';
+import { derive, findRows, formulaInWords, referencesOf, tokens, type Derivation, type IndexedCell, type RowHit, type WorkbookIndex } from '../excel/index.js';
+import type { ModelInputs } from '../engine/types.js';
 
 /** The sentence is about the workbook, a formula, or how a figure is arrived at. */
 export const ASKS_WORKBOOK =

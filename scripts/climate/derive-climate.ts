@@ -36,7 +36,7 @@ import {
   stationYearUrl,
   TO_YEAR,
   type ClimateBlock,
-} from './isd';
+} from './isd.js';
 
 const MANIFEST = join('scripts', 'climate', 'derived.json');
 const REFERENCE = join('src', 'engine', 'reference.ts');

@@ -1,7 +1,7 @@
-import { DISCIPLINES, type AgentReport, type Handoff, type PanelReport } from '../types';
-import type { Contest } from '../contest';
-import type { Violation } from '../../engine/fuzz/invariants';
-import type { ModelInputs, ModelResults } from '../../engine/types';
+import { DISCIPLINES, type AgentReport, type Handoff, type PanelReport } from '../types.js';
+import type { Contest } from '../contest.js';
+import type { Violation } from '../../engine/fuzz/invariants.js';
+import type { ModelInputs, ModelResults } from '../../engine/types.js';
 
 /**
  * What must be true of the panel, its agents, and the work passing between them.

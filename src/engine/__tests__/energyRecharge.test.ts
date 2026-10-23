@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { runChecks } from '../checks';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import type { ModelInputs } from '../types';
+import { runChecks } from '../checks.js';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * Net versus gross presentation of recharged energy.

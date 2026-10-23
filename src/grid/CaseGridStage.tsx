@@ -1,12 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { since } from '../collab';
-import { recordEntry } from '../engine/ledger';
-import type { Basis } from '../engine/provenance';
-import type { LedgerAgent, LedgerEntry, ModelInputs, ModelResults } from '../engine/types';
-import { num, pct, ratio, usd } from '../format';
-import type { Patch } from '../stages/types';
-import { buildCaseGrid, fieldPaths, type CellState, type GridRow } from './model';
-import { PROBES, measureMoves, readProbes, type Move, type OutputProbe } from './moves';
+import { since } from '../collab.js';
+import { recordEntry } from '../engine/ledger.js';
+import type { Basis } from '../engine/provenance.js';
+import type { LedgerAgent, LedgerEntry, ModelInputs, ModelResults } from '../engine/types.js';
+import { num, pct, ratio, usd } from '../format.js';
+import type { Patch } from '../stages/types.js';
+import { buildCaseGrid, fieldPaths, type CellState, type GridRow } from './model.js';
+import { PROBES, measureMoves, readProbes, type Move, type OutputProbe } from './moves.js';
 
 interface Props {
   inputs: ModelInputs;

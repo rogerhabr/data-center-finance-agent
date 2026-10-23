@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../../engine/reference';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../../engine/reference.js';
 import {
   ALLOWED_TOKENS,
   lintFragments,
@@ -7,7 +7,7 @@ import {
   resolveRef,
   type Fragment,
   type RecordedCall,
-} from '../valueRef';
+} from '../valueRef.js';
 
 const calls: RecordedCall[] = [
   {

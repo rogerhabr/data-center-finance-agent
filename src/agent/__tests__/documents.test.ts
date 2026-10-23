@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { populateProject } from '../../agents/populate';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { DOCUMENTS, LIFECYCLE, documentStatus, documentsFor, documentsSettling, missingDocuments, spokenDocumentList } from '../documents';
+import { populateProject } from '../../agents/populate.js';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { DOCUMENTS, LIFECYCLE, documentStatus, documentsFor, documentsSettling, missingDocuments, spokenDocumentList } from '../documents.js';
 
 /*
  * The registry is the placeholder layer: every estimate the populator writes must have a

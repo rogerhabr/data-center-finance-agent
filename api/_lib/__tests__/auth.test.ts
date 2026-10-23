@@ -15,7 +15,7 @@ const load = async () => {
   process.env.ENTRA_API_AUDIENCE = AUDIENCE;
   process.env.ALLOWED_EMAIL_DOMAINS = 'gulfdatahubfzco.ae,gdh-contractor.ae';
   process.env.ADMIN_EMAILS = 'roger@gulfdatahubfzco.ae';
-  return import('../auth');
+  return import('../auth.js');
 };
 
 const original = { ...process.env };
@@ -59,7 +59,7 @@ describe('admin list', () => {
   it('is empty rather than open when unconfigured', async () => {
     vi.resetModules();
     process.env.ADMIN_EMAILS = '';
-    const { isAdmin } = await import('../auth');
+    const { isAdmin } = await import('../auth.js');
     expect(isAdmin('roger@gulfdatahubfzco.ae')).toBe(false);
   });
 });
@@ -94,7 +94,7 @@ describe('bearer token handling', () => {
     vi.resetModules();
     process.env.ENTRA_TENANT_ID = '';
     process.env.ENTRA_API_AUDIENCE = '';
-    const { authenticate } = await import('../auth');
+    const { authenticate } = await import('../auth.js');
     // A token WAS presented and the server cannot verify it. 500 is the truth here:
     // nothing the caller sends will fix a missing environment variable.
     await expect(authenticate('Bearer whatever')).rejects.toMatchObject({ status: 500 });
@@ -120,7 +120,7 @@ describe('bearer token handling', () => {
     vi.resetModules();
     process.env.ENTRA_TENANT_ID = '';
     process.env.ENTRA_API_AUDIENCE = '';
-    const { authenticate } = await import('../auth');
+    const { authenticate } = await import('../auth.js');
     await expect(authenticate(header as string | undefined)).rejects.toMatchObject({
       status: 401,
       message: 'Missing bearer token.',
@@ -145,7 +145,7 @@ describe('accepts both token versions Entra can issue', () => {
     vi.resetModules();
     process.env.ENTRA_TENANT_ID = TENANT;
     process.env.ENTRA_API_AUDIENCE = AUDIENCE;
-    const mod = await import('../auth');
+    const mod = await import('../auth.js');
     // Both forms have to be accepted; neither on its own is enough.
     const source = await import('node:fs').then((fs) =>
       fs.readFileSync(new URL('../auth.ts', import.meta.url), 'utf8'),
@@ -199,7 +199,7 @@ describe('guest accounts from an invited domain', () => {
   it('admits the unwrapped domain when it is on the allowlist', async () => {
     vi.resetModules();
     process.env.ALLOWED_EMAIL_DOMAINS = 'gulfdatahubfzco.ae,gulfdatahub.ae';
-    const { isAllowedDomain, unwrapGuestAddress } = await import('../auth');
+    const { isAllowedDomain, unwrapGuestAddress } = await import('../auth.js');
     const guest = unwrapGuestAddress('sara_gulfdatahub.ae#EXT#@gulfdatahubfzco.onmicrosoft.com');
     expect(isAllowedDomain(guest)).toBe(true);
     // The host tenant's onmicrosoft.com address is not itself on the list, so
@@ -210,7 +210,7 @@ describe('guest accounts from an invited domain', () => {
   it('still refuses a guest from a domain nobody invited', async () => {
     vi.resetModules();
     process.env.ALLOWED_EMAIL_DOMAINS = 'gulfdatahubfzco.ae,gulfdatahub.ae';
-    const { isAllowedDomain, unwrapGuestAddress } = await import('../auth');
+    const { isAllowedDomain, unwrapGuestAddress } = await import('../auth.js');
     expect(
       isAllowedDomain(unwrapGuestAddress('x_competitor.com#EXT#@gulfdatahubfzco.onmicrosoft.com')),
     ).toBe(false);

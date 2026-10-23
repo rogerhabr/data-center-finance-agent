@@ -1,14 +1,14 @@
-import { derivedCostBasis } from './defaults';
-import { designDayC } from './climate';
-import { BASIS_LABEL, provenanceFor } from './provenance';
-import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from './platforms';
-import { REFERENCE_CHECKED_ON, REGIONS } from './reference';
+import { derivedCostBasis } from './defaults.js';
+import { designDayC } from './climate.js';
+import { BASIS_LABEL, provenanceFor } from './provenance.js';
+import { AI_PLATFORMS, PLATFORMS_CHECKED_ON } from './platforms.js';
+import { REFERENCE_CHECKED_ON, REGIONS } from './reference.js';
 
 /** Region keys, for provenance lookups. */
 const REGION_KEYS = Object.keys(REGIONS);
-import type { ModelInputs } from './types';
-import { coolingProfileFor } from './coolingProfile';
-import { resolveDeployment } from './deployment';
+import type { ModelInputs } from './types.js';
+import { coolingProfileFor } from './coolingProfile.js';
+import { resolveDeployment } from './deployment.js';
 
 /**
  * Every entered value, against what the reference data says it should be.

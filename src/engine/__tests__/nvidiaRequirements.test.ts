@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import { generateCase } from '../fuzz/generate';
-import { adviseInputs } from '../advice';
-import { runPanel } from '../../agents/panel';
-import { analyseNvidiaRequirements } from '../nvidia/analyse';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { generateCase } from '../fuzz/generate.js';
+import { adviseInputs } from '../advice.js';
+import { runPanel } from '../../agents/panel.js';
+import { analyseNvidiaRequirements } from '../nvidia/analyse.js';
 import {
   NVIDIA_REQUIREMENTS,
   nvidiaProvenance,
   requirementTally,
   type NvidiaRequirement,
-} from '../nvidia/requirements';
+} from '../nvidia/requirements.js';
 
 /**
  * The register as it ships, and as it will be once the documents are read.

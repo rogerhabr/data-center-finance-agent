@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, withDerivedInputs } from '../engine/defaults';
-import { runModel } from '../engine/model';
-import { usd } from '../format';
-import type { ModelInputs } from '../engine/types';
+import { blankInputs, withDerivedInputs } from '../engine/defaults.js';
+import { runModel } from '../engine/model.js';
+import { usd } from '../format.js';
+import type { ModelInputs } from '../engine/types.js';
 
 /**
  * A saved model carries whatever itLoadMw was stored with it. The engine derives

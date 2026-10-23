@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { readProgramme } from '../../pmo/pmo';
-import { baselineSnapshot, buildBaseline } from '../../pmo/baseline';
-import { runPanel } from '../../agents/panel';
-import { newPackage, newQuote } from '../boq';
-import { runProcurement } from '../engine';
-import { buildTarps } from '../tarps';
-import { tarpsFindings } from '../agent';
-import type { ModelInputs } from '../../engine/types';
-import type { ProcurementPackage } from '../types';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { readProgramme } from '../../pmo/pmo.js';
+import { baselineSnapshot, buildBaseline } from '../../pmo/baseline.js';
+import { runPanel } from '../../agents/panel.js';
+import { newPackage, newQuote } from '../boq.js';
+import { runProcurement } from '../engine.js';
+import { buildTarps } from '../tarps.js';
+import { tarpsFindings } from '../agent.js';
+import type { ModelInputs } from '../../engine/types.js';
+import type { ProcurementPackage } from '../types.js';
 
 /**
  * The two agents reading the new work.

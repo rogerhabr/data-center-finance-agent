@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { acknowledgesFailures } from '../grade';
-import type { RunEntry } from '../../../api/_lib/agent/runStore';
+import { acknowledgesFailures } from '../grade.js';
+import type { RunEntry } from '../../../api/_lib/agent/runStore.js';
 
 /**
  * The grader's fifth check, on its own.

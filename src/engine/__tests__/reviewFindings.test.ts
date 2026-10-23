@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { runContests } from '../../agents/contest';
-import { resolveIssue } from '../../help/resolutions';
-import { loopsNotEnteredFor, unenteredLoops, unenteredLoopsPhrase } from '../architecture';
-import { runChecks } from '../checks';
-import { coolingProfileFor } from '../coolingProfile';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
-import { runModel } from '../model';
-import { pueBandFor, REGIONS } from '../reference';
-import type { ModelInputs } from '../types';
+import { runContests } from '../../agents/contest.js';
+import { resolveIssue } from '../../help/resolutions.js';
+import { loopsNotEnteredFor, unenteredLoops, unenteredLoopsPhrase } from '../architecture.js';
+import { runChecks } from '../checks.js';
+import { coolingProfileFor } from '../coolingProfile.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { pueBandFor, REGIONS } from '../reference.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * The findings of the code review of 2026-10-21, pinned.

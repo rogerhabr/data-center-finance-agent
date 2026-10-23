@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../../engine/checks';
-import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { buildWorkbook } from '../../excel/workbook';
-import { indexWorkbook, type WorkbookIndex } from '../../excel/index';
-import { answerWorkbook, asksValue, asksWorkbook, cellFor, through, yearIn } from '../workbookAnswers';
-import { interpret, respond, emptySession } from '../voice';
+import { runChecks } from '../../engine/checks.js';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { buildWorkbook } from '../../excel/workbook.js';
+import { indexWorkbook, type WorkbookIndex } from '../../excel/index.js';
+import { answerWorkbook, asksValue, asksWorkbook, cellFor, through, yearIn } from '../workbookAnswers.js';
+import { interpret, respond, emptySession } from '../voice.js';
 
 const inputs = withDerivedInputs(defaultInputs());
 const results = runModel(inputs);

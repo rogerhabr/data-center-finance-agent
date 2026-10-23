@@ -1,13 +1,13 @@
 import { newDb } from 'pg-mem';
 import type { Pool } from 'pg';
-import { resolveRef, type Fragment, type ValueRef } from '../../src/agent/valueRef';
-import type { ModelInputs } from '../../src/engine/types';
-import { SCHEMA } from '../../api/_lib/db';
-import type { Harness } from '../../api/_lib/agent/harness';
-import { createRun, getRun, readEntries, step, type RunEntry } from '../../api/_lib/agent/runStore';
-import { loadSession, recordedFrom, saveMessages, saveScenario } from '../../api/_lib/agent/session';
-import { makeStepper, type ModelCall } from '../../api/_lib/agent/stepper';
-import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase } from './cases';
+import { resolveRef, type Fragment, type ValueRef } from '../../src/agent/valueRef.js';
+import type { ModelInputs } from '../../src/engine/types.js';
+import { SCHEMA } from '../../api/_lib/db.js';
+import type { Harness } from '../../api/_lib/agent/harness.js';
+import { createRun, getRun, readEntries, step, type RunEntry } from '../../api/_lib/agent/runStore.js';
+import { loadSession, recordedFrom, saveMessages, saveScenario } from '../../api/_lib/agent/session.js';
+import { makeStepper, type ModelCall } from '../../api/_lib/agent/stepper.js';
+import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase } from './cases.js';
 
 /**
  * Drive one case through the real run store, then grade what it left behind.

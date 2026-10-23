@@ -1,4 +1,4 @@
-import { DOCUMENTS } from './documents';
+import { DOCUMENTS } from './documents.js';
 
 /**
  * What the extractor is told about each field a document can settle: its name on screen,

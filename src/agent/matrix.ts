@@ -1,7 +1,7 @@
-import { runChecks } from '../engine/checks';
-import { runModel } from '../engine/model';
-import type { CheckResult, ModelInputs } from '../engine/types';
-import { resolveRef, type RecordedCall, type RefFormat } from './valueRef';
+import { runChecks } from '../engine/checks.js';
+import { runModel } from '../engine/model.js';
+import type { CheckResult, ModelInputs } from '../engine/types.js';
+import { resolveRef, type RecordedCall, type RefFormat } from './valueRef.js';
 
 /**
  * The matrix: one row per case, one column per question, one cited answer per cell.

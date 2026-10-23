@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { VoiceConsole } from './VoiceConsole';
-import type { Conversation } from './useConversation';
-import { httpClient, RodgeUnavailable, type RodgeClient } from './client';
+import { VoiceConsole } from './VoiceConsole.js';
+import type { Conversation } from './useConversation.js';
+import { httpClient, RodgeUnavailable, type RodgeClient } from './client.js';
 import {
   planProgress,
   shouldAutoAdvance,
@@ -15,8 +15,8 @@ import {
   type RunView,
   type AttachedChecks,
   type TimelineItem,
-} from './runView';
-import type { MetricDelta, ScenarioDiff } from './scenarioDiff';
+} from './runView.js';
+import type { MetricDelta, ScenarioDiff } from './scenarioDiff.js';
 
 interface Props {
   onClose: () => void;

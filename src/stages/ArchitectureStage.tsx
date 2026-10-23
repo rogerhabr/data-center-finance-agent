@@ -1,7 +1,7 @@
-import { heatCapacityFromLoadShares } from '../engine/coolingDelivery';
-import { DateField, DerivedField, NumberField, SelectField, TextField, FormSection } from '../components/fields';
-import { designDayC } from '../engine/climate';
-import { reviewArchitecture } from '../engine/architecture';
+import { heatCapacityFromLoadShares } from '../engine/coolingDelivery.js';
+import { DateField, DerivedField, NumberField, SelectField, TextField, FormSection } from '../components/fields.js';
+import { designDayC } from '../engine/climate.js';
+import { reviewArchitecture } from '../engine/architecture.js';
 import {
   COOLING_FIELD_LABEL,
   ELECTRICAL_REDUNDANCY,
@@ -11,7 +11,7 @@ import {
   TIER_LABELS,
   overallTierLevel,
   pueBandFor,
-} from '../engine/reference';
+} from '../engine/reference.js';
 import type {
   Architecture,
   CoolingKey,
@@ -19,17 +19,17 @@ import type {
   MechanicalRedundancyKey,
   ModelInputs,
   RegionKey,
-} from '../engine/types';
-import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms';
-import { CDU_APPROACH_C } from '../engine/thermal';
-import { adviceFor, type Advice } from '../engine/advice';
-import { gapFor, type BenchmarkGap } from '../engine/benchmark';
-import type { FieldEdit } from '../collab';
-import { FreeCoolingRubric } from '../components/FreeCoolingRubric';
-import { HydraulicsRubric } from '../components/HydraulicsRubric';
-import { coolingTechnologyNote, kwOrUnknown } from './coolingNotes';
-import type { Patch } from './types';
-import { COOLING_OPTIONS, coolingProfileFor } from '../engine/coolingProfile';
+} from '../engine/types.js';
+import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform } from '../engine/platforms.js';
+import { CDU_APPROACH_C } from '../engine/thermal.js';
+import { adviceFor, type Advice } from '../engine/advice.js';
+import { gapFor, type BenchmarkGap } from '../engine/benchmark.js';
+import type { FieldEdit } from '../collab.js';
+import { FreeCoolingRubric } from '../components/FreeCoolingRubric.js';
+import { HydraulicsRubric } from '../components/HydraulicsRubric.js';
+import { coolingTechnologyNote, kwOrUnknown } from './coolingNotes.js';
+import type { Patch } from './types.js';
+import { COOLING_OPTIONS, coolingProfileFor } from '../engine/coolingProfile.js';
 
 interface Props {
   inputs: ModelInputs;

@@ -18,16 +18,16 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runFinancing } from '../../src/engine/financing';
-import { runChecks } from '../../src/engine/checks';
-import type { RegionKey } from '../../src/engine/types';
-import { runAudit } from '../../api/_lib/audit';
-import { runIntegrity, type StoredResults } from '../../api/_lib/integrity';
-import { runModel } from '../../src/engine/model';
-import { hydrate } from '../../src/state';
-import type { ModelInputs } from '../../src/engine/types';
-import { BASE_REGIONS, deterministic, evaluate, summarise, type Finding, type Layer, type Reviewer } from './evaluate';
-import type { RealCase } from './harvest';
+import { runFinancing } from '../../src/engine/financing.js';
+import { runChecks } from '../../src/engine/checks.js';
+import type { RegionKey } from '../../src/engine/types.js';
+import { runAudit } from '../../api/_lib/audit.js';
+import { runIntegrity, type StoredResults } from '../../api/_lib/integrity.js';
+import { runModel } from '../../src/engine/model.js';
+import { hydrate } from '../../src/state.js';
+import type { ModelInputs } from '../../src/engine/types.js';
+import { BASE_REGIONS, deterministic, evaluate, summarise, type Finding, type Layer, type Reviewer } from './evaluate.js';
+import type { RealCase } from './harvest.js';
 
 const arg = (flag: string) => {
   const i = process.argv.indexOf(flag);

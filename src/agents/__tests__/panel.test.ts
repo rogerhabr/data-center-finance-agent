@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { present } from '../../engine/__tests__/present';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { runChecks } from '../../engine/checks';
-import { runModel } from '../../engine/model';
-import { withSizedDebt } from '../../engine/debtSizing';
-import { runPanel } from '../panel';
-import { DISCIPLINES } from '../types';
-import type { ModelInputs } from '../../engine/types';
+import { present } from '../../engine/__tests__/present.js';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { runChecks } from '../../engine/checks.js';
+import { runModel } from '../../engine/model.js';
+import { withSizedDebt } from '../../engine/debtSizing.js';
+import { runPanel } from '../panel.js';
+import { DISCIPLINES } from '../types.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 const build = (mutate: (i: ModelInputs) => void = () => {}) => {
   const inputs: ModelInputs = JSON.parse(JSON.stringify(defaultInputs('abu-dhabi')));

@@ -13,7 +13,7 @@ import {
   pickVoice,
   restartDelayMs,
   speechWatchdogMs,
-} from '../speech';
+} from '../speech.js';
 
 /*
  * The rules that keep Rodge from hanging, each held to a number. The browser harness

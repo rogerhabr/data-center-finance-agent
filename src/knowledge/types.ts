@@ -1,4 +1,4 @@
-import type { RegionKey } from '../engine/types';
+import type { RegionKey } from '../engine/types.js';
 
 /**
  * The knowledge base: what the organisation has learned, held to the same provenance rules

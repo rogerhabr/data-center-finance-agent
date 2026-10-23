@@ -1,4 +1,4 @@
-import type { Basis } from '../provenance';
+import type { Basis } from '../provenance.js';
 
 /**
  * The NVIDIA MEP requirement register.

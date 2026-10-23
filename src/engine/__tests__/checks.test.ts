@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runChecks } from '../checks';
-import { runModel } from '../model';
-import type { ModelInputs } from '../types';
+import { defaultInputs } from '../defaults.js';
+import { runChecks } from '../checks.js';
+import { runModel } from '../model.js';
+import type { ModelInputs } from '../types.js';
 
 const base = defaultInputs('dubai');
 

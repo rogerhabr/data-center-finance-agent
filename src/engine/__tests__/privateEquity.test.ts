@@ -1,9 +1,9 @@
-import { exitModelYear } from '../exit';
+import { exitModelYear } from '../exit.js';
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import { irrOf, runPrivateEquity, splitPromote } from '../privateEquity';
-import type { ModelInputs } from '../types';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { irrOf, runPrivateEquity, splitPromote } from '../privateEquity.js';
+import type { ModelInputs } from '../types.js';
 
 const at = (over: Partial<ModelInputs['finance']> = {}): ModelInputs => {
   const i = defaultInputs('dubai');

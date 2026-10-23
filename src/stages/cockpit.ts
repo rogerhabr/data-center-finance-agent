@@ -1,10 +1,10 @@
-import { changedFields } from '../autosave';
-import { SECTION_STAGE, type Advice } from '../engine/advice';
-import { blankInputs, withDerivedInputs } from '../engine/defaults';
-import { FIELD_SECTIONS } from '../engine/ledger';
-import { buildCaseGrid } from '../grid/model';
-import type { CheckResult, ModelInputs, ModelResults } from '../engine/types';
-import { STAGES, type Stage } from '../state';
+import { changedFields } from '../autosave.js';
+import { SECTION_STAGE, type Advice } from '../engine/advice.js';
+import { blankInputs, withDerivedInputs } from '../engine/defaults.js';
+import { FIELD_SECTIONS } from '../engine/ledger.js';
+import { buildCaseGrid } from '../grid/model.js';
+import type { CheckResult, ModelInputs, ModelResults } from '../engine/types.js';
+import { STAGES, type Stage } from '../state.js';
 
 /**
  * What each stage is for, what it has produced so far, and whether it is safe to move on.

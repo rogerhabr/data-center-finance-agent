@@ -1,13 +1,13 @@
-import { apiToken, authConfigured } from './auth/msal';
-import { programmeFromP6, type P6Payload } from './pmo/p6Api';
+import { apiToken, authConfigured } from './auth/msal.js';
+import { programmeFromP6, type P6Payload } from './pmo/p6Api.js';
 import {
   commitmentsFromProcore,
   programmeFromProcore,
   type CommittedPosition,
   type ProcoreCommitment,
   type ProcoreTask,
-} from './pmo/procore';
-import type { ProgrammeSnapshot } from './pmo/programme';
+} from './pmo/procore.js';
+import type { ProgrammeSnapshot } from './pmo/programme.js';
 
 /**
  * The browser side of the P6 and Procore connectors.

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs, withDerivedInputs } from '../defaults';
-import { runModel } from '../model';
-import { runFinancing } from '../financing';
-import { hydrate } from '../../state';
-import type { ModelInputs } from '../types';
+import { defaultInputs, withDerivedInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { runFinancing } from '../financing.js';
+import { hydrate } from '../../state.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * What the cover ratios divide by, and who decides.

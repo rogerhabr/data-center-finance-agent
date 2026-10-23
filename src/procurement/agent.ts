@@ -1,7 +1,7 @@
-import type { AgentFinding, Verdict } from '../agents/types';
-import type { TarpsSchedule } from './tarps';
-import type { ProcurementPosition } from './engine';
-import { PACKAGE_STATUS_LABEL } from './types';
+import type { AgentFinding, Verdict } from '../agents/types.js';
+import type { TarpsSchedule } from './tarps.js';
+import type { ProcurementPosition } from './engine.js';
+import { PACKAGE_STATUS_LABEL } from './types.js';
 
 /**
  * The procurement agent's reading of the position.

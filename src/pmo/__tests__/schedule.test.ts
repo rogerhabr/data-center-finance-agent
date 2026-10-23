@@ -6,8 +6,8 @@ import {
   firstWorkDayFrom,
   isWorkDay,
   workDaysInMonths,
-} from '../calendar';
-import { schedule, type ScheduleInput } from '../schedule';
+} from '../calendar.js';
+import { schedule, type ScheduleInput } from '../schedule.js';
 
 /**
  * The calendar and the network pass, against figures worked out by hand.

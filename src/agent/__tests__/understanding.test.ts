@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runChecks } from '../../engine/checks';
-import { writeField } from '../../engine/ledger';
-import type { ModelInputs } from '../../engine/types';
-import { EXPLAINS, QUESTION_LIKE, explainTerm, helpLine, navigationIn, termIn } from '../explain';
-import { INTERVIEW, idleInterview } from '../interview';
-import { populateProject } from '../../agents/populate';
-import { entryFor } from '../../engine/ledger';
-import { interpret, parseSpokenNumber, respond, type Session } from '../voice';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runChecks } from '../../engine/checks.js';
+import { writeField } from '../../engine/ledger.js';
+import type { ModelInputs } from '../../engine/types.js';
+import { EXPLAINS, QUESTION_LIKE, explainTerm, helpLine, navigationIn, termIn } from '../explain.js';
+import { INTERVIEW, idleInterview } from '../interview.js';
+import { populateProject } from '../../agents/populate.js';
+import { entryFor } from '../../engine/ledger.js';
+import { interpret, parseSpokenNumber, respond, type Session } from '../voice.js';
 
 /**
  * What Roger heard, measured and fixed.

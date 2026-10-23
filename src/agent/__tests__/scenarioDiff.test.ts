@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { asFigure, diffScenario, DIFF_METRICS, direction, verdictOf, type MetricDelta, type ScenarioDiff } from '../scenarioDiff';
-import { betterPueValues, worsePueValues } from '../../testing/pue';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { asFigure, diffScenario, DIFF_METRICS, direction, verdictOf, type MetricDelta, type ScenarioDiff } from '../scenarioDiff.js';
+import { betterPueValues, worsePueValues } from '../../testing/pue.js';
 
 /**
  * The approval surface.

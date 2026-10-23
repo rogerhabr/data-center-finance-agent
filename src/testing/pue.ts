@@ -1,4 +1,4 @@
-import type { ModelInputs } from '../engine/types';
+import type { ModelInputs } from '../engine/types.js';
 
 /**
  * Moving a case's PUE, now that PUE cannot be set.

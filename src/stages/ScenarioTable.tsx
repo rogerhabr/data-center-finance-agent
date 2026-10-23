@@ -4,9 +4,9 @@ import {
   describeMove,
   distinctScenarioMoves,
   scenarioMatrix,
-} from '../engine/scenarios';
-import { METRIC_FORMATS } from '../engine/sensitivity';
-import type { ModelInputs } from '../engine/types';
+} from '../engine/scenarios.js';
+import { METRIC_FORMATS } from '../engine/sensitivity.js';
+import type { ModelInputs } from '../engine/types.js';
 
 interface Props {
   inputs: ModelInputs;

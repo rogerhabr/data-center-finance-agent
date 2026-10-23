@@ -1,21 +1,21 @@
 import { Fragment, useMemo, useState } from 'react';
-import { AssumptionRow, InfoHint } from '../components/fields';
-import { ActionBalloon } from '../components/ActionBalloon';
-import { ResolutionBalloon } from '../components/ResolutionBalloon';
-import { resolveCriterion, type ResolutionStep } from '../help/resolve';
-import { MIN_DEFENSIBLE_DSCR_COVENANT, coverShortfall } from '../engine/debtSizing';
+import { AssumptionRow, InfoHint } from '../components/fields.js';
+import { ActionBalloon } from '../components/ActionBalloon.js';
+import { ResolutionBalloon } from '../components/ResolutionBalloon.js';
+import { resolveCriterion, type ResolutionStep } from '../help/resolve.js';
+import { MIN_DEFENSIBLE_DSCR_COVENANT, coverShortfall } from '../engine/debtSizing.js';
 import {
   GROUP_LABEL,
   criteriaSummary,
   runFinancing,
   type Criterion,
   type CriterionGroup,
-} from '../engine/financing';
-import type { SensitivityAxis } from '../engine/sensitivity';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { usd } from '../format';
-import type { FieldEdit } from '../collab';
-import type { Patch } from './types';
+} from '../engine/financing.js';
+import type { SensitivityAxis } from '../engine/sensitivity.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { usd } from '../format.js';
+import type { FieldEdit } from '../collab.js';
+import type { Patch } from './types.js';
 
 interface Props {
   inputs: ModelInputs;

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { authConfigured, diagnose } from '../auth/msal';
-import { GUIDE } from './guide';
-import { LEXICON, LEXICON_ENTRIES } from './lexicon';
+import { authConfigured, diagnose } from '../auth/msal.js';
+import { GUIDE } from './guide.js';
+import { LEXICON, LEXICON_ENTRIES } from './lexicon.js';
 
 interface Props {
   onClose: () => void;

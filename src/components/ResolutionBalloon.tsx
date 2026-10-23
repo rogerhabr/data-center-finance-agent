@@ -1,4 +1,4 @@
-import type { Resolution, ResolutionStep } from '../help/resolve';
+import type { Resolution, ResolutionStep } from '../help/resolve.js';
 
 /**
  * Step-by-step guided resolution, anchored to the value that failed.

@@ -6,7 +6,7 @@ import {
   carriesRequestTone,
   closesSession,
   wakeIn,
-} from '../wake';
+} from '../wake.js';
 
 describe('waking Rodge', () => {
   it('wakes on the name with a question, and hands back the question alone', () => {

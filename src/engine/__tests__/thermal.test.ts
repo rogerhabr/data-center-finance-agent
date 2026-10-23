@@ -7,13 +7,13 @@ import {
   sizeAirHandling,
   solveLoop,
   solveThermal,
-} from '../thermal';
-import { AIR_DESIGN, COOLING, REGIONS } from '../reference';
-import { runChecks } from '../checks';
-import { defaultInputs, loopDefaults } from '../defaults';
-import { runModel } from '../model';
-import { reviewArchitecture } from '../architecture';
-import type { StaticCoolingKey } from '../types';
+} from '../thermal.js';
+import { AIR_DESIGN, COOLING, REGIONS } from '../reference.js';
+import { runChecks } from '../checks.js';
+import { defaultInputs, loopDefaults } from '../defaults.js';
+import { runModel } from '../model.js';
+import { reviewArchitecture } from '../architecture.js';
+import type { StaticCoolingKey } from '../types.js';
 
 describe('loop hydraulics', () => {
   it('solves flow from Q = m x cp x dT', () => {

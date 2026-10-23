@@ -1,13 +1,13 @@
 import ExcelJS from 'exceljs';
 import type { Worksheet } from 'exceljs';
-import { withDerivedInputs } from '../engine/defaults';
-import { monthsOnlineInYear } from '../engine/finance';
-import { CONTRACTED_YIELD_TIGHTENING_PCT, leaseExpiryAt } from '../engine/leaseExpiry';
+import { withDerivedInputs } from '../engine/defaults.js';
+import { monthsOnlineInYear } from '../engine/finance.js';
+import { CONTRACTED_YIELD_TIGHTENING_PCT, leaseExpiryAt } from '../engine/leaseExpiry.js';
 import {
   MIN_FUNDING_DENOMINATOR,
   S_CURVE_STEEPNESS,
   spendShape,
-} from '../engine/model';
+} from '../engine/model.js';
 import {
   AIR_DESIGN,
   COOLING,
@@ -16,31 +16,31 @@ import {
   REGIONS,
   TIER_LABELS,
   liquidPathKey,
-} from '../engine/reference';
-import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types';
-import { EXIT_MODEL_YEAR, FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells';
-import { exitModelYear } from '../engine/exit';
-import { buildCovenantSheet } from './covenantSheet';
-import { buildScenarioSheet } from './scenarioSheet';
-import { buildSensitivitySheet } from './sensitivitySheet';
-import { registerDataTables, workbookToBuffer } from './dataTable';
+} from '../engine/reference.js';
+import type { CheckResult, ModelInputs, ModelResults, PeriodResult } from '../engine/types.js';
+import { EXIT_MODEL_YEAR, FMT, IN, colLetter, overrideCell, yearCol, type OverrideAxis } from './cells.js';
+import { exitModelYear } from '../engine/exit.js';
+import { buildCovenantSheet } from './covenantSheet.js';
+import { buildScenarioSheet } from './scenarioSheet.js';
+import { buildSensitivitySheet } from './sensitivitySheet.js';
+import { registerDataTables, workbookToBuffer } from './dataTable.js';
 // Re-exported so every caller reaches the serialiser through the module that
 // built the workbook, and none of them can accidentally bypass the injection.
-export { workbookToBuffer } from './dataTable';
-import type { SensitivityRequest } from '../engine/sensitivity';
-import { scenarioMatrix } from '../engine/scenarios';
-import { resolvePack } from '../engine/sensitivityPack';
-import { SHEET_NAMES } from './sheets';
-import { loadSharesFromHeatCapacity } from '../engine/coolingDelivery';
-import { captureRateFor } from '../engine/deployment';
+export { workbookToBuffer } from './dataTable.js';
+import type { SensitivityRequest } from '../engine/sensitivity.js';
+import { scenarioMatrix } from '../engine/scenarios.js';
+import { resolvePack } from '../engine/sensitivityPack.js';
+import { SHEET_NAMES } from './sheets.js';
+import { loadSharesFromHeatCapacity } from '../engine/coolingDelivery.js';
+import { captureRateFor } from '../engine/deployment.js';
 import {
   HYBRID_LABEL,
   HYBRID_LIQUID_DONOR,
   REJECTION_COST_FACTOR,
   coolingProfileFor,
   pureDeliveryFactors,
-} from '../engine/coolingProfile';
-import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery';
+} from '../engine/coolingProfile.js';
+import { DEFAULT_MECHANICAL_DELIVERY_SHARE_PCT } from '../engine/coolingDelivery.js';
 
 const HEADER_ROW = 4;
 const INK = 'FF0F2135';
@@ -3634,4 +3634,4 @@ export function workbookFileName(inputs: ModelInputs, at: Date = new Date()): st
 }
 
 export { colLetter };
-export { SHEET_NAMES } from './sheets';
+export { SHEET_NAMES } from './sheets.js';

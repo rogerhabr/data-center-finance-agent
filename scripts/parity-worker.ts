@@ -3,11 +3,11 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ExcelJS from 'exceljs';
-import { generateCase } from '../src/engine/fuzz/generate';
-import { runModel } from '../src/engine/model';
-import { runChecks } from '../src/engine/checks';
-import { adviseInputs } from '../src/engine/advice';
-import { buildWorkbook } from '../src/excel/workbook';
+import { generateCase } from '../src/engine/fuzz/generate.js';
+import { runModel } from '../src/engine/model.js';
+import { runChecks } from '../src/engine/checks.js';
+import { adviseInputs } from '../src/engine/advice.js';
+import { buildWorkbook } from '../src/excel/workbook.js';
 
 /**
  * T3 — the workbook against the engine, on a recalculated spreadsheet.

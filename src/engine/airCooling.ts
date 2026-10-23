@@ -1,5 +1,5 @@
-import type { CoolingDelivery } from './coolingDelivery';
-import type { TechnicalInputs } from './types';
+import type { CoolingDelivery } from './coolingDelivery.js';
+import type { TechnicalInputs } from './types.js';
 
 /**
  * The air side, which is two systems and not one.

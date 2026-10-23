@@ -4,15 +4,15 @@ import {
   REGIONS,
   TIER_LABELS,
   overallTierLevel,
-} from './reference';
-import { atSiteDesignCondition } from './climate';
-import { resolveDeployment } from './deployment';
-import { AIR_DESIGN, pueBandFor } from './reference';
-import { resolvePressureDrop, solveFlows, solveThermal } from './thermal';
-import { solveAirCooling } from './airCooling';
-import { solveCoolingDelivery } from './coolingDelivery';
-import type { Architecture, TechnicalInputs } from './types';
-import { coolingProfileFor } from './coolingProfile';
+} from './reference.js';
+import { atSiteDesignCondition } from './climate.js';
+import { resolveDeployment } from './deployment.js';
+import { AIR_DESIGN, pueBandFor } from './reference.js';
+import { resolvePressureDrop, solveFlows, solveThermal } from './thermal.js';
+import { solveAirCooling } from './airCooling.js';
+import { solveCoolingDelivery } from './coolingDelivery.js';
+import type { Architecture, TechnicalInputs } from './types.js';
+import { coolingProfileFor } from './coolingProfile.js';
 
 /**
  * Refrigeration ton in kW.

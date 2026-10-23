@@ -1,4 +1,4 @@
-import { runModel } from './model';
+import { runModel } from './model.js';
 import {
   METRIC_FORMATS,
   METRIC_LABELS,
@@ -8,9 +8,9 @@ import {
   AXIS_LABELS,
   type SensitivityAxis,
   type SensitivityMetric,
-} from './sensitivity';
-import type { Basis } from './provenance';
-import type { CriteriaInputs, ModelInputs } from './types';
+} from './sensitivity.js';
+import type { Basis } from './provenance.js';
+import type { CriteriaInputs, ModelInputs } from './types.js';
 
 /**
  * Named scenarios: the missing middle between a one-way sweep and a two-way grid.

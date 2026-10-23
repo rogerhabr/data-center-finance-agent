@@ -11,7 +11,7 @@ import {
   timelineOf,
   type RunEntryView,
   type RunView,
-} from '../runView';
+} from '../runView.js';
 
 const run = (over: Partial<RunView> = {}): RunView => ({
   runId: 'r1',

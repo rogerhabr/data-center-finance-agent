@@ -1,10 +1,10 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import type { Finding } from '../../agent/extraction';
-import { MAX_BASE64, toExtractable } from '../files';
-import { draftsFromFindings, knowledgeFields, startingBasis, statementDraft, type IntakeMeta } from '../intake';
-import { problemsWith } from '../rules';
+import type { Finding } from '../../agent/extraction.js';
+import { MAX_BASE64, toExtractable } from '../files.js';
+import { draftsFromFindings, knowledgeFields, startingBasis, statementDraft, type IntakeMeta } from '../intake.js';
+import { problemsWith } from '../rules.js';
 
 const NOW = new Date('2026-10-16T12:00:00Z');
 const meta = (over: Partial<IntakeMeta> = {}): IntakeMeta => ({

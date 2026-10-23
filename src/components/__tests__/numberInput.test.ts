@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripLeadingZeros } from '../numberInput';
+import { stripLeadingZeros } from '../numberInput.js';
 
 describe('stripLeadingZeros', () => {
   it('drops the zero a non-zero entry was appended to', () => {

@@ -1,5 +1,5 @@
-import { deleteRemoteModel, listRemoteModels, remoteEnabled } from './remote';
-import { deleteModel, hydrate, listSavedModels, type SavedModel } from './state';
+import { deleteRemoteModel, listRemoteModels, remoteEnabled } from './remote.js';
+import { deleteModel, hydrate, listSavedModels, type SavedModel } from './state.js';
 
 /**
  * Where a saved model can be read from.

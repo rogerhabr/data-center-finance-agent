@@ -1,8 +1,8 @@
-import { blankInputs, isBlank } from '../engine/defaults';
-import { FIELD_SECTIONS, writeField } from '../engine/ledger';
-import { adviseInputs } from '../engine/advice';
-import { runChecks } from '../engine/checks';
-import { runModel } from '../engine/model';
+import { blankInputs, isBlank } from '../engine/defaults.js';
+import { FIELD_SECTIONS, writeField } from '../engine/ledger.js';
+import { adviseInputs } from '../engine/advice.js';
+import { runChecks } from '../engine/checks.js';
+import { runModel } from '../engine/model.js';
 import {
   INTERVIEW,
   abandonInterview,
@@ -24,32 +24,32 @@ import {
   STEP_NAMES,
   type InterviewState,
   type InterviewStep,
-} from './interview';
-import { REGION_SEEDED } from './named';
-import { withKnowledge, type ConversationKnowledge } from '../knowledge/apply';
-import { FIELD_HINTS } from './fieldHints';
-import { fieldLabel } from '../grid/labels';
-import { captureRate } from '../engine/deployment';
-import { hybridProfile } from '../engine/coolingProfile';
-import { derivedCostBasis } from '../engine/defaults';
-import { populateProject } from '../agents/populate';
-import { populateEntry } from '../engine/ledger';
-import type { LedgerEntry } from '../engine/types';
-import { spokenDocumentList } from './documents';
-import { asksWorkbook } from './workbookAnswers';
-import { heatCapacityFromLoadShares, loadSharesFromHeatCapacity } from '../engine/coolingDelivery';
-import { captureRateFor } from '../engine/deployment';
-import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stageChoices, stageLabel, stageNamedIn, stillNotLine, type Explanation, type NavigateTarget } from './explain';
-import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference';
-import { STAGES } from '../state';
-import type { ModelInputs, ModelResults, RegionKey } from '../engine/types';
+} from './interview.js';
+import { REGION_SEEDED } from './named.js';
+import { withKnowledge, type ConversationKnowledge } from '../knowledge/apply.js';
+import { FIELD_HINTS } from './fieldHints.js';
+import { fieldLabel } from '../grid/labels.js';
+import { captureRate } from '../engine/deployment.js';
+import { hybridProfile } from '../engine/coolingProfile.js';
+import { derivedCostBasis } from '../engine/defaults.js';
+import { populateProject } from '../agents/populate.js';
+import { populateEntry } from '../engine/ledger.js';
+import type { LedgerEntry } from '../engine/types.js';
+import { spokenDocumentList } from './documents.js';
+import { asksWorkbook } from './workbookAnswers.js';
+import { heatCapacityFromLoadShares, loadSharesFromHeatCapacity } from '../engine/coolingDelivery.js';
+import { captureRateFor } from '../engine/deployment.js';
+import { QUESTION_LIKE, asksHelp, explainTerm, explanationLine, helpLine, navigationIn, stageChoices, stageLabel, stageNamedIn, stillNotLine, type Explanation, type NavigateTarget } from './explain.js';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference.js';
+import { STAGES } from '../state.js';
+import type { ModelInputs, ModelResults, RegionKey } from '../engine/types.js';
 import {
   renderStatement,
   resolveRef,
   type Fragment,
   type RecordedCall,
   type RefFormat,
-} from './valueRef';
+} from './valueRef.js';
 
 /**
  * Talking to Rodge, and Rodge talking back.

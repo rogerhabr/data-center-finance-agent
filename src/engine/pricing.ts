@@ -1,4 +1,4 @@
-import type { ModelInputs } from './types';
+import type { ModelInputs } from './types.js';
 
 /**
  * Yield on cost as an input.

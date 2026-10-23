@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AI_PLATFORMS } from '../engine/platforms';
-import { REGIONS, TIER_LABELS } from '../engine/reference';
-import { populateProject, type ProjectBrief } from '../agents/populate';
-import { applyKnowledge, type ConversationKnowledge } from '../knowledge/apply';
-import { DocumentsChecklist } from './DocumentsChecklist';
-import type { Patch } from './types';
-import type { ModelInputs, RegionKey } from '../engine/types';
+import { AI_PLATFORMS } from '../engine/platforms.js';
+import { REGIONS, TIER_LABELS } from '../engine/reference.js';
+import { populateProject, type ProjectBrief } from '../agents/populate.js';
+import { applyKnowledge, type ConversationKnowledge } from '../knowledge/apply.js';
+import { DocumentsChecklist } from './DocumentsChecklist.js';
+import type { Patch } from './types.js';
+import type { ModelInputs, RegionKey } from '../engine/types.js';
 
 interface Props {
   inputs: ModelInputs;

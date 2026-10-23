@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { REGIONS } from '../../engine/reference';
-import type { ModelInputs, ModelResults } from '../../engine/types';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { REGIONS } from '../../engine/reference.js';
+import type { ModelInputs, ModelResults } from '../../engine/types.js';
 import {
   METRICS,
   SETTABLE,
@@ -19,10 +19,10 @@ import {
   changeFor,
   settableByKey,
   unreadableLine,
-} from '../voice';
-import { helpLine } from '../explain';
-import { markStateOf } from '../mark';
-import { detectSupport } from '../useVoice';
+} from '../voice.js';
+import { helpLine } from '../explain.js';
+import { markStateOf } from '../mark.js';
+import { detectSupport } from '../useVoice.js';
 
 /**
  * The conversation, driven without a microphone.

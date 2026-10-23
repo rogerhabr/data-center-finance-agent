@@ -1,5 +1,5 @@
-import type { SensitivityAxis, SensitivityMetric } from '../engine/sensitivity';
-import type { ModelInputs } from '../engine/types';
+import type { SensitivityAxis, SensitivityMetric } from '../engine/sensitivity.js';
+import type { ModelInputs } from '../engine/types.js';
 /**
  * Re-exported from `state`, which owns the stage list.
  *
@@ -8,8 +8,8 @@ import type { ModelInputs } from '../engine/types';
  * had them at 04 and 03, so a reader hunting a field went to the stage before the one
  * holding it. There is now one implementation, beside the list it reads.
  */
-export { stageRef } from '../state';
-import { stageRef } from '../state';
+export { stageRef } from '../state.js';
+import { stageRef } from '../state.js';
 
 /**
  * Why a lease-term axis moves the chosen metric a little, or not at all.

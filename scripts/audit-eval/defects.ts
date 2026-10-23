@@ -1,5 +1,5 @@
-import type { ModelInputs, ModelResults } from '../../src/engine/types';
-import type { AuditTag } from '../../api/_lib/auditTags';
+import type { ModelInputs, ModelResults } from '../../src/engine/types.js';
+import type { AuditTag } from '../../api/_lib/auditTags.js';
 
 /**
  * Seeded defects for the audit evaluation.

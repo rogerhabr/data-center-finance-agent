@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { runChecks } from '../checks';
-import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults';
-import { generateCase } from '../fuzz/generate';
-import { REGIONS } from '../reference';
-import { runModel } from '../model';
-import type { ModelInputs, RegionKey } from '../types';
+import { runChecks } from '../checks.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults.js';
+import { generateCase } from '../fuzz/generate.js';
+import { REGIONS } from '../reference.js';
+import { runModel } from '../model.js';
+import type { ModelInputs, RegionKey } from '../types.js';
 
 /**
  * A deliberately sound case: plant that fits its envelope, commercials that

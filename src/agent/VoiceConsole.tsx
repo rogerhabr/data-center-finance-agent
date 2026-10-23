@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { RodgeMark } from './RodgeMark';
-import { forReading } from './speech';
-import type { Conversation } from './useConversation';
-import { METRICS, SETTABLE } from './voice';
+import { RodgeMark } from './RodgeMark.js';
+import { forReading } from './speech.js';
+import type { Conversation } from './useConversation.js';
+import { METRICS, SETTABLE } from './voice.js';
 
 /**
  * Talking to Rodge, on screen.

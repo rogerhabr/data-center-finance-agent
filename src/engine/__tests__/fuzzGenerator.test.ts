@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { GENERATOR_VERSION, generateCase } from '../fuzz/generate';
-import { INVARIANTS, checkInvariants } from '../fuzz/invariants';
-import { SIZING_INVARIANTS, checkSizing } from '../fuzz/sizingInvariants';
-import { defaultCriteria, runFinancing } from '../financing';
-import { sizeDebt, withSizedDebt } from '../debtSizing';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import { adviseInputs } from '../advice';
-import type { CriteriaInputs, ModelInputs } from '../types';
+import { GENERATOR_VERSION, generateCase } from '../fuzz/generate.js';
+import { INVARIANTS, checkInvariants } from '../fuzz/invariants.js';
+import { SIZING_INVARIANTS, checkSizing } from '../fuzz/sizingInvariants.js';
+import { defaultCriteria, runFinancing } from '../financing.js';
+import { sizeDebt, withSizedDebt } from '../debtSizing.js';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { adviseInputs } from '../advice.js';
+import type { CriteriaInputs, ModelInputs } from '../types.js';
 
 /**
  * What the corpus actually varies.

@@ -1,5 +1,5 @@
-import { hydrate, type SavedModel, type Stage } from './state';
-import type { ModelInputs } from './engine/types';
+import { hydrate, type SavedModel, type Stage } from './state.js';
+import type { ModelInputs } from './engine/types.js';
 
 /**
  * Work in progress, kept without being asked.

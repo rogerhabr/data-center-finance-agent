@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALWAYS_FREE, LOAD_FIELDS, REGION_SEEDED, fieldsNamedBy, unnamedIn } from '../named';
+import { ALWAYS_FREE, LOAD_FIELDS, REGION_SEEDED, fieldsNamedBy, unnamedIn } from '../named.js';
 
 /*
  * The five live goals, as the confinement reads them. Each case is a goal that was

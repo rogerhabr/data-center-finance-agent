@@ -1,10 +1,10 @@
-import { DERIVED_INPUTS, defaultInputs } from '../engine/defaults';
-import { isFieldSection } from '../engine/ledger';
-import { REGIONS } from '../engine/reference';
-import type { LedgerEntry, RegionKey } from '../engine/types';
-import { fieldLabel } from '../grid/labels';
-import { digitsAppearInQuote } from '../provenance/quote';
-import { SOURCE_FORMATS, type KnowledgeDraft, type KnowledgeEntry, type KnowledgeStatus, type KnowledgeViewer } from './types';
+import { DERIVED_INPUTS, defaultInputs } from '../engine/defaults.js';
+import { isFieldSection } from '../engine/ledger.js';
+import { REGIONS } from '../engine/reference.js';
+import type { LedgerEntry, RegionKey } from '../engine/types.js';
+import { fieldLabel } from '../grid/labels.js';
+import { digitsAppearInQuote } from '../provenance/quote.js';
+import { SOURCE_FORMATS, type KnowledgeDraft, type KnowledgeEntry, type KnowledgeStatus, type KnowledgeViewer } from './types.js';
 
 /**
  * The rules of the knowledge base, pure, so the browser, the API and the tests run the

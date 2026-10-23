@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { remoteEnabled } from '../remote';
-import type { ConversationKnowledge } from './apply';
-import { approvedKnowledge } from './remote';
+import { remoteEnabled } from '../remote.js';
+import type { ConversationKnowledge } from './apply.js';
+import { approvedKnowledge } from './remote.js';
 
 /**
  * The approved knowledge the open case may draw on: its client's and the shared base. An

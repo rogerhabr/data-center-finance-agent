@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SavedModel } from '../state';
+import type { SavedModel } from '../state.js';
 
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -20,9 +20,9 @@ vi.mock('../remote', () => ({
   },
 }));
 
-const { listAllModels, deleteEverywhere } = await import('../models');
-const { saveModel, listSavedModels } = await import('../state');
-const { defaultInputs } = await import('../engine/defaults');
+const { listAllModels, deleteEverywhere } = await import('../models.js');
+const { saveModel, listSavedModels } = await import('../state.js');
+const { defaultInputs } = await import('../engine/defaults.js');
 
 const model = (id: string, name: string, savedAt: string): SavedModel => ({
   id,

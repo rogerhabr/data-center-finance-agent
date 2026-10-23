@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BEATS, beatFor } from './opening';
+import { BEATS, beatFor } from './opening.js';
 
 /**
  * The opening: one line, one field, and what is behind you receding.

@@ -1,12 +1,12 @@
-import type { DeploymentResult } from './deployment';
-import type { FlowBreakdown, ThermalResult } from './thermal';
-import type { AirCoolingResult } from './airCooling';
+import type { DeploymentResult } from './deployment.js';
+import type { FlowBreakdown, ThermalResult } from './thermal.js';
+import type { AirCoolingResult } from './airCooling.js';
 // Type-only, so the cycle with coolingDelivery.ts (which needs TechnicalInputs from
 // here) is erased at compile time rather than becoming a runtime import cycle.
-import type { CoolingDelivery } from './coolingDelivery';
-import type { ProcurementInputs } from '../procurement/types';
-import type { BoqInputs, BoqResult } from '../boq/engine';
-import type { ProgrammeSnapshot } from '../pmo/programme';
+import type { CoolingDelivery } from './coolingDelivery.js';
+import type { ProcurementInputs } from '../procurement/types.js';
+import type { BoqInputs, BoqResult } from '../boq/engine.js';
+import type { ProgrammeSnapshot } from '../pmo/programme.js';
 
 /** Input and output contracts for the data center project finance engine. */
 

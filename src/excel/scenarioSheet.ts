@@ -1,6 +1,6 @@
 import type { Worksheet } from 'exceljs';
-import { METRIC_FORMATS } from '../engine/sensitivity';
-import { describeMove, distinctScenarioMoves, type ScenarioMatrix } from '../engine/scenarios';
+import { METRIC_FORMATS } from '../engine/sensitivity.js';
+import { describeMove, distinctScenarioMoves, type ScenarioMatrix } from '../engine/scenarios.js';
 
 const INK = 'FF0F2135';
 const PANEL = 'FF17324B';

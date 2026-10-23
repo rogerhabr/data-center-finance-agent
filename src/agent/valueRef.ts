@@ -17,7 +17,7 @@
 // afterwards. There is no check. 14.2 is a well-formed number, it is in a plausible range,
 // and nothing distinguishes it from the true figure except running the engine, which is
 // what the reference does in the first place.
-import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../engine/reference';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../engine/reference.js';
 
 /** How a resolved figure is written out. Presentation only; never a new number. */
 export type RefFormat =

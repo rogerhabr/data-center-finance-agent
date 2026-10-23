@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { buildBaseline } from '../../pmo/baseline';
-import { newPackage, newQuote, standardBoq } from '../boq';
-import { runProcurement } from '../engine';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { buildBaseline } from '../../pmo/baseline.js';
+import { newPackage, newQuote, standardBoq } from '../boq.js';
+import { runProcurement } from '../engine.js';
 import {
   TARPS_MILESTONES,
   TENDER_CYCLE_DAYS,
   TENDER_CYCLE_TOTAL_DAYS,
   TRANSIT_DAYS,
   buildTarps,
-} from '../tarps';
-import type { ModelInputs } from '../../engine/types';
-import type { ProcurementPackage } from '../types';
+} from '../tarps.js';
+import type { ModelInputs } from '../../engine/types.js';
+import type { ProcurementPackage } from '../types.js';
 
 /**
  * TARPS, which is a log about *dates* and therefore a log about the programme.

@@ -1,4 +1,4 @@
-import type { Milestone, ProgrammePhase, ProgrammeSnapshot } from './programme';
+import type { Milestone, ProgrammePhase, ProgrammeSnapshot } from './programme.js';
 
 /**
  * A P6 EPPM REST response, reduced to the same snapshot an XER import produces.

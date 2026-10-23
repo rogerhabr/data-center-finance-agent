@@ -19,11 +19,11 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { runChecks } from '../../src/engine/checks';
-import { runModel } from '../../src/engine/model';
-import type { ModelInputs, ModelResults } from '../../src/engine/types';
-import { hydrate } from '../../src/state';
-import { runIntegrity, type StoredResults } from '../../api/_lib/integrity';
+import { runChecks } from '../../src/engine/checks.js';
+import { runModel } from '../../src/engine/model.js';
+import type { ModelInputs, ModelResults } from '../../src/engine/types.js';
+import { hydrate } from '../../src/state.js';
+import { runIntegrity, type StoredResults } from '../../api/_lib/integrity.js';
 
 const arg = (flag: string) => {
   const i = process.argv.indexOf(flag);

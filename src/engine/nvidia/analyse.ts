@@ -1,5 +1,5 @@
-import { NVIDIA_REQUIREMENTS, requirementTally, type NvidiaRequirement } from './requirements';
-import type { ModelInputs } from '../types';
+import { NVIDIA_REQUIREMENTS, requirementTally, type NvidiaRequirement } from './requirements.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * Check a design against the NVIDIA MEP requirement register.

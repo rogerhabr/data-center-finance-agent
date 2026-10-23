@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runChecks } from '../../engine/checks';
-import { runPanel } from '../../agents/panel';
-import { runFinancing } from '../../engine/financing';
-import { generateCase } from '../../engine/fuzz/generate';
-import { adviseInputs } from '../../engine/advice';
-import { resolveIssue, RESOLVED_IDS, RESOLVED_PREFIXES } from '../resolutions';
-import { STAGES } from '../../state';
-import { programmeFromXer } from '../../pmo/programme';
-import { xerFixture } from '../../pmo/__tests__/fixture';
-import type { ModelInputs } from '../../engine/types';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runChecks } from '../../engine/checks.js';
+import { runPanel } from '../../agents/panel.js';
+import { runFinancing } from '../../engine/financing.js';
+import { generateCase } from '../../engine/fuzz/generate.js';
+import { adviseInputs } from '../../engine/advice.js';
+import { resolveIssue, RESOLVED_IDS, RESOLVED_PREFIXES } from '../resolutions.js';
+import { STAGES } from '../../state.js';
+import { programmeFromXer } from '../../pmo/programme.js';
+import { xerFixture } from '../../pmo/__tests__/fixture.js';
+import type { ModelInputs } from '../../engine/types.js';
 
 /**
  * Guided resolution for the checks and the panel, not just the covenant table.

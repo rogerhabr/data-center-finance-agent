@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { annuityPayment, irr, npv, xirr } from '../finance';
-import { defaultInputs, withDerivedInputs } from '../defaults';
-import { runModel } from '../model';
-import type { ModelInputs } from '../types';
+import { annuityPayment, irr, npv, xirr } from '../finance.js';
+import { defaultInputs, withDerivedInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * Backtests: the engine against figures somebody else published.

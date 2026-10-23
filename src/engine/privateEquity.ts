@@ -1,7 +1,7 @@
-import { exitModelYear } from './exit';
-import { runModel } from './model';
-import { leaseExpiryAt } from './leaseExpiry';
-import type { ModelInputs, ModelResults } from './types';
+import { exitModelYear } from './exit.js';
+import { runModel } from './model.js';
+import { leaseExpiryAt } from './leaseExpiry.js';
+import type { ModelInputs, ModelResults } from './types.js';
 
 /**
  * The case as an infrastructure private equity analyst would underwrite it.

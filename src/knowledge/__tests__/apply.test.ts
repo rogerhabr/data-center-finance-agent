@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { populateProject } from '../../agents/populate';
-import { entryFor, handEntry, writeField } from '../../engine/ledger';
-import type { LedgerEntry, ModelInputs } from '../../engine/types';
-import { applyKnowledge } from '../apply';
-import type { KnowledgeEntry } from '../types';
+import { populateProject } from '../../agents/populate.js';
+import { entryFor, handEntry, writeField } from '../../engine/ledger.js';
+import type { LedgerEntry, ModelInputs } from '../../engine/types.js';
+import { applyKnowledge } from '../apply.js';
+import type { KnowledgeEntry } from '../types.js';
 
 const NOW = new Date('2026-10-16T12:00:00Z');
 
@@ -106,7 +106,7 @@ describe('only what this case may see, and only while it is current', () => {
 
 describe('withKnowledge, the interview\'s overlay', () => {
   it('replaces the populator\'s figure with the cited one, and leaves a field the person answered', async () => {
-    const { withKnowledge } = await import('../apply');
+    const { withKnowledge } = await import('../apply.js');
     const changes: Array<{ section: string; key: string; value: number; origin?: LedgerEntry }> = [
       { section: 'energy', key: 'tariffUsdPerKwh', value: 0.055 },
       { section: 'finance', key: 'taxRatePct', value: 15 },

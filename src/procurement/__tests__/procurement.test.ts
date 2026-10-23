@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { programmeFromXer } from '../../pmo/programme';
-import { xerFixture } from '../../pmo/__tests__/fixture';
-import { newPackage, newQuote, standardBoq } from '../boq';
-import { packageBudget, phaseLiveDates, runProcurement } from '../engine';
-import { procurementFindings, procurementVerdict } from '../agent';
-import type { ModelInputs } from '../../engine/types';
-import type { ProcurementPackage, VendorQuote } from '../types';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { programmeFromXer } from '../../pmo/programme.js';
+import { xerFixture } from '../../pmo/__tests__/fixture.js';
+import { newPackage, newQuote, standardBoq } from '../boq.js';
+import { packageBudget, phaseLiveDates, runProcurement } from '../engine.js';
+import { procurementFindings, procurementVerdict } from '../agent.js';
+import type { ModelInputs } from '../../engine/types.js';
+import type { ProcurementPackage, VendorQuote } from '../types.js';
 
 const TODAY = '2026-09-18';
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs, withDerivedInputs } from '../defaults';
-import { adviseInputs } from '../advice';
-import { runModel } from '../model';
-import { generateCase } from '../fuzz/generate';
-import { checkInvariants } from '../fuzz/invariants';
-import type { ModelInputs } from '../types';
+import { defaultInputs, withDerivedInputs } from '../defaults.js';
+import { adviseInputs } from '../advice.js';
+import { runModel } from '../model.js';
+import { generateCase } from '../fuzz/generate.js';
+import { checkInvariants } from '../fuzz/invariants.js';
+import type { ModelInputs } from '../types.js';
 
 /**
  * The monthly series is a placement of the annual figures, never different ones.

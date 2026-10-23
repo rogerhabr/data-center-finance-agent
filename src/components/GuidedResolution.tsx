@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ResolutionBalloon } from './ResolutionBalloon';
-import { resolveIssue, type Issue } from '../help/resolutions';
-import type { SensitivityAxis } from '../engine/sensitivity';
-import type { ModelInputs, ModelResults } from '../engine/types';
+import { ResolutionBalloon } from './ResolutionBalloon.js';
+import { resolveIssue, type Issue } from '../help/resolutions.js';
+import type { SensitivityAxis } from '../engine/sensitivity.js';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
 
 /**
  * The trigger and the balloon, together, for any failed value on any stage.

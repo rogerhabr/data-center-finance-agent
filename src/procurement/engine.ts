@@ -1,5 +1,5 @@
-import type { CapexBreakdown, ModelInputs } from '../engine/types';
-import type { ProgrammeSnapshot } from '../pmo/programme';
+import type { CapexBreakdown, ModelInputs } from '../engine/types.js';
+import type { ProgrammeSnapshot } from '../pmo/programme.js';
 import {
   DISCIPLINES,
   DISCIPLINE_LABEL,
@@ -9,7 +9,7 @@ import {
   type ProcurementInputs,
   type ProcurementPackage,
   type VendorQuote,
-} from './types';
+} from './types.js';
 
 /**
  * The procurement position, recomputed from the packages every time anything

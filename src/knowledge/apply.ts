@@ -1,7 +1,7 @@
-import { entryFor, recordEntry, writeField } from '../engine/ledger';
-import type { LedgerAgent, ModelInputs, RegionKey } from '../engine/types';
-import { isExpired, ledgerEntryFor, resolveFigure } from './rules';
-import type { KnowledgeEntry } from './types';
+import { entryFor, recordEntry, writeField } from '../engine/ledger.js';
+import type { LedgerAgent, ModelInputs, RegionKey } from '../engine/types.js';
+import { isExpired, ledgerEntryFor, resolveFigure } from './rules.js';
+import type { KnowledgeEntry } from './types.js';
 
 /**
  * Put approved knowledge into a case.
@@ -95,7 +95,7 @@ interface FieldChange {
   section: string;
   key: string;
   value: number | string;
-  origin?: import('../engine/types').LedgerEntry;
+  origin?: import('../engine/types.js').LedgerEntry;
 }
 
 /**

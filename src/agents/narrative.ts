@@ -1,6 +1,6 @@
-import { apiToken, authConfigured } from '../auth/msal';
-import type { ModelInputs } from '../engine/types';
-import type { Discipline, PanelReport } from './types';
+import { apiToken, authConfigured } from '../auth/msal.js';
+import type { ModelInputs } from '../engine/types.js';
+import type { Discipline, PanelReport } from './types.js';
 
 /**
  * The one part of the panel a language model writes.

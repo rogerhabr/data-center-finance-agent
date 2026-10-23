@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../../engine/checks';
-import { defaultInputs, withDerivedInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { buildWorkbook } from '../workbook';
-import { evaluateFormula } from '../evaluate';
-import { indexWorkbook, type WorkbookIndex } from '../index';
+import { runChecks } from '../../engine/checks.js';
+import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { buildWorkbook } from '../workbook.js';
+import { evaluateFormula } from '../evaluate.js';
+import { indexWorkbook, type WorkbookIndex } from '../index.js';
 
 /*
  * Every figure the evaluator returns is checked against the engine or against a closed

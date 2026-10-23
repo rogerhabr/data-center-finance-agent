@@ -1,11 +1,11 @@
-import { loopsNotEnteredFor, unenteredLoops, unenteredLoopsPhrase } from '../engine/architecture';
-import { HOURS_PER_YEAR } from '../engine/climate';
-import { coolingProfileFor } from '../engine/coolingProfile';
-import { FREE_COOLING_COP } from '../engine/thermal';
-import { REGIONS } from '../engine/reference';
-import type { Architecture, ModelInputs } from '../engine/types';
-import { num } from '../format';
-import type { Patch } from '../stages/types';
+import { loopsNotEnteredFor, unenteredLoops, unenteredLoopsPhrase } from '../engine/architecture.js';
+import { HOURS_PER_YEAR } from '../engine/climate.js';
+import { coolingProfileFor } from '../engine/coolingProfile.js';
+import { FREE_COOLING_COP } from '../engine/thermal.js';
+import { REGIONS } from '../engine/reference.js';
+import type { Architecture, ModelInputs } from '../engine/types.js';
+import { num } from '../format.js';
+import type { Patch } from '../stages/types.js';
 
 interface Props {
   inputs: ModelInputs;

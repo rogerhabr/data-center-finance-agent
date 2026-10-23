@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
-import type { ModelInputs, ModelResults } from '../engine/types';
-import { useVoice, type VoiceControls } from './useVoice';
-import type { ConversationKnowledge } from '../knowledge/apply';
-import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client';
-import { askFor, currentStep } from './interview';
-import { helpLine, type NavigateTarget } from './explain';
-import { answerWorkbook, asksValue, type WorkbookAnswer } from './workbookAnswers';
-import type { WorkbookIndex } from '../excel/index';
+import type { ModelInputs, ModelResults } from '../engine/types.js';
+import { useVoice, type VoiceControls } from './useVoice.js';
+import type { ConversationKnowledge } from '../knowledge/apply.js';
+import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client.js';
+import { askFor, currentStep } from './interview.js';
+import { helpLine, type NavigateTarget } from './explain.js';
+import { answerWorkbook, asksValue, type WorkbookAnswer } from './workbookAnswers.js';
+import type { WorkbookIndex } from '../excel/index.js';
 import {
   METRICS,
   actOnConverse,
@@ -19,7 +19,7 @@ import {
   type Change,
   type Reply,
   type Session,
-} from './voice';
+} from './voice.js';
 
 /**
  * The conversation, wired to the model.
@@ -196,9 +196,9 @@ export function useConversation({
     const now = results();
     if (indexed.current && indexed.current.of === now) return indexed.current.index;
     const [{ buildWorkbook }, { indexWorkbook }, { runChecks }] = await Promise.all([
-      import('../excel/workbook'),
-      import('../excel/index'),
-      import('../engine/checks'),
+      import('../excel/workbook.js'),
+      import('../excel/index.js'),
+      import('../engine/checks.js'),
     ]);
     const index = indexWorkbook(buildWorkbook(inputs(), now, runChecks(inputs(), now)));
     indexed.current = { of: now, index };

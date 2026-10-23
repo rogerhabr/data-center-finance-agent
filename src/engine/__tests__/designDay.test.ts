@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REGIONS } from '../reference';
+import { REGIONS } from '../reference.js';
 import {
   atSiteDesignCondition,
   designDayC,
@@ -7,10 +7,10 @@ import {
   hoursBelow,
   meanAmbientAbove,
   HOURS_PER_YEAR,
-} from '../climate';
-import { defaultInputs, withRegion } from '../defaults';
-import { reseedFromReference } from '../../state';
-import type { RegionKey } from '../types';
+} from '../climate.js';
+import { defaultInputs, withRegion } from '../defaults.js';
+import { reseedFromReference } from '../../state.js';
+import type { RegionKey } from '../types.js';
 
 /**
  * The site design day, and the one number it is allowed to be.

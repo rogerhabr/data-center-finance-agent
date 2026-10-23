@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { present } from './present';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import { runChecks } from '../checks';
-import { sizeAirBank } from '../airCooling';
-import type { ModelInputs } from '../types';
-import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue';
+import { present } from './present.js';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import { runChecks } from '../checks.js';
+import { sizeAirBank } from '../airCooling.js';
+import type { ModelInputs } from '../types.js';
+import { improvePueInPlace, worsenPueInPlace } from '../../testing/pue.js';
 
 const base = (edit: (i: ModelInputs) => void = () => {}): ModelInputs => {
   const i = structuredClone(defaultInputs('dubai'));

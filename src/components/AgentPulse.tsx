@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { agentProgress, panelProgress, type AgentProgress } from '../agents/progress';
-import type { PanelReport } from '../agents/types';
+import { agentProgress, panelProgress, type AgentProgress } from '../agents/progress.js';
+import type { PanelReport } from '../agents/types.js';
 
 /**
  * The panel at work, on every stage.

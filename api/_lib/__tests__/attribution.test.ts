@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lastEditByField } from '../attribution';
+import { lastEditByField } from '../attribution.js';
 
 const v = (email: string, name: string, at: string, inputs: Record<string, Record<string, unknown>>) => ({
   owner_email: email,

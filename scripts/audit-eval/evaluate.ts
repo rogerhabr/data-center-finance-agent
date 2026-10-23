@@ -1,12 +1,12 @@
-import { runChecks } from '../../src/engine/checks';
-import { defaultInputs } from '../../src/engine/defaults';
-import { withSizedDebt } from '../../src/engine/debtSizing';
-import { runFinancing } from '../../src/engine/financing';
-import { runModel } from '../../src/engine/model';
-import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types';
-import { CHECK_TAGS, CRITERION_TAGS, INTEGRITY_TAGS, type AuditTag } from '../../api/_lib/auditTags';
-import { runIntegrity, type StoredResults } from '../../api/_lib/integrity';
-import { CONTROLS, DEFECTS, type Defect } from './defects';
+import { runChecks } from '../../src/engine/checks.js';
+import { defaultInputs } from '../../src/engine/defaults.js';
+import { withSizedDebt } from '../../src/engine/debtSizing.js';
+import { runFinancing } from '../../src/engine/financing.js';
+import { runModel } from '../../src/engine/model.js';
+import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types.js';
+import { CHECK_TAGS, CRITERION_TAGS, INTEGRITY_TAGS, type AuditTag } from '../../api/_lib/auditTags.js';
+import { runIntegrity, type StoredResults } from '../../api/_lib/integrity.js';
+import { CONTROLS, DEFECTS, type Defect } from './defects.js';
 
 /**
  * Scores every review layer against seeded defects.

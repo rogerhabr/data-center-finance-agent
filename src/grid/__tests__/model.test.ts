@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DOCUMENTS, LIFECYCLE } from '../../agent/documents';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { extractEntry, handEntry, recordEntry } from '../../engine/ledger';
-import { populateProject } from '../../agents/populate';
-import { buildCaseGrid, displayValue, fieldPaths, optionsFor } from '../model';
+import { DOCUMENTS, LIFECYCLE } from '../../agent/documents.js';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { extractEntry, handEntry, recordEntry } from '../../engine/ledger.js';
+import { populateProject } from '../../agents/populate.js';
+import { buildCaseGrid, displayValue, fieldPaths, optionsFor } from '../model.js';
 
 describe('the case grid', () => {
   it('has one row for every field in the figure-bearing sections, and names each of them', () => {

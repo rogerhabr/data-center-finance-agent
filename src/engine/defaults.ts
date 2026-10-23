@@ -1,11 +1,11 @@
-import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, liquidPathKey, type CoolingProfile } from './reference';
-import { emptyLedger } from './ledger';
-import { emptyBoq } from '../boq/engine';
-import { designDayC } from './climate';
-import { captureRateFor, topologyCaptureRate } from './deployment';
-import { deliveryCostSharePct, hybridProfile } from './coolingProfile';
-import { defaultCriteria } from './financing';
-import { typicalPressureDropKpa } from './thermal';
+import { AIR_COOLING_DESIGN, BASE_DIRECT_COST_USD_PER_MW, COOLING, ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS, liquidPathKey, type CoolingProfile } from './reference.js';
+import { emptyLedger } from './ledger.js';
+import { emptyBoq } from '../boq/engine.js';
+import { designDayC } from './climate.js';
+import { captureRateFor, topologyCaptureRate } from './deployment.js';
+import { deliveryCostSharePct, hybridProfile } from './coolingProfile.js';
+import { defaultCriteria } from './financing.js';
+import { typicalPressureDropKpa } from './thermal.js';
 import type {
   CoolingKey,
   CostInputs,
@@ -14,7 +14,7 @@ import type {
   PressureBand,
   ModelInputs,
   RegionKey,
-} from './types';
+} from './types.js';
 
 /**
  * Contract closing defaults to the first of next January — a date far enough out

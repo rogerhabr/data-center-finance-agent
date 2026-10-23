@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { populateProject } from '../../agents/populate';
+import { populateProject } from '../../agents/populate.js';
 import {
   METRIC_LABELS,
   defaultColumns,
   runSensitivity,
   type SensitivityMetric,
-} from '../../engine/sensitivity';
-import { STAGES } from '../../state';
-import { stageRef, termAxisNote } from '../sensitivityNotes';
+} from '../../engine/sensitivity.js';
+import { STAGES } from '../../state.js';
+import { stageRef, termAxisNote } from '../sensitivityNotes.js';
 
 const ROWS = [5, 7, 10, 12, 15, 20];
 

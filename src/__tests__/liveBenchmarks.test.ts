@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from '../liveBenchmarks';
-import { applyLive, benchmarksFor, gapsFor, gapFor } from '../engine/benchmark';
-import { defaultInputs, withDerivedInputs } from '../engine/defaults';
-import type { ModelInputs } from '../engine/types';
+import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from '../liveBenchmarks.js';
+import { applyLive, benchmarksFor, gapsFor, gapFor } from '../engine/benchmark.js';
+import { defaultInputs, withDerivedInputs } from '../engine/defaults.js';
+import type { ModelInputs } from '../engine/types.js';
 
 /**
  * The live benchmark layer, and the one promise it makes.

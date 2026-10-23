@@ -36,7 +36,7 @@ vi.mock('../sources/registry.js', () => {
   };
 });
 
-const { refreshAll } = await import('../benchmarkStore');
+const { refreshAll } = await import('../benchmarkStore.js');
 
 describe('benchmark refresh SQL', () => {
   beforeEach(() => query.mockClear());

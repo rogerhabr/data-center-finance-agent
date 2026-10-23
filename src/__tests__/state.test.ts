@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultInputs } from '../engine/defaults';
+import { defaultInputs } from '../engine/defaults.js';
 import {
   PHASES,
   STAGES,
@@ -9,7 +9,7 @@ import {
   listSavedModels,
   reseedFromReference,
   saveModel,
-} from '../state';
+} from '../state.js';
 
 /** Minimal in-memory localStorage so the store can be exercised in node. */
 function installStorage(): Map<string, string> {

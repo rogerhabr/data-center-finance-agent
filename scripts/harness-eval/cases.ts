@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
-import { invalidSetInputs } from '../../api/_lib/agent/tools';
-import { fieldsNamedBy } from '../../src/agent/named';
-import { SETTABLE } from '../../src/agent/voice';
-import { defaultInputs } from '../../src/engine/defaults';
-import { rng } from '../../src/engine/fuzz/generate';
-import { checkInvariants } from '../../src/engine/fuzz/invariants';
-import { runModel } from '../../src/engine/model';
-import { REGIONS } from '../../src/engine/reference';
-import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types';
+import { invalidSetInputs } from '../../api/_lib/agent/tools.js';
+import { fieldsNamedBy } from '../../src/agent/named.js';
+import { SETTABLE } from '../../src/agent/voice.js';
+import { defaultInputs } from '../../src/engine/defaults.js';
+import { rng } from '../../src/engine/fuzz/generate.js';
+import { checkInvariants } from '../../src/engine/fuzz/invariants.js';
+import { runModel } from '../../src/engine/model.js';
+import { REGIONS } from '../../src/engine/reference.js';
+import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types.js';
 
 /**
  * Cases for scoring Rodge's harness, generated, each with a truth the engine computes.

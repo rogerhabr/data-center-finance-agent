@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDeployment, sqmPerRack } from '../deployment';
-import { AI_PLATFORMS, findPlatform, platformDataAgeDays, sizeFromPlatform } from '../platforms';
-import { COOLING } from '../reference';
-import { runChecks } from '../checks';
-import { defaultInputs } from '../defaults';
-import { runModel } from '../model';
-import type { ModelInputs } from '../types';
+import { resolveDeployment, sqmPerRack } from '../deployment.js';
+import { AI_PLATFORMS, findPlatform, platformDataAgeDays, sizeFromPlatform } from '../platforms.js';
+import { COOLING } from '../reference.js';
+import { runChecks } from '../checks.js';
+import { defaultInputs } from '../defaults.js';
+import { runModel } from '../model.js';
+import type { ModelInputs } from '../types.js';
 
 const hall = (patch: Partial<ModelInputs['technical']>): ModelInputs => {
   const i = defaultInputs('dubai');

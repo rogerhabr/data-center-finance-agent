@@ -1,4 +1,4 @@
-import type { Architecture, ModelInputs } from '../engine/types';
+import type { Architecture, ModelInputs } from '../engine/types.js';
 import {
   BOQ_BASIS_COMMITTED,
   BOQ_BASIS_NEEDS_SOURCE,
@@ -9,7 +9,7 @@ import {
   type BoqDiscipline,
   type BoqLineTemplate,
   type BoqQuantitySource,
-} from './taxonomy';
+} from './taxonomy.js';
 
 /**
  * A bill of quantities for the case: quantities from the architecture, rates from the user.

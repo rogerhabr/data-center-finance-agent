@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { allProvenance, REGION_PROVENANCE_FIELDS } from '../../engine/provenance';
-import { REGIONS } from '../../engine/reference';
-import { buildGrid, displayValue, tallyColumn } from '../grid';
+import { allProvenance, REGION_PROVENANCE_FIELDS } from '../../engine/provenance.js';
+import { REGIONS } from '../../engine/reference.js';
+import { buildGrid, displayValue, tallyColumn } from '../grid.js';
 
 const model = buildGrid();
 const regionKeys = Object.keys(REGIONS);

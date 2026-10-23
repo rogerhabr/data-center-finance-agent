@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { NOW as KUWAIT } from '../../agent/__tests__/kuwaitSession.fixture';
-import { idleInterview } from '../../agent/interview';
-import { interpret, respond, type Reply, type Session } from '../../agent/voice';
-import { blankInputs, withDerivedInputs } from '../../engine/defaults';
-import { entryFor, writeField } from '../../engine/ledger';
-import { runModel } from '../../engine/model';
-import type { ModelInputs } from '../../engine/types';
-import type { ConversationKnowledge } from '../apply';
-import type { KnowledgeEntry } from '../types';
+import { idleInterview } from '../../agent/interview.js';
+import { interpret, respond, type Reply, type Session } from '../../agent/voice.js';
+import { blankInputs, withDerivedInputs } from '../../engine/defaults.js';
+import { entryFor, writeField } from '../../engine/ledger.js';
+import { runModel } from '../../engine/model.js';
+import type { ModelInputs } from '../../engine/types.js';
+import type { ConversationKnowledge } from '../apply.js';
+import type { KnowledgeEntry } from '../types.js';
 
 /**
  * The interview drawing on the knowledge base: Roger's Kuwait City session, replayed with

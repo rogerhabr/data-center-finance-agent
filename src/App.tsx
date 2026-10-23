@@ -1,60 +1,60 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { Landing } from './components/Landing';
-import { HelpPanel } from './help/HelpPanel';
-import { ProvenanceGrid } from './provenance/ProvenanceGrid';
-import { RodgeMark } from './agent/RodgeMark';
-import { RodgePanel } from './agent/RodgePanel';
-import { MatrixGrid } from './agent/MatrixGrid';
-import { Brief } from './agent/Brief';
-import type { MatrixRow } from './agent/matrix';
-import { useConversation } from './agent/useConversation';
-import type { Change } from './agent/voice';
-import { runChecks } from './engine/checks';
-import { SECTION_STAGE, adviseInputs } from './engine/advice';
-import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark';
-import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks';
-import { blankInputs, defaultInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } from './engine/defaults';
-import { findPlatform, sizeFromPlatform } from './engine/platforms';
-import { tierRedundancyDefaults } from './engine/reference';
-import { runModel } from './engine/model';
-import { rodgeEntry, writeField } from './engine/ledger';
-import { REGIONS } from './engine/reference';
-import type { ModelInputs, RegionKey } from './engine/types';
-import { ArchitectureStage } from './stages/ArchitectureStage';
-import { AssumptionsStage } from './stages/AssumptionsStage';
-import { CostBasisStage } from './stages/CostBasisStage';
-import { BoqStage } from './stages/BoqStage';
-import type { BoqBasis } from './boq/taxonomy';
-import { PopulateStage } from './stages/PopulateStage';
-import { CaseGridStage } from './grid/CaseGridStage';
-import { ProgrammeStage } from './stages/ProgrammeStage';
-import { ProcurementStage } from './stages/ProcurementStage';
-import { FinancingStage } from './stages/FinancingStage';
-import { applyAxis } from './engine/sensitivity';
-import { StageBoundary } from './components/StageBoundary';
-import { ExportStage } from './stages/ExportStage';
-import { ReviewStage } from './stages/ReviewStage';
-import { AgentsStage } from './stages/AgentsStage';
-import { AgentPulse } from './components/AgentPulse';
-import { CorpusBrowser } from './components/CorpusBrowser';
-import { whoAmI, type CorpusVersion, type Identity } from './corpus';
-import { usePanel } from './usePanel';
+import { Landing } from './components/Landing.js';
+import { HelpPanel } from './help/HelpPanel.js';
+import { ProvenanceGrid } from './provenance/ProvenanceGrid.js';
+import { RodgeMark } from './agent/RodgeMark.js';
+import { RodgePanel } from './agent/RodgePanel.js';
+import { MatrixGrid } from './agent/MatrixGrid.js';
+import { Brief } from './agent/Brief.js';
+import type { MatrixRow } from './agent/matrix.js';
+import { useConversation } from './agent/useConversation.js';
+import type { Change } from './agent/voice.js';
+import { runChecks } from './engine/checks.js';
+import { SECTION_STAGE, adviseInputs } from './engine/advice.js';
+import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark.js';
+import { EMPTY_LIVE, liveValueFor, loadLiveBenchmarks, type LiveBenchmarkSet } from './liveBenchmarks.js';
+import { blankInputs, defaultInputs, isBlank, loopDefaults, withDerivedInputs, withRegion } from './engine/defaults.js';
+import { findPlatform, sizeFromPlatform } from './engine/platforms.js';
+import { tierRedundancyDefaults } from './engine/reference.js';
+import { runModel } from './engine/model.js';
+import { rodgeEntry, writeField } from './engine/ledger.js';
+import { REGIONS } from './engine/reference.js';
+import type { ModelInputs, RegionKey } from './engine/types.js';
+import { ArchitectureStage } from './stages/ArchitectureStage.js';
+import { AssumptionsStage } from './stages/AssumptionsStage.js';
+import { CostBasisStage } from './stages/CostBasisStage.js';
+import { BoqStage } from './stages/BoqStage.js';
+import type { BoqBasis } from './boq/taxonomy.js';
+import { PopulateStage } from './stages/PopulateStage.js';
+import { CaseGridStage } from './grid/CaseGridStage.js';
+import { ProgrammeStage } from './stages/ProgrammeStage.js';
+import { ProcurementStage } from './stages/ProcurementStage.js';
+import { FinancingStage } from './stages/FinancingStage.js';
+import { applyAxis } from './engine/sensitivity.js';
+import { StageBoundary } from './components/StageBoundary.js';
+import { ExportStage } from './stages/ExportStage.js';
+import { ReviewStage } from './stages/ReviewStage.js';
+import { AgentsStage } from './stages/AgentsStage.js';
+import { AgentPulse } from './components/AgentPulse.js';
+import { CorpusBrowser } from './components/CorpusBrowser.js';
+import { whoAmI, type CorpusVersion, type Identity } from './corpus.js';
+import { usePanel } from './usePanel.js';
 import {
   SensitivityStage,
   defaultSensitivityState,
   resolveSensitivity,
   type SensitivityState,
-} from './stages/SensitivityStage';
-import type { Patch } from './stages/types';
-import { remoteEnabled, saveRemoteModel } from './remote';
-import { deleteEverywhere, listAllModels, type MergedModel } from './models';
-import { SharePanel } from './components/SharePanel';
-import { AuditPanel } from './components/AuditPanel';
-import { editFor, loadEdits, type EditsByField } from './collab';
-import { RecoveryBanner } from './components/RecoveryBanner';
-import { VersionHistory } from './components/VersionHistory';
-import { StageCockpit } from './components/StageCockpit';
-import { cockpitFor } from './stages/cockpit';
+} from './stages/SensitivityStage.js';
+import type { Patch } from './stages/types.js';
+import { remoteEnabled, saveRemoteModel } from './remote.js';
+import { deleteEverywhere, listAllModels, type MergedModel } from './models.js';
+import { SharePanel } from './components/SharePanel.js';
+import { AuditPanel } from './components/AuditPanel.js';
+import { editFor, loadEdits, type EditsByField } from './collab.js';
+import { RecoveryBanner } from './components/RecoveryBanner.js';
+import { VersionHistory } from './components/VersionHistory.js';
+import { StageCockpit } from './components/StageCockpit.js';
+import { cockpitFor } from './stages/cockpit.js';
 import {
   browserStore,
   clearDraft,
@@ -65,10 +65,10 @@ import {
   versionId,
   type Recovery,
   type Version,
-} from './autosave';
-import { useAutosave } from './useAutosave';
-import { useKnowledge } from './knowledge/useKnowledge';
-import { KnowledgePanel } from './knowledge/KnowledgePanel';
+} from './autosave.js';
+import { useAutosave } from './useAutosave.js';
+import { useKnowledge } from './knowledge/useKnowledge.js';
+import { KnowledgePanel } from './knowledge/KnowledgePanel.js';
 import {
   PHASES,
   STAGES,
@@ -78,7 +78,7 @@ import {
   saveModel,
   type SavedModel,
   type Stage,
-} from './state';
+} from './state.js';
 
 const APP_VERSION = '1.0.0';
 

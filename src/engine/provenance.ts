@@ -1,6 +1,6 @@
-import { COOLING, ELECTRICAL_REDUNDANCY } from './reference';
-import { nvidiaProvenance } from './nvidia/requirements';
-import { scenarioProvenance } from './scenarios';
+import { COOLING, ELECTRICAL_REDUNDANCY } from './reference.js';
+import { nvidiaProvenance } from './nvidia/requirements.js';
+import { scenarioProvenance } from './scenarios.js';
 /**
  * Where every reference value came from.
  *

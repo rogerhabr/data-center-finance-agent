@@ -1,5 +1,5 @@
-import { runModel } from './model';
-import type { ModelInputs } from './types';
+import { runModel } from './model.js';
+import type { ModelInputs } from './types.js';
 
 /**
  * Sizing the debt to the cover ratio, in a module of its own.

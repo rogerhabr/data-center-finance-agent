@@ -1,7 +1,7 @@
-import type { BaselineProgramme, InstallDiscipline } from '../pmo/baseline';
-import { WorkCalendar } from '../pmo/calendar';
-import type { PackagePosition } from './engine';
-import { PACKAGE_STATUS_LABEL, PACKAGE_STATUS_ORDER, type PackageStatus } from './types';
+import type { BaselineProgramme, InstallDiscipline } from '../pmo/baseline.js';
+import { WorkCalendar } from '../pmo/calendar.js';
+import type { PackagePosition } from './engine.js';
+import { PACKAGE_STATUS_LABEL, PACKAGE_STATUS_ORDER, type PackageStatus } from './types.js';
 
 /**
  * TARPS — the Tracking and Reporting Procurement Schedule.

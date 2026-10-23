@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { blankInputs, defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { runPanel } from '../panel';
-import { programmeFromXer } from '../../pmo/programme';
-import { xerFixture } from '../../pmo/__tests__/fixture';
-import { standardBoq } from '../../procurement/boq';
-import type { ModelInputs } from '../../engine/types';
-import type { AgentReport } from '../types';
+import { blankInputs, defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { runPanel } from '../panel.js';
+import { programmeFromXer } from '../../pmo/programme.js';
+import { xerFixture } from '../../pmo/__tests__/fixture.js';
+import { standardBoq } from '../../procurement/boq.js';
+import type { ModelInputs } from '../../engine/types.js';
+import type { AgentReport } from '../types.js';
 
 /**
  * The panel, driven to failure.

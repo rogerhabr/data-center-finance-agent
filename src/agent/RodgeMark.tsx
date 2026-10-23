@@ -1,6 +1,6 @@
-import { EQ_BARS, markStateOf, PETALS, type ConversationMark, type MarkView } from './mark';
-import type { RunView } from './runView';
-import type { VoiceState } from './voice';
+import { EQ_BARS, markStateOf, PETALS, type ConversationMark, type MarkView } from './mark.js';
+import type { RunView } from './runView.js';
+import type { VoiceState } from './voice.js';
 
 interface Props {
   /** Large and centred on the landing page; small and fixed in the corner elsewhere. */

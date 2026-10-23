@@ -1,10 +1,10 @@
 import JSZip from 'jszip';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { defaultInputs } from '../../engine/defaults';
-import { runModel } from '../../engine/model';
-import { distinctScenarioMoves, scenarioMatrix, SCENARIOS } from '../../engine/scenarios';
-import { SHEET_NAMES } from '../sheets';
-import { buildWorkbook, workbookToBuffer } from '../workbook';
+import { defaultInputs } from '../../engine/defaults.js';
+import { runModel } from '../../engine/model.js';
+import { distinctScenarioMoves, scenarioMatrix, SCENARIOS } from '../../engine/scenarios.js';
+import { SHEET_NAMES } from '../sheets.js';
+import { buildWorkbook, workbookToBuffer } from '../workbook.js';
 
 const inputs = defaultInputs('abu-dhabi');
 const results = runModel(inputs);

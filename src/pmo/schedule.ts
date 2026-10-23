@@ -1,4 +1,4 @@
-import { WorkCalendar } from './calendar';
+import { WorkCalendar } from './calendar.js';
 
 /**
  * Critical path method, over working-day indices.

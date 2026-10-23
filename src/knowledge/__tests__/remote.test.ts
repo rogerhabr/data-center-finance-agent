@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { functionFiles } from '../../../api/__tests__/functionFiles';
+import { functionFiles } from '../../../api/__tests__/functionFiles.js';
 
 /**
  * Every URL the browser calls lands on a function that is actually deployed.
@@ -16,7 +16,7 @@ vi.mock('../../remote', () => ({
     return Promise.resolve({ ok: true, data: {} });
   },
 }));
-const remote = await import('../remote');
+const remote = await import('../remote.js');
 
 /** Whether a function file serves this path: literal segments match, `[x]` matches any. */
 const served = (path: string, files: string[]) => {

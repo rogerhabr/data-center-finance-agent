@@ -9,9 +9,9 @@ import {
   type SensitivityGrid,
   type SensitivityMetric,
   type SensitivityRequest,
-} from './sensitivity';
-import { runModel } from './model';
-import type { ModelInputs } from './types';
+} from './sensitivity.js';
+import { runModel } from './model.js';
+import type { ModelInputs } from './types.js';
 
 /**
  * The full sensitivity pack the workbook ships.

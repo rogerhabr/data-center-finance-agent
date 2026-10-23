@@ -157,6 +157,35 @@ why the UI labels the same list as a claim rather than a check. What it catches 
 that ignores the failures outright — which is the common failure, and which scored a clean
 4 of 4 before this existed. See the `ignores-failures` saboteur.
 
+### Running it on the full set
+
+The full set could not be run here before 2026-10-23, for three reasons that had nothing to
+do with the grader.
+
+**It wrote once, at the end.** A container is reclaimed every twenty to forty minutes and the
+set needs longer, so a run interrupted at the thirty-fifth minute lost every case it had
+scored and left no file. Each case is now written to a checkpoint in `--out` as it finishes,
+and a later run over the same harness and case set resumes across it. `--restart` discards it.
+A checkpoint from a different harness or case set is refused rather than merged — the guard
+`fuzz` already keeps, because two populations in one denominator is the thing this directory
+exists to avoid.
+
+**It could not be chunked.** `--limit` takes the first N of the chosen cases, which is what
+makes two limited runs comparable and also meant the only runs that ever finished were the
+same five cases. `--skip N` starts further in.
+
+**It resent everything every turn.** No prompt caching: the system prompt, ten tool schemas
+and the whole transcript — including a `run_model` result of 56,751 characters, about 27,000
+tokens — went up uncached on every call. A six-turn run was measured sending a quarter of a
+million input tokens to answer one question. Two cache breakpoints now mark where the prompt
+stops being new, and a real two-turn exchange measured 4,069 tokens written to cache on the
+first call and read back on the second, which sent 2 fresh input tokens instead of 4,100.
+
+The usage every response carries was also being discarded, so no run had ever known its own
+cost. It is now recorded per case — a parked case costs a fraction of a concluded one, and
+the average of the two describes neither — and printed with cache reads kept apart from fresh
+input, since the two are not priced alike.
+
 ### A comparison is computed, not asserted
 
 The digit rule stops the agent inventing a figure. It does not stop it being wrong about one

@@ -44,6 +44,7 @@ import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine
 import { STAGES } from '../state.js';
 import type { ModelInputs, ModelResults, RegionKey } from '../engine/types.js';
 import {
+  lintReason,
   renderStatement,
   resolveRef,
   type Fragment,
@@ -1548,7 +1549,8 @@ export function answerFor(
   const rendered = renderStatement(fragments, [asRecordedCall(results)]);
   if (!rendered.ok) {
     const why = [
-      ...rendered.lint.map((f) => `prose fragment ${f.index} carries the figure ${f.offending}`),
+      ...rendered.lint.map(lintReason),
+      ...rendered.wrong.map((w) => w.detail),
       ...rendered.unresolved.map((u) => u.detail),
     ].join('; ');
     return {

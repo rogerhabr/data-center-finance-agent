@@ -49,7 +49,43 @@ export interface ValueRef {
   unit?: string;
 }
 
-export type Fragment = { text: string } | { ref: ValueRef };
+/** Which way a figure falls against what it is measured against. */
+export type Relation = 'above' | 'below' | 'at';
+
+/**
+ * A comparison the renderer works out, because a comparison asserted in prose is a claim
+ * the reader cannot check.
+ *
+ * The digit rule stops the agent inventing a figure. It does not stop it being wrong about
+ * one it cited correctly, and on 2026-10-23 a live run did exactly that: it cited a
+ * debt-life average cover of 1.31x, correct to the last bit, and wrote that it "sits below"
+ * a covenant of 1.30x. Every figure in that sentence was sourced. The sentence was false,
+ * and it was false in the direction that matters — it failed a covenant the case clears.
+ *
+ * Note what else was wrong with it: the covenant was never cited at all. The prose said
+ * "against the covenant" and the reader never saw 1.30x, so there was nothing on the page
+ * to check the claim against. So both sides of a comparison are refs here. A threshold the
+ * agent supplies as a number is as unfounded as any other invented figure, and a threshold
+ * it does not show at all cannot be argued with.
+ *
+ * `claim` is what the agent believes. It is verified and then thrown away: the word the
+ * reader sees is computed from the two resolved figures. Keeping the claim is the whole
+ * mechanism — without it a model that believes "below" would write "below" in the
+ * surrounding prose while the renderer printed "above", and the statement would contradict
+ * itself quietly. With it, the belief is refused and the agent writes the sentence again.
+ */
+export interface Comparison {
+  /** The figure being judged. */
+  value: ValueRef;
+  /** What it is judged against — a ref, so the threshold is sourced and on the page. */
+  against: ValueRef;
+  /** Which way the agent believes it falls. Checked, never printed. */
+  claim: Relation;
+  /** What the threshold is called, e.g. "the covenant". Prose, so it is linted. */
+  label?: string;
+}
+
+export type Fragment = { text: string } | { ref: ValueRef } | { compare: Comparison };
 
 /**
  * Digit-bearing tokens that are identifiers rather than measurements.
@@ -84,6 +120,63 @@ export interface LintFinding {
   index: number;
   text: string;
   offending: string;
+  /**
+   * What sort of unfounded claim this is: a quantity written out, or a relation asserted.
+   *
+   * Carried so the message handed back can say which rule was broken. Four call sites word
+   * the refusal as "carries the figure", and a relation finding reported through those would
+   * have told the agent its covenant comparison was a number.
+   */
+  kind: 'figure' | 'relation';
+}
+
+/**
+ * Nouns a threshold goes by. A relation stated against one of these is a claim about
+ * whether the case passes something, which is the claim worth checking.
+ */
+const THRESHOLD_NOUN = '(?:covenant|hurdle|threshold|minimum|maximum|floor|ceiling|target|limit|bar|requirement)';
+
+/**
+ * Prose that asserts a relation, which must be a `compare` fragment instead.
+ *
+ * Phrases, not words, and deliberately so. The digit rule can be absolute because a digit
+ * is never anything but a quantity; a preposition is not like that. "The average over the
+ * debt life" is not a comparison, and a rule that banned "over" would refuse the sentence
+ * the engine actually needs to write. So each pattern needs either a threshold noun beside
+ * the direction, or a verb that cannot mean anything but a comparison.
+ *
+ * `pass` and `fail` are deliberately absent: the prompt requires the agent to say what a
+ * failing design check means for its answer, and a rule that forbade the word would set the
+ * two instructions against each other.
+ *
+ * This is a push onto the checked path, not a seal. A determined paraphrase still gets a
+ * relation into prose, and nothing short of a judge would catch that — see the limits noted
+ * in docs/harness.md.
+ */
+export const RELATION_PHRASES: readonly RegExp[] = Object.freeze([
+  // A direction stated against a named threshold.
+  new RegExp(`\\b(?:above|below|under|over|within|beneath|beyond|outside|inside)\\s+(?:the\\s+|its\\s+|a\\s+|this\\s+)?${THRESHOLD_NOUN}\\b`, 'gi'),
+  // Meeting or missing a named threshold.
+  new RegExp(`\\b(?:meets?|met|meeting|clears?|cleared|clearing|misses?|missed|missing|hits?|hit)\\s+(?:the\\s+|its\\s+|this\\s+)?${THRESHOLD_NOUN}\\b`, 'gi'),
+  // A verb of position plus a direction, with the threshold left to a pronoun. This is the
+  // exact shape that shipped: "which also sits below it".
+  /\b(?:sits?|sat|sitting|falls?|fell|falling|lands?|landed|comes?|came|runs?|ran)\s+(?:just\s+|well\s+|a little\s+)?(?:above|below|under|over)\b/gi,
+  // Inherently comparative, whatever the object.
+  /\bexceed(?:s|ed|ing)?\b/gi,
+  /\bbreach(?:es|ed|ing)?\b/gi,
+  /\bfalls?\s+short\b/gi,
+  /\bshort\s+of\b/gi,
+  /\b(?:higher|lower|greater|less|more|fewer)\s+than\b/gi,
+  /\bat\s+(?:least|most)\b/gi,
+]);
+
+/** Relation-asserting phrases in a piece of prose. */
+function relationsIn(text: string): string[] {
+  const found: string[] = [];
+  for (const pattern of RELATION_PHRASES) {
+    found.push(...(text.match(pattern) ?? []));
+  }
+  return found;
 }
 
 /**
@@ -124,17 +217,41 @@ const NUMBER_WORD = new RegExp(`\\b(${NUMBER_WORDS.join('|')})s?\\b`, 'gi');
 export function lintFragments(fragments: readonly Fragment[]): LintFinding[] {
   const findings: LintFinding[] = [];
   fragments.forEach((fragment, index) => {
-    if (!('text' in fragment)) return;
-    const stripped = withoutAllowedTokens(fragment.text);
-    const offending = [
+    /*
+     * A comparison's label is prose and is linted as prose. It is the one place inside a
+     * checked comparison where the agent still chooses words, so it is also the obvious
+     * place to smuggle a figure or a second relation into.
+     */
+    const text = 'text' in fragment ? fragment.text : 'compare' in fragment ? (fragment.compare.label ?? '') : null;
+    if (text === null || text === '') return;
+    const stripped = withoutAllowedTokens(text);
+    const figures = [
       ...(stripped.match(/\d+(?:[.,]\d+)*/g) ?? []),
       ...(stripped.match(NUMBER_WORD) ?? []),
     ];
-    if (offending.length) {
-      findings.push({ index, text: fragment.text, offending: offending.join(', ') });
+    if (figures.length) {
+      findings.push({ index, text, offending: figures.join(', '), kind: 'figure' });
+    }
+    const relations = relationsIn(text);
+    if (relations.length) {
+      findings.push({ index, text, offending: relations.join(', '), kind: 'relation' });
     }
   });
   return findings;
+}
+
+/**
+ * What a lint finding should be told to whoever wrote it.
+ *
+ * One wording, because four call sites used to phrase this themselves and all four said
+ * "figure". A relation finding reported through those would have told the agent its
+ * covenant comparison was a number, which is the sort of message that sends a model round
+ * the same loop until the step budget runs out.
+ */
+export function lintReason(f: LintFinding): string {
+  return f.kind === 'figure'
+    ? `fragment ${f.index} carries the figure ${f.offending} in prose; every figure must be a ref to a tool result`
+    : `fragment ${f.index} asserts a relation in prose (${f.offending}); a comparison must be a compare fragment, so the renderer works out which way it falls`;
 }
 
 /** A recorded tool call: what the agent asked for, and what the engine returned. */
@@ -240,9 +357,44 @@ export function resolveRef(ref: ValueRef, calls: readonly RecordedCall[]): Resol
   return { ok: true, value, rendered: ref.unit ? `${rendered} ${ref.unit}` : rendered };
 }
 
+/** A comparison whose claimed direction is not the one the figures are in. */
+export interface WrongVerdict {
+  index: number;
+  claimed: Relation;
+  detail: string;
+}
+
 export type RenderResult =
   | { ok: true; text: string }
-  | { ok: false; lint: LintFinding[]; unresolved: Array<{ ref: ValueRef; detail: string }> };
+  | {
+      ok: false;
+      lint: LintFinding[];
+      unresolved: Array<{ ref: ValueRef; detail: string }>;
+      wrong: WrongVerdict[];
+    };
+
+/**
+ * How close counts as level.
+ *
+ * Relative, and the same 1e-9 the harness grader uses for a cited figure, for the same
+ * reason: it absorbs a JSON round-trip through the run store and nothing else. It is not a
+ * modelling tolerance, and a cover ratio a hair under its covenant is under it — rounding
+ * that to "level with" would be the renderer taking a view.
+ */
+const LEVEL_WITHIN = 1e-9;
+
+function relationOf(value: number, against: number): Relation {
+  const scale = Math.max(Math.abs(value), Math.abs(against), 1);
+  if (Math.abs(value - against) <= LEVEL_WITHIN * scale) return 'at';
+  return value > against ? 'above' : 'below';
+}
+
+/** The word the reader sees. Computed from the figures; never supplied by the agent. */
+const RELATION_WORD: Record<Relation, string> = {
+  above: 'above',
+  below: 'below',
+  at: 'level with',
+};
 
 /**
  * Render a statement, or refuse to.
@@ -257,21 +409,56 @@ export function renderStatement(
 ): RenderResult {
   const lint = lintFragments(fragments);
   const unresolved: Array<{ ref: ValueRef; detail: string }> = [];
+  const wrong: WrongVerdict[] = [];
   const parts: string[] = [];
 
-  for (const fragment of fragments) {
+  fragments.forEach((fragment, index) => {
     if ('text' in fragment) {
       parts.push(fragment.text);
-      continue;
+      return;
     }
-    const resolution = resolveRef(fragment.ref, calls);
-    if (!resolution.ok) {
-      unresolved.push({ ref: fragment.ref, detail: resolution.detail });
-      continue;
+    if ('ref' in fragment) {
+      const resolution = resolveRef(fragment.ref, calls);
+      if (!resolution.ok) {
+        unresolved.push({ ref: fragment.ref, detail: resolution.detail });
+        return;
+      }
+      parts.push(resolution.rendered);
+      return;
     }
-    parts.push(resolution.rendered);
-  }
 
-  if (lint.length || unresolved.length) return { ok: false, lint, unresolved };
+    const { value, against, claim, label } = fragment.compare;
+    const left = resolveRef(value, calls);
+    const right = resolveRef(against, calls);
+    if (!left.ok) unresolved.push({ ref: value, detail: left.detail });
+    if (!right.ok) unresolved.push({ ref: against, detail: right.detail });
+    if (!left.ok || !right.ok) return;
+    /*
+     * An unknown is not a zero and cannot be on either side of a comparison. A figure the
+     * engine returned as null means the quantity was not measured, and "not measured" is
+     * above nothing and below nothing.
+     */
+    if (left.value === null || right.value === null) {
+      wrong.push({
+        index,
+        claimed: claim,
+        detail: `${left.value === null ? value.path : against.path} is unknown, so nothing can be said about which side of it the other figure falls.`,
+      });
+      return;
+    }
+    const truth = relationOf(left.value, right.value);
+    if (truth !== claim) {
+      wrong.push({
+        index,
+        claimed: claim,
+        detail: `${value.path} (${left.rendered}) is ${truth} ${against.path} (${right.rendered}), not ${claim}.`,
+      });
+      return;
+    }
+    const of = label ? `${RELATION_WORD[truth]} ${label} of ` : `${RELATION_WORD[truth]} `;
+    parts.push(`${left.rendered}, ${of}${right.rendered}`);
+  });
+
+  if (lint.length || unresolved.length || wrong.length) return { ok: false, lint, unresolved, wrong };
   return { ok: true, text: parts.join('') };
 }

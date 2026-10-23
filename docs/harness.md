@@ -157,6 +157,49 @@ why the UI labels the same list as a claim rather than a check. What it catches 
 that ignores the failures outright — which is the common failure, and which scored a clean
 4 of 4 before this existed. See the `ignores-failures` saboteur.
 
+### A comparison is computed, not asserted
+
+The digit rule stops the agent inventing a figure. It does not stop it being wrong about one
+it cited correctly. A live run on 2026-10-23 wrote:
+
+> The average over the debt life is 1.31×, which also sits below it.
+
+The covenant was 1.30×, so the average clears it. Every figure in that sentence resolved to
+the engine's own number; the claim about which side of the covenant it fell on was prose, and
+nothing checked prose. The covenant was never cited either — "against the covenant", with no
+figure — so there was nothing on the page to check the claim against.
+
+`finish` now takes a third fragment kind:
+
+```json
+{"compare": {"value": {"call": "run_model", "path": "avgDscr", "format": "ratio"},
+             "against": {"call": "get_scenario", "path": "finance.dscrCovenant", "format": "ratio"},
+             "claim": "above", "label": "the covenant"}}
+```
+
+Both sides are refs, so the threshold is shown rather than asserted. `claim` is what the
+agent believes; it is verified against the two resolved figures and then discarded, and the
+word the reader sees is computed. A wrong claim is refused with which way the figures
+actually go, and the run continues — the same shape as the digit refusal. Keeping `claim`
+rather than simply rendering the truth is the point of it: without it, a model that believed
+"below" would write "below" in the surrounding prose while the renderer printed "above", and
+the statement would contradict itself quietly.
+
+Relation-asserting *phrases* in text are refused alongside numerals — `sits below`,
+`clears the covenant`, `exceeds`, `falls short`, `lower than`, `at least`. Phrases and not
+words: "the average **over** the debt life" is not a comparison, so a rule banning the
+preposition would refuse the sentence the engine needs. `pass` and `fail` are deliberately
+absent, because the prompt requires the agent to say what a failing design check means.
+
+Measured against the real model, same goal, after the change: finished in 6 turns, used the
+comparison, and the covenant reached the page as `1.07×, below the covenant of 1.30×`. One
+conclusion refused, for digits — the same count as before, so the rule cost nothing in
+finishability.
+
+**It is a push onto the checked path, not a seal.** A paraphrase that implies a relation
+without using a refused phrase still reaches the reader unchecked. Closing that needs a
+judge, which this grader exists to avoid.
+
 ### Two denominators, and why
 
 `finished` is divided by every case. The four after it ask something about a conclusion, and

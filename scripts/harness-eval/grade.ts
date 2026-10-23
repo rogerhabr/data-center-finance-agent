@@ -49,10 +49,18 @@ import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase }
  * model judge or a structured verdict field on `finish` would.
  *
  * It also does not grade whether the prose around the figure draws the right conclusion
- * from it. A sentence saying "clears the covenant" next to a correctly cited figure that
- * does not is scored as correct. That needs either a structured verdict field on finish —
- * a tool-schema change, ruled out of scope — or a model judge, which this grader exists
- * to avoid.
+ * from it, and it still does not. What changed on 2026-10-23 is that it no longer has to:
+ * the claim is now checked where it is made rather than where it is scored. A live run
+ * cited a debt-life average cover of 1.31x correctly and wrote that it "sits below" a
+ * covenant of 1.30x, so `finish` takes a `compare` fragment whose direction the renderer
+ * works out from the two resolved figures, and a relation asserted in prose is refused the
+ * way a numeral is. Both sides are refs, so the threshold is shown rather than asserted —
+ * in that sentence the covenant was never cited at all. See `src/agent/valueRef.ts`.
+ *
+ * That is a push onto the checked path and not a seal, and the residue is still ungraded
+ * here: a paraphrase that implies a relation without using one of the refused phrases
+ * reaches the reader unchecked. Catching that needs a judge, which this grader exists to
+ * avoid.
  */
 
 /**

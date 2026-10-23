@@ -18,18 +18,17 @@
  */
 import { newDb } from 'pg-mem';
 import { readFileSync } from 'node:fs';
-import { anthropicCall } from '../api/_lib/agent/anthropic.ts';
+import { anthropicCall, modelKeyFromEnv, noModelKeyMessage } from '../api/_lib/agent/anthropic.ts';
 import { createRun, decide, readEntries, step } from '../api/_lib/agent/runStore.ts';
 import { loadSession, saveMessages, saveScenario } from '../api/_lib/agent/session.ts';
 import { makeStepper } from '../api/_lib/agent/stepper.ts';
 import { defaultInputs } from '../src/engine/defaults.ts';
 
-// RODGE_ANTHROPIC_KEY is the same key under a name the cloud host has no reason to withhold;
-// see the note in scripts/extract-live.ts.
-const key = process.env.ANTHROPIC_API_KEY || process.env.RODGE_ANTHROPIC_KEY || process.env.RODGE_API_KEY;
+// The names live in one place now; three scripts each kept their own list and they disagreed.
+const key = modelKeyFromEnv();
 if (!key) {
   console.error(
-    'rodge:live needs ANTHROPIC_API_KEY (or RODGE_ANTHROPIC_KEY, or RODGE_API_KEY).\n\n' +
+    `${noModelKeyMessage('rodge:live')}\n\n` +
       'Without it this would have to fake a model, and a faked live run is worth less than\n' +
       'no live run at all — it would report success for something that never happened.',
   );

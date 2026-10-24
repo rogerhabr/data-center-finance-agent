@@ -3,6 +3,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { freshPool } from '../../_lib/__tests__/support/testPool.js';
 import { defaultInputs } from '../../../src/engine/defaults.js';
+import { MODEL_KEY_ENV } from '../../_lib/modelKey.js';
 
 /**
  * The intake route, at its edges.
@@ -52,10 +53,41 @@ beforeEach(async () => {
 
 describe('the route around a turn of the brief', () => {
   it('says so when the deployment has no model, rather than failing', async () => {
-    delete process.env.ANTHROPIC_API_KEY;
-    const r = await call({ said: 'Dubai', scenario: defaultInputs('dubai'), transcript: [] });
-    expect(r.status).toBe(501);
-    expect(String(r.body.error)).toMatch(/no model is configured/i);
+    /*
+     * Every name, not just the canonical one. The route reads MODEL_KEY_ENV in order, so
+     * deleting ANTHROPIC_API_KEY alone left this passing or failing depending on what else
+     * happened to be set in the environment it ran in — and on a machine with
+     * RODGE_API_KEY exported it found a key and never reached the 501 this asserts.
+     * Driven off the list so a name added there cannot leave the test measuring nothing.
+     */
+    const saved = MODEL_KEY_ENV.map((name) => [name, process.env[name]] as const);
+    for (const name of MODEL_KEY_ENV) delete process.env[name];
+    try {
+      const r = await call({ said: 'Dubai', scenario: defaultInputs('dubai'), transcript: [] });
+      expect(r.status).toBe(501);
+      expect(String(r.body.error)).toMatch(/no model is configured/i);
+    } finally {
+      for (const [name, value] of saved) if (value !== undefined) process.env[name] = value;
+    }
+  });
+
+  /*
+   * The other half of the same behaviour: a deployment configured under one of the
+   * alternative names is a configured deployment, not a silent "no model".
+   */
+  it.each(['RODGE_ANTHROPIC_KEY', 'RODGE_API_KEY'])('accepts the key under %s', async (name) => {
+    const saved = MODEL_KEY_ENV.map((n) => [n, process.env[n]] as const);
+    for (const n of MODEL_KEY_ENV) delete process.env[n];
+    process.env[name] = 'test-key-not-used';
+    try {
+      const r = await call({ said: 'Dubai', scenario: defaultInputs('dubai'), transcript: [] });
+      expect(r.status, `${name} should configure the deployment`).not.toBe(501);
+    } finally {
+      for (const [n, value] of saved) {
+        if (value === undefined) delete process.env[n];
+        else process.env[n] = value;
+      }
+    }
   });
 
   it('refuses a request with no case to take the brief against', async () => {

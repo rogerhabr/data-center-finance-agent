@@ -59,13 +59,11 @@ export function Brief({ inputs, onDone, client = httpClient }: BriefProps) {
 
   if (state.unavailable) {
     return (
-      <section className="rodgeTalk" aria-label="Rodge is not available">
+      <section className="rodgeGone" aria-label="Rodge is not available">
         <p className="rodgeSaid rodgeSaid--him">{state.unavailable}</p>
-        <div className="rodgeStarters">
-          <button type="button" className="outlineButton" onClick={() => onDone(state.scenario)}>
-            Fill it in myself
-          </button>
-        </div>
+        <button type="button" className="outlineButton" onClick={() => onDone(state.scenario)}>
+          Fill it in myself
+        </button>
       </section>
     );
   }

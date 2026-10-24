@@ -6,7 +6,7 @@ import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import type { RunMode } from '../_lib/agent/runStore.js';
 import type { OutstandingQuestion } from '../_lib/agent/converse.js';
 import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
-import { modelKeyFromEnv } from '../_lib/modelKey.js';
+import { MODEL_KEY_ENV, modelKeyFromEnv } from '../_lib/modelKey.js';
 
 
 /*
@@ -193,7 +193,17 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     }
     const key = modelKeyFromEnv();
     if (!key) {
-      json(res, 501, { error: 'No model is configured for this deployment.' });
+      /*
+       * Naming the variables, because the message without them is a dead end. "No model is
+       * configured" tells somebody who has just set one in their host's dashboard nothing
+       * about why it did not arrive, and the commonest reasons — set on the wrong
+       * environment, saved without a redeploy, a typo in the name — are all invisible from
+       * the screen. The names are the one thing this side knows for certain.
+       */
+      json(res, 501, {
+        error: 'No model is configured for this deployment.',
+        lookedFor: MODEL_KEY_ENV,
+      });
       return;
     }
     const body = readJsonBody(req);

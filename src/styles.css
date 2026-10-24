@@ -8162,6 +8162,23 @@ textarea::placeholder {
   padding: 24px 16px 0;
 }
 
+/*
+  When Rodge cannot run at all.
+
+  Its own shape rather than a borrowed one: it reused .rodgeTalk, whose grid reserves a 1fr
+  row for the thread, so the only button on the screen landed in that row and stretched to
+  the height of the page.
+*/
+.rodgeGone {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  align-content: start;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 48px 16px;
+}
+
 .rodgeTalkHead {
   display: flex;
   align-items: center;

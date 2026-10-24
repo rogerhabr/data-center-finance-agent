@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { ModelInputs } from '../engine/types.js';
 import { applyFailure, applyTurn, labelFor, openBrief, requestFor, type BriefState } from './brief.js';
-import { Opening } from './Opening.js';
+import { Conversation } from './Conversation.js';
 import { httpClient, RodgeUnavailable, type RodgeClient } from './client.js';
 
 /**
@@ -59,20 +59,22 @@ export function Brief({ inputs, onDone, client = httpClient }: BriefProps) {
 
   if (state.unavailable) {
     return (
-      <section className="opening" aria-label="Rodge is not available">
-        <p className="openingLine">{state.unavailable}</p>
-        <button type="button" className="outlineButton" onClick={() => onDone(state.scenario)}>
-          Fill it in myself
-        </button>
+      <section className="rodgeTalk" aria-label="Rodge is not available">
+        <p className="rodgeSaid rodgeSaid--him">{state.unavailable}</p>
+        <div className="rodgeStarters">
+          <button type="button" className="outlineButton" onClick={() => onDone(state.scenario)}>
+            Fill it in myself
+          </button>
+        </div>
       </section>
     );
   }
 
   return (
-    <Opening
-      answered={state.past}
+    <Conversation
+      turns={state.past}
       current={state.line}
-      label={labelFor(state)}
+      hint={labelFor(state)}
       retry={state.retry}
       busy={busy}
       onSay={say}

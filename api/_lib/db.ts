@@ -292,6 +292,28 @@ CREATE TABLE IF NOT EXISTS knowledge_entries (
 CREATE INDEX IF NOT EXISTS knowledge_status_path_idx ON knowledge_entries (status, path);
 CREATE INDEX IF NOT EXISTS knowledge_client_idx ON knowledge_entries (client);
 
+-- What previous runs showed, per owner.
+--
+-- Rodge's memory of his own behaviour, as distinct from his memory of the world: a figure
+-- belongs in knowledge_entries with a basis and a provenance trail, and nothing numeric
+-- lives here at all. A row is derived from a finished run's record by src/agent/lessons.ts
+-- and never composed by the model, for the same reason the model may not write a numeral.
+--
+-- Keyed by owner, kind and field so a repeat counts rather than accumulating rows: the
+-- interesting quantity is how often a mistake recurs, and a table that grew a row per run
+-- would answer that question only by being scanned.
+CREATE TABLE IF NOT EXISTS agent_lessons (
+  owner_oid  TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('reached-outside-the-goal', 'conclusion-refused', 'clean-finish')),
+  field      TEXT NOT NULL DEFAULT '',
+  seen       INTEGER NOT NULL DEFAULT 0 CHECK (seen >= 0),
+  first_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_oid, kind, field)
+);
+
+CREATE INDEX IF NOT EXISTS agent_lessons_owner_idx ON agent_lessons (owner_oid, seen DESC);
+
 -- Every submission and decision, append-only: who did what to which entry, and why.
 CREATE TABLE IF NOT EXISTS knowledge_events (
   seq        BIGSERIAL PRIMARY KEY,

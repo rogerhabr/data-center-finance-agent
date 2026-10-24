@@ -330,17 +330,31 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     // Loading settles an approved gate: it applies the parked change and closes the
     // tool call the model is still holding open. Doing that here rather than in
     // `decide` is what makes the change land against the scenario as it stands now.
-    const [{ loadSession, saveMessages, saveScenario }, { makeStepper }, { anthropicCall }, { proposeFromRun, runKnowledge }] =
-      await Promise.all([
-        import('../_lib/agent/session.js'),
-        import('../_lib/agent/stepper.js'),
-        import('../_lib/agent/anthropic.js'),
-        import('../_lib/knowledge/run.js'),
-      ]);
+    const [
+      { loadSession, saveMessages, saveScenario },
+      { makeStepper },
+      { anthropicCall },
+      { proposeFromRun, runKnowledge },
+      { learnFromRun, recallLessons },
+    ] = await Promise.all([
+      import('../_lib/agent/session.js'),
+      import('../_lib/agent/stepper.js'),
+      import('../_lib/agent/anthropic.js'),
+      import('../_lib/knowledge/run.js'),
+      import('../_lib/agent/lessonStore.js'),
+    ]);
     const session = await loadSession(pool, before);
     const messagesBefore = session.messages.length;
     const at = new Date();
     const knowledge = await runKnowledge(pool, principal, before.modelId, at);
+    /*
+     * What previous runs showed this owner, read before the turn so it reaches the prompt.
+     *
+     * Knowledge is what the world is; this is what the agent keeps getting wrong. The two
+     * are loaded side by side and kept apart on purpose — a figure has a basis and a
+     * provenance trail, and a lesson has neither and carries no figures at all.
+     */
+    const lessons = await recallLessons(pool, principal.oid);
 
     const result = await step(
       pool,
@@ -352,6 +366,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
         recorded: session.recorded,
         messages: session.messages,
         knowledge,
+        lessons,
         // The client comes from the same resolution the knowledge did — read from the
         // case after checking this caller can still open it — so a proposal lands under
         // the client a run may actually see, and under no other.
@@ -365,6 +380,22 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     if (result.ok) {
       await saveScenario(pool, runId, session.scenario);
       await saveMessages(pool, runId, session.messages, messagesBefore);
+      /*
+       * A run teaches only once it has settled, and only from its own record.
+       *
+       * Written after the working material, and only on a committed step, for the reason
+       * that guards those: a step that lost its lease did work for a run somebody else is
+       * advancing, and counting its mistakes would attribute them twice.
+       */
+      const settled = result.run?.status;
+      if (settled === 'done' || settled === 'awaiting_approval') {
+        await learnFromRun(
+          pool,
+          principal.oid,
+          { goal: before.goal, status: settled, entries: await readEntries(pool, runId, 0) },
+          at,
+        );
+      }
     }
 
     const entries = await readEntries(pool, runId, Number(req.query.after ?? 0) || 0);

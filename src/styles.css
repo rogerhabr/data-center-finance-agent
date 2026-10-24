@@ -8142,101 +8142,219 @@ textarea::placeholder {
   `--depth` is set per answered line by the component, counting back from the live one, so
   the stack falls away without a media query or a second class per level.
 */
-.opening {
+/*
+  Talking to Rodge.
+
+  Replaces the opening screen: one huge scripted line, a bare rule to type on, and the
+  exchange behind it fading to nothing. A conversation needs the opposite of all three — a
+  thread that stays readable, evidence that he is listening, and something to answer.
+
+  Colours are tokens throughout. The palette audit counts literal colours and that count may
+  only fall.
+*/
+.rodgeTalk {
   display: grid;
-  gap: 28px;
-  min-height: 60vh;
-  align-content: center;
-  justify-items: start;
-  max-width: 44rem;
+  grid-template-rows: auto 1fr auto auto;
+  gap: 16px;
+  height: min(78vh, 760px);
+  max-width: 46rem;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 24px 16px 0;
 }
 
-.openingPast {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-}
-
-.openingPastLine {
+.rodgeTalkHead {
   display: flex;
+  align-items: center;
   gap: 10px;
-  align-items: baseline;
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted-2);
-  /* Each step back loses a little scale and a lot of presence. */
-  opacity: calc(0.62 - 0.12 * var(--depth, 1));
-  transform: scale(calc(1 - 0.02 * var(--depth, 1)));
-  transform-origin: left center;
-  transition: opacity 600ms ease, transform 600ms ease;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
 }
 
-.openingPastLine b {
+.rodgeTalkHead b {
+  display: block;
   color: var(--text);
-  font-weight: 500;
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+.rodgeTalkHead small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+/* The record of what was said. It scrolls; it does not fade.
+
+   Anchored to the bottom, where a conversation grows from. Starting at the top left the
+   opening message stranded at the ceiling with a screen of empty space between it and the
+   field it was asking you to type into. */
+.rodgeThread {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 /*
-  The live line. Large, quiet, and the only thing with full contrast on the screen —
-  which is what makes the field underneath it read as the one thing being asked for.
+  Pushed down by the first child rather than by `justify-content: flex-end`, which clips the
+  top of the thread once it overflows instead of scrolling to it. `align-content: end` on a
+  grid did not take effect inside this scroll container at all.
 */
-.openingLine {
-  margin: 0;
-  font-size: clamp(22px, 4.2vw, 38px);
-  line-height: 1.22;
-  letter-spacing: -0.01em;
-  color: var(--text);
-  text-wrap: balance;
-  animation: openingRise 700ms ease both;
+.rodgeThread > *:first-child {
+  margin-top: auto;
 }
 
-@keyframes openingRise {
-  from { opacity: 0; transform: translateY(10px); }
+.rodgeExchange {
+  display: grid;
+  gap: 8px;
+}
+
+.rodgeSaid {
+  margin: 0;
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: var(--r-lg);
+  font-size: var(--t-lg);
+  line-height: 1.45;
+  text-wrap: pretty;
+  animation: rodgeArrive 260ms ease both;
+}
+
+/* His side: the quieter surface, left, carrying the question. */
+.rodgeSaid--him {
+  justify-self: start;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  color: var(--text);
+  border-bottom-left-radius: var(--r-sm);
+}
+
+/* Yours: right, and plainly yours, so the thread reads as two people. */
+.rodgeSaid--you {
+  justify-self: end;
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  color: var(--text);
+  border-bottom-right-radius: var(--r-sm);
+}
+
+/* A refusal is still him speaking, so it keeps his shape and takes a warning edge. */
+.rodgeRetry {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.rodgeTyping {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 14px;
+}
+
+.rodgeTyping i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: rodgePulse 1.1s ease-in-out infinite;
+}
+
+.rodgeTyping i:nth-child(2) { animation-delay: 0.16s; }
+.rodgeTyping i:nth-child(3) { animation-delay: 0.32s; }
+
+/* Ways in, for somebody facing an empty field. */
+.rodgeStarters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rodgeStarter {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--t-sm);
+  padding: 7px 14px;
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.rodgeStarter:hover:not(:disabled),
+.rodgeStarter:focus-visible {
+  border-color: var(--cyan);
+  color: var(--text);
+  outline: none;
+}
+
+.rodgeComposer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0 20px;
+}
+
+.rodgeInput {
+  appearance: none;
+  flex: 1;
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-lg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-lg);
+  padding: 12px 16px;
+  transition: border-color 200ms ease;
+}
+
+.rodgeInput:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+
+.rodgeInput::placeholder { color: var(--muted); }
+
+.rodgeSend {
+  appearance: none;
+  background: var(--mint);
+  border: none;
+  border-radius: var(--r-lg);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--t-md);
+  font-weight: 600;
+  padding: 12px 20px;
+}
+
+.rodgeSend:disabled,
+.rodgeStarter:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@keyframes rodgeArrive {
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 
-.openingAsk {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  max-width: 24rem;
+@keyframes rodgePulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
 }
 
-/*
-  A rule, not a box. A bordered input on this screen reads as a form, which is the thing
-  this replaces.
-*/
-.openingField {
-  appearance: none;
-  background: none;
-  border: none;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  color: var(--text);
-  font: inherit;
-  font-size: 20px;
-  padding: 6px 2px;
-  width: 100%;
-  transition: border-color 220ms ease;
-}
-
-.openingField:focus {
-  outline: none;
-  border-bottom-color: var(--cyan);
-}
-
-.openingLabel {
-  font-size: 12px;
-  color: var(--muted-2);
-  letter-spacing: 0.01em;
+@media (max-width: 600px) {
+  .rodgeSaid { max-width: 92%; font-size: var(--t-md); }
 }
 
 /* Stillness was asked for, so nothing moves. Everything is still legible. */
 @media (prefers-reduced-motion: reduce) {
-  .openingLine { animation: none; }
-  .openingPastLine { transition: none; }
+  .rodgeSaid { animation: none; }
+  .rodgeTyping i { animation: none; opacity: 0.7; }
+}
 }
 
 /*

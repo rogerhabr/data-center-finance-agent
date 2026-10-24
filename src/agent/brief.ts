@@ -38,7 +38,7 @@ export interface BriefState {
 }
 
 /** Said before anybody has said anything. Every line after it is the model's own. */
-export const FIRST_LINE = 'Tell me about the project.';
+export const FIRST_LINE = 'What are you building?';
 
 export function openBrief(scenario: ModelInputs): BriefState {
   return { scenario, past: [], line: FIRST_LINE, want: null, retry: null, done: false, unavailable: null };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RodgeMark } from './RodgeMark.js';
+import { useTalk } from './useTalk.js';
 
 /**
  * Talking to Rodge.
@@ -87,9 +88,19 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
     foot.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns.length, busy, retry]);
 
+  /*
+   * The voice. Decisions in talk.ts, browser in useTalk.ts; this only connects them.
+   *
+   * A transcript lands in the composer rather than being sent, because the recogniser
+   * mishears numbers — "forty" and "fourteen" routinely — and a figure nobody read before
+   * it went is the thing this whole project exists to prevent.
+   */
+  const talk = useTalk(current, (text) => setSaid((had) => (had ? `${had} ${text}` : text)));
+
   const send = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
+    talk.hush();
     setPending(trimmed);
     setSaid('');
     onSay(trimmed);
@@ -103,8 +114,17 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
         <RodgeMark size="inline" />
         <div>
           <b>Rodge</b>
-          <small>Tell him about the project and he builds the case as you talk.</small>
+          <small>{talk.note ?? 'Tell him about the project and he builds the case as you talk.'}</small>
         </div>
+        <button
+          type="button"
+          className="rodgeSpeaker"
+          onClick={talk.toggleSpeaking}
+          aria-pressed={talk.speaks}
+          title={talk.speaks ? 'Rodge reads his answers out loud' : 'Rodge answers in writing'}
+        >
+          {talk.speaks ? 'Voice on' : 'Voice off'}
+        </button>
       </header>
 
       <div className="rodgeThread" role="log" aria-live="polite">
@@ -147,11 +167,28 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
       ) : null}
 
       <div className="rodgeComposer">
+        {talk.mic === 'unavailable' ? null : (
+          <button
+            type="button"
+            className={talk.mic === 'listening' ? 'rodgeMic rodgeMic--live' : 'rodgeMic'}
+            onClick={talk.toggleListening}
+            aria-pressed={talk.mic === 'listening'}
+            aria-label={talk.mic === 'listening' ? 'Stop listening' : 'Speak your answer'}
+            title={talk.mic === 'listening' ? 'Listening. Press to stop.' : 'Speak instead of typing'}
+            disabled={busy}
+          >
+            {talk.mic === 'listening' ? 'Listening' : 'Speak'}
+          </button>
+        )}
         <input
           ref={field}
           className="rodgeInput"
           value={said}
-          onChange={(e) => setSaid(e.target.value)}
+          onChange={(e) => {
+            // Typing is an interruption: he stops talking over you.
+            if (talk.speaks) talk.hush();
+            setSaid(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') send(said);
           }}

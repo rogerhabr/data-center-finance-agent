@@ -8290,6 +8290,67 @@ textarea::placeholder {
   outline: none;
 }
 
+/* The voice control, quiet in the header: a state, not a call to action. */
+.rodgeSpeaker {
+  appearance: none;
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--t-xs);
+  padding: 5px 12px;
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.rodgeSpeaker[aria-pressed='true'] {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.rodgeSpeaker:hover,
+.rodgeSpeaker:focus-visible {
+  border-color: var(--cyan);
+  outline: none;
+}
+
+/*
+  The microphone. Shown only where the browser can transcribe, and plainly a toggle rather
+  than a hold: it says what it is doing, because an open microphone that looks shut is the
+  failure worth designing against.
+*/
+.rodgeMic {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-lg);
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--t-sm);
+  padding: 12px 14px;
+  white-space: nowrap;
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.rodgeMic:hover:not(:disabled),
+.rodgeMic:focus-visible {
+  border-color: var(--cyan);
+  color: var(--text);
+  outline: none;
+}
+
+.rodgeMic:disabled { opacity: 0.45; cursor: default; }
+
+/* Live. The one place on this screen that uses the listening colour the panel used. */
+.rodgeMic--live {
+  border-color: var(--voice-listen);
+  color: var(--voice-listen);
+  animation: rodgePulse 1.4s ease-in-out infinite;
+}
+
 .rodgeComposer {
   display: flex;
   gap: 8px;
@@ -8354,6 +8415,8 @@ textarea::placeholder {
 @media (prefers-reduced-motion: reduce) {
   .rodgeSaid { animation: none; }
   .rodgeTyping i { animation: none; opacity: 0.7; }
+  /* Still obviously live, just not moving. */
+  .rodgeMic--live { animation: none; }
 }
 }
 

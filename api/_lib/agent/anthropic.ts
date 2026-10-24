@@ -61,36 +61,9 @@ function cacheableMessages(messages: readonly unknown[]): unknown[] {
   return out;
 }
 
-/**
- * The names the model key is stored under, in one place.
- *
- * Three scripts each kept their own list and they disagreed: `rodge:live` and
- * `extract-live` accepted all three, `harness:eval` accepted two, and the environment
- * happened to provide the one it did not. A resume of a 126-case run bailed on a key that
- * was sitting right there. Two copies of one list is the same defect as two copies of one
- * number, and the compiler cannot catch it when the copies are string literals.
- *
- * ANTHROPIC_API_KEY is what the serverless functions read. The other two are the same key
- * under names a host has no reason to withhold from a session.
- */
-export const MODEL_KEY_ENV = ['ANTHROPIC_API_KEY', 'RODGE_ANTHROPIC_KEY', 'RODGE_API_KEY'] as const;
-
-/** The first of those that is set, or undefined. Never a fallback to a fake key. */
-export function modelKeyFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {
-  for (const name of MODEL_KEY_ENV) {
-    const value = env[name];
-    if (value) return value;
-  }
-  return undefined;
-}
-
-/** What to tell somebody who has none of them set. */
-export function noModelKeyMessage(what: string): string {
-  return (
-    `${what} needs the model key. None of ${MODEL_KEY_ENV.join(', ')} is set in this session.\n` +
-    'A variable added to the environment reaches a new session rather than this one.'
-  );
-}
+// The key names live in api/_lib/modelKey.ts, which has no imports so every function can
+// load it. Re-exported here because the scripts reach for it alongside anthropicCall.
+export { MODEL_KEY_ENV, modelKeyFromEnv, noModelKeyMessage } from '../modelKey.js';
 
 export function anthropicCall(apiKey: string): ModelCall {
   return async (req): Promise<ModelReply> => {

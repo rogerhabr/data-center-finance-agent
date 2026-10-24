@@ -6,6 +6,7 @@ import { accessToModel } from '../../_lib/access.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../../_lib/http.js';
 import { isStoredResults, runIntegrity, type StoredInputs } from '../../_lib/integrity.js';
 import { runAudit } from '../../_lib/audit.js';
+import { modelKeyFromEnv } from '../../_lib/modelKey.js';
 
 /**
  * GET   — past audits of a model, newest first (clicked and nightly), with
@@ -35,7 +36,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     json(res, 200, {
       // Whether this deployment can run the Claude review at all. Without a key
       // the panel hides its button and points at the on-demand audit instead.
-      configured: Boolean(process.env.ANTHROPIC_API_KEY),
+      configured: Boolean(modelKeyFromEnv()),
       audits: rows.map((r) => ({
         auditId: String(r.audit_id),
         versionId: String(r.version_id),
@@ -80,7 +81,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   }
 
   if (req.method === 'POST') {
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!modelKeyFromEnv()) {
       throw new AuthError(503, 'Audit is not configured on this deployment (ANTHROPIC_API_KEY is unset).');
     }
     const { rows } = await db().query(

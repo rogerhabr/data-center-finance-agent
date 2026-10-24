@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { authenticate } from './_lib/auth.js';
 import { handler, json, methodNotAllowed, readJsonBody } from './_lib/http.js';
+import { modelKeyFromEnv } from './_lib/modelKey.js';
 
 /**
  * Written commentary from each specialist on the panel.
@@ -49,7 +50,7 @@ interface AgentPayload {
 export default handler(async (req: VercelRequest, res: VercelResponse) => {
   if (req.method === 'GET') {
     await authenticate(req.headers.authorization);
-    json(res, 200, { configured: Boolean(process.env.ANTHROPIC_API_KEY) });
+    json(res, 200, { configured: Boolean(modelKeyFromEnv()) });
     return;
   }
   if (req.method !== 'POST') {
@@ -60,7 +61,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   // anonymous surface.
   await authenticate(req.headers.authorization);
 
-  const key = process.env.ANTHROPIC_API_KEY;
+  const key = modelKeyFromEnv();
   if (!key) {
     json(res, 501, {
       error: 'No model key is configured on this deployment.',

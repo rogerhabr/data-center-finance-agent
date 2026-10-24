@@ -6,6 +6,7 @@ import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import type { RunMode } from '../_lib/agent/runStore.js';
 import type { OutstandingQuestion } from '../_lib/agent/converse.js';
 import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
+import { modelKeyFromEnv } from '../_lib/modelKey.js';
 
 
 /*
@@ -190,7 +191,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       methodNotAllowed(res, ['POST']);
       return;
     }
-    const key = process.env.ANTHROPIC_API_KEY;
+    const key = modelKeyFromEnv();
     if (!key) {
       json(res, 501, { error: 'No model is configured for this deployment.' });
       return;
@@ -237,7 +238,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       methodNotAllowed(res, ['POST']);
       return;
     }
-    const key = process.env.ANTHROPIC_API_KEY;
+    const key = modelKeyFromEnv();
     if (!key) {
       json(res, 501, { error: 'No model is configured for this deployment.' });
       return;
@@ -282,7 +283,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       methodNotAllowed(res, ['POST']);
       return;
     }
-    const key = process.env.ANTHROPIC_API_KEY;
+    const key = modelKeyFromEnv();
     if (!key) {
       json(res, 501, { error: 'No model is configured for this deployment.' });
       return;
@@ -316,7 +317,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   }
 
   if (action === 'step' && req.method === 'POST') {
-    const key = process.env.ANTHROPIC_API_KEY;
+    const key = modelKeyFromEnv();
     if (!key) {
       json(res, 501, { error: 'No model is configured for this deployment.' });
       return;

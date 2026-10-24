@@ -4,6 +4,7 @@ import { db, ensureSchema } from '../db.js';
 import { handler, json } from '../http.js';
 import { auditParams, parseAuditMessage, AUDIT_MODEL } from '../audit.js';
 import { isStoredResults, runIntegrity, type StoredInputs } from '../integrity.js';
+import { modelKeyFromEnv } from '../modelKey.js';
 
 /**
  * The nightly audit: every model's latest saved version, reviewed without
@@ -39,7 +40,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     json(res, 404, { error: 'Not found.' });
     return;
   }
-  if (!process.env.ANTHROPIC_API_KEY) {
+  if (!modelKeyFromEnv()) {
     // 200: nothing is broken, the feature is simply not switched on.
     json(res, 200, { skipped: 'ANTHROPIC_API_KEY is unset; nightly audits are off.' });
     return;

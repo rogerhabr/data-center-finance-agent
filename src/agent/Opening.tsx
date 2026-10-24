@@ -52,15 +52,42 @@ export function Opening({ answered, current, label, onSay, retry = null, busy = 
   const written = beatFor(current);
   const beat = written.line ? written : { id: current, line: current, label: label ?? '' };
 
+  /*
+   * What was just said, held while the turn is in flight.
+   *
+   * Without it the screen did nothing at all when somebody answered: `busy` disabled the
+   * field and nothing else, so the typed words sat in a greyed-out box, the line above did
+   * not move, and a model turn takes seconds. It read as frozen, and it was reported as
+   * "no conversation" by the person it was built for.
+   *
+   * So the answer joins the stack the instant it is sent. It is optimistic — the turn may
+   * yet be refused — and that is the right trade here, because it is a record of what the
+   * person typed rather than a claim about what the engine did. Nothing numeric is shown
+   * on this path.
+   */
+  const [pending, setPending] = useState<string | null>(null);
+
   // The field takes focus on every beat, so answering is typing and nothing else.
   useEffect(() => {
     field.current?.focus();
     setSaid('');
+    setPending(null);
   }, [current]);
+
+  /*
+   * Cleared when the turn settles, not only when the line changes. A refusal leaves the
+   * same line on screen, so keying this to `current` alone would leave the last answer
+   * stuck in the stack underneath the reason it was refused.
+   */
+  useEffect(() => {
+    if (!busy) setPending(null);
+  }, [busy]);
 
   const submit = () => {
     const text = said.trim();
     if (!text || busy) return;
+    setPending(text);
+    setSaid('');
     onSay(text);
   };
 
@@ -78,6 +105,13 @@ export function Opening({ answered, current, label, onSay, retry = null, busy = 
             <b>{a.said}</b>
           </p>
         ))}
+        {/* The answer in flight, at the front of the stack where the next one will land. */}
+        {pending === null ? null : (
+          <p className="openingPastLine" style={{ ['--depth' as string]: '0' }}>
+            <span>{beat.line}</span>
+            <b>{pending}</b>
+          </p>
+        )}
       </div>
 
       {/*
@@ -86,7 +120,7 @@ export function Opening({ answered, current, label, onSay, retry = null, busy = 
         hunting for it.
       */}
       <p className="openingLine" aria-live="polite">
-        {beat.line}
+        {busy ? 'Taking that down\u2026' : beat.line}
       </p>
 
       <div className="openingAsk">
@@ -104,7 +138,12 @@ export function Opening({ answered, current, label, onSay, retry = null, busy = 
           autoComplete="off"
           disabled={busy}
         />
-        <label className="openingLabel">{retry ?? label ?? beat.label}</label>
+        {/*
+          Three things to say and one place to say them, in order of what the person needs
+          to know: why the last answer was not taken, that this one is being taken, and
+          otherwise what the field wants.
+        */}
+        <label className="openingLabel">{retry ?? (busy ? 'one moment' : (label ?? beat.label))}</label>
       </div>
     </section>
   );

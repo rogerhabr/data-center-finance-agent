@@ -6,6 +6,7 @@ import {
 import { diffScenario, verdictOf } from '../../../src/agent/scenarioDiff.js';
 import type { ModelInputs } from '../../../src/engine/types.js';
 import { fieldsNamedBy } from '../../../src/agent/named.js';
+import { recallBlock, type Lesson } from '../../../src/agent/lessons.js';
 import { runChecks } from '../../../src/engine/checks.js';
 import { runModel } from '../../../src/engine/model.js';
 import { authorise } from './authorise.js';
@@ -100,6 +101,14 @@ export interface StepperDeps {
   /** The approved knowledge the run may draw on, loaded by the route. See tools.ts. */
   knowledge?: RunKnowledge;
   /**
+   * What previous runs showed this owner, loaded by the route from `agent_lessons`.
+   *
+   * Optional, and absent means no memory rather than an empty one: a caller that does not
+   * supply it gets exactly the behaviour that shipped before memory existed, which is what
+   * makes the harness eval able to measure the difference.
+   */
+  lessons?: readonly Lesson[];
+  /**
    * Files a knowledge proposal, for a person to approve or reject later.
    *
    * Supplied by the route, which holds the pool, the actor and the case; absent — in the
@@ -135,7 +144,16 @@ const STEER_PREFIX = 'Steering from the owner: ';
  */
 export function makeStepper(deps: StepperDeps): Stepper {
   const harness = deps.harness ?? BASE_HARNESS;
-  const system = renderSystem(harness);
+  /*
+   * The prompt is the harness's; the recall is data appended to it.
+   *
+   * Deliberately not a field on `Harness`. A harness is policy — one prompt, one tool cap,
+   * one step budget, revisable as a unit and scored as a unit. Lessons vary per owner and
+   * grow with use, so folding them into the harness would make its id change every time
+   * somebody ran the agent, and two runs under "the same harness" would no longer have been
+   * run under the same thing. `harnessId` has to keep meaning what it says.
+   */
+  const system = renderSystem(harness) + recallBlock(deps.lessons ?? []);
   const cap = harness.maxToolsPerTurn;
   return async ({ run, steers }: StepContext): Promise<StepOutcome> => {
     const entries: NewEntry[] = [];

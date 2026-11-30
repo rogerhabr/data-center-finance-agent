@@ -16,8 +16,16 @@
  *   - raising them past 100% is accepted and the overlap is stated;
  *   - heat rejection does not move when the overlap does, which is the invariant the
  *     whole feature rests on and the one a reviewer will go looking for;
+ *   - the hall requirement does not move either, because it is the IT load and not the
+ *     sum of the capacities;
  *   - delivery plant does move, so the overlap is visibly buying something;
  *   - a hall built below its requirement is reported as uncovered rather than cheaper.
+ *
+ * Those claims are read off kilowatts and points of overlap. They were read off a single
+ * "Delivery capacity NN%" headline until the panel dropped it — deliberately, because a
+ * hall built for 100% liquid and 60% air is still a hall of its IT load and "160%" read as
+ * a facility declared at 160% of its load. This check went on asserting the removed
+ * figure, found nothing, and reported four findings that were all its own.
  */
 import { launchChromium } from './lib/browser.mjs';
 
@@ -113,8 +121,24 @@ const readStage = async () => {
     return m ? Number(m[1].replace(/,/g, '')) : null;
   };
   return {
-    deliveryPct: number(/Delivery capacity[^\n]*\n\s*([\d.]+)%/i),
-    overlapText: /\+\s*\d+\s*pts/.test(text),
+    /*
+     * The hall's own requirement, which is the headline figure. It used to be the sum of
+     * the two capacities as a percentage, and this check asserted that sum — 100, 160, 70.
+     * The panel dropped it deliberately: a hall built for 100% liquid and 60% air is still
+     * a hall of its IT load, and "160%" read as a facility declared at 160% of its load.
+     *
+     * So the assertions moved with it. What is checked now is what the panel claims: the
+     * requirement does not move when only the overlap does, the spare plant appears and is
+     * stated in kW, and a hall short of its own load says so. Those are the same four
+     * properties the header of this file lists, read off the figures that exist.
+     */
+    hallKw: number(/spare for the ramp[^\n]*\n\s*([\d,]+)\s*kW/i),
+    spareKw: number(/([\d,]+)\s*kW spare/i),
+    /** "Below 100%: 30 points of the hall has nothing to cool it." */
+    shortPoints: number(/Below 100%:\s*([\d.]+)\s*points/i),
+    /** "The 60 points of overlap are extra delivery plant…" */
+    overlapPoints: number(/The\s*([\d.]+)\s*points of overlap/i),
+    builtExactly: /Built exactly to the requirement/i.test(text),
     // "11,373 tons rejected · 14,217 tons installed". The rejected figure is the duty
     // before redundancy, which is the one pinned to the IT load and so the one the
     // invariant is about. A first draft of this matched "Installed cooling", which the
@@ -172,10 +196,17 @@ const findings = [];
 // --- 1. built to the load: no overlap -----------------------------------------
 const plain = await readStage();
 const plainChecks = await readChecks();
-console.log(`\n  80/20  delivery ${plain.deliveryPct}%  rejected ${plain.rejectedTons} tons`);
+console.log(`\n  80/20  hall ${plain.hallKw} kW  spare ${plain.spareKw ?? 'none'}  rejected ${plain.rejectedTons} tons`);
 console.log(`         ${JSON.stringify(plainChecks)}`);
-if (plain.deliveryPct !== 100) findings.push(`at 80/20 the page reports ${plain.deliveryPct}% delivery capacity, not 100%`);
+if (plain.hallKw === null) findings.push('could not read the hall requirement from the Architecture stage');
 if (plain.rejectedTons === null) findings.push('could not read the rejected-tons figure from the Architecture stage');
+// 80 and 20 is exactly the hall, so there is no ramp headroom and the panel says so.
+if (!plain.builtExactly) {
+  findings.push('a hall built exactly to its load is not described as built exactly to the requirement');
+}
+if (plain.spareKw !== null) {
+  findings.push(`a hall built exactly to its load reports ${plain.spareKw} kW spare, which it does not have`);
+}
 if (plainChecks['Cooling delivery capacity covers the hall'] !== 'pass') {
   findings.push('a hall built exactly to its load does not pass the coverage check');
 }
@@ -186,10 +217,30 @@ await set(/^Liquid cooling/i, 100);
 await set(/^Air cooling/i, 60);
 const ramped = await readStage();
 const rampedChecks = await readChecks();
-console.log(`\n  100/60 delivery ${ramped.deliveryPct}%  rejected ${ramped.rejectedTons} tons  overlap shown: ${ramped.overlapText}`);
+console.log(`\n  100/60 hall ${ramped.hallKw} kW  spare ${ramped.spareKw} kW  overlap ${ramped.overlapPoints} pts  rejected ${ramped.rejectedTons} tons`);
 console.log(`         ${JSON.stringify(rampedChecks)}`);
-if (ramped.deliveryPct !== 160) findings.push(`at 100/60 the page reports ${ramped.deliveryPct}% delivery capacity, not 160%`);
-if (!ramped.overlapText) findings.push('the page does not state the overlap on a hall built past 100%');
+// Stated, and stated as plant rather than as a bigger hall.
+if (!(ramped.spareKw > 0)) {
+  findings.push('the page states no spare delivery plant on a hall built past 100%');
+}
+if (ramped.overlapPoints !== 60) {
+  findings.push(`100% liquid and 60% air is 60 points of overlap; the page says ${ramped.overlapPoints}`);
+}
+/*
+ * The requirement is not the sum of the capacities. This is the misreading the panel was
+ * redesigned to prevent — 100 and 60 is not a hall at 160% of its load — so it is now
+ * pinned rather than left to the next person to rediscover.
+ */
+if (plain.hallKw !== null && ramped.hallKw !== null && ramped.hallKw !== plain.hallKw) {
+  findings.push(
+    `the hall requirement moved from ${plain.hallKw} to ${ramped.hallKw} kW when only the delivery ` +
+      'overlap changed — the headline is following the capacities, which reads as a hall bigger than its own load',
+  );
+}
+// And the overlap buys something visible: spare plant where there was none.
+if (plain.spareKw === null && !(ramped.spareKw > 0)) {
+  findings.push('raising both capacities past the load bought no stated spare plant at all');
+}
 if (rampedChecks['Cooling delivery capacity covers the hall'] !== 'pass') {
   findings.push('an overlapped hall is not reported as covering itself');
 }
@@ -212,9 +263,16 @@ await set(/^Liquid cooling/i, 50);
 await set(/^Air cooling/i, 20);
 const short = await readStage();
 const shortChecks = await readChecks();
-console.log(`\n  50/20  delivery ${short.deliveryPct}%  rejected ${short.rejectedTons} tons`);
+console.log(`\n  50/20  hall ${short.hallKw} kW  short by ${short.shortPoints} pts  rejected ${short.rejectedTons} tons`);
 console.log(`         ${JSON.stringify(shortChecks)}`);
-if (short.deliveryPct !== 70) findings.push(`at 50/20 the page reports ${short.deliveryPct}% delivery capacity, not 70%`);
+// 50 and 20 leaves 30 points of the hall with nothing to cool it, and the page has to say
+// so in those terms — an uncovered hall must not read as a cheaper one.
+if (short.shortPoints !== 30) {
+  findings.push(`50% liquid and 20% air leaves 30 points uncovered; the page says ${short.shortPoints}`);
+}
+if (short.spareKw !== null) {
+  findings.push(`an undercovered hall reports ${short.spareKw} kW spare`);
+}
 if (shortChecks['Cooling delivery capacity covers the hall'] !== 'fail') {
   findings.push('a hall covering only 70% of its own requirement is not reported as uncovered');
 }

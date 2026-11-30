@@ -5391,9 +5391,15 @@ i {
 .basisChip > b { font-weight: 600; }
 
 /* ------------------------------------------------------------- new project */
+/*
+ * `minmax(0, 1fr)` rather than `1fr`. A bare `1fr` track is `minmax(auto, 1fr)`, and that
+ * `auto` floor is the content's min-content width — so a child wider than the column
+ * pushes the track open instead of being made to fit, and both panels sat 3px past this
+ * grid at 390px until the layout audit was fixed and could say so again.
+ */
 .populateGrid {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) 1fr;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -5457,7 +5463,12 @@ i {
   color: #c2d4e0;
 }
 .populateTally { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.populateFields { width: 100%; border-collapse: collapse; font-size: 11px; }
+/*
+ * `table-layout: fixed` so `width: 100%` is a limit rather than a preference. An auto
+ * table is laid out from its content's minimum widths and `width` cannot pull it below
+ * them, which is how this one sat 3px past the preview panel at 390px.
+ */
+.populateFields { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; }
 .populateFields th {
   padding: 4px 6px;
   text-align: left;
@@ -5625,8 +5636,12 @@ i {
 .deliveryEmpty { font-size: 11px; color: var(--muted-2); }
 
 @media (max-width: 900px) {
-  .populateGrid { grid-template-columns: 1fr; }
-  .populateOptional { grid-template-columns: 1fr; }
+  /* Same reason as the rule above: the single column has to be allowed to shrink. */
+  .populateGrid { grid-template-columns: minmax(0, 1fr); }
+  .populateOptional { grid-template-columns: minmax(0, 1fr); }
+  /* A figure that will not wrap is a figure that pushes the table open. On a phone a
+     wrapped number is better than a panel the page has to scroll sideways to see. */
+  .populateFields td.num { white-space: normal; }
 }
 
 /* ---------------------------------------------------- the strip while it works */

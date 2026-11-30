@@ -138,6 +138,12 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
+      # Before the tests, not after them. The build stamp is asserted by the suite against
+      # `dist/`, so a build that ran afterwards left that test with nothing to look at and
+      # failed every run on main from early November. A step in the right place is the
+      # whole fix; the test now also refuses to pass quietly if this step ever moves back.
+      - name: Build
+        run: npm run build
       - name: Test
         run: npm test
       - name: Palette
@@ -179,8 +185,6 @@ jobs:
         # saboteurs must fail the one check it targets on all of them. The live score needs
         # a key and is not run here.
         run: npm run harness:eval:selftest
-      - name: Build
-        run: npm run build
 
   # Does the engine's arithmetic still hold on cases nobody wrote?
   #

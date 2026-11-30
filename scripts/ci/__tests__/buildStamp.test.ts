@@ -19,10 +19,23 @@ import { describe, expect, it } from 'vitest';
 const BUILT = 'dist/build.json';
 
 describe('the build stamp', () => {
-  it('is emitted into the bundle', () => {
+  /*
+   * Two different situations, and the first version of this treated them as one.
+   *
+   * On a developer's machine `npm test` with no build is ordinary, and failing it told
+   * somebody to go and build before running the tests — which is not what the comment
+   * above promised and not worth a red suite. In CI a missing build is the opposite: the
+   * workflow builds before it tests, so no `dist/` means that step moved or broke, and
+   * passing quietly there is exactly the hole this file exists to close. It failed every
+   * run on main from early November because the build step sat after the tests.
+   */
+  it('is emitted into the bundle', (ctx) => {
     if (!existsSync('dist/index.html')) {
-      // Not a pass: there is nothing to check. `npm run build` first.
-      expect.fail('dist/index.html is missing — run npm run build before this test can say anything');
+      if (process.env.CI) {
+        expect.fail('dist/index.html is missing in CI — the build must run before the tests');
+      }
+      ctx.skip('no dist/ to look at — run npm run build first');
+      return;
     }
     expect(existsSync(BUILT), `${BUILT} was not emitted by the build`).toBe(true);
   });

@@ -188,14 +188,16 @@ async function openRodge(page) {
   await enterField(page, 'DLC racks', 48_000);
   await enterField(page, 'Model horizon', 20);
   /*
-   * A design PUE as well, so this case has at least one figure that is genuinely known.
+   * A PUE used to be typed here, so the case had at least one figure genuinely known —
+   * otherwise every money figure read as unknown for want of a cost basis, and so did the
+   * facility load, which is the IT load times the PUE. The case was too thin to prove the
+   * other half: that a real engine figure does get spoken.
    *
-   * It did not, and the run said so: every money figure was correctly reported as unknown
-   * (no cost basis) and so was the facility load, because the load at the meter is the IT
-   * load multiplied by the PUE and the PUE was blank. The audit was right and the case was
-   * too thin to prove the other half — that a real engine figure does get spoken.
+   * There is nothing to type any more. PUE became a derived field, computed from the loop
+   * temperatures, with no box to fill — which is why this run died in setup on every CI
+   * run from early November, fifteen seconds in, without ever reaching a voice assertion.
+   * The case still has its known figure; the engine now supplies it rather than the test.
    */
-  await enterField(page, 'Design PUE', 1.3);
   await page.locator('.railStage').filter({ hasText: 'Financing' }).first().click();
   // By class and text, not by accessible name: the nav button renders its glyph and its
   // label as two adjacent elements with no space between them, so the accessible name is

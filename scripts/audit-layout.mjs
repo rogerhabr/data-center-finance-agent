@@ -293,7 +293,10 @@ await page.waitForTimeout(260);
 if (process.env.TRACE) console.log('  pristine pass:', pristineFindings.length, 'findings over', (await page.locator('.railStage').count()), 'stages');
 
 // A big, awkward case: nine-figure numbers everywhere and a long name.
-for (const [re, v] of [[/direct.liquid|DLC/i, 400000], [/air/i, 100000], [/horizon/i, 30], [/^Design PUE/i, 1.15]]) await set(re, v);
+// `^PUE` rather than the full label: the field has been "Design PUE" and is now
+// "PUE, annual", and an exact match on either is a layout audit that stops auditing the
+// day somebody renames a box.
+for (const [re, v] of [[/direct.liquid|DLC/i, 400000], [/air/i, 100000], [/horizon/i, 30], [/^PUE\b/i, 1.15]]) await set(re, v);
 await page.locator('.actionBar button', { hasText: /Seed cost basis/ }).click().catch(() => {});
 await page.waitForTimeout(700);
 

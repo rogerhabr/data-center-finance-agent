@@ -20,6 +20,18 @@ import { freshPool, OWNER, runCase } from '../grade.js';
  * refuses to emit over an empty list — "a prompt that announces a memory and then shows none
  * teaches the model that the section is noise". So its presence means lessons were passed,
  * survived the digit lint, and reached the text the model is sent.
+ *
+ * Mutation-tested 2026-11-30. Dropping `lessons` from the stepper call fails the second test
+ * alone; dropping the `learnFromRun` call fails the fourth alone; recalling a lesson when no
+ * store was given fails the third alone; seeding the lesson once instead of twice fails the
+ * first and, correctly, the second.
+ *
+ * One mutant survives and is left standing on purpose. Replacing the stepper's own
+ * `deps.lessons ?? []` with a non-empty default changes nothing here, because neither caller
+ * ever omits the field — this driver passes `[]` and the route passes what it recalled, and
+ * `[]` is not nullish. The default is unreachable defensive code rather than behaviour, so
+ * there is no honest test for it from here, and a test contrived to reach it would be
+ * testing the contrivance. It is recorded instead.
  */
 
 const HEADING = 'WHAT PREVIOUS RUNS SHOWED.';

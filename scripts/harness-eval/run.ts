@@ -444,7 +444,13 @@ async function runLive(): Promise<number> {
   );
 
   mkdirSync(out, { recursive: true });
-  const file = join(out, `harness-eval-${id}-${setId}.json`);
+  /*
+   * The memory flag is in the name as well as in the file. Without it the two arms of a
+   * paired comparison are written to one path and the second silently replaces the first,
+   * which is the two-populations mistake arriving by a different door than the checkpoint
+   * was built to guard.
+   */
+  const file = join(out, `harness-eval-${id}-${setId}${memory ? '-memory' : ''}.json`);
   writeFileSync(
     file,
     JSON.stringify(

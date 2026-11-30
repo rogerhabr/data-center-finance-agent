@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/harness-eval/run.ts --selftest
  *   npx tsx scripts/harness-eval/run.ts [--harness <file.json>] [--split eval] [--limit N]
- *                                       [--skip N] [--restart] [--out <dir>]
+ *                                       [--skip N] [--restart] [--memory] [--out <dir>]
  *
  * `--selftest` needs no key and costs nothing. It proves the grader can fail before any
  * score from it is believed: the generation funnel is printed with its denominators, every
@@ -19,6 +19,13 @@
  * the same cases.
  * Without a key it stops rather than fake a model, because a scored run of a scripted
  * agent reported as Rodge's score would be a fabricated measurement.
+ *
+ * `--memory` carries Rodge's lessons across the sweep, as the deployed route does across an
+ * owner's runs. It is OFF by default and was not available at all before 2026-11-30, so
+ * every harness number recorded before that date is a no-memory number — `grade.ts` passed
+ * no `lessons`, the stepper rendered an empty recall block, and the `agent_lessons` table
+ * sat in the schema untouched. Memory on is a different prompt and therefore a different
+ * population: the checkpoint refuses to mix the two, and a sweep says which it was.
  *
  * See docs/harness.md.
  */
@@ -202,14 +209,21 @@ interface Checkpoint {
   harnessId: string;
   caseSetId: string;
   model: string;
+  /**
+   * Whether the sweep carried Rodge's memory. Part of the key, because it is part of the
+   * prompt: `recallBlock` appends to the system text, so a memory run and a no-memory run
+   * are two harnesses by every definition this file uses, and the checkpoint's whole job is
+   * to refuse to put two of those in one denominator.
+   */
+  memory: boolean;
   results: CaseResult[];
 }
 
-function checkpointPath(out: string, id: string, setId: string): string {
-  return join(out, `checkpoint-${id}-${setId}.json`);
+function checkpointPath(out: string, id: string, setId: string, memory: boolean): string {
+  return join(out, `checkpoint-${id}-${setId}${memory ? '-memory' : ''}.json`);
 }
 
-function loadCheckpoint(file: string, id: string, setId: string): CaseResult[] {
+function loadCheckpoint(file: string, id: string, setId: string, memory: boolean): CaseResult[] {
   if (process.argv.includes('--restart')) return [];
   let raw: string;
   try {
@@ -218,11 +232,18 @@ function loadCheckpoint(file: string, id: string, setId: string): CaseResult[] {
     return [];
   }
   const cp = JSON.parse(raw) as Checkpoint;
-  if (cp.harnessId !== id || cp.caseSetId !== setId) {
+  /*
+   * `memory` is compared with `Boolean`, not `!==`, because every checkpoint written before
+   * 2026-11-30 has no such field at all. Reading `undefined !== false` as a mismatch would
+   * refuse to resume all of them; reading it as "a no-memory run", which is what it is,
+   * resumes them correctly and still refuses the one case that matters.
+   */
+  if (cp.harnessId !== id || cp.caseSetId !== setId || Boolean(cp.memory) !== memory) {
     console.error(
-      `refusing to resume: ${file} holds results for harness ${cp.harnessId} on case set ${cp.caseSetId},\n` +
-        `and this run is harness ${id} on case set ${setId}. Scoring both together would put two\n` +
-        'populations in one denominator. Re-run with --restart to discard it.',
+      `refusing to resume: ${file} holds results for harness ${cp.harnessId} on case set ${cp.caseSetId}\n` +
+        `${Boolean(cp.memory) ? 'with' : 'without'} memory, and this run is harness ${id} on case set ${setId} ` +
+        `${memory ? 'with' : 'without'} memory.\nScoring both together would put two populations in one ` +
+        'denominator. Re-run with --restart to discard it.',
     );
     process.exit(2);
   }
@@ -276,8 +297,23 @@ async function runLive(): Promise<number> {
   const cases = chosenCases();
   const meter = metered(anthropicCall(key));
 
+  /*
+   * Rodge's memory, off unless asked for.
+   *
+   * One store for the whole sweep, because what is being measured is what accumulates. Two
+   * consequences, both real and neither fixable by argument: the cases stop being
+   * independent, so their order is part of the result; and a resumed sweep rebuilds the
+   * store from empty while skipping the cases that filled it, so the cases after the
+   * interruption see a store the uninterrupted run would not have given them. A resumed
+   * memory sweep is therefore not the same measurement as an unbroken one. The checkpoint
+   * cannot detect this — it holds scores, not the store — so it is said here and printed
+   * below rather than guarded.
+   */
+  const memory = process.argv.includes('--memory');
+  const lessonStore = memory ? await freshPool() : undefined;
+
   mkdirSync(out, { recursive: true });
-  const cpFile = checkpointPath(out, id, setId);
+  const cpFile = checkpointPath(out, id, setId, memory);
   /*
    * Resume over the cases that RAN, and retry the ones that did not.
    *
@@ -287,22 +323,30 @@ async function runLive(): Promise<number> {
    * complete over 88 — a partial measurement made permanent by the thing meant to rescue
    * it. An errored case is not a result, here as in the rates.
    */
-  const resumed = loadCheckpoint(cpFile, id, setId).filter(ran);
+  const resumed = loadCheckpoint(cpFile, id, setId, memory).filter(ran);
   const already = new Set(resumed.map((r) => r.id));
   const todo = cases.filter((c) => !already.has(c.id));
 
   console.log(`\nharness ${id}  case set ${setId}  model ${AGENT_MODEL}  step budget ${harness.stepBudget}  tools/turn ${harness.maxToolsPerTurn}`);
+  console.log(`memory ${memory ? 'ON — lessons accumulate across cases, so case order is part of this result' : 'off — every published harness number before 2026-11-30 is one of these'}`);
   console.log(`running ${todo.length} of ${CASES.length} cases` + (resumed.length ? `, resuming over ${resumed.length} already scored` : '') + '\n');
+  if (memory && resumed.length) {
+    console.log(
+      `  !! resumed with memory on: the ${resumed.length} skipped cases are not re-teaching the store,\n` +
+        '     so the cases below see less memory than an unbroken sweep would have given them.\n' +
+        '     Report this as a resumed sweep or re-run with --restart.\n',
+    );
+  }
   const results: CaseResult[] = [...resumed];
   for (const c of todo) {
-    const r = { ...(await runCase(await freshPool(), c, harness, meter.call)), usage: meter.take() };
+    const r = { ...(await runCase(await freshPool(), c, harness, meter.call, lessonStore)), usage: meter.take() };
     results.push(r);
     /*
      * Written after every case. The run used to write once at the end, so a container
      * reclaimed at minute thirty-five of a forty-minute run lost every case it had scored
      * and left no file behind.
      */
-    writeFileSync(cpFile, JSON.stringify({ harnessId: id, caseSetId: setId, model: AGENT_MODEL, results }, null, 2));
+    writeFileSync(cpFile, JSON.stringify({ harnessId: id, caseSetId: setId, model: AGENT_MODEL, memory, results }, null, 2));
     const marks = CHECKS.map((k) => (r.checks[k] ? k : `-${k}`)).join(' ');
     // The status, whenever it is not a conclusion. A run that stalled at a gate shows every
     // check false and used to be indistinguishable here from one that answered wrongly.
@@ -370,6 +414,29 @@ async function runLive(): Promise<number> {
       `${k(spend.cacheWriteTokens)} written to it, ${k(spend.outputTokens)} output` +
       `\n            over ${results.length} cases${results.some((r) => !r.usage) ? ' (some cases reported none)' : ''}`,
   );
+  /*
+   * What the memory actually held by the end — the denominator for any claim about it.
+   *
+   * A sweep run with `--memory` against a store that stayed empty is the same sweep as one
+   * run without it, to the byte, because `recallBlock([])` is the empty string. Reporting
+   * "memory made no difference" from such a run would be the `fuzz` pass over zero scored
+   * cases wearing a different hat, so the store is counted and printed, and a store that
+   * never filled says so in the place the rates are read.
+   */
+  if (lessonStore) {
+    const { rows } = await lessonStore.query<{ kind: string; field: string; seen: string }>(
+      'SELECT kind, field, seen FROM agent_lessons ORDER BY seen DESC, kind, field',
+    );
+    const total = rows.reduce((a, r) => a + Number(r.seen), 0);
+    console.log(`\n  memory    ${rows.length} lesson(s) held at the end, ${total} sighting(s) in all`);
+    for (const r of rows) console.log(`            ${String(r.seen).padStart(4)} x ${r.kind}${r.field ? ` on ${r.field}` : ''}`);
+    if (!rows.length) {
+      console.log(
+        '            !! the store never filled, so every prompt carried an empty recall block and\n' +
+          '               this run is the no-memory run. It measures nothing about memory.',
+      );
+    }
+  }
   console.log(
     '\n  eval is the number to report: its fields are never shown to a proposer. score is in-sample' +
       '\n  once a proposer has selected on it; feedback is in-sample from the moment one reads it.' +
@@ -386,6 +453,8 @@ async function runLive(): Promise<number> {
         caseSetId: setId,
         model: AGENT_MODEL,
         harness,
+        /* Part of the configuration, so a saved result cannot be read as the other one. */
+        memory,
         ranAt: new Date().toISOString(),
         splits,
         /* The denominators, in the file as well as on screen: a reader of this JSON needs to

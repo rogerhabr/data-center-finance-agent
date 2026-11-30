@@ -5463,7 +5463,12 @@ i {
   color: #c2d4e0;
 }
 .populateTally { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.populateFields { width: 100%; border-collapse: collapse; font-size: 11px; }
+/*
+ * `table-layout: fixed` so `width: 100%` is a limit rather than a preference. An auto
+ * table is laid out from its content's minimum widths and `width` cannot pull it below
+ * them, which is how this one sat 3px past the preview panel at 390px.
+ */
+.populateFields { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; }
 .populateFields th {
   padding: 4px 6px;
   text-align: left;
@@ -5634,6 +5639,9 @@ i {
   /* Same reason as the rule above: the single column has to be allowed to shrink. */
   .populateGrid { grid-template-columns: minmax(0, 1fr); }
   .populateOptional { grid-template-columns: minmax(0, 1fr); }
+  /* A figure that will not wrap is a figure that pushes the table open. On a phone a
+     wrapped number is better than a panel the page has to scroll sideways to see. */
+  .populateFields td.num { white-space: normal; }
 }
 
 /* ---------------------------------------------------- the strip while it works */

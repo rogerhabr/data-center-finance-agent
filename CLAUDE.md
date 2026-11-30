@@ -154,6 +154,15 @@ count is meant to fall over time; watch it rather than trusting memory.
 - For anything on screen, measure it in a browser. `npm run audit:layout` and
   `npm run audit:landing` both carry `SELFTEST=1` modes — run them, because a
   detector that has stopped matching reports zero findings just like a clean page.
+  Both modes now **assert their own result**: each injected defect names the kind
+  it is aimed at, a kind that does not come back fails the run and is named, and
+  the `browser` job in CI runs both. They did not — each ended in an
+  unconditional `process.exit(0)` and reported a pass whatever it caught, so the
+  proof existed only on a console for somebody to read. Enforcing it immediately
+  found that two of the landing probes were injecting nothing and that the
+  landing colour parsers were double-escaped, which had made every contrast
+  detector on the login gate unable to fire at all. A count is not enough:
+  blinding one detector left the total unchanged at 162 findings.
 - **Check the denominator before the rate.** Any measurement that reports a
   proportion must print what it divided by. `npm run fuzz` once reported a pass at
   six-nines accuracy over *zero* scored cases, because every generated case was

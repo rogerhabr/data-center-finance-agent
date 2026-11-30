@@ -363,24 +363,45 @@ jobs:
             exit 1
           fi
       # Separately, because a clean result is not evidence until the detectors have been
-      # shown to fire. This deliberately breaks the page and fails if nothing is caught.
-      - name: Prove the layout detectors still fire
-        # pipefail matters here: piping into tee hands the step tee's exit code, so an
-        # audit that crashed outright would have reported a pass. The findings count is
-        # then asserted to be positive rather than merely not zero, because a run that
-        # printed no count at all must fail too.
+      # shown to fire. Both scripts break the page deliberately and now require every kind
+      # they claim to prove to come back, exiting non-zero and naming whichever was missed.
+      #
+      # Both pages, because the landing script re-scopes the same detectors out of
+      # audit-layout.mjs, and that re-scoping is exactly what can silently stop matching.
+      # It had: two of its three probes were injecting nothing and its colour parsers were
+      # arriving double-escaped, so no contrast finding could be raised on the gate at all.
+      - name: Prove the layout and landing detectors still fire
+        # Three things, each covering a way the one before it can be made worthless:
+        #
+        #  - pipefail, because piping into tee hands the step tee's exit code, so an audit
+        #    that crashed outright would report a pass;
+        #  - the script's own exit code, which carries the per-kind assertion. That block
+        #    used to end in an unconditional `process.exit(0)` and could not fail whatever
+        #    it caught — the proof existed, on the console, for a person to read;
+        #  - the verdict line and a positive count, grepped here rather than trusted.
+        #    Redundant with the exit code ON PURPOSE: this is what still catches an
+        #    unconditional exit being put back. A count floor alone is NOT enough, and that
+        #    is measured, not assumed — blinding the invisible-text detector leaves the
+        #    total at 162 findings, because low-contrast fires on the same elements instead.
         shell: bash
         run: |
           set -o pipefail
           npx vite preview --port 4298 --strictPort &
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4298/ && break; sleep 0.5; done
-          SELFTEST=1 PORT=4298 npm run audit:layout 2>&1 | tee selftest.log
-          found=$(grep -oP '(?<=SELFTEST findings: )\d+' selftest.log | tail -1)
-          echo "selftest findings: ${found:-none}"
-          if [ -z "${found}" ] || [ "${found}" -le 0 ]; then
-            echo "the layout detectors caught nothing — a clean page and a broken detector look identical"
-            exit 1
-          fi
+          SELFTEST=1 PORT=4298 npm run audit:layout 2>&1 | tee layout-selftest.log
+          SELFTEST=1 PORT=4298 npm run audit:landing 2>&1 | tee landing-selftest.log
+          for log in layout-selftest.log landing-selftest.log; do
+            found=$(grep -oP '(?<=SELFTEST findings: )\d+' "${log}" | tail -1)
+            echo "${log}: ${found:-no} findings"
+            if [ -z "${found}" ] || [ "${found}" -le 0 ]; then
+              echo "${log} caught nothing — a clean page and a broken detector look identical"
+              exit 1
+            fi
+            if ! grep -q 'SELFTEST PASSED' "${log}"; then
+              echo "${log} printed no verdict — the self-test did not assert its own result"
+              exit 1
+            fi
+          done
 
   # T3b: does the exported workbook follow an edit made in a spreadsheet?
   # LibreOffice stands in for Excel here; scripts/flex-parity/recalc.py is the

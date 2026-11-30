@@ -300,25 +300,113 @@ for (const [re, v] of [[/direct.liquid|DLC/i, 400000], [/air/i, 100000], [/horiz
 await page.locator('.actionBar button', { hasText: /Seed cost basis/ }).click().catch(() => {});
 await page.waitForTimeout(700);
 
-// Self-test: a deliberate defect of each kind the audit claims to find. If any
-// of these is missed the zero above means nothing.
-if (process.env.SELFTEST) {
-  // Targets that exist on whatever stage this lands on.
-  await page.addStyleTag({ content: `
-    /* Text the same colour as the panel behind it, which is the defect that shipped. */
-    .formSection h2 { color: #0f2031 !important; background: #0f2031 !important; }
+/**
+ * Self-test: a deliberate defect of each kind the audit claims to find.
+ *
+ * It asserts, and it exits non-zero when it fails. It did not: this block ended in an
+ * unconditional `process.exit(0)`, so `SELFTEST=1 npm run audit:layout` reported a pass
+ * whether it caught five kinds or none — the mode that exists to prove the detectors fire
+ * was the one thing here that could not fail. The proof had to be read by a human off the
+ * console, and on every run where nobody read it the mode was decoration.
+ *
+ * The expectation is per kind, not a count. `probe.length > 0` is the easy assertion and
+ * it is nearly worthless: four of these five detectors could die and a single surviving
+ * one would still report 162 findings and a pass. So each injected defect names the kind
+ * it is aimed at, the stylesheet is built from that same list, and a kind that does not
+ * come back fails the run and is named. A new probe cannot be added without declaring
+ * what it proves.
+ *
+ * Deliberately not asserted: a finding *count*, which moves with the stage, the viewport
+ * and how many fields the seeded case drew; and the `overlap`, `low-contrast` and
+ * `low-contrast-placeholder` kinds, which nothing here injects. A detector this block
+ * does not break is a detector this block does not prove, and claiming otherwise is the
+ * failure mode being fixed.
+ */
+const SELFTEST_DEFECTS = [
+  {
+    kind: 'invisible-text',
+    what: 'a section heading painted the same colour as the panel behind it',
+    // The defect that shipped on the New project stage: text at 1.15:1, unreadable
+    // rather than dim, while this audit reported a clean page.
+    css: '.formSection h2 { color: #0f2031 !important; background: #0f2031 !important; }',
+  },
+  {
+    kind: 'clipped-x',
+    what: 'a section heading squeezed to 40px with its overflow hidden',
+    css: '.formSection h2 { overflow: hidden; white-space: nowrap; width: 40px; }',
+  },
+  {
+    kind: 'clipped-y',
+    what: 'a field clamped to 14px tall with its overflow hidden',
+    css: '.engField:first-child { overflow: hidden; height: 14px; }',
+  },
+  {
+    kind: 'escapes-parent',
+    what: 'a field value shoved 500px past the right edge of its field',
+    css: '.engField > div { position: relative; left: 500px; }',
+  },
+  {
+    kind: 'truncated',
+    what: 'a field label ellipsised at 20px',
+    css: '.engField > span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; width: 20px; }',
+  },
+];
 
-    .formSection h2 { overflow: hidden; white-space: nowrap; width: 40px; }
-    .engField:first-child { overflow: hidden; height: 14px; }
-    .engField > div { position: relative; left: 500px; }
-    .engField > span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; width: 20px; }
-  ` });
+if (process.env.SELFTEST) {
+  /*
+   * What the page reports before anything is broken, because a kind that was already
+   * there proves nothing about the probe aimed at it.
+   *
+   * The audit gates at zero layout findings, so this is expected to be empty and is
+   * printed rather than asserted: a real finding on the stage the self-test happens to
+   * land on would otherwise fail this mode for a reason that has nothing to do with a
+   * dead detector, which is how a check stops being read. A kind listed here is marked
+   * unattributable below instead of counted as proof.
+   */
+  const before = await page.evaluate(AUDIT);
+  const preExisting = new Set(before.map((p) => p.kind));
+  console.log(
+    `SELFTEST baseline before breaking anything: ${before.length} finding(s)` +
+      (preExisting.size ? ` — ${[...preExisting].join(', ')}` : ''),
+  );
+
+  // Targets that exist on whatever stage this lands on.
+  await page.addStyleTag({
+    content: SELFTEST_DEFECTS.map((d) => `/* ${d.kind}: ${d.what} */\n    ${d.css}`).join('\n'),
+  });
   await page.waitForTimeout(300);
   const probe = await page.evaluate(AUDIT);
-  const kinds = [...new Set(probe.map((p) => p.kind))];
+  const caught = new Set(probe.map((p) => p.kind));
+  const kinds = [...caught];
+  // Kept verbatim: CI greps these two lines, and the second is the only count anything
+  // outside this file reads.
   console.log('SELFTEST kinds caught:', kinds.join(', ') || '(none)');
   console.log('SELFTEST findings:', probe.length);
+
+  const verdict = (d) =>
+    !caught.has(d.kind) ? 'MISSED' : preExisting.has(d.kind) ? 'unattributable' : 'caught';
+  for (const d of SELFTEST_DEFECTS) {
+    console.log(`   ${verdict(d).padEnd(15)} ${d.kind.padEnd(16)} ${d.what}`);
+  }
+  const missed = SELFTEST_DEFECTS.filter((d) => !caught.has(d.kind));
   await browser.close();
+
+  if (missed.length > 0) {
+    console.log(
+      `\nSELFTEST FAILED — ${missed.length} of ${SELFTEST_DEFECTS.length} detector(s) did not ` +
+        `fire: ${missed.map((d) => d.kind).join(', ')}.\n` +
+        missed.map((d) => `  ${d.kind}: nothing was reported for ${d.what}\n    ${d.css}`).join('\n') +
+        '\nEither the detector has stopped matching, or the selector the probe breaks no ' +
+        'longer exists on this stage — a probe that injects nothing proves nothing. Fix ' +
+        'whichever it is; do not delete the expectation to make this pass.\n',
+    );
+    process.exit(1);
+  }
+  console.log(
+    `\nSELFTEST PASSED — all ${SELFTEST_DEFECTS.length} detectors fired: ` +
+      `${SELFTEST_DEFECTS.map((d) => d.kind).join(', ')}. Not proven by this run: overlap, ` +
+      'low-contrast, low-contrast-placeholder — nothing here breaks them.\n',
+  );
   process.exit(0);
 }
 

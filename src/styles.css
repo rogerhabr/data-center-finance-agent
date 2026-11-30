@@ -498,7 +498,13 @@ i {
   margin-top: 14px;
   font-size: 11px;
   line-height: 1.6;
-  color: #607487;
+  /* Was the literal #607487, measured at 3.93:1 against this panel — body text under the
+     4.5:1 WCAG AA asks for. It read as fine because nothing measured it: audit-landing.mjs
+     copies its detectors out of audit-layout.mjs as source text, and that copy left the
+     digit class in every colour parser double-escaped, so every ratio on this page came
+     out NaN and no contrast finding could be raised here at all. The token is 5.84:1 on
+     the same background, and one literal colour fewer for audit:palette to count. */
+  color: var(--muted-2);
 }
 
 .loginFooter {

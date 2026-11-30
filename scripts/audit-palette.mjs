@@ -40,8 +40,14 @@ const css = readFileSync(CSS, 'utf8');
  * failed 7 elements, which is how --rail-dim was found to be below AA on three of the four
  * surfaces it is used over. The remaining 66 distinct literals are further than 10 from
  * anything named, so each is a real decision about whether it should become a token or go.
+ *
+ * 123 to 122: `.loginNote`'s #607487 became var(--muted-2). Not a tidying — the literal was
+ * 3.93:1 on the login panel, under the 4.5:1 WCAG AA asks of body text, and the token is
+ * 5.84:1 on the same background. It had never been measured because the landing audit's
+ * colour parsers were arriving double-escaped; see the note at the top of audit-landing.mjs.
+ * The ceiling follows the count down, or the point of it is given away.
  */
-const CEILING = 123;
+const CEILING = 122;
 
 const rootStart = css.indexOf(':root {');
 const rootEnd = css.indexOf('\n}', rootStart);

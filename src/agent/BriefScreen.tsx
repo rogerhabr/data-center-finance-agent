@@ -21,7 +21,7 @@ import { httpClient, RodgeUnavailable, type RodgeClient } from './client.js';
  * serving the thing this replaced while still calling it Rodge.
  */
 
-export interface BriefProps {
+export interface BriefScreenProps {
   /** The case as it stands. Handed back through `onDone` with whatever was recorded on it. */
   inputs: ModelInputs;
   /** Taken when Rodge has enough, or when the person would rather fill the forms. */
@@ -30,7 +30,7 @@ export interface BriefProps {
   client?: RodgeClient;
 }
 
-export function Brief({ inputs, onDone, client = httpClient }: BriefProps) {
+export function BriefScreen({ inputs, onDone, client = httpClient }: BriefScreenProps) {
   const [state, setState] = useState<BriefState>(() => openBrief(inputs));
   const [busy, setBusy] = useState(false);
 

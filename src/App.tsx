@@ -5,7 +5,7 @@ import { ProvenanceGrid } from './provenance/ProvenanceGrid.js';
 import { RodgeMark } from './agent/RodgeMark.js';
 import { RodgePanel } from './agent/RodgePanel.js';
 import { MatrixGrid } from './agent/MatrixGrid.js';
-import { Brief } from './agent/Brief.js';
+import { BriefScreen } from './agent/BriefScreen.js';
 import type { MatrixRow } from './agent/matrix.js';
 import { useConversation } from './agent/useConversation.js';
 import type { Change } from './agent/voice.js';
@@ -762,7 +762,7 @@ export default function App() {
   if (briefing) {
     return (
       <main className="engineeringApp">
-        <Brief
+        <BriefScreen
           inputs={inputs}
           onDone={(taken) => {
             // Whatever was recorded is kept, however the screen is left — including when

@@ -7,7 +7,7 @@ import type { IntakeOutcome, IntakeRequest } from './client.js';
  *
  * Pure, because every other decision in this product is tested without a browser and this
  * one is no different: what a turn does to the thread, to the case and to the line on
- * screen is logic, and `Brief.tsx` only draws it and calls the server. The repository has
+ * screen is logic, and `BriefScreen.tsx` only draws it and calls the server. The repository has
  * no DOM test harness and this does not need one.
  */
 

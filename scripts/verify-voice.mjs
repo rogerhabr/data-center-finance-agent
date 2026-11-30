@@ -195,7 +195,10 @@ async function openRodge(page) {
    * load multiplied by the PUE and the PUE was blank. The audit was right and the case was
    * too thin to prove the other half — that a real engine figure does get spoken.
    */
-  await enterField(page, 'Design PUE', 1.3);
+  // "PUE, annual" since the field was renamed; it was "Design PUE", and this line is why
+  // the voice run died in setup on every CI run from early November without ever reaching
+  // a voice assertion.
+  await enterField(page, 'PUE, annual', 1.3);
   await page.locator('.railStage').filter({ hasText: 'Financing' }).first().click();
   // By class and text, not by accessible name: the nav button renders its glyph and its
   // label as two adjacent elements with no space between them, so the accessible name is

@@ -87,8 +87,11 @@ await stage(/Architecture/i);
 await page.waitForTimeout(500);
 
 // The fields have to exist before anything else is worth checking.
-if (!(await set(/Liquid cooling capacity/i, 80))) {
-  await fail('no "Liquid cooling capacity" field on the Architecture stage');
+if (!(await set(/^Liquid cooling/i, 80))) {
+  // Matched on the prefix, not the whole label: the field has been "Liquid cooling
+  // capacity" and is now "Liquid cooling — built for", and an exact match on either is a
+  // check that stops checking the day somebody renames a box. That is what happened.
+  await fail('no "Liquid cooling …" field on the Architecture stage');
 }
 if (!(await set(/Air cooling capacity/i, 20))) {
   await fail('no "Air cooling capacity" field on the Architecture stage');
@@ -179,7 +182,7 @@ if (plainChecks['Cooling delivery capacity covers the hall'] !== 'pass') {
 
 // --- 2. overlapped: delivery up, rejection unmoved ----------------------------
 await stage(/Architecture/i);
-await set(/Liquid cooling capacity/i, 100);
+await set(/^Liquid cooling/i, 100);
 await set(/Air cooling capacity/i, 60);
 const ramped = await readStage();
 const rampedChecks = await readChecks();
@@ -205,7 +208,7 @@ if (plain.rejectedTons !== null && ramped.rejectedTons !== null) {
 
 // --- 3. undercovered: reported, and not cheaper -------------------------------
 await stage(/Architecture/i);
-await set(/Liquid cooling capacity/i, 50);
+await set(/^Liquid cooling/i, 50);
 await set(/Air cooling capacity/i, 20);
 const short = await readStage();
 const shortChecks = await readChecks();
@@ -226,7 +229,7 @@ if (shortChecks['Cooling delivery capacity covers the hall'] !== 'fail') {
  * which no engine test can show.
  */
 await stage(/Architecture/i);
-await set(/Liquid cooling capacity/i, 80);
+await set(/^Liquid cooling/i, 80);
 await set(/Air cooling capacity/i, 20);
 
 const airFields = [
@@ -268,7 +271,7 @@ if (good === null || poor === null) {
 await set(/UPS efficiency/i, 96);
 await set(/DLC racks/i, 0);
 await set(/Air cooling capacity/i, 100);
-await set(/Liquid cooling capacity/i, 0);
+await set(/^Liquid cooling/i, 0);
 await stage(/Architecture/i);
 await page.waitForTimeout(400);
 const allAirText = await page.evaluate(() => document.body.innerText);

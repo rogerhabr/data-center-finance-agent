@@ -138,6 +138,16 @@ const readStage = async () => {
     shortPoints: number(/Below 100%:\s*([\d.]+)\s*points/i),
     /** "The 60 points of overlap are extra delivery plant…" */
     overlapPoints: number(/The\s*([\d.]+)\s*points of overlap/i),
+    /*
+     * "Liquid and air delivery capacity total 70% of the hall's cooling requirement…"
+     *
+     * The advice on an undercovered hall is the ONE place the delivery total is still
+     * stated as a percentage, so it is the one place that figure can honestly be
+     * asserted. It is worth asserting because it is a second, independently worded
+     * statement of the same shortfall the panel gives in points — if the two ever
+     * disagree, a reader is being told two different things about one hall.
+     */
+    shortDeliveryPct: number(/delivery capacity total\s*([\d.]+)%/i),
     builtExactly: /Built exactly to the requirement/i.test(text),
     // "11,373 tons rejected · 14,217 tons installed". The rejected figure is the duty
     // before redundancy, which is the one pinned to the IT load and so the one the
@@ -193,6 +203,17 @@ const readChecks = async () => {
 
 const findings = [];
 
+/*
+ * What the two driven shares imply, derived rather than written beside them.
+ *
+ * `shortPoints !== 30` next to a 50/20 case is right until somebody edits the case, and
+ * then it is a check that passes while testing nothing — the same shape as the renamed
+ * labels that kept this suite red for seven weeks. These cannot drift from the shares
+ * they are asserted against, because they are computed from them.
+ */
+const overlapPtsOf = (liquid, air) => Math.max(0, liquid + air - 100);
+const shortfallPtsOf = (liquid, air) => Math.max(0, 100 - (liquid + air));
+
 // --- 1. built to the load: no overlap -----------------------------------------
 const plain = await readStage();
 const plainChecks = await readChecks();
@@ -223,8 +244,10 @@ console.log(`         ${JSON.stringify(rampedChecks)}`);
 if (!(ramped.spareKw > 0)) {
   findings.push('the page states no spare delivery plant on a hall built past 100%');
 }
-if (ramped.overlapPoints !== 60) {
-  findings.push(`100% liquid and 60% air is 60 points of overlap; the page says ${ramped.overlapPoints}`);
+if (ramped.overlapPoints !== overlapPtsOf(100, 60)) {
+  findings.push(
+    `100% liquid and 60% air is ${overlapPtsOf(100, 60)} points of overlap; the page says ${ramped.overlapPoints}`,
+  );
 }
 /*
  * The requirement is not the sum of the capacities. This is the misreading the panel was
@@ -267,8 +290,17 @@ console.log(`\n  50/20  hall ${short.hallKw} kW  short by ${short.shortPoints} p
 console.log(`         ${JSON.stringify(shortChecks)}`);
 // 50 and 20 leaves 30 points of the hall with nothing to cool it, and the page has to say
 // so in those terms — an uncovered hall must not read as a cheaper one.
-if (short.shortPoints !== 30) {
-  findings.push(`50% liquid and 20% air leaves 30 points uncovered; the page says ${short.shortPoints}`);
+if (short.shortPoints !== shortfallPtsOf(50, 20)) {
+  findings.push(
+    `50% liquid and 20% air leaves ${shortfallPtsOf(50, 20)} points uncovered; the page says ${short.shortPoints}`,
+  );
+}
+// The advice states the same shortfall the other way round, as the total delivered. Two
+// wordings of one hall; if they disagree the reader is being told two different things.
+if (short.shortDeliveryPct !== 50 + 20) {
+  findings.push(
+    `the advice puts delivery capacity at ${short.shortDeliveryPct}% of the hall; 50% liquid and 20% air is ${50 + 20}%`,
+  );
 }
 if (short.spareKw !== null) {
   findings.push(`an undercovered hall reports ${short.spareKw} kW spare`);

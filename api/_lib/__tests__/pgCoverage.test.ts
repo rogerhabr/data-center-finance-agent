@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -30,7 +30,10 @@ function testFiles(dir: string): string[] {
 
 const usesRealPool = testFiles(join(ROOT, 'api'))
   .filter((f) => /from '.*support\/testPool\.js'/.test(readFileSync(f, 'utf8')))
-  .map((f) => relative(ROOT, f))
+  // Forward slashes, because that is how package.json spells these and the two lists are
+  // about to be compared. On Windows `relative` returns `api\agent\…`, so neither set
+  // intersected the other and each reported the whole of the other as wrong.
+  .map((f) => relative(ROOT, f).split(sep).join('/'))
   .sort();
 
 const listed = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {

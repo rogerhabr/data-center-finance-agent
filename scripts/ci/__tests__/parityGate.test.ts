@@ -14,7 +14,14 @@ import { describe, expect, it } from 'vitest';
 
 const WORKFLOW = '.github/workflows/ci.yml';
 
-const workflow = readFileSync(WORKFLOW, 'utf8');
+/*
+ * Line endings normalised, because every assertion below is a regex with `\n` in it and
+ * git hands this file out as CRLF on Windows. What is being tested is what the workflow
+ * says, never how its lines happen to end — and the difference failed the whole file on a
+ * Windows checkout while passing on Linux CI, which is the least useful place for a test
+ * to disagree with itself.
+ */
+const workflow = readFileSync(WORKFLOW, 'utf8').replace(/\r\n/g, '\n');
 
 // The pattern the gate greps the changed-file list against. Pulled from the workflow text,
 // and this throws rather than skipping if the step has moved: a test that quietly stops

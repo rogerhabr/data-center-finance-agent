@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SPEECH_LANG, SPEECH_PITCH, SPEECH_RATE, chunkForSpeech, pickVoice, type VoiceLike } from './speech.js';
 import { detectSupport } from './useVoice.js';
-import { closeMic, openTalk, toSpeak, toggleMic, toggleSpeech, type TalkState } from './talk.js';
+import {
+  closeMic,
+  endFlow,
+  openTalk,
+  reopenMic,
+  toSend,
+  toSpeak,
+  toggleMic,
+  toggleSpeech,
+  type TalkState,
+} from './talk.js';
 
 /**
  * The browser half of speaking and listening, and nothing else.
@@ -16,8 +26,9 @@ import { closeMic, openTalk, toSpeak, toggleMic, toggleSpeech, type TalkState } 
  * on a press and the screen says so. Synthesis is local and sends nothing.
  *
  * **And it mishears numbers.** "Forty" and "fourteen" are routinely confused. Nothing here
- * corrects for that, and nothing should: a transcript lands in the composer for the person
- * to read and correct before it is sent, rather than being sent on their behalf.
+ * corrects for that, and nothing should. Inside an exchange a transcript with no figure in
+ * it is sent, so the conversation flows; one with a figure lands in the composer to be read
+ * first. `toSend` makes that call, not this file.
  */
 
 const REMEMBER = 'rodge.speaks';
@@ -42,7 +53,11 @@ export interface Talk extends TalkState {
   hush: () => void;
 }
 
-export function useTalk(line: string, onHeard: (text: string) => void): Talk {
+export function useTalk(
+  line: string,
+  /** What was heard, and whether the exchange should send it rather than hold it. */
+  onHeard: (text: string, andSend: boolean) => void,
+): Talk {
   const [state, setState] = useState<TalkState>(() => openTalk(detectSupport(), remembered()));
   const spoken = useRef<string | null>(null);
   const recogniser = useRef<{ stop: () => void; abort: () => void } | null>(null);
@@ -50,6 +65,10 @@ export function useTalk(line: string, onHeard: (text: string) => void): Talk {
   // always reach the current handler rather than the one captured when it started.
   const heard = useRef(onHeard);
   heard.current = onHeard;
+  // The recogniser's callbacks close over the state they were built with. Decisions that
+  // depend on the live state read it through here instead.
+  const live = useRef(state);
+  live.current = state;
 
   const hush = useCallback(() => {
     try {
@@ -69,18 +88,31 @@ export function useTalk(line: string, onHeard: (text: string) => void): Talk {
       if (!synth) return;
       synth.cancel();
       const voice = pickVoice((synth.getVoices?.() ?? []) as unknown as VoiceLike[], SPEECH_LANG);
-      for (const chunk of chunkForSpeech(say)) {
+      const chunks = chunkForSpeech(say);
+      chunks.forEach((chunk, index) => {
         const utterance = new SpeechSynthesisUtterance(chunk);
         utterance.lang = SPEECH_LANG;
         utterance.rate = SPEECH_RATE;
         utterance.pitch = SPEECH_PITCH;
         if (voice) utterance.voice = voice as unknown as SpeechSynthesisVoice;
+        // The microphone reopens when he stops talking, never before: an open one would
+        // transcribe him and answer his own question.
+        if (index === chunks.length - 1) utterance.onend = () => setState(reopenMic);
         synth.speak(utterance);
-      }
+      });
     } catch {
       // A voice that fails is not a conversation that fails; the line is on screen.
     }
   }, [line, state]);
+
+  /*
+   * The same turn-taking when he is not speaking. With the voice off there is no utterance
+   * to end, so the exchange would stall after one answer waiting for a cue that never comes.
+   */
+  useEffect(() => {
+    if (state.speaks || !line.trim()) return;
+    setState(reopenMic);
+  }, [line, state.speaks]);
 
   /* Listening. Opened only by a press, and shut by anything that ends the moment. */
   useEffect(() => {
@@ -113,19 +145,21 @@ export function useTalk(line: string, onHeard: (text: string) => void): Talk {
       const text = Array.from({ length: event.results.length }, (_, i) => event.results[i]?.[0]?.transcript ?? '')
         .join(' ')
         .trim();
-      // Into the composer, never straight out as an answer: this API mishears numbers, and
-      // a figure nobody read before it was sent is the thing this project exists to prevent.
-      if (text) heard.current(text);
+      // Sent when it is words, held in the composer when a figure is in it. The API
+      // mishears numbers, and a figure nobody read before it was sent is the thing this
+      // project exists to prevent.
+      if (text) heard.current(text, toSend(live.current, text) === 'send');
     };
-    // A failure and a finish are the same outcome here — the microphone is shut either way,
-    // and a button still showing "listening" over a dead recogniser is a lie about privacy.
-    it.onerror = () => setState(closeMic);
+    // A failure ends the exchange: reopening over a recogniser that just broke is how a
+    // microphone runs away, and a button still showing "listening" over a dead one is a lie
+    // about privacy. A clean finish only shuts the microphone — his reply reopens it.
+    it.onerror = () => setState(endFlow);
     it.onend = () => setState(closeMic);
     recogniser.current = it;
     try {
       it.start();
     } catch {
-      setState(closeMic);
+      setState(endFlow);
     }
     return () => {
       it.abort();

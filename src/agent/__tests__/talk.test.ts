@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   closeMic,
+  endFlow,
+  holdsFigure,
   openTalk,
+  reopenMic,
+  resumesListening,
   stopsSpeech,
+  toSend,
   toSpeak,
   toggleMic,
   toggleSpeech,
@@ -125,5 +130,121 @@ describe('interrupting him', () => {
 
   it('is not stopped by something that is not an interruption', () => {
     expect(stopsSpeech('rendered')).toBe(false);
+  });
+});
+
+/**
+ * Turn-taking. One press starts an exchange; his answers reopen the microphone so a
+ * conversation does not cost a press per turn. The guard that survives it is the one that
+ * matters: a figure is never sent before somebody has read it.
+ */
+describe('an exchange', () => {
+  const open = () => openTalk({ canListen: true, canSpeak: true, note: null }, null);
+
+  it('does not begin on its own', () => {
+    expect(open().flowing).toBe(false);
+    expect(open().mic).toBe('idle');
+  });
+
+  it('begins on a press and ends on the next one', () => {
+    const started = toggleMic(open());
+    expect(started.flowing).toBe(true);
+    expect(started.mic).toBe('listening');
+    const stopped = toggleMic(started);
+    expect(stopped.flowing).toBe(false);
+    expect(stopped.mic).toBe('idle');
+  });
+
+  it('survives the microphone shutting between turns', () => {
+    // He cannot talk over an open microphone or he transcribes himself, so it shuts for
+    // every one of his lines — and the exchange has to outlive that.
+    const between = closeMic(toggleMic(open()));
+    expect(between.mic).toBe('idle');
+    expect(between.flowing).toBe(true);
+    expect(resumesListening(between)).toBe(true);
+    expect(reopenMic(between).mic).toBe('listening');
+  });
+
+  it('does not survive a failure or a departure', () => {
+    const broken = endFlow(toggleMic(open()));
+    expect(broken.mic).toBe('idle');
+    expect(broken.flowing).toBe(false);
+    expect(resumesListening(broken)).toBe(false);
+    expect(reopenMic(broken).mic).toBe('idle');
+  });
+
+  it('stops when pressed mid-turn, while he is the one talking', () => {
+    // The microphone is shut at that instant, but the person is stopping the conversation,
+    // not asking to open it a moment early.
+    const whileHeTalks = closeMic(toggleMic(open()));
+    const stopped = toggleMic(whileHeTalks);
+    expect(stopped.flowing).toBe(false);
+    expect(stopped.mic).toBe('idle');
+  });
+
+  it('never reopens a microphone the browser does not have', () => {
+    const none = openTalk({ canListen: false, canSpeak: true, note: 'no recogniser' }, null);
+    expect(toggleMic(none).flowing).toBe(false);
+    expect(resumesListening({ ...none, flowing: true })).toBe(false);
+  });
+
+  it('never reopens one that is already open', () => {
+    const listening = toggleMic(open());
+    expect(resumesListening(listening)).toBe(false);
+  });
+});
+
+describe('what may be sent without being read', () => {
+  const exchange = { speaks: true, mic: 'idle' as const, flowing: true, note: null };
+
+  it('holds anything with a digit in it', () => {
+    for (const said of ['14 MW', 'about 9.5 megawatts', 'tariff is 0.078']) {
+      expect(holdsFigure(said)).toBe(true);
+      expect(toSend(exchange, said)).toBe('hold');
+    }
+  });
+
+  it('holds the words the recogniser confuses', () => {
+    // The whole reason this guard exists: these two are routinely swapped.
+    expect(holdsFigure('forty megawatts')).toBe(true);
+    expect(holdsFigure('fourteen megawatts')).toBe(true);
+    for (const said of ['a hundred racks', 'two phases', 'half the hall', 'twenty per cent']) {
+      expect(toSend(exchange, said)).toBe('hold');
+    }
+  });
+
+  it('sends plain description, which is most of a conversation', () => {
+    for (const said of [
+      'a new campus in Dubai',
+      'liquid-cooled racks, high density',
+      'I have a site and a budget',
+      'help me size the debt',
+    ]) {
+      expect(holdsFigure(said)).toBe(false);
+      expect(toSend(exchange, said)).toBe('send');
+    }
+  });
+
+  it('sends nothing at all outside an exchange', () => {
+    // A single press to dictate is not permission to answer on somebody's behalf.
+    const pressed = { ...exchange, flowing: false };
+    expect(toSend(pressed, 'a new campus in Dubai')).toBe('hold');
+  });
+
+  it('holds silence rather than sending an empty turn', () => {
+    expect(toSend(exchange, '   ')).toBe('hold');
+  });
+
+  it('is not fooled by case or punctuation', () => {
+    expect(holdsFigure('FORTY megawatts.')).toBe(true);
+    expect(holdsFigure('Fourteen, roughly')).toBe(true);
+  });
+
+  it('does not hold a word that merely contains a number', () => {
+    // "Phoney" carries "one", "often" carries "ten". A hold on every such word would make
+    // the guard noise and teach people to ignore it.
+    expect(holdsFigure('phoney')).toBe(false);
+    expect(holdsFigure('often')).toBe(false);
+    expect(holdsFigure('tonal')).toBe(false);
   });
 });

@@ -113,8 +113,29 @@ const readStage = async () => {
     return m ? Number(m[1].replace(/,/g, '')) : null;
   };
   return {
-    deliveryPct: number(/Delivery capacity[^\n]*\n\s*([\d.]+)%/i),
-    overlapText: /\+\s*\d+\s*pts/.test(text),
+    /*
+     * What the page states about delivery, in the words it actually uses.
+     *
+     * It does not headline a delivery-capacity percentage, and that is deliberate: the
+     * comment on the figure in ArchitectureStage.tsx says so — "The IT load is the
+     * figure, never the sum of the two capacities… Headlining the sum (140%) read as a
+     * facility declared at 140% of its load." So the reader asks for what is there:
+     *
+     *   over-built   "The 60 points of overlap are extra delivery plant…" + "24,000 kW spare"
+     *   exact        "Built exactly to the requirement, so neither path has ramp headroom."
+     *   under-built  "Below 100%: 30 points of the hall has nothing to cool it."
+     *                and the advice: "delivery capacity total 70% of the hall's…"
+     *
+     * This is the SECOND time this reader has asked the page for words it does not say —
+     * see the note on `rejectedTons` below for the first. Both times the symptom was
+     * identical: null every time, and four findings that were all the check's own. A
+     * reader that cannot find its figure must be suspected before the product is.
+     */
+    overlapPts: number(/([\d.]+)\s*points of overlap/i),
+    spareKw: number(/([\d,]+)\s*kW spare/i),
+    shortfallPts: number(/Below 100%:\s*([\d.]+)\s*points/i),
+    shortfallDeliveryPct: number(/delivery capacity total\s*([\d.]+)%/i),
+    builtExactly: /Built exactly to the requirement/i.test(text),
     // "11,373 tons rejected · 14,217 tons installed". The rejected figure is the duty
     // before redundancy, which is the one pinned to the IT load and so the one the
     // invariant is about. A first draft of this matched "Installed cooling", which the
@@ -169,12 +190,26 @@ const readChecks = async () => {
 
 const findings = [];
 
+/*
+ * What the two driven shares imply, so the expectation is derived from the configuration
+ * rather than written beside it. Hardcoding "60" next to a 100/60 case means editing the
+ * case silently stops testing anything; these cannot drift from the shares above them.
+ */
+const overlapPtsOf = (liquid, air) => Math.max(0, liquid + air - 100);
+const shortfallPtsOf = (liquid, air) => Math.max(0, 100 - (liquid + air));
+
 // --- 1. built to the load: no overlap -----------------------------------------
 const plain = await readStage();
 const plainChecks = await readChecks();
-console.log(`\n  80/20  delivery ${plain.deliveryPct}%  rejected ${plain.rejectedTons} tons`);
+console.log(`\n  80/20  exact: ${plain.builtExactly}  spare: ${plain.spareKw} kW  rejected ${plain.rejectedTons} tons`);
 console.log(`         ${JSON.stringify(plainChecks)}`);
-if (plain.deliveryPct !== 100) findings.push(`at 80/20 the page reports ${plain.deliveryPct}% delivery capacity, not 100%`);
+// 80 + 20 = 100: built exactly to the requirement, so the page says so and offers no spare.
+if (!plain.builtExactly) {
+  findings.push('at 80/20 the page does not say the hall is built exactly to its requirement');
+}
+if (plain.spareKw !== null) {
+  findings.push(`at 80/20 the page reports ${plain.spareKw} kW spare on a hall with no overlap`);
+}
 if (plain.rejectedTons === null) findings.push('could not read the rejected-tons figure from the Architecture stage');
 if (plainChecks['Cooling delivery capacity covers the hall'] !== 'pass') {
   findings.push('a hall built exactly to its load does not pass the coverage check');
@@ -186,10 +221,17 @@ await set(/^Liquid cooling/i, 100);
 await set(/^Air cooling/i, 60);
 const ramped = await readStage();
 const rampedChecks = await readChecks();
-console.log(`\n  100/60 delivery ${ramped.deliveryPct}%  rejected ${ramped.rejectedTons} tons  overlap shown: ${ramped.overlapText}`);
+console.log(`\n  100/60 overlap ${ramped.overlapPts} pts  spare ${ramped.spareKw} kW  rejected ${ramped.rejectedTons} tons`);
 console.log(`         ${JSON.stringify(rampedChecks)}`);
-if (ramped.deliveryPct !== 160) findings.push(`at 100/60 the page reports ${ramped.deliveryPct}% delivery capacity, not 160%`);
-if (!ramped.overlapText) findings.push('the page does not state the overlap on a hall built past 100%');
+// 100 + 60 = 160: sixty points of overlap, stated in points and bought in kW of plant.
+if (ramped.overlapPts !== overlapPtsOf(100, 60)) {
+  findings.push(
+    `at 100/60 the page states ${ramped.overlapPts} points of overlap, not ${overlapPtsOf(100, 60)}`,
+  );
+}
+if (ramped.spareKw === null) {
+  findings.push('the page does not state the spare delivery plant on a hall built past 100%');
+}
 if (rampedChecks['Cooling delivery capacity covers the hall'] !== 'pass') {
   findings.push('an overlapped hall is not reported as covering itself');
 }
@@ -212,9 +254,21 @@ await set(/^Liquid cooling/i, 50);
 await set(/^Air cooling/i, 20);
 const short = await readStage();
 const shortChecks = await readChecks();
-console.log(`\n  50/20  delivery ${short.deliveryPct}%  rejected ${short.rejectedTons} tons`);
+console.log(`\n  50/20  short ${short.shortfallPts} pts  of ${short.shortfallDeliveryPct}% delivered  rejected ${short.rejectedTons} tons`);
 console.log(`         ${JSON.stringify(shortChecks)}`);
-if (short.deliveryPct !== 70) findings.push(`at 50/20 the page reports ${short.deliveryPct}% delivery capacity, not 70%`);
+// 50 + 20 = 70: thirty points uncovered, and the advice states the 70% it did deliver.
+// This is the one configuration where the page does put a delivery percentage on screen,
+// so it is the one place that figure can honestly be asserted.
+if (short.shortfallPts !== shortfallPtsOf(50, 20)) {
+  findings.push(
+    `at 50/20 the page reports ${short.shortfallPts} points uncovered, not ${shortfallPtsOf(50, 20)}`,
+  );
+}
+if (short.shortfallDeliveryPct !== 50 + 20) {
+  findings.push(
+    `at 50/20 the advice states delivery capacity totalling ${short.shortfallDeliveryPct}%, not ${50 + 20}%`,
+  );
+}
 if (shortChecks['Cooling delivery capacity covers the hall'] !== 'fail') {
   findings.push('a hall covering only 70% of its own requirement is not reported as uncovered');
 }

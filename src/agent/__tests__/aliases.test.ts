@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALIASES, explainTerm, termIn } from '../explain.js';
 import { LEXICON } from '../../help/lexicon.js';
+import { PUE_ANNUAL_LABEL } from '../../engine/reference.js';
 
 /**
  * Every spoken alias names a lexicon entry that exists.
@@ -37,7 +38,7 @@ describe('the spoken aliases', () => {
    * matches nothing it is meant to is caught too.
    */
   it.each([
-    ['power usage effectiveness', 'PUE, annual'],
+    ['power usage effectiveness', PUE_ANNUAL_LABEL],
     ['what is wue', 'WUE'],
     ['debt service cover', 'DSCR covenant'],
     ['direct to chip', 'DLC racks — total load'],

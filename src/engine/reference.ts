@@ -767,6 +767,27 @@ export interface CoolingProfile {
 export const COOLING_FIELD_LABEL = 'Cooling technology';
 
 /**
+ * The two PUEs, named once each.
+ *
+ * They are different numbers, not two wordings of one: the annual figure is averaged over
+ * the year with the economiser contributing what the climate allows, and the design-day
+ * figure is the same plant with the economiser contributing nothing. Energy cost is struck
+ * on the first; the plant is sized on the second.
+ *
+ * Constants because the lexicon imports its terms rather than retyping them, and the one
+ * place that retyped a label is the reason these exist. On 2026-10-19 the screen's "Design
+ * PUE" box became the derived "PUE, annual", and the lexicon entry, the spoken alias in
+ * `explain.ts` and two browser audits were all left naming a box that no longer existed.
+ * `help.test.ts` did not catch it: it checks that an entry points at a stage that exists,
+ * which stage 03 still did. So Rodge answered "what is power usage effectiveness" with a
+ * definition of the design figure and sent the reader to a stage showing the annual one.
+ */
+export const PUE_ANNUAL_LABEL = 'PUE, annual';
+
+/** As the workbook has always called it — see the Inputs sheet and the thermal block. */
+export const PUE_DESIGN_DAY_LABEL = 'PUE at the design day';
+
+/**
  * The fixed profile that supplies a technology's LIQUID path.
  *
  * Identity for the three static technologies. For `hybrid` it is direct-to-chip: the

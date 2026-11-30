@@ -13,6 +13,7 @@ import {
   COOLING,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
+  PUE_DESIGN_DAY_LABEL,
   REGIONS,
   TIER_LABELS,
   liquidPathKey,
@@ -2756,7 +2757,7 @@ function buildInputsSheet(ws: Worksheet, inputs: ModelInputs, results: ModelResu
     }),
     {
       row: 84,
-      label: 'PUE at the design day (derived)',
+      label: `${PUE_DESIGN_DAY_LABEL} (derived)`,
       value: results.architecture.thermal.designDayPue,
       unit: 'x',
       fmt: FMT.num2,
@@ -3427,7 +3428,7 @@ function buildCoverSheet(
   line('  mechanical only', null, th.liquidFreeCooling.mechanicalHours, FMT.num);
   line('Free cooling, air bank', null, th.airFreeCooling.effectiveHours, FMT.num, 'effective hours per year');
   line('PUE, annual (drives the energy line)', null, th.indicativePue, FMT.num2, 'Derived from these loops and this climate; nothing is entered');
-  line('PUE at the design day', null, th.designDayPue, FMT.num2, 'Economiser contributing nothing — the peak the plant must carry');
+  line(PUE_DESIGN_DAY_LABEL, null, th.designDayPue, FMT.num2, 'Economiser contributing nothing — the peak the plant must carry');
   row += 1;
 
   band('AIR-SIDE DESIGN BASIS — DATA HALL FAN WALLS');

@@ -7,7 +7,7 @@
  * as a constant, the entry imports it rather than retyping it, so renaming the field on
  * screen cannot leave the lexicon describing a term nobody can find.
  */
-import { COOLING_FIELD_LABEL } from '../engine/reference.js';
+import { COOLING_FIELD_LABEL, PUE_ANNUAL_LABEL, PUE_DESIGN_DAY_LABEL } from '../engine/reference.js';
 
 export interface LexiconEntry {
   term: string;
@@ -59,7 +59,8 @@ export const LEXICON: LexiconGroup[] = [
       { term: 'Liquid cooling — built for', where: '03 Architecture', unit: '% of IT load', meaning: 'The share of the IT load the liquid path is built to carry, as you state it. The plant is sized on the heat that share puts into the loop at the capture rate, which the note names with its basis.' },
       { term: 'Air cooling — built for', where: '03 Architecture', unit: '% of IT load', meaning: 'The share of the IT load the air path is built for, as you state it; with liquid it may exceed the rest, and the excess is spare fan-wall capacity for a ramp. Together with the liquid share it may exceed 100% — the IT load never does.' },
       { term: COOLING_FIELD_LABEL, where: '03 Architecture', meaning: 'Which liquid loop the DLC load uses — cold plate, immersion, or none. Sets the rack density ceiling, the PUE floor and the WUE. It does not set the air/liquid split: that is derived from the DLC and air load totals, so every option but "none" is already a hybrid.' },
-      { term: 'Design PUE', where: '03 Architecture', unit: '×', meaning: 'Facility power divided by IT power; 1.20 means 20% overhead on top of every IT watt.' },
+      { term: PUE_ANNUAL_LABEL, where: '03 Architecture', unit: '×', meaning: 'Facility power over IT power, averaged across the year with the economiser contributing what the climate allows. Derived from the loop temperatures and the site design conditions, not typed. This is the figure energy cost is struck on.' },
+      { term: PUE_DESIGN_DAY_LABEL, where: '03 Architecture', unit: '×', meaning: 'The same plant on the design day, when the economiser contributes nothing — higher than the annual figure, and the one the plant is sized for. Shown in the note beside the annual figure and on the workbook Inputs sheet.' },
       { term: 'Average IT utilisation', where: '03 Architecture', unit: '%', meaning: 'Average draw against contracted capacity — energy cost scales with this, revenue does not.' },
       { term: 'Design ambient dry-bulb', where: '03 Architecture', unit: '°C', meaning: 'Peak site air temperature the plant is sized for; drives how many hours a year free cooling is available.' },
       { term: 'TCS supply to cold plates', where: '03 Architecture', unit: '°C', meaning: 'Technology Cooling System — water temperature leaving the CDU into the chips.' },
@@ -151,7 +152,14 @@ export const LEXICON: LexiconGroup[] = [
       { term: 'Corporate overhead', where: '06 Assumptions', unit: '% of revenue', meaning: 'Head-office recharge to the project.' },
       { term: 'Sustaining capex', where: '06 Assumptions', unit: '% of deployed capex', meaning: 'Ongoing replacement spend; sits below EBITDA and reduces cash, not earnings. Struck on deployed plant, on the same base as planned maintenance — a compressor costs what it costs whether the hall is half let or full.' },
       { term: 'Operating cost escalation', where: '06 Assumptions', unit: '%/yr', meaning: 'Annual uplift applied to operating costs.' },
-      { term: 'PUE', where: 'output', unit: '×', meaning: 'Power Usage Effectiveness — total facility power over IT power; the single number for cooling and electrical overhead.' },
+      /*
+       * No bare 'PUE' entry. There was one here, defining the same quantity as the stage-03
+       * entry in different words, and the two together are what made the help ambiguous:
+       * "what is PUE" resolved to this one and "what is power usage effectiveness" to the
+       * other, so one question had two answers pointing at two places. The output figure is
+       * the annual one, which the Architecture group now defines; the spoken alias in
+       * `explain.ts` sends the bare word there.
+       */
       { term: 'WUE', where: 'output', unit: 'L/kWh', meaning: 'Water Usage Effectiveness — litres consumed per kWh of IT energy.' },
       { term: 'Free-cooling hours', where: 'output', unit: 'h/yr', meaning: 'Hours a year the chillers can be off or part-loaded because ambient is cold enough; computed from ASHRAE bin data and your loop temperatures.' },
     ],

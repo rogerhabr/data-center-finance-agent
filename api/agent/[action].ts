@@ -268,13 +268,20 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
           .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID) }))
       : [];
 
+    // What the person has actually stated, as opposed to what the case happens to hold.
+    // The conversation now opens on the region's reference figures, so a populated field
+    // is no evidence anybody said anything, and this is the only record that is.
+    const told = Array.isArray(body.told)
+      ? (body.told as unknown[]).filter((p): p is string => typeof p === 'string').slice(0, 200)
+      : [];
+
     const [{ intake }, { anthropicCall }] = await Promise.all([
-      import('../_lib/agent/intake.js'),
+      import('../_lib/agent/converseIntake.js'),
       import('../_lib/agent/anthropic.js'),
     ]);
     const result = await intake(
       { call: anthropicCall(key) },
-      { said, scenario: scenario as never, transcript },
+      { said, scenario: scenario as never, transcript, told },
     );
     // The scenario goes back with the turn's writes on it: the browser owns the case and
     // this is the only way it learns what was recorded.

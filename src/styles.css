@@ -8185,7 +8185,15 @@ textarea::placeholder {
 */
 .rodgeTalk {
   display: grid;
-  grid-template-rows: auto 1fr auto auto;
+  /*
+    The head and the thread are fixed; everything after them is declared by the screen
+    and there is now a varying number of it — the composer, the figure-held note when it
+    applies, what has been taken down, and the way out. A fixed count of four left the
+    last row sharing a track and the thread refusing to shrink, so the rows after the
+    thread are implicit and the thread itself is `minmax(0, …)` so it can give way.
+  */
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-auto-rows: auto;
   /*
     Stated, because the implicit column is `auto` and an `auto` track will not go below the
     widest item's minimum. The composer's minimum is 394px — a text input will not shrink
@@ -8637,4 +8645,80 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.5;
   color: var(--amber);
+}
+
+/*
+  What Rodge has from the person, and deliberately nothing else.
+
+  The case holds about a hundred figures from the moment the region is known, every one
+  of them this region's reference value. Listing those here would show a benchmark as
+  though somebody had chosen it, which in a model that goes to a lender is the one thing
+  this screen must not do. So this lists what was actually said, and the note under it
+  says what the rest is.
+*/
+.rodgeTaken {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-lg);
+  background: var(--field);
+}
+
+.rodgeTaken ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  /* Wraps to one column on a phone rather than squeezing the value out of sight. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.rodgeTaken li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.rodgeTaken li b {
+  color: var(--muted);
+  font-weight: 400;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rodgeTaken li span {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rodgeTakenNone,
+.rodgeTakenNote {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.rodgeTakenNote {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.rodgeTalkFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0 20px;
+}
+
+.rodgeTalkFoot small {
+  color: var(--muted);
+  font-size: 11px;
 }

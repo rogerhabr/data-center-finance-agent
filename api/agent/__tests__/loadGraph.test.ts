@@ -157,7 +157,7 @@ describe('the agent route at module scope', () => {
     'anthropic.js',
     'converse.js',
     'extract.js',
-    'intake.js',
+    'converseIntake.js',
     'knowledge/route.js',
     'knowledge/run.js',
   ])('loads %s on demand rather than never', (mod) => {

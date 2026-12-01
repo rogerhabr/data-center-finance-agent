@@ -8,7 +8,7 @@ import { MODEL_KEY_ENV } from '../../_lib/modelKey.js';
 /**
  * The intake route, at its edges.
  *
- * The turn itself is tested in api/_lib/agent/__tests__/intake.test.ts. What is tested here
+ * The turn itself is tested in api/_lib/agent/__tests__/converseIntake.test.ts. What is tested here
  * is what the route does before and around it: that a deployment with no model says so
  * rather than pretending, that it refuses a request with no case to take the brief against,
  * and that the case goes back with the turn — which is the only way the browser learns what
@@ -47,7 +47,7 @@ async function call(body: unknown) {
 beforeEach(async () => {
   state.pool = await freshPool();
   state.principal = OWNER;
-  state.reply = JSON.stringify({ say: [{ text: 'Noted.' }], writes: [], want: null, done: false });
+  state.reply = JSON.stringify({ say: 'Noted.', writes: [], ready: false });
   process.env.ANTHROPIC_API_KEY = 'test-key-not-used';
 });
 
@@ -102,24 +102,36 @@ describe('the route around a turn of the brief', () => {
    */
   it('returns the case with what the turn recorded on it', async () => {
     state.reply = JSON.stringify({
-      say: [{ text: 'A hall, not a room.' }],
+      say: 'A hall, not a room.',
       writes: [{ section: 'technical', key: 'dlcLoadKw', value: 36000 }],
-      want: 'technical.airLoadKw',
-      done: false,
+      ready: false,
     });
-    const r = await call({ said: 'thirty six megawatts of direct-to-chip', scenario: defaultInputs('dubai'), transcript: [] });
+    const r = await call({
+      said: 'thirty six megawatts of direct-to-chip',
+      scenario: defaultInputs('dubai'),
+      transcript: [],
+      told: [],
+    });
     expect(r.status).toBe(200);
-    const { result, scenario } = r.body as { result: { kind: string; want: string }; scenario: { technical: { dlcLoadKw: number } } };
+    const { result, scenario } = r.body as {
+      result: { kind: string; told: string[] };
+      scenario: { technical: { dlcLoadKw: number } };
+    };
     expect(result.kind).toBe('turn');
-    expect(result.want).toBe('technical.airLoadKw');
     expect(scenario.technical.dlcLoadKw).toBe(36_000);
+    // The ledger comes back with it. Without this the browser cannot tell a figure the
+    // person gave from one the region's reference case supplied.
+    expect(result.told).toContain('technical.dlcLoadKw');
   });
 
   it('hands a refusal back rather than throwing it', async () => {
-    state.reply = JSON.stringify({ say: [{ text: 'Fine.' }], writes: [{ section: 'technical', key: 'vibes', value: 1 }] });
-    const r = await call({ said: 'some vibes', scenario: defaultInputs('dubai'), transcript: [] });
+    // A write the engine cannot hold is now handed back to the model and asked again, so
+    // a reply that keeps making it is what reaches the route as a refusal. The turn has
+    // its own tests for the retry; what matters here is that the route returns it as a
+    // body rather than throwing it at the caller.
+    state.reply = JSON.stringify({ say: 'Fine.', writes: [{ section: 'technical', key: 'vibes', value: 1 }] });
+    const r = await call({ said: 'some vibes', scenario: defaultInputs('dubai'), transcript: [], told: [] });
     expect(r.status).toBe(200);
     expect((r.body.result as { kind: string; why: string }).kind).toBe('refused');
-    expect((r.body.result as { why: string }).why).toMatch(/no field/);
   });
 });

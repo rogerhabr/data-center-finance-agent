@@ -3,7 +3,7 @@ import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
 import type { ConverseOutcome } from './voice.js';
 import type { ExtractOutcome } from './extraction.js';
 import type { ModelInputs } from '../engine/types.js';
-import type { IntakeResult } from '../../api/_lib/agent/intake.js';
+import type { IntakeResult } from '../../api/_lib/agent/converseIntake.js';
 
 export type { ConverseOutcome };
 
@@ -46,6 +46,15 @@ export interface IntakeRequest {
   said: string;
   scenario: ModelInputs;
   transcript: ReadonlyArray<{ role: 'rodge' | 'person'; text: string }>;
+  /**
+   * The paths the person has actually stated.
+   *
+   * Carried because the case now opens on the region's reference figures rather than on
+   * zeros, so a populated field is no longer evidence that anybody said anything. Without
+   * this the conversation would read its own benchmarks back as answers and finish before
+   * it had asked.
+   */
+  told: readonly string[];
 }
 
 /** What came back: the turn, and the case with the turn's writes on it. */

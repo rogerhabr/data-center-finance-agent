@@ -117,6 +117,10 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
     const trimmed = text.trim();
     if (!trimmed || busy) return;
     talk.hush();
+    // The microphone is held open across pauses now, so sending is what shuts it for his
+    // turn. Without this he transcribes his own reply and answers his own question. The
+    // exchange survives it: his reply reopens the microphone.
+    talk.pause();
     setPending(trimmed);
     setSaid('');
     onSay(trimmed);
@@ -136,7 +140,12 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
         <RodgeMark size="inline" />
         <div>
           <b>Rodge</b>
-          <small>{talk.note ?? 'Tell him about the project and he builds the case as you talk.'}</small>
+          {/* What just went wrong comes before what this browser cannot do, which comes
+              before the greeting: a refused microphone with the greeting still under it
+              is a screen that has not noticed. */}
+          <small>
+            {talk.fault ?? talk.note ?? 'Tell him about the project and he builds the case as you talk.'}
+          </small>
         </div>
         <button
           type="button"

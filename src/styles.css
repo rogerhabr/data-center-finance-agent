@@ -8186,6 +8186,14 @@ textarea::placeholder {
 .rodgeTalk {
   display: grid;
   grid-template-rows: auto 1fr auto auto;
+  /*
+    Stated, because the implicit column is `auto` and an `auto` track will not go below the
+    widest item's minimum. The composer's minimum is 394px — a text input will not shrink
+    past its `size` attribute — so on a 375px phone the column grew to 394 and took every
+    row with it: the header, the thread, and Rodge's own lines all ran off the right of the
+    page together. `minmax(0, 1fr)` lets the track be the page, and the composer shrink.
+  */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   height: min(78vh, 760px);
   max-width: 46rem;
@@ -8409,6 +8417,12 @@ textarea::placeholder {
 .rodgeInput {
   appearance: none;
   flex: 1;
+  /* A text input's intrinsic minimum is its `size` attribute — about twenty characters —
+     and `flex: 1` will not shrink a flex item below that. With the two buttons beside it
+     the composer's minimum came to 394px inside a 375px phone, and because the screen is
+     a grid, that minimum widened the column and pushed every row of the conversation,
+     Rodge's own lines included, off the right of the page. */
+  min-width: 0;
   background: var(--field);
   border: 1px solid var(--field-line);
   border-radius: var(--r-lg);

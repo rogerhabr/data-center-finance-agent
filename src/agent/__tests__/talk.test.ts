@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_RESTARTS_WITHOUT_RESULT, SETTLE_MS, restartDelayMs } from '../speech.js';
 import {
+  GAVE_UP_NOTE,
   closeMic,
   endFlow,
+  faultedFlow,
+  gaveUp,
   holdsFigure,
+  micFault,
   openTalk,
   reopenMic,
+  resumesAfterEnd,
   resumesListening,
   stopsSpeech,
   toSend,
@@ -195,7 +201,7 @@ describe('an exchange', () => {
 });
 
 describe('what may be sent without being read', () => {
-  const exchange = { speaks: true, mic: 'idle' as const, flowing: true, note: null };
+  const exchange: TalkState = { speaks: true, mic: 'idle', flowing: true, note: null, fault: null };
 
   it('holds anything with a digit in it', () => {
     for (const said of ['14 MW', 'about 9.5 megawatts', 'tariff is 0.078']) {
@@ -246,5 +252,125 @@ describe('what may be sent without being read', () => {
     expect(holdsFigure('phoney')).toBe(false);
     expect(holdsFigure('often')).toBe(false);
     expect(holdsFigure('tonal')).toBe(false);
+  });
+});
+
+/*
+ * The defect this answers, stated plainly because the tests above all passed while it
+ * shipped: a press of Speak put the button back to "Speak" within seconds, before a word
+ * had been said, and the conversation was reported as not existing at all.
+ *
+ * Nothing here was wrong. The decisions were never asked. `useTalk.ts` ended the exchange
+ * on any error from the recogniser, and the commonest error by far is `no-speech`, which
+ * Chromium raises after a few seconds of quiet. Every one of these is a rule that file
+ * now reads instead of deciding for itself.
+ */
+describe('a recogniser that stops', () => {
+  const listening = (): TalkState => toggleMic(openTalk(both, null));
+
+  it('treats silence as ordinary, because pausing to think is not a failure', () => {
+    expect(micFault('no-speech')).toBe('ignore');
+  });
+
+  it('treats a recogniser we stopped ourselves as ordinary', () => {
+    // Every teardown aborts. Reporting those would make the screen cry wolf at itself.
+    expect(micFault('aborted')).toBe('ignore');
+  });
+
+  it('stops for the faults that mean the microphone cannot run', () => {
+    for (const error of ['not-allowed', 'service-not-allowed', 'audio-capture', 'network']) {
+      expect(micFault(error)).toBe('stop');
+    }
+  });
+
+  it('stops for an error it has never heard of, rather than looping on it', () => {
+    expect(micFault('some-new-chromium-error')).toBe('stop');
+    expect(micFault(undefined)).toBe('stop');
+  });
+
+  it('ends the exchange and says what to do about a refused microphone', () => {
+    const blocked = faultedFlow(listening(), 'not-allowed');
+    expect(blocked.flowing).toBe(false);
+    expect(blocked.mic).toBe('idle');
+    // The action, not the error code: this is the one fault the person can actually fix.
+    expect(blocked.fault).toContain('address bar');
+  });
+
+  it('names the error it does not recognise rather than inventing a cause', () => {
+    expect(faultedFlow(listening(), 'weird-thing').fault).toContain('weird-thing');
+  });
+
+  it('clears the last fault when the microphone is pressed again', () => {
+    const blocked = faultedFlow(listening(), 'not-allowed');
+    expect(blocked.fault).not.toBeNull();
+    expect(toggleMic(blocked).fault).toBeNull();
+    expect(toggleMic(blocked).mic).toBe('listening');
+  });
+
+  it('opens with no fault, because nothing has gone wrong yet', () => {
+    expect(openTalk(both, null).fault).toBeNull();
+  });
+});
+
+describe('a line with no sentence in it', () => {
+  it('is nothing to say, not a crash', () => {
+    // Found by driving the screen with a reply that carried no sentence: `.trim()` threw
+    // inside the speaking effect and took the whole screen with it, which is the one
+    // failure here a person cannot work around — there is nothing left to work around with.
+    const speaking = openTalk(both, true);
+    expect(toSpeak(speaking, undefined as unknown as string, null)).toBeNull();
+    expect(toSpeak(speaking, null as unknown as string, null)).toBeNull();
+    expect(toSpeak(speaking, '   ', null)).toBeNull();
+  });
+
+  it('still speaks a line that is there', () => {
+    // The guard above is worthless if it also swallows the ordinary case.
+    expect(toSpeak(openTalk(both, true), 'What is the IT load?', null)).not.toBeNull();
+  });
+});
+
+describe('a recogniser that ends itself mid-exchange', () => {
+  const inFlow = (): TalkState => toggleMic(openTalk(both, null));
+
+  it('is started again, which is the whole of holding a microphone open', () => {
+    // Chromium ends a continuous session on its own — a silence, a service timeout, a
+    // network blip. Inside an exchange none of those is the end of anything.
+    expect(resumesAfterEnd(inFlow(), 0)).toBe(true);
+    expect(resumesAfterEnd(inFlow(), 5)).toBe(true);
+  });
+
+  it('is not started again once the exchange is over', () => {
+    expect(resumesAfterEnd(endFlow(inFlow()), 0)).toBe(false);
+  });
+
+  it('gives up after a run of restarts with nothing heard', () => {
+    // A recogniser that cannot run would otherwise be restarted forever against a remote
+    // service. Six is the cap `speech.ts` already set for the panel this replaced.
+    expect(MAX_RESTARTS_WITHOUT_RESULT).toBe(6);
+    expect(resumesAfterEnd(inFlow(), MAX_RESTARTS_WITHOUT_RESULT)).toBe(false);
+    expect(resumesAfterEnd(inFlow(), MAX_RESTARTS_WITHOUT_RESULT - 1)).toBe(true);
+  });
+
+  it('says it gave up rather than closing without a word', () => {
+    const quiet = gaveUp(inFlow());
+    expect(quiet.flowing).toBe(false);
+    expect(quiet.mic).toBe('idle');
+    expect(quiet.fault).toBe(GAVE_UP_NOTE);
+    expect(quiet.fault).toContain('Press Speak');
+  });
+
+  it('waits longer before each restart, and never longer than four seconds', () => {
+    // A failing recogniser restarted with no pause is a tight loop against a service.
+    expect(restartDelayMs(0)).toBe(0);
+    const delays = [1, 2, 3, 4, 5, 6].map(restartDelayMs);
+    for (let i = 1; i < delays.length; i += 1) expect(delays[i]).toBeGreaterThanOrEqual(delays[i - 1]!);
+    expect(Math.max(...delays)).toBeLessThanOrEqual(4_000);
+  });
+
+  it('settles a phrase before handing it on, so a pause does not cut a sentence in half', () => {
+    // The other half of the defect: a recogniser that ended at the first pause sent
+    // "a new campus in Dubai" and never heard "about twelve megawatts".
+    expect(SETTLE_MS).toBeGreaterThan(500);
+    expect(SETTLE_MS).toBeLessThan(2_000);
   });
 });

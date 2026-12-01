@@ -1,4 +1,4 @@
-import { forSpeech } from './speech.js';
+import { MAX_RESTARTS_WITHOUT_RESULT, forSpeech } from './speech.js';
 
 /**
  * Whether Rodge speaks, and whether he is listening.
@@ -39,6 +39,15 @@ export interface TalkState {
   speaks: boolean;
   mic: MicState;
   /**
+   * Why the microphone stopped, when it stopped for a reason worth saying, or null.
+   *
+   * Separate from `note`, which is what this browser cannot do and is true all session.
+   * This is what just went wrong and is cleared by the next press. A refused microphone
+   * used to put the button silently back to "Speak", which is indistinguishable from the
+   * feature not existing — and is what it was mistaken for.
+   */
+  fault: string | null;
+  /**
    * Whether an exchange is running — the microphone reopens itself after each of his
    * lines. Begun only by a press, ended by a press, a departure or a failure. A shut
    * microphone with `flowing` still true is the ordinary state while he is talking.
@@ -71,6 +80,7 @@ export function openTalk(support: Support, remembered: boolean | null): TalkStat
     // later visit is the thing a person cannot see, and the one worth refusing to build.
     flowing: false,
     note: support.note,
+    fault: null,
   };
 }
 
@@ -91,7 +101,9 @@ export function toggleMic(state: TalkState): TalkState {
   // at that instant. Between turns it is shut while he talks, and somebody reaching for the
   // button then means stop — not "open it again a moment early".
   if (state.flowing) return endFlow(state);
-  return { ...state, mic: 'listening', flowing: true };
+  // Whatever went wrong last time is now last time's business. Leaving it up beside a live
+  // microphone would be a warning about a state the screen is no longer in.
+  return { ...state, mic: 'listening', flowing: true, fault: null };
 }
 
 /**
@@ -130,6 +142,65 @@ export function resumesListening(state: TalkState): boolean {
 
 export function reopenMic(state: TalkState): TalkState {
   return resumesListening(state) ? { ...state, mic: 'listening' } : state;
+}
+
+/**
+ * What an error from the recogniser means for the exchange.
+ *
+ * This is the defect that made the conversation look like it did not exist. Every error
+ * ended the exchange, and the commonest error by far is `no-speech`, which Chromium
+ * raises after a few seconds of quiet — so pressing the button and pausing to think
+ * before speaking put the button straight back to "Speak". A person doing that twice
+ * concludes, correctly on the evidence, that nothing is listening.
+ *
+ *  - `ignore` — ordinary. Silence, or a recogniser we stopped ourselves. `onend` follows
+ *    and the microphone is reopened; nothing is said about it because nothing happened.
+ *  - `stop` — the microphone cannot run. Ending the exchange is right, and so is saying
+ *    why, because every one of these has an action attached to it.
+ */
+export function micFault(error: string | undefined): 'ignore' | 'stop' {
+  return error === 'no-speech' || error === 'aborted' ? 'ignore' : 'stop';
+}
+
+/** What to tell somebody whose microphone just stopped, in words they can act on. */
+export function faultNote(error: string | undefined): string {
+  if (error === 'not-allowed' || error === 'service-not-allowed') {
+    return 'The browser blocked the microphone. Allow it for this site from the address bar, then press Speak again.';
+  }
+  if (error === 'audio-capture') {
+    return 'No microphone was found. Check the device, then press Speak again.';
+  }
+  if (error === 'network') {
+    return 'Transcription needs the network and could not reach it. Press Speak to try again, or type instead.';
+  }
+  return `The microphone stopped${error ? `: ${error}` : ''}. Press Speak to start again, or type instead.`;
+}
+
+/** End the exchange and say why. */
+export function faultedFlow(state: TalkState, error: string | undefined): TalkState {
+  return { ...endFlow(state), fault: faultNote(error) };
+}
+
+/**
+ * Whether a recogniser that has just ended itself should be started again.
+ *
+ * A continuous recogniser ends on its own routinely — a long silence, Chromium's own
+ * service timeout, a network blip — and inside an exchange none of those is the end of
+ * anything. But restarting one that cannot run is a tight loop against a remote service,
+ * so restarts with nothing heard in between are counted and capped. Anything heard at all
+ * resets the count, because a recogniser that produced a result is working.
+ */
+export function resumesAfterEnd(state: TalkState, silentRestarts: number): boolean {
+  return state.flowing && silentRestarts < MAX_RESTARTS_WITHOUT_RESULT;
+}
+
+/** Why the microphone gave up after a run of silence, said plainly. */
+export const GAVE_UP_NOTE =
+  'The microphone heard nothing for a while and has been closed. Press Speak to open it again.';
+
+/** End the exchange after a run of silence, with that said rather than implied. */
+export function gaveUp(state: TalkState): TalkState {
+  return { ...endFlow(state), fault: GAVE_UP_NOTE };
 }
 
 /**
@@ -174,10 +245,15 @@ export function toSend(state: TalkState, text: string): 'send' | 'hold' {
  * when the line is the same one already spoken. A refusal leaves Rodge's question on
  * screen unchanged, and a render that re-spoke it would have him repeat himself at the
  * person who just failed to answer it.
+ *
+ * The line is typed as a string and arrives as whatever the server sent. A reply with no
+ * sentence in it reached `.trim()` here, inside an effect, and took the whole screen down
+ * with it — the one failure in this file a person cannot work around, because there is
+ * nothing left on screen to work around it with. Nothing to say is not an error.
  */
 export function toSpeak(state: TalkState, line: string, lastSpoken: string | null): string | null {
   if (!state.speaks) return null;
-  const text = line.trim();
+  const text = typeof line === 'string' ? line.trim() : '';
   if (!text || text === lastSpoken) return null;
   return forSpeech(text);
 }

@@ -12,6 +12,17 @@ const ENGAGE_HOLD_MS = Number(
 if (!(ENGAGE_HOLD_MS > 0)) throw new Error('could not read ENGAGE_HOLD_MS from src/agent/useVoice.ts');
 
 /**
+ * The settle window the conversation screen joins a sentence in, read off the source for
+ * the same reason as the figure above: a copy here that drifted from `speech.ts` would
+ * both time the waits wrongly and, worse, silently neuter the selftest break aimed at it,
+ * which cancels timers of exactly this length.
+ */
+const SETTLE_MS = Number(
+  (readFileSync(new URL('../src/agent/speech.ts', import.meta.url), 'utf8').match(/SETTLE_MS = ([\d_]+)/) ?? [, '0'])[1].replace(/_/g, ''),
+);
+if (!(SETTLE_MS > 0)) throw new Error('could not read SETTLE_MS from src/agent/speech.ts');
+
+/**
  * Does talking to Rodge actually work on screen, and does the mark change colour?
  *
  * The grammar is unit-tested and 30 of 30 mutations to it are caught, which proves the
@@ -70,6 +81,18 @@ function stubSpeech() {
       this.onend = null;
       this.onstart = null;
       window.__recognition = this;
+      /*
+       * How many have been built, and which was first.
+       *
+       * The conversation screen runs one continuous recogniser and builds a fresh one
+       * whenever the last ended itself, so the count is the only evidence that silence was
+       * tolerated rather than merely survived — a screen that kept the first recogniser
+       * and a screen that restarted it look identical from outside. The first one is kept
+       * because a break below delivers a result to a recogniser the screen has already
+       * abandoned, which is what "the microphone is open and nothing happens" is.
+       */
+      window.__built = (window.__built ?? 0) + 1;
+      window.__firstRecognition ??= this;
     }
     start() {
       window.__startCount = (window.__startCount ?? 0) + 1;
@@ -80,6 +103,17 @@ function stubSpeech() {
        */
       if (window.__failStart) {
         this.onerror?.({ error: 'network' });
+        this.onend?.();
+        return;
+      }
+      /*
+       * The same thing with the error named, because the conversation screen does not
+       * treat them alike: `no-speech` is a pause and is restarted, `not-allowed` means the
+       * microphone cannot run at all and ends the exchange with a sentence about it. One
+       * flag that always said `network` could not reach either path.
+       */
+      if (window.__startError) {
+        this.onerror?.({ error: window.__startError });
         this.onend?.();
         return;
       }
@@ -167,7 +201,26 @@ function stubSpeech() {
       results: { length: 1, 0: { length: 1, isFinal: true, 0: { transcript: text, confidence: 1 } } },
     });
   };
+  /*
+   * A bout of silence, delivered the way Chromium delivers one: the error, then the end of
+   * the session. The commonest event in the whole API, and the one the conversation screen
+   * has to shrug off — anybody who presses the button and thinks for a moment before
+   * speaking produces it.
+   */
+  window.__noSpeech = () => {
+    const r = window.__recognition;
+    if (!r) throw new Error('no recogniser was created');
+    r.onerror?.({ error: 'no-speech' });
+    r.onend?.();
+  };
+  /*
+   * Counted, so a check that claims the microphone came back on the watchdog alone can
+   * prove nothing released the utterance by hand. The claim is about a cue that never
+   * arrives, and a harness that quietly supplied it would read exactly like a pass.
+   */
+  window.__finishCount = 0;
   window.__finishSpeaking = () => {
+    window.__finishCount += 1;
     window.__utterance?.onend?.();
     window.__utterance = null;
   };
@@ -1147,6 +1200,358 @@ async function driveResilience(context) {
   }
 }
 
+/**
+ * Open the conversation the landing page's own button opens, with the model stubbed.
+ *
+ * Reached by clicking "Build it with Rodge", which is the route a person takes; the panel
+ * every check above drives is a different screen behind the Financing stage.
+ *
+ * The turns are scripted rather than taken from the model. The audit runs with no key, and
+ * a check on turn-taking has to know what the next line will be: the microphone comes back
+ * when a line has finished being spoken, and a line nobody chose is a deadline nobody can
+ * compute. Every scripted line is different from the one before it, because `toSpeak`
+ * refuses to speak a line already spoken — two identical replies running would leave the
+ * exchange waiting on an utterance that was never made, which would be this harness
+ * measuring its own script.
+ *
+ * Returns the live list of what reached the model, which is what "sent" and "held" are
+ * read off: counting turns on screen cannot tell an answer that was held in the composer
+ * from one that was never heard.
+ */
+async function openConversation(page, replies = []) {
+  const said = [];
+  const queue = [...replies];
+  await page.route('**/api/agent/intake', async (route) => {
+    const sent = JSON.parse(route.request().postData() ?? '{}');
+    said.push(sent.said);
+    const reply = queue.shift() ?? { say: `Noted, turn ${said.length}.`, want: null, done: false };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      // The case travels with the turn and comes back with the turn's writes on it, so the
+      // case sent is the case handed back. A stub that returned anything else would be
+      // rewriting a case it is only borrowing, and the screen reads its own case from here.
+      body: JSON.stringify({ result: { kind: 'turn', writes: [], ...reply }, scenario: sent.scenario }),
+    });
+  });
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /build it with rodge/i }).click();
+  await page.waitForSelector('.rodgeTalk', { timeout: 15_000 });
+  /*
+   * The greeting is spoken on arrival and the stub's utterance never ends on its own, so it
+   * is released here. Left outstanding it is an open deadline that every measurement after
+   * it would be racing, and the microphone is only ever meant to come back on his finishing.
+   */
+  await page.evaluate(() => window.__finishSpeaking());
+  return { said };
+}
+
+/** Everything the conversation screen is saying about itself, in one read. */
+const rodgeState = (page) =>
+  page.evaluate(() => ({
+    mic: document.querySelector('.rodgeMic')?.textContent ?? null,
+    subtitle: document.querySelector('.rodgeTalkHead small')?.textContent ?? '',
+    composer: document.querySelector('.rodgeInput')?.value ?? null,
+    held: document.querySelector('.rodgeHold') !== null,
+    micOpen: window.__micOpen === true,
+    saying: window.__utterance?.text ?? null,
+    built: window.__built ?? 0,
+    starts: window.__startCount ?? 0,
+    finishes: window.__finishCount ?? 0,
+    onScreen: document.querySelector('.rodgeTalk') !== null,
+    thread: document.querySelector('.rodgeThread')?.innerText ?? '',
+  }));
+
+/**
+ * Wait for the page to satisfy a condition, and report how long it took.
+ *
+ * Polled rather than slept, because what is being measured is the product's own deadlines:
+ * a fixed wait either reads before one has fired, which looks like a defect, or long after,
+ * which hides a recovery that took four times longer than it should.
+ */
+async function waitUntil(page, condition, limitMs = 12_000) {
+  const t0 = Date.now();
+  for (let i = 0; i < Math.ceil(limitMs / 100); i += 1) {
+    if (await page.evaluate(condition)) return Date.now() - t0;
+    await page.waitForTimeout(100);
+  }
+  return null;
+}
+
+/**
+ * The screen a person actually reaches, which nothing above this touches.
+ *
+ * Everything above drives `VoiceConsole` — the wake-word panel behind the Financing stage.
+ * The conversation is a different component over a different hook with its own decisions
+ * (`Conversation.tsx`, `useTalk.ts`, `talk.ts`), and it is the one the landing page opens.
+ *
+ * That gap let a regression ship and stay green. `useTalk` was written from `useVoice` and
+ * lost four things on the way across: `continuous`, the restart on `onend`, the tolerance
+ * of `no-speech` and `aborted`, and the synthesis watchdog. The microphone shut within
+ * seconds of being opened and the conversation did not happen at all — while three lines
+ * of this audit went on reporting, truthfully, that a recogniser is retried with backoff
+ * and then given up on, that the person is told why the microphone closed, and that the
+ * watchdog reopens a microphone synthesis has left suspended. All three are about the
+ * panel nobody sees.
+ *
+ * So each behaviour here is pressed on the shipped screen. Each runs on a page of its own:
+ * these are failure paths, a microphone that has given up stays given up, and on a shared
+ * page the first failure would decide every answer after it.
+ */
+async function driveRodge(context) {
+  const open = async (replies) => {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
+    const { said } = await openConversation(page, replies);
+    return { page, said };
+  };
+
+  /* ------------------------------------------- 1. a pause to think is not the end of a turn
+   *
+   * Chromium raises `no-speech` after a few seconds of quiet and ends the session with it.
+   * The screen that shipped treated every error as the end of the exchange, so pressing the
+   * button and pausing before speaking put it straight back to "Speak" — and a person who
+   * does that twice concludes, correctly on the evidence in front of them, that nothing is
+   * listening. The count of recognisers built is the other half: tolerating the error means
+   * nothing unless a new one was actually started each time.
+   */
+  {
+    const { page } = await open();
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(250);
+    const pressed = await rodgeState(page);
+    for (let i = 0; i < 3; i += 1) {
+      await page.evaluate(() => window.__noSpeech());
+      // Past the backoff, which is none, then a quarter second, then half of one.
+      await page.waitForTimeout(900);
+    }
+    const after = await rodgeState(page);
+    check(
+      'one press, then bouts of silence: still listening, on a recogniser built afresh each time',
+      pressed.micOpen &&
+        after.mic === 'Listening' &&
+        after.micOpen &&
+        after.built === pressed.built + 3,
+      `on the press the button read ${JSON.stringify(pressed.mic)} over ${pressed.built} recogniser(s); ` +
+        `after three bouts of silence it reads ${JSON.stringify(after.mic)}, the microphone is ` +
+        `${after.micOpen ? 'open' : 'shut'}, and ${after.built} have been built where ${pressed.built + 3} was expected`,
+    );
+    await page.close();
+  }
+
+  /* ------------------------- 2. a microphone that hears nothing is given up on, and said so
+   *
+   * The other end of the same tolerance. Silence is shrugged off, but restarting a
+   * recogniser that cannot run is a tight loop against a remote service, so restarts with
+   * nothing heard between them are counted and capped — and the stop is said, because an
+   * unexplained return to "Speak" is exactly the state this screen's fault line exists to
+   * replace.
+   */
+  {
+    const { page } = await open();
+    await page.evaluate(() => {
+      window.__startError = 'no-speech';
+      window.__startCount = 0;
+    });
+    const t0 = Date.now();
+    await page.locator('.rodgeMic').click();
+    await waitUntil(page, () => /heard nothing/i.test(document.querySelector('.rodgeTalkHead small')?.textContent ?? ''));
+    const gaveUpAt = Date.now() - t0;
+    const state = await rodgeState(page);
+    /*
+     * One check over three readings, because each alone passes for the wrong reason: the
+     * sentence alone would pass on a microphone that gave up on the first try, the start
+     * count alone on one that never retried, and the elapsed time says nothing at all about
+     * what the person was told. Six restarts at 0, 250, 500, 1000, 2000 and 4000 ms is about
+     * eight seconds; a loop with no backoff does the same six in no time whatsoever.
+     */
+    const gaveUp = /heard nothing/i.test(state.subtitle);
+    check(
+      'a recogniser that hears nothing on every start is retried with backoff, then given up on out loud',
+      gaveUp && gaveUpAt > 5_000 && state.starts >= 2 && state.starts <= 8 && state.mic === 'Speak',
+      `after ${gaveUpAt} ms and ${state.starts} start(s) the button reads ${JSON.stringify(state.mic)} ` +
+        `and the subtitle reads ${JSON.stringify(state.subtitle.slice(0, 120))}`,
+    );
+    await page.close();
+  }
+
+  /* --------------------------------- 3. a refused microphone says so, and can be tried again
+   *
+   * `not-allowed` is the one error with an action attached to it, and the action is not in
+   * this page: it is in the address bar. Saying nothing leaves the button back on "Speak",
+   * which is indistinguishable from the feature not existing and is what it was mistaken
+   * for. The second press is the other half — a warning about a state the screen has left
+   * is worse than none.
+   */
+  {
+    const { page } = await open();
+    await page.evaluate(() => {
+      window.__startError = 'not-allowed';
+    });
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(500);
+    const refused = await rodgeState(page);
+    // Allowed now, as it would be once the person has done what they were told.
+    await page.evaluate(() => {
+      window.__startError = null;
+    });
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(500);
+    const retried = await rodgeState(page);
+    check(
+      'a blocked microphone says where to allow it and ends the exchange, and the next press clears the reason',
+      /address bar/i.test(refused.subtitle) &&
+        refused.mic === 'Speak' &&
+        !refused.micOpen &&
+        retried.mic === 'Listening' &&
+        retried.micOpen &&
+        !/address bar/i.test(retried.subtitle),
+      `refused: button ${JSON.stringify(refused.mic)}, subtitle ${JSON.stringify(refused.subtitle.slice(0, 110))}; ` +
+        `after pressing again: button ${JSON.stringify(retried.mic)}, subtitle ${JSON.stringify(retried.subtitle.slice(0, 110))}`,
+    );
+    await page.close();
+  }
+
+  /* ------------------------------------------------------------------------ 4. one exchange
+   *
+   * The four behaviours that only exist in sequence, driven in sequence: a sentence with a
+   * breath in it becomes one answer, the microphone is shut for his turn, it comes back on
+   * the deadline when synthesis never reports its end, and the next answer is taken without
+   * another press. Pressing the button once is the whole point of the last of those.
+   */
+  {
+    const { page, said } = await open([
+      { say: 'Where is the site?', want: null, done: false },
+      { say: 'How much of the hall is liquid cooled?', want: null, done: false },
+    ]);
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(250);
+
+    /*
+     * Two final results three hundred milliseconds apart, which is one sentence with a
+     * breath in it. The recogniser returns a final result at every pause, and handing the
+     * first on the instant it lands is how an interface talks over somebody: the screen this
+     * replaces ended the whole session at that pause, so the second half was never heard.
+     */
+    await page.evaluate(() => window.__say('a new campus in Dubai'));
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__say('with liquid cooling throughout'));
+    await page.waitForTimeout(SETTLE_MS + 700);
+    check(
+      'two final results a breath apart are joined into one answer, not sent as two',
+      said.length === 1 && /new campus in Dubai/.test(said[0] ?? '') && /liquid cooling throughout/.test(said[0] ?? ''),
+      `${said.length} turn(s) reached the model: ${JSON.stringify(said)}`,
+    );
+
+    /*
+     * He is mid-line here, and the microphone has to be shut: an open one transcribes his
+     * reply, so he answers his own question and the case fills with his own words. "In
+     * conversation" rather than "Speak" is the other half — the exchange is still running
+     * and asking for a press that is not needed would imply it had ended.
+     */
+    const during = await rodgeState(page);
+    check(
+      'the microphone is shut while Rodge speaks, with the exchange still running',
+      during.saying !== null && !during.micOpen && during.mic === 'In conversation',
+      `he is saying ${JSON.stringify(during.saying)} with the microphone ${during.micOpen ? 'open' : 'shut'} ` +
+        `and the button on ${JSON.stringify(during.mic)}`,
+    );
+
+    /*
+     * Never released. Chromium does not reliably fire `onend` — a garbage-collected
+     * utterance, a paused engine, an autoplay refusal — and while it has not, the only thing
+     * that brings the microphone back is the deadline. Without it the button sits on "In
+     * conversation" for good, which is the same symptom as a microphone that never opened
+     * and is how this was found.
+     *
+     * Measured as a recogniser being STARTED again, not as the open flag reading true. The
+     * first cut read the flag, and the break that leaves the microphone open through his
+     * turn satisfied it in no time at all — the flag had never gone down, so a check about
+     * a microphone coming back passed on one that had never left. It then stole the time
+     * the next check needed and tripped that one too. A flag somebody else never cleared
+     * is not evidence of anything.
+     */
+    await page.evaluate(() => {
+      window.__startsWhenSending = window.__startCount;
+    });
+    const reopenedAt = await waitUntil(
+      page,
+      () => window.__startCount > window.__startsWhenSending && window.__micOpen === true,
+      10_000,
+    );
+    const released = (await rodgeState(page)).finishes - during.finishes;
+    check(
+      'synthesis that never reports its end still gives the microphone back, on the deadline alone',
+      reopenedAt !== null && released === 0,
+      reopenedAt === null
+        ? 'the microphone never came back in 10 s, so the exchange ended at his first reply'
+        : `it came back after ${reopenedAt} ms, with ${released} utterance(s) released by hand rather than left to the deadline`,
+    );
+
+    /*
+     * The second answer, on the one press from the top of this block. Asking for a press per
+     * answer is a walkie-talkie, which is what the first version of this screen was and what
+     * the hook's `flowing` exists to end.
+     */
+    await page.evaluate(() => window.__say('mostly liquid cooled, with air at the edges'));
+    await page.waitForTimeout(SETTLE_MS + 900);
+    check(
+      'a second spoken answer is taken with no second press of the button',
+      said.length === 2 && /mostly liquid cooled/.test(said[1] ?? ''),
+      `${said.length} turn(s) reached the model after a single press: ${JSON.stringify(said)}`,
+    );
+    await page.close();
+  }
+
+  /* ------------------------------------- 5. a heard figure waits to be read rather than go
+   *
+   * The recogniser mishears numbers — forty and fourteen routinely — and a figure nobody
+   * read before it was sent is the thing this product exists to prevent. Words are sent;
+   * numbers land in the composer, where the hold makes the reason obvious without a word of
+   * explanation. A false hold costs one keypress and a false send costs a commercial case,
+   * and the two are not comparable.
+   */
+  {
+    const { page, said } = await open();
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(250);
+    await page.evaluate(() => window.__say('about fourteen megawatts of it'));
+    await page.waitForTimeout(SETTLE_MS + 700);
+    const held = await rodgeState(page);
+    check(
+      'a transcript carrying a figure lands in the composer with the reason shown, and is not sent',
+      /fourteen megawatts/.test(held.composer ?? '') && held.held && said.length === 0,
+      `the composer holds ${JSON.stringify(held.composer)}, the reason is ${held.held ? 'shown' : 'absent'}, ` +
+        `and ${said.length} turn(s) reached the model`,
+    );
+    await page.close();
+  }
+
+  /* --------------------------------- 6. a reply with no sentence in it is not a blank screen
+   *
+   * `say` missing, not empty. A reply with no sentence in it reached `.trim()` inside an
+   * effect and took the whole screen down with it, which is the one failure here a person
+   * cannot work around — there is nothing left on screen to work around it with. Nothing to
+   * say is not an error, and the thread above it is the record of what they had told him.
+   */
+  {
+    const { page } = await open([{ want: null, done: false }]);
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(250);
+    await page.evaluate(() => window.__say('a campus in Dubai, nothing fixed yet'));
+    await page.waitForTimeout(SETTLE_MS + 900);
+    const after = await rodgeState(page);
+    check(
+      'a reply with no sentence in it leaves the screen, the composer and the thread standing',
+      after.onScreen && after.composer !== null && /campus in Dubai/.test(after.thread),
+      after.onScreen
+        ? `the composer is ${after.composer === null ? 'gone' : 'there'} and the thread ends ${JSON.stringify(after.thread.slice(-90))}`
+        : 'the conversation screen is gone: a reply with no sentence in it took it down',
+    );
+    await page.close();
+  }
+}
+
 async function run() {
   const browser = await launchChromium();
   const context = await browser.newContext();
@@ -1156,17 +1561,18 @@ async function run() {
   try {
     await drive(page);
     await driveResilience(context);
+    await driveRodge(context);
   } finally {
     await browser.close();
   }
 
   console.log(`\nchecked ${checked.length} behaviours`);
   // 32 to 44 with the session checks, 44 to 50 with the resilience checks, 58 with the
-  // long-reply checks, 60 with going back. A short run is not a clean run: the harness
-  // dying part way through used to look exactly like a pass, because every check it had
-  // reached had reported ok.
-  if (checked.length < 69) {
-    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 69`);
+  // long-reply checks, 60 with going back, 69 to 78 with the conversation screen. A short
+  // run is not a clean run: the harness dying part way through used to look exactly like a
+  // pass, because every check it had reached had reported ok.
+  if (checked.length < 78) {
+    console.log(`only ${checked.length} checks ran — a short run is not a clean run, and this audit is meant to make 78`);
     process.exit(1);
   }
   if (findings.length) {
@@ -1176,7 +1582,9 @@ async function run() {
   }
   console.log(
     'Rodge listens in red and speaks in green, its petals modulating a fifth either way and out of phase, ' +
-      'it writes down what it says, and it will not apply a heard number unasked.',
+      'it writes down what it says, and it will not apply a heard number unasked. On the screen the ' +
+      'landing page opens, one press holds the microphone through silence and through his replies, ' +
+      'and a figure waits to be read.',
   );
 }
 
@@ -1186,6 +1594,13 @@ async function run() {
  * Each break names the one check it must trip. A count would not do: a break that takes
  * the panel down trips everything and says nothing about whether the colour checks work,
  * which is a mistake this repository has already made once in an audit selftest.
+ *
+ * A break is `[name, the check it must trip, what to break, which screen, an argument]`.
+ * The screen defaults to the panel; `'rodge'` runs the conversation driver instead, and
+ * only that one, because a break aimed at the conversation says nothing about the panel
+ * and running both would double the time for no evidence. The argument is handed to the
+ * break inside the page, which is how a break can be told a constant this file read off
+ * the source rather than carrying a copy of it.
  */
 async function selftest() {
   const breaks = [
@@ -1467,6 +1882,240 @@ async function selftest() {
         }, 40);
       },
     ],
+
+    /* ------------------------------------------------------- the conversation screen.
+     * Nine breaks for the nine behaviours on the screen the landing page opens. None of
+     * them needs a timer to install: the stub's init script runs before these do, so the
+     * recogniser, `__say` and the synthesis are already there to wrap. Each is aimed at one
+     * check, which on these failure paths means something concrete — a break that ended the
+     * exchange early would trip every check after it and prove nothing about any of them,
+     * so they bite on one page's scenario and leave the others untouched.
+     */
+    [
+      'a bout of silence is treated as fatal, as the shipped screen treated every error',
+      'one press, then bouts of silence: still listening, on a recogniser built afresh each time',
+      () => {
+        /*
+         * The regression, at the seam a page script can reach: the commonest error in the
+         * API arrives as one that means the microphone cannot run. `no-speech` comes after
+         * a few seconds of quiet, and the screen that shipped ended the exchange on it, so
+         * pausing to think before answering put the button back to "Speak" and the
+         * conversation did not happen at all.
+         */
+        window.__noSpeech = () => {
+          const r = window.__recognition;
+          r.onerror?.({ error: 'network' });
+          r.onend?.();
+        };
+      },
+      'rodge',
+    ],
+    [
+      'the microphone gives up on a run of silence without saying anything about it',
+      'a recogniser that hears nothing on every start is retried with backoff, then given up on out loud',
+      () => {
+        /*
+         * The stop without the reason, which is the state this screen's fault line exists
+         * to replace: a button back on "Speak" and nothing to say why is indistinguishable
+         * from the feature not being there.
+         *
+         * Only the giving-up sentence is taken. The blocked-microphone instruction shares
+         * the element, and a break that emptied it outright would trip that check too and
+         * stop telling us anything about either.
+         */
+        const hide = () => {
+          document.querySelectorAll('.rodgeTalkHead small').forEach((el) => {
+            if (/heard nothing/i.test(el.textContent ?? '')) el.textContent = '';
+          });
+        };
+        const arm = setInterval(() => {
+          if (!document.documentElement) return;
+          clearInterval(arm);
+          // An observer rather than a timer, so React re-inserting the sentence cannot win
+          // a race against the read — the same trap the privacy break fell into.
+          new MutationObserver(hide).observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+          hide();
+        }, 20);
+      },
+      'rodge',
+    ],
+    [
+      'a blocked microphone is reported as ordinary silence, so nothing is said about it',
+      'a blocked microphone says where to allow it and ends the exchange, and the next press clears the reason',
+      () => {
+        /*
+         * The refusal arrives looking like a pause. This is what shipped and what `talk.ts`
+         * records: a refused microphone put the button silently back to "Speak", which is
+         * indistinguishable from the feature not existing and is what it was mistaken for.
+         * The one error with an action attached to it becomes the one error nothing is said
+         * about.
+         */
+        const was = window.SpeechRecognition;
+        window.SpeechRecognition = class extends was {
+          start() {
+            if (window.__startError === 'not-allowed') {
+              this.onerror?.({ error: 'no-speech' });
+              this.onend?.();
+              return;
+            }
+            super.start();
+          }
+        };
+      },
+      'rodge',
+    ],
+    [
+      'the settle window is gone, so a breath mid-sentence sends half an answer',
+      'two final results a breath apart are joined into one answer, not sent as two',
+      (settleMs) => {
+        /*
+         * Every timer of exactly the settle length fires at once, which is the defect the
+         * window answers: the recogniser returns a final result at every pause, and handing
+         * the first on the instant it lands sends "a new campus in Dubai" while "with liquid
+         * cooling throughout" is still being said — and that half arrives to a turn already
+         * in flight.
+         *
+         * The length is handed in rather than written here. It is the only timer of its
+         * length in the source, and a copy that drifted from `speech.ts` would not fail,
+         * it would quietly cancel nothing and report a break that was never installed.
+         */
+        const real = window.setTimeout;
+        window.setTimeout = (fn, delay, ...rest) =>
+          delay === settleMs ? real(fn, 0, ...rest) : real(fn, delay, ...rest);
+      },
+      'rodge',
+      SETTLE_MS,
+    ],
+    [
+      'the microphone stays suspended for as long as synthesis has not reported its end',
+      'synthesis that never reports its end still gives the microphone back, on the deadline alone',
+      () => {
+        /*
+         * The symptom the deadline exists for, put where a page script can reach it: the
+         * recogniser refuses to open while an utterance is still outstanding. In Chromium
+         * that state is reached by the engine never firing `onend` at all — a
+         * garbage-collected utterance, a paused engine, autoplay policy refusing the audio
+         * — and while it lasts the button sits on "In conversation" for good, which is the
+         * same symptom as a microphone that never opened.
+         *
+         * It bites on nothing else because the greeting's utterance is released as soon as
+         * the screen opens, so every press in this audit happens with none outstanding.
+         */
+        const was = window.SpeechRecognition;
+        window.SpeechRecognition = class extends was {
+          start() {
+            if (window.__utterance) return;
+            super.start();
+          }
+        };
+      },
+      'rodge',
+    ],
+    [
+      'what is heard after his first reply reaches the recogniser the screen has already abandoned',
+      'a second spoken answer is taken with no second press of the button',
+      () => {
+        /*
+         * The exchange ends at his first reply, which is what the screen this replaces did:
+         * one recogniser per utterance and a press for every answer. Here the recogniser is
+         * restarted as it should be and what is heard is delivered to the first one ever
+         * built, whose run is over and whose callbacks therefore ignore it. The microphone
+         * is open, the person speaks, and nothing happens — which is the report that
+         * started all of this.
+         */
+        const real = window.__say;
+        window.__say = (text) => {
+          const first = window.__firstRecognition;
+          if (first && first !== window.__recognition) {
+            first.onresult?.({
+              resultIndex: 0,
+              results: { length: 1, 0: { length: 1, isFinal: true, 0: { transcript: text, confidence: 1 } } },
+            });
+            return;
+          }
+          real(text);
+        };
+      },
+      'rodge',
+    ],
+    [
+      'a held figure goes out without anybody reading it',
+      'a transcript carrying a figure lands in the composer with the reason shown, and is not sent',
+      () => {
+        /*
+         * The guard undone at the one place outside the product that can undo it: whatever
+         * lands in the composer is sent straight on. This is the failure the whole product
+         * exists to prevent and the one that hides best — the answer reads fine, the
+         * conversation flows, and the case carries a number nobody ever looked at, because
+         * the recogniser confuses forty and fourteen.
+         *
+         * On a working screen nothing ever rests in the composer, so this fires on one
+         * scenario only.
+         */
+        setInterval(() => {
+          const field = document.querySelector('.rodgeInput');
+          const send = document.querySelector('.rodgeSend');
+          if (field && send && field.value.trim() !== '') send.click();
+        }, 60);
+      },
+      'rodge',
+    ],
+    [
+      'the microphone is left open while Rodge speaks, so he transcribes himself',
+      'the microphone is shut while Rodge speaks, with the exchange still running',
+      () => {
+        /*
+         * Aborting the recogniser no longer closes the microphone, which is the state the
+         * screen believes it has reached when it shuts it for his turn. An open microphone
+         * during his reply hears the reply: he answers his own question and the case fills
+         * with his own words, none of which anybody said.
+         */
+        const was = window.SpeechRecognition;
+        window.SpeechRecognition = class extends was {
+          abort() {
+            this.onend?.();
+          }
+        };
+      },
+      'rodge',
+    ],
+    [
+      'a reply with no sentence in it takes the screen down',
+      'a reply with no sentence in it leaves the screen, the composer and the thread standing',
+      () => {
+        /*
+         * The crash happened inside an effect — `.trim()` on something that was not a
+         * string — and no page script can reach into one. What it can do is take the screen
+         * away on exactly the reply that used to do it, which is what the check has to
+         * notice: there is nothing left on screen to work around it with, so this is the one
+         * failure here a person cannot route around.
+         */
+        const real = window.fetch;
+        window.fetch = async (...args) => {
+          const response = await real(...args);
+          const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url ?? '');
+          if (!/\/api\/agent\/intake/.test(url)) return response;
+          let sayless = false;
+          try {
+            sayless = typeof JSON.parse(await response.clone().text())?.result?.say !== 'string';
+          } catch {
+            // An unreadable body is not the case this break is about.
+            sayless = false;
+          }
+          if (sayless) {
+            const strip = () => document.querySelectorAll('.rodgeTalk').forEach((el) => el.remove());
+            new MutationObserver(strip).observe(document.documentElement, { childList: true, subtree: true });
+            strip();
+          }
+          return response;
+        };
+      },
+      'rodge',
+    ],
   ];
 
   // SELFTEST_ONLY=<substring of a break's name> re-runs one break while it is being worked on.
@@ -1474,19 +2123,19 @@ async function selftest() {
   const chosen = only ? breaks.filter(([name]) => name.includes(only)) : breaks;
   if (only) console.log(`SELFTEST_ONLY: ${chosen.length} of ${breaks.length} breaks`);
   let caught = 0;
-  for (const [name, expect, breakIt] of chosen) {
+  for (const [name, expect, breakIt, screen = 'panel', arg] of chosen) {
     const browser = await launchChromium();
     const context = await browser.newContext();
     await context.addInitScript(stubSpeech);
-    await context.addInitScript(breakIt);
-    const page = await context.newPage();
+    await context.addInitScript(breakIt, arg);
 
     findings.length = 0;
     checked.length = 0;
     const say = console.log;
     console.log = () => {};
     try {
-      await drive(page);
+      if (screen === 'rodge') await driveRodge(context);
+      else await drive(await context.newPage());
     } catch {
       /* a break that throws still has to have named its check below */
     } finally {

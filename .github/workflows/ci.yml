@@ -292,10 +292,18 @@ jobs:
           echo "selftest findings: ${found:-none}"
           # 7 to 11 with the session breaks: armed painted like listening, the armed
           # filter removed, the wake phrase unrecognised, and the spoken close ignored.
+          # 11 to 20 with the conversation screen the landing page opens, which this audit
+          # did not touch at all until now: silence treated as fatal, a silent giving-up, a
+          # blocked microphone reported as a pause, the settle window gone, the microphone
+          # left suspended on an utterance that never ends, the second answer delivered to
+          # an abandoned recogniser, a held figure sent unread, the microphone left open
+          # while he speaks, and a reply with no sentence in it taking the screen down.
+          # Every one of those shipped unprovable while the panel checks above stayed green.
+          #
           # The floor only rises — a break that stops being checked is a safeguard that
           # has quietly become a sentence in a report.
-          if [ -z "${found}" ] || [ "${found}" -lt 11 ]; then
-            echo "the voice audit caught ${found:-no} of its 11 deliberate breaks"
+          if [ -z "${found}" ] || [ "${found}" -lt 20 ]; then
+            echo "the voice audit caught ${found:-no} of its 20 deliberate breaks"
             exit 1
           fi
       - name: Prove the cockpit audit still discriminates

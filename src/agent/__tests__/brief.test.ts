@@ -7,7 +7,7 @@ import type { IntakeOutcome } from '../client.js';
  * The turn loop, without a browser.
  *
  * What is tested is what a turn does to the thread, the case and the line — the decisions.
- * `Brief.tsx` calls the server and draws the result and holds no judgement of its own,
+ * `BriefScreen.tsx` calls the server and draws the result and holds no judgement of its own,
  * which is what keeps this testable the way everything else in this repository is.
  *
  * Not tested, because it cannot be from here: whether the conversation is any good. That

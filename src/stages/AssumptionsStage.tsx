@@ -13,6 +13,7 @@ import type {
 import { ratio, usd } from '../format.js';
 import { adviceFor, type Advice } from '../engine/advice.js';
 import { gapFor, type BenchmarkGap } from '../engine/benchmark.js';
+import { missingForSolve } from './pricingNotes.js';
 import type { FieldEdit } from '../collab.js';
 import type { Patch } from './types.js';
 
@@ -27,12 +28,52 @@ interface Props {
   editOn: (section: string, key: string) => FieldEdit | undefined;
 }
 
+/**
+ * Stabilised EBITDA over funded cost — the development yield.
+ *
+ * It was the measure the two pricing rows claimed to be showing and neither was:
+ * both are struck on rent. It is the lower of the two by the operating margin,
+ * and it is the one an investment committee compares against a cost of capital,
+ * so it is shown rather than described. Same component in both pricing modes,
+ * because the number does not depend on which direction the rate was set from.
+ */
+function DevelopmentYieldRow({ results }: { results: ModelResults }) {
+  const yieldPct = results.developmentYieldPct;
+  return (
+    <div className="assumptionRow derivedRow">
+      <span>
+        <b>Development yield</b>
+        <small>
+          {yieldPct > 0
+            ? `Stabilised EBITDA ${usd(results.stabilisedEbitda)} / funded cost ${usd(results.capex.total)}`
+            : 'Stabilised EBITDA / funded cost — needs an operating case and a cost basis'}
+        </small>
+      </span>
+      <b>{yieldPct > 0 ? yieldPct.toFixed(2) : 'not yet'}</b>
+      <em>%</em>
+    </div>
+  );
+}
+
 export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn }: Props) {
   const { commercial: k, energy: e, opex: o, finance: f } = inputs;
   const stabilised = results.periods[results.stabilisedYear - 1];
   // `results` is built from the resolved inputs, so in yield mode this is the
   // rate the model actually charged rather than whatever is sitting in state.
   const impliedPrice = results.effectivePriceUsdPerKwMonth;
+  /*
+   * The yield is struck on capacity contracted before churn — the engine's own
+   * definition, mirrored in the exported workbook. So a case carrying churn
+   * bills less rent than the solve assumed, and the target is not the return on
+   * the money that actually arrives. That was invisible: the row reported the
+   * target back verbatim whatever the churn. It is a real spread — at 10% churn
+   * a 12% target returns 10.8% on billed rent — so it is said rather than left
+   * for the reader to discover in the cash flow. Read from the engine, not
+   * multiplied out here: a figure this screen computes for itself is a second
+   * implementation of the same thing, which is how these two drifted apart.
+   */
+  const showBilled = k.churnPct > 0 && results.yieldOnBilledRentPct > 0;
+  const missing = missingForSolve(inputs, results, k.pricingMode === 'yield' ? k.targetYieldOnCostPct : null);
   // Shown beside the WACC so the two legs of it are legible rather than implied.
   const afterTaxDebt = f.interestRatePct * (1 - f.taxRatePct / 100);
 
@@ -62,9 +103,15 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
           </div>
           {k.pricingMode === 'yield' ? (
             <>
+              {/* "Stabilised EBITDA / funded cost" described the development
+                  yield, which is a different measure and a lower number — on the
+                  default case 11.33% against the 15.63% this row reports. The
+                  rate is solved from contracted rent, so the hint has to name
+                  rent or it misstates what the entered target buys. Both yields
+                  are now shown, which is what `pricing.ts` says they are for. */}
               <AssumptionRow
                 label="Target yield on cost"
-                hint="Stabilised EBITDA / funded cost"
+                hint="Contracted rent / funded cost"
                 value={k.targetYieldOnCostPct}
                 unit="%"
                 step={0.25}
@@ -75,13 +122,12 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
               <div className="assumptionRow derivedRow">
                 <span>
                   <b>Implied contract price</b>
-                  {/* Say why it is blank rather than leaving the reader to guess:
-                      the solve needs a target, a capacity and a cost, and it is
-                      almost always the cost basis that is not entered yet. */}
+                  {/* Say which ingredient is absent, and where it is set. See
+                      `missingForSolve` for why naming one beats listing three. */}
                   <small>
                     {impliedPrice !== null && impliedPrice > 0
                       ? 'Solved to deliver the target yield'
-                      : 'Needs a target yield, a contracted capacity and a cost basis'}
+                      : (missing ?? 'Needs a target yield, a contracted capacity and a cost basis')}
                   </small>
                 </span>
                 <b>
@@ -89,6 +135,20 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
                 </b>
                 <em>USD/kW/mo</em>
               </div>
+              {showBilled ? (
+                <div className="assumptionRow derivedRow">
+                  <span>
+                    <b>Yield on rent actually billed</b>
+                    <small>
+                      The target is struck on capacity contracted before churn; {k.churnPct}% is
+                      permanently unlet, so this is what the rent that arrives earns on cost
+                    </small>
+                  </span>
+                  <b>{results.yieldOnBilledRentPct.toFixed(2)}</b>
+                  <em>%</em>
+                </div>
+              ) : null}
+              <DevelopmentYieldRow results={results} />
             </>
           ) : (
             <>
@@ -110,20 +170,42 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
                   without seeing the yield it produces is exactly how a case gets
                   priced at a number the investment committee then rejects, and
                   the yield is the measure that committee will ask for first. */}
+              {/* The subtitle used to print the stabilised EBITDA as the
+                  numerator of a number struck on rent, so the division a reader
+                  could do by hand came out 4.3 points under the figure beside
+                  it on the default case. The numerator shown is now the one
+                  actually used, and the EBITDA measure has its own row. */}
               <div className="assumptionRow derivedRow">
                 <span>
                   <b>Resulting yield on cost</b>
                   <small>
                     {results.yieldOnCostPct > 0
-                      ? `Stabilised EBITDA ${usd(results.stabilisedEbitda)} / funded cost ${usd(
-                          results.capex.total,
-                        )}`
-                      : 'Needs a rate, a contracted capacity and a cost basis'}
+                      ? `Contracted rent ${usd(
+                          (results.yieldOnCostPct / 100) * results.capex.total,
+                        )} / funded cost ${usd(results.capex.total)}`
+                      : (missingForSolve(inputs, results, null) ??
+                        'Needs a rate, a contracted capacity and a cost basis')}
                   </small>
                 </span>
                 <b>{results.yieldOnCostPct > 0 ? results.yieldOnCostPct.toFixed(2) : 'not yet'}</b>
                 <em>%</em>
               </div>
+              {/* Same drag, same reason, whichever direction the rate was set
+                  from: the yield above counts capacity that churn never lets. */}
+              {showBilled ? (
+                <div className="assumptionRow derivedRow">
+                  <span>
+                    <b>Yield on rent actually billed</b>
+                    <small>
+                      The yield above is struck on capacity contracted before churn; {k.churnPct}%
+                      is permanently unlet
+                    </small>
+                  </span>
+                  <b>{results.yieldOnBilledRentPct.toFixed(2)}</b>
+                  <em>%</em>
+                </div>
+              ) : null}
+              <DevelopmentYieldRow results={results} />
               <div className="assumptionRow derivedRow">
                 <span>
                   <b>Spread over this structure</b>
@@ -718,7 +800,11 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
           <div className="assumptionRow modeRow">
             <span>
               <b>Cover ratio denominator</b>
-              <small>What LLCR and PLCR divide by</small>
+              {/* "(market default)" moved off the option and into the hint: as
+                  part of the longest option it set the width of the whole
+                  control, and the note below already says which way the market
+                  reads it at far greater length. */}
+              <small>What LLCR and PLCR divide by; brought forward is the market default</small>
             </span>
             <select
               value={f.coverDenominator}
@@ -727,7 +813,7 @@ export function AssumptionsStage({ inputs, results, patch , advice, gaps, editOn
                 patch('finance', 'coverDenominator', event.target.value as CoverDenominator)
               }
             >
-              <option value="atPeriodStart">Balance brought forward (market default)</option>
+              <option value="atPeriodStart">Balance brought forward</option>
               <option value="includingDrawdown">Including the year&rsquo;s drawdown</option>
             </select>
             <em />

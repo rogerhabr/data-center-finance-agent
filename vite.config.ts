@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+// From `vitest/config` rather than `vite`, which is the same `defineConfig` with the test
+// block typed. One config file either way.
+import { defineConfig } from 'vitest/config';
 
 /**
  * A static file saying which commit this build is.
@@ -73,5 +76,22 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+  },
+  test: {
+    /*
+     * Vitest's default is five seconds, and this suite has tests that build a whole
+     * workbook, sweep a sensitivity pack or walk a hundred thousand generated cases. They
+     * come in under five seconds on an idle CI runner and over it on a contended laptop —
+     * eight of them failed here while passing in CI, and every one passed when run on its
+     * own. That is a measurement of the machine, not of the code.
+     *
+     * A timeout is a liveness guard, not a correctness one: nothing is being asserted less
+     * strictly by allowing twenty seconds, and a genuine hang is still caught well inside
+     * the nine minutes this job already takes.
+     */
+    testTimeout: 20_000,
+    // The workbook suites build their fixture once in `beforeAll`, which is the slowest
+    // single step in the run and had the tighter ten-second default.
+    hookTimeout: 30_000,
   },
 });

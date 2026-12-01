@@ -53,6 +53,21 @@ export function restartDelayMs(attempt: number): number {
 }
 
 /**
+ * How long a held microphone waits after a phrase before handing it on, ms.
+ *
+ * The recogniser returns a final result at every pause, and a pause is not the end of a
+ * thought: "a new campus in Dubai" arrives, then half a second later "about twelve
+ * megawatts". Sending the first the instant it lands is how an interface talks over
+ * somebody, and it is what the previous build did — it ended the whole session at that
+ * same pause, so the second half was never heard at all.
+ *
+ * `estimated`: conversational pauses within a sentence run to about half a second, and
+ * the gap before somebody expects an answer is around two. This sits between, long enough
+ * to carry a clause boundary and short enough that nobody wonders whether it heard them.
+ */
+export const SETTLE_MS = 1_200;
+
+/**
  * Speaking rate assumed for the watchdog, words per minute at rate 1.0.
  *
  * `estimated`: British English synthesis voices run between 150 and 180 at the default

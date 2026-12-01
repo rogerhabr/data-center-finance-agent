@@ -45,7 +45,7 @@ import {
   weightedAverageCostOfCapital,
   xirr,
 } from './finance.js';
-import { priceForYieldOnCost, yieldOnCostPct } from './pricing.js';
+import { priceForYieldOnCost, yieldOnBilledRentPct, yieldOnCostPct } from './pricing.js';
 import { exitModelYear } from './exit.js';
 import type {
   CapexBreakdown,
@@ -1121,6 +1121,7 @@ export function runModel(rawInputs: ModelInputs): ModelResults {
         ? architecture.annualEnergyMwh * (architecture.thermal.pueNoEconomiser / effectivePue)
         : architecture.annualEnergyMwh,
     yieldOnCostPct: yieldOnCostPct(inputs, effectivePrice ?? 0, capex.total),
+    yieldOnBilledRentPct: yieldOnBilledRentPct(inputs, effectivePrice ?? 0, capex.total),
     // The same year and the same denominator as the yield on cost, so the two
     // are directly comparable. The stabilised figure below is a later year and
     // carries escalation, which is why it reads higher.

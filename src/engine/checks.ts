@@ -739,9 +739,16 @@ export function runChecks(inputs: ModelInputs, results: ModelResults): CheckResu
       detail:
         spread <= 0
           ? `${
-              results.effectivePriceUsdPerKwMonth === null
-                ? 'With no contract rate entered'
-                : `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo`
+              results.effectivePriceUsdPerKwMonth !== null
+                ? `At $${results.effectivePriceUsdPerKwMonth.toFixed(0)}/kW/mo`
+                : // Under a yield basis there is no rate to enter: it is solved from the
+                  // target and the funded cost. Saying "no contract rate entered" there
+                  // blamed the reader for leaving blank a field the engine ignores, and
+                  // sent them to fix the one input that would change nothing. What has
+                  // actually failed is the solve, and it fails for want of a cost basis.
+                  k.pricingMode === 'yield'
+                  ? 'With no rate solved from the target yield — the funded cost it divides into is still nil'
+                  : 'With no contract rate entered'
             } the rent does not cover capex plus retained opex over the life, so the return depends on the exit rather than on operations. The exit is in the four IRRs above; it is deliberately not in this number.`
           : `${(spreadPct * 100).toFixed(1)}% levelised spread over the full horizon, before any exit. Below 5% the return is carried by the terminal value rather than by the lease.`,
     });

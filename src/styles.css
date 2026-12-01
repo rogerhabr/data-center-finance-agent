@@ -1540,8 +1540,16 @@ i {
     border-bottom: 1px solid var(--line);
   }
 
+  /*
+   * A currency string has no space in it, so it cannot wrap: a column too narrow
+   * for it does not shorten the number, it paints it over the column beside it.
+   * 110px held nine figures and no more, and this model routinely runs to ten —
+   * "$4,321,980,000" drew 11px outside its box at phone and tablet width. The
+   * column takes what the figure needs and the label keeps a min-content floor
+   * so it cannot be starved in exchange.
+   */
   .capexRow {
-    grid-template-columns: 1fr 110px;
+    grid-template-columns: minmax(min-content, 1fr) max-content;
   }
 
   .capexRow em {
@@ -2379,8 +2387,16 @@ i {
  * width the longest option actually needs and takes the space back from the
  * label, which has room to wrap.
  */
+/*
+ * `minmax(0, …)` let the label track collapse below the width of its own
+ * longest word, and `max-content` on the control meant a long option list did
+ * exactly that: "Balance brought forward (market default)" took 331px of a
+ * 418px row and left the label 39px, so "Cover ratio denominator" was painted
+ * 35px outside its box and over whatever sat beside it. A floor of `min-content`
+ * costs the control the few pixels the label needs and cannot be starved.
+ */
 .assumptionRow.modeRow {
-  grid-template-columns: minmax(0, 1fr) minmax(95px, max-content) 0;
+  grid-template-columns: minmax(min-content, 1fr) minmax(95px, max-content) 0;
 }
 
 .assumptionRow.modeRow select {

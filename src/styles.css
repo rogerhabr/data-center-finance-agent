@@ -8593,3 +8593,18 @@ textarea::placeholder {
   .matrixTable thead th { min-width: 9rem; }
   .matrixCorner { min-width: 8rem; }
 }
+
+/* The exchange is running but the microphone is shut while Rodge talks. Distinct from
+   both "press me" and "open" — it says the conversation is alive without claiming the
+   microphone is on, which would be the one lie this panel must never tell. */
+.rodgeMic--flowing {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.rodgeHold {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--amber);
+}

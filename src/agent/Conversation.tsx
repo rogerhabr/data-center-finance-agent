@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RodgeMark } from './RodgeMark.js';
 import { useTalk } from './useTalk.js';
+import { holdsFigure } from './talk.js';
 
 /**
  * Talking to Rodge.
@@ -91,11 +92,26 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
   /*
    * The voice. Decisions in talk.ts, browser in useTalk.ts; this only connects them.
    *
-   * A transcript lands in the composer rather than being sent, because the recogniser
-   * mishears numbers — "forty" and "fourteen" routinely — and a figure nobody read before
-   * it went is the thing this whole project exists to prevent.
+   * One press starts an exchange and his answers reopen the microphone, so a conversation
+   * runs without a press per turn. What is heard is still only sent when no figure is in
+   * it: the recogniser mishears numbers — "forty" and "fourteen" routinely — and a figure
+   * nobody read before it went is the thing this whole project exists to prevent. Anything
+   * numeric waits in the composer instead, which is also where a held answer makes the
+   * reason obvious without a word of explanation.
    */
-  const talk = useTalk(current, (text) => setSaid((had) => (had ? `${had} ${text}` : text)));
+  const latest = useRef({ busy, said });
+  latest.current = { busy, said };
+
+  const talk = useTalk(current, (text, andSend) => {
+    const { busy: working, said: already } = latest.current;
+    const whole = already ? `${already} ${text}` : text;
+    // A turn still in flight cannot be answered, so it is kept rather than dropped.
+    if (andSend && !working) {
+      sendRef.current(whole);
+      return;
+    }
+    setSaid(whole);
+  });
 
   const send = (text: string) => {
     const trimmed = text.trim();
@@ -105,8 +121,14 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
     setSaid('');
     onSay(trimmed);
   };
+  // The recogniser's callback is built once and would otherwise hold the first `send`,
+  // whose `busy` and `onSay` are already stale by the second turn of an exchange.
+  const sendRef = useRef(send);
+  sendRef.current = send;
 
   const opening = turns.length === 0 && pending === null;
+  // An answer sitting in the composer mid-exchange is one the figure guard stopped.
+  const held = talk.flowing && !busy && said.trim() !== '' && holdsFigure(said);
 
   return (
     <section className="rodgeTalk" aria-label="Talking to Rodge">
@@ -167,17 +189,37 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
       ) : null}
 
       <div className="rodgeComposer">
+        {/*
+          Three states, not two. "Speak" starts an exchange; "Listening" is the microphone
+          actually open; "In conversation" is the gap while he talks, when it is shut on
+          purpose and about to reopen. Showing "Speak" in that gap would ask for a press
+          that is not needed and imply the exchange had ended.
+        */}
         {talk.mic === 'unavailable' ? null : (
           <button
             type="button"
-            className={talk.mic === 'listening' ? 'rodgeMic rodgeMic--live' : 'rodgeMic'}
+            className={
+              talk.mic === 'listening'
+                ? 'rodgeMic rodgeMic--live'
+                : talk.flowing
+                  ? 'rodgeMic rodgeMic--flowing'
+                  : 'rodgeMic'
+            }
             onClick={talk.toggleListening}
-            aria-pressed={talk.mic === 'listening'}
-            aria-label={talk.mic === 'listening' ? 'Stop listening' : 'Speak your answer'}
-            title={talk.mic === 'listening' ? 'Listening. Press to stop.' : 'Speak instead of typing'}
-            disabled={busy}
+            aria-pressed={talk.flowing}
+            aria-label={talk.flowing ? 'Stop the conversation' : 'Speak your answer'}
+            title={
+              talk.mic === 'listening'
+                ? 'Listening. Press to stop.'
+                : talk.flowing
+                  ? 'In conversation — the microphone reopens when he finishes. Press to stop.'
+                  : 'Speak instead of typing. He will keep listening between answers.'
+            }
+            // Never disabled mid-exchange: the way out of a conversation cannot be a button
+            // that greys out while he is thinking.
+            disabled={busy && !talk.flowing}
           >
-            {talk.mic === 'listening' ? 'Listening' : 'Speak'}
+            {talk.mic === 'listening' ? 'Listening' : talk.flowing ? 'In conversation' : 'Speak'}
           </button>
         )}
         <input
@@ -207,6 +249,16 @@ export function Conversation({ turns, current, hint, onSay, retry = null, busy =
           Send
         </button>
       </div>
+
+      {/*
+        Why the conversation just stopped. Without this the hold reads as the exchange
+        having broken, and the person presses the microphone again — which ends it.
+      */}
+      {held ? (
+        <p className="rodgeHold" role="status">
+          Heard a figure. Read it, then Send — the recogniser confuses forty and fourteen.
+        </p>
+      ) : null}
     </section>
   );
 }

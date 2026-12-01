@@ -9,11 +9,21 @@ import { forSpeech } from './speech.js';
  * `useVoice.ts` already keep, and it is why the last screen's logic being inside the
  * component was worth noting as a defect rather than a shortcut.
  *
- * This is push to talk. The panel this replaces listened for a wake word and held a session
- * open through phases — armed, engaged, idle-closing — which is a hands-free model for
- * somebody across the room. A person at a keyboard, mid-sentence about their own project,
- * wants a button that listens while they hold it and stops when they are done, and wants to
- * be certain the microphone is shut the rest of the time.
+ * This is push to talk, and then it takes turns. The panel this replaces listened for a wake
+ * word and held a session open through phases — armed, engaged, idle-closing — which is a
+ * hands-free model for somebody across the room. A person at a keyboard still wants to open
+ * the microphone deliberately, and to be certain it is shut the rest of the time.
+ *
+ * But pressing it again for every single answer is not a conversation, and that is what the
+ * first version of this asked for. So one press starts an exchange: the microphone shuts
+ * while Rodge talks — otherwise he transcribes himself — and reopens when he is done, until
+ * the person stops it, leaves, or something fails. `flowing` is that exchange, and it is
+ * never begun by anything but a press.
+ *
+ * What is heard still does not go straight out as an answer whenever a figure is in it.
+ * Chromium mishears numbers — forty and fourteen routinely — and a figure nobody read before
+ * it was sent is the thing this project exists to prevent. Words are sent; numbers wait to be
+ * looked at. That split is the whole of `toSend`.
  */
 
 export type MicState =
@@ -28,6 +38,12 @@ export interface TalkState {
   /** Whether Rodge reads his lines out loud. The person's choice, remembered. */
   speaks: boolean;
   mic: MicState;
+  /**
+   * Whether an exchange is running — the microphone reopens itself after each of his
+   * lines. Begun only by a press, ended by a press, a departure or a failure. A shut
+   * microphone with `flowing` still true is the ordinary state while he is talking.
+   */
+  flowing: boolean;
   /** What the browser cannot do, in words, or null when it can do both. */
   note: string | null;
 }
@@ -51,6 +67,9 @@ export function openTalk(support: Support, remembered: boolean | null): TalkStat
   return {
     speaks: support.canSpeak && (remembered ?? true),
     mic: support.canListen ? 'idle' : 'unavailable',
+    // Never remembered, unlike speech. A preference that silently reopens a microphone on a
+    // later visit is the thing a person cannot see, and the one worth refusing to build.
+    flowing: false,
     note: support.note,
   };
 }
@@ -60,10 +79,19 @@ export function toggleSpeech(state: TalkState): TalkState {
   return { ...state, speaks: !state.speaks };
 }
 
-/** What a press of the microphone does. Never opens one that is not available. */
+/**
+ * What a press of the microphone does. Never opens one that is not available.
+ *
+ * A press is the only thing that begins an exchange, and a press while it is running ends
+ * it — somebody reaching for the button mid-conversation is stopping, not pausing.
+ */
 export function toggleMic(state: TalkState): TalkState {
   if (state.mic === 'unavailable') return state;
-  return { ...state, mic: state.mic === 'listening' ? 'idle' : 'listening' };
+  // A press during an exchange stops it, whether or not the microphone happens to be open
+  // at that instant. Between turns it is shut while he talks, and somebody reaching for the
+  // button then means stop — not "open it again a moment early".
+  if (state.flowing) return endFlow(state);
+  return { ...state, mic: 'listening', flowing: true };
 }
 
 /**
@@ -76,6 +104,67 @@ export function toggleMic(state: TalkState): TalkState {
  */
 export function closeMic(state: TalkState): TalkState {
   return state.mic === 'listening' ? { ...state, mic: 'idle' } : state;
+}
+
+/**
+ * Shut the microphone and end the exchange with it.
+ *
+ * The difference from `closeMic` is the whole point of having both: shutting the microphone
+ * between turns is normal and the exchange survives it, but a failure, a departure or a
+ * press is a decision to stop, and reopening after one of those would be the runaway
+ * microphone this design refuses.
+ */
+export function endFlow(state: TalkState): TalkState {
+  return { ...closeMic(state), flowing: false };
+}
+
+/**
+ * Whether the microphone should reopen now that he has finished a line.
+ *
+ * Only inside an exchange, only when the browser can listen, and never over a microphone
+ * that is somehow already open.
+ */
+export function resumesListening(state: TalkState): boolean {
+  return state.flowing && state.mic === 'idle';
+}
+
+export function reopenMic(state: TalkState): TalkState {
+  return resumesListening(state) ? { ...state, mic: 'listening' } : state;
+}
+
+/**
+ * Words that carry a figure even with no digit in them.
+ *
+ * Deliberately broad. A false hold costs one keypress; a false send puts a number nobody
+ * read into a commercial case, and the two are not comparable.
+ */
+const FIGURE_WORDS = [
+  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
+  'nineteen', 'twenty', 'thirty', 'forty', 'fourty', 'fifty', 'sixty', 'seventy', 'eighty',
+  'ninety', 'hundred', 'thousand', 'million', 'billion', 'half', 'quarter', 'dozen',
+  'percent', 'per cent', 'point',
+];
+
+const FIGURE_PATTERN = new RegExp(`\\d|\\b(${FIGURE_WORDS.join('|')})\\b`, 'i');
+
+/** Whether a transcript carries a figure, and so has to be read before it is sent. */
+export function holdsFigure(text: string): boolean {
+  return FIGURE_PATTERN.test(text);
+}
+
+/**
+ * What to do with something heard.
+ *
+ * `send` only inside an exchange and only when there is no figure in it, so the
+ * conversation flows through "liquid-cooled racks, high density" and stops dead at
+ * "fourteen megawatts". Outside an exchange nothing is ever sent on somebody's behalf,
+ * which is where this started.
+ */
+export function toSend(state: TalkState, text: string): 'send' | 'hold' {
+  const said = text.trim();
+  if (!said) return 'hold';
+  return state.flowing && !holdsFigure(said) ? 'send' : 'hold';
 }
 
 /**

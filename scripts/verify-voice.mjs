@@ -1220,18 +1220,41 @@ async function driveResilience(context) {
  */
 async function openConversation(page, replies = []) {
   const said = [];
+  /*
+   * What the PERSON sent, which is not every turn.
+   *
+   * Rodge opens the conversation, and he does it by taking a turn with nothing said —
+   * that empty first entry is him arriving, not somebody answering. Three checks below
+   * count answers, and counting `said` instead reported every one of them one too high:
+   * an answer correctly joined from two fragments read as two answers, and a figure
+   * correctly held back in the composer read as one that had been sent. The product was
+   * right in all three; the arithmetic was not.
+   */
+  const answers = [];
   const queue = [...replies];
   await page.route('**/api/agent/intake', async (route) => {
     const sent = JSON.parse(route.request().postData() ?? '{}');
     said.push(sent.said);
-    const reply = queue.shift() ?? { say: `Noted, turn ${said.length}.`, want: null, done: false };
+    if (String(sent.said ?? '').trim() !== '') answers.push(sent.said);
+    const reply = queue.shift() ?? { say: `Noted, turn ${said.length}.` };
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      // The case travels with the turn and comes back with the turn's writes on it, so the
-      // case sent is the case handed back. A stub that returned anything else would be
-      // rewriting a case it is only borrowing, and the screen reads its own case from here.
-      body: JSON.stringify({ result: { kind: 'turn', writes: [], ...reply }, scenario: sent.scenario }),
+      /*
+       * The case travels with the turn and comes back with the turn's writes on it, so the
+       * case sent is the case handed back. A stub that returned anything else would be
+       * rewriting a case it is only borrowing, and the screen reads its own case from here.
+       *
+       * `told` and `ready` are the turn's current shape and both are required: the screen
+       * spreads `told` to learn what the person has actually stated, so a stub omitting it
+       * does not produce a wrong reading, it throws. They replaced `want` and `done`, which
+       * belonged to the interview this screen was rebuilt out of — `want` named the one
+       * field being asked about, and a conversation does not have one.
+       */
+      body: JSON.stringify({
+        result: { kind: 'turn', writes: [], told: sent.told ?? [], ready: false, ...reply },
+        scenario: sent.scenario,
+      }),
     });
   });
   await page.goto(BASE, { waitUntil: 'networkidle' });
@@ -1243,7 +1266,7 @@ async function openConversation(page, replies = []) {
    * it would be racing, and the microphone is only ever meant to come back on his finishing.
    */
   await page.evaluate(() => window.__finishSpeaking());
-  return { said };
+  return { said, answers };
 }
 
 /** Everything the conversation screen is saying about itself, in one read. */
@@ -1302,8 +1325,8 @@ async function driveRodge(context) {
   const open = async (replies) => {
     const page = await context.newPage();
     page.on('pageerror', (error) => findings.push(`uncaught page error: ${error.message}`));
-    const { said } = await openConversation(page, replies);
-    return { page, said };
+    const { said, answers } = await openConversation(page, replies);
+    return { page, said, answers };
   };
 
   /* ------------------------------------------- 1. a pause to think is not the end of a turn
@@ -1420,7 +1443,7 @@ async function driveRodge(context) {
    * another press. Pressing the button once is the whole point of the last of those.
    */
   {
-    const { page, said } = await open([
+    const { page, answers } = await open([
       { say: 'Where is the site?', want: null, done: false },
       { say: 'How much of the hall is liquid cooled?', want: null, done: false },
     ]);
@@ -1439,8 +1462,10 @@ async function driveRodge(context) {
     await page.waitForTimeout(SETTLE_MS + 700);
     check(
       'two final results a breath apart are joined into one answer, not sent as two',
-      said.length === 1 && /new campus in Dubai/.test(said[0] ?? '') && /liquid cooling throughout/.test(said[0] ?? ''),
-      `${said.length} turn(s) reached the model: ${JSON.stringify(said)}`,
+      answers.length === 1 &&
+        /new campus in Dubai/.test(answers[0] ?? '') &&
+        /liquid cooling throughout/.test(answers[0] ?? ''),
+      `${answers.length} answer(s) reached the model: ${JSON.stringify(answers)}`,
     );
 
     /*
@@ -1497,8 +1522,8 @@ async function driveRodge(context) {
     await page.waitForTimeout(SETTLE_MS + 900);
     check(
       'a second spoken answer is taken with no second press of the button',
-      said.length === 2 && /mostly liquid cooled/.test(said[1] ?? ''),
-      `${said.length} turn(s) reached the model after a single press: ${JSON.stringify(said)}`,
+      answers.length === 2 && /mostly liquid cooled/.test(answers[1] ?? ''),
+      `${answers.length} answer(s) reached the model after a single press: ${JSON.stringify(answers)}`,
     );
     await page.close();
   }
@@ -1512,7 +1537,7 @@ async function driveRodge(context) {
    * and the two are not comparable.
    */
   {
-    const { page, said } = await open();
+    const { page, answers } = await open();
     await page.locator('.rodgeMic').click();
     await page.waitForTimeout(250);
     await page.evaluate(() => window.__say('about fourteen megawatts of it'));
@@ -1520,9 +1545,9 @@ async function driveRodge(context) {
     const held = await rodgeState(page);
     check(
       'a transcript carrying a figure lands in the composer with the reason shown, and is not sent',
-      /fourteen megawatts/.test(held.composer ?? '') && held.held && said.length === 0,
+      /fourteen megawatts/.test(held.composer ?? '') && held.held && answers.length === 0,
       `the composer holds ${JSON.stringify(held.composer)}, the reason is ${held.held ? 'shown' : 'absent'}, ` +
-        `and ${said.length} turn(s) reached the model`,
+        `and ${answers.length} answer(s) reached the model`,
     );
     await page.close();
   }

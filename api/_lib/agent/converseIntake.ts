@@ -327,7 +327,10 @@ export async function intake(deps: { call: ModelCall }, input: IntakeInput): Pro
     }
 
     // Against the staged case, so a figure this turn recorded founds its own read-back.
-    const spoken = checkSpoken(say, candidate, input.said);
+    // Against the staged case and the staged ledger: a figure this turn recorded founds
+    // its own read-back, and a field the person has stated is one Rodge may quote even
+    // though the brief would not otherwise have gone near it.
+    const spoken = checkSpoken(say, candidate, input.said, [...stagedTold]);
     if (!spoken.ok) {
       correction = unfoundedNote(spoken);
       continue;

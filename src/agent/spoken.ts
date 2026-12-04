@@ -1,5 +1,6 @@
 import type { ModelInputs } from '../engine/types.js';
 import { fieldLabel } from '../grid/labels.js';
+import { SPINE_PATHS } from './needed.js';
 import { ALLOWED_TOKENS } from './valueRef.js';
 
 /**
@@ -28,12 +29,25 @@ import { ALLOWED_TOKENS } from './valueRef.js';
  *
  * HOW WELL IT HOLDS, MEASURED. Against this product's Dubai reference case, sweeping
  * every figure in a plausible range and asking whether an invented sentence carrying it
- * would pass: 0.8% of integer megawatt figures, 2.8% of bare figures, 2.8% of one-decimal
- * dollar-million figures — and 21% of whole percentages. The last is not a defect to fix
- * but the limit of the method: the case holds thirty-six share-valued fields between one
- * and ninety-nine, so a fifth of all percentages genuinely are figures the case contains.
- * A stated percentage is therefore only guaranteed to be A figure in the case, not the
- * right one. Writes are validated separately and do not rest on this.
+ * would pass:
+ *
+ *                              blind scales   by kind   by kind, in play
+ *   integer megawatt figures          5.5%       0.8%               0.3%
+ *   bare figures                         —       2.8%               1.0%
+ *   one-decimal $m figures            3.1%       2.8%               1.0%
+ *   whole percentages                    —      21.2%               5.1%
+ *
+ * The percentages column is why the third pass exists. Kinds alone left a fifth of all
+ * whole percentages speakable, because the case holds thirty-six share-valued fields
+ * between one and ninety-nine and every one of them founded any percentage of the right
+ * magnitude. Narrowing to the figures actually in play — see `inPlay` — cut it to a
+ * twentieth without costing a single legitimate read-back, including the two the
+ * narrowing put at risk: a field the person asked about by name, and one Rodge names
+ * himself while quoting it.
+ *
+ * It is still a push onto the checked path, not a seal. A stated figure is guaranteed to
+ * be one the case holds or one just said, not necessarily the one Rodge means by it.
+ * Writes are validated separately and rest on none of this.
  *
  * WHAT IS DELIBERATELY NOT CHECKED. Number words standing alone. "One of the halls", "a
  * hundred per cent of nothing", "the first phase" are ordinary English, and a rule that
@@ -175,11 +189,29 @@ function compatible(a: Quantity, b: Quantity): boolean {
   return a === 'unknown' || b === 'unknown' || a === b;
 }
 
-/** A figure the case holds, with what kind of quantity it is. */
+/** A figure the case holds, with what kind of quantity it is and what it is called. */
 export interface Candidate {
   value: number;
   quantity: Quantity;
+  /** `section.key`, or null for a figure that came out of what was just said. */
+  path?: string | null;
+  /** Words that name it: the grid's label and its unit, lowercased. */
+  words?: readonly string[];
 }
+
+/** The words a field goes by, for deciding whether a sentence is talking about it. */
+function wordsFor(path: string, label: { label: string; unit: string } | null): string[] {
+  return `${label?.label ?? path} ${label?.unit ?? ''}`
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
+}
+
+/** Words too common to mean a sentence is about a particular field. */
+const STOP_WORDS: ReadonlySet<string> = new Set([
+  'the', 'and', 'per', 'usd', 'for', 'of', 'from', 'with', 'year', 'years', 'month',
+  'months', 'total', 'cost', 'rate', 'pct', 'one', 'two',
+]);
 
 /**
  * Every finite number the case holds, with its kind taken from the grid's own label.
@@ -195,9 +227,15 @@ export function figuresIn(inputs: ModelInputs): Candidate[] {
     if (!values || typeof values !== 'object' || Array.isArray(values)) continue;
     for (const [key, held] of Object.entries(values)) {
       if (typeof held !== 'number' || !Number.isFinite(held)) continue;
-      const label = fieldLabel(`${section}.${key}`);
+      const path = `${section}.${key}`;
+      const label = fieldLabel(path);
       const byUnit = quantityOf(label?.unit);
-      out.push({ value: held, quantity: byUnit === 'unknown' ? quantityOfKey(key) : byUnit });
+      out.push({
+        value: held,
+        quantity: byUnit === 'unknown' ? quantityOfKey(key) : byUnit,
+        path,
+        words: wordsFor(path, label),
+      });
     }
   }
   return out;
@@ -286,17 +324,50 @@ function withoutIdentifiers(text: string): string {
  * speakable before it has been written down, which is exactly the read-back that makes a
  * misheard number catchable. Anything else must already be in the case.
  */
+/**
+ * Which of the case's figures Rodge is entitled to state on this turn.
+ *
+ * Measured, because the kinds alone were not enough: a populated case holds thirty-six
+ * share-valued fields between one and ninety-nine, so twenty-one per cent of all whole
+ * percentages were founded by some unrelated field — an occupancy founding a gearing, a
+ * soft-cost share founding a tax rate. Everything in the case was speakable, including
+ * the fields the conversation had never been near.
+ *
+ * A figure is in play when it is one of the handful the conversation is for, one the
+ * person has stated, or one this turn recorded. To that is added anything the sentence
+ * or the question actually names — so "what tax rate are you assuming?" can be answered
+ * with the tax rate even though nothing in the brief ever mentioned it. That widener is
+ * why this narrows the pool without taking away a legitimate read-back: a field the
+ * conversation is talking about by name is in play by definition.
+ */
+export function inPlay(
+  candidates: readonly Candidate[],
+  told: readonly string[],
+  context: string,
+): Candidate[] {
+  const spine = new Set(SPINE_PATHS);
+  const stated = new Set(told);
+  const text = context.toLowerCase();
+  return candidates.filter((c) => {
+    if (!c.path) return true;
+    if (spine.has(c.path) || stated.has(c.path)) return true;
+    return (c.words ?? []).some((w) => text.includes(w));
+  });
+}
+
 export function checkSpoken(
   say: string,
   inputs: ModelInputs,
   heard: string,
+  /** What the person has stated. Those figures are always speakable. */
+  told: readonly string[] = [],
 ): SpokenCheck {
   // What they just said carries no unit this can trust, so it founds a figure of any
   // kind. That is the read-back, and it is the one place the kinds are deliberately not
   // enforced: a person saying "fourteen" must be answerable with "fourteen".
   const candidates: Candidate[] = [
-    ...figuresIn(inputs),
-    ...figuresSpokenIn(heard).map((value) => ({ value, quantity: 'unknown' as const })),
+    ...inPlay(figuresIn(inputs), told, `${say} ${heard}`),
+    ...figuresSpokenIn(heard).map((value) => ({ value, quantity: 'unknown' as const, path: null })),
   ];
   const unfounded: Unfounded[] = [];
   const prose = withoutIdentifiers(say);

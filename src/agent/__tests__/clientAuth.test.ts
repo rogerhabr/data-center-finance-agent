@@ -26,13 +26,22 @@ const request = {
   told: [],
 };
 
+/*
+ * The parameters are declared rather than inferred, and that is not decoration: a mock
+ * written `vi.fn(async () => ...)` has an empty-tuple call signature, so reading
+ * `mock.calls[0][1]` to see what headers went is a type error rather than an assertion.
+ */
 const respondWith = (status: number, body: unknown = {}) =>
-  vi.fn(async () =>
+  vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
     new Response(JSON.stringify(body), {
       status,
       headers: { 'content-type': 'application/json' },
     }),
   );
+
+/** The headers a recorded call actually sent. */
+const headersOf = (init: RequestInit | undefined): Record<string, string> =>
+  (init?.headers ?? {}) as Record<string, string>;
 
 let fetchMock: ReturnType<typeof respondWith>;
 
@@ -54,7 +63,7 @@ describe('a call to Rodge carries the sign-in', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [path, init] = fetchMock.mock.calls[0]!;
     expect(path).toBe('/api/agent/intake');
-    const headers = (init as RequestInit).headers as Record<string, string>;
+    const headers = headersOf(init);
     // The assertion the production failure turned on. Without it the route's very first
     // line, `authenticate(req.headers.authorization)`, refuses the request.
     expect(headers.Authorization).toBe('Bearer a-test-token');
@@ -79,8 +88,7 @@ describe('a call to Rodge carries the sign-in', () => {
     // One refusal, from the side that knows why. Failing here instead would invent a
     // second reason for the same thing.
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const headers = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
-    expect(headers.Authorization).toBeUndefined();
+    expect(headersOf(fetchMock.mock.calls[0]![1]).Authorization).toBeUndefined();
   });
 });
 

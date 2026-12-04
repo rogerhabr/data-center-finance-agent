@@ -239,3 +239,41 @@ describe('what is still outstanding, for the screen', () => {
     expect(left.join(' ')).not.toContain('technical.');
   });
 });
+
+describe('reading a figure back', () => {
+  it('is required of every turn that records one', async () => {
+    /*
+     * The guard that replaced the composer hold.
+     *
+     * A spoken answer carrying a figure used to stop and wait for a keypress, because the
+     * recogniser confuses forty and fourteen and a figure nobody read is the thing this
+     * project exists to prevent. The conversation now carries that check instead, which
+     * only works if the instruction is actually there — so it is pinned here rather than
+     * left to whoever edits the prompt next.
+     */
+    expect(INTAKE_SYSTEM).toMatch(/ALWAYS READ A FIGURE BACK IN THE TURN YOU RECORD IT/);
+    expect(INTAKE_SYSTEM).toMatch(/forty and fourteen/i);
+    // And said in passing rather than as a question of its own, or every turn becomes a
+    // confirmation prompt and the conversation is a form again by another route.
+    expect(INTAKE_SYSTEM).toMatch(/never "I have recorded/i);
+  });
+
+  it('lets a turn say the figure it just wrote', async () => {
+    // The mechanism behind the guard: writes land on the staged case before the prose is
+    // checked, so a read-back of what was just recorded founds itself. Without this
+    // ordering the instruction above would produce a refusal on every numeric turn.
+    const scenario = dubai();
+    const r = await run(
+      scripted({
+        say: 'Fifteen megawatts in Abu Dhabi. Is it liquid cooled?',
+        writes: [{ section: 'technical', key: 'dlcLoadKw', value: 15_000 }],
+        ready: false,
+      }),
+      { said: 'we are building a 15 megawatt data centre in Abu Dhabi', scenario },
+    );
+    expect(r.kind).toBe('turn');
+    if (r.kind !== 'turn') return;
+    expect(r.say).toContain('Fifteen megawatts');
+    expect(scenario.technical.dlcLoadKw).toBe(15_000);
+  });
+});

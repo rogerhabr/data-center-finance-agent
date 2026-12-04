@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RodgeMark } from './RodgeMark.js';
 import { useTalk } from './useTalk.js';
-import { holdsFigure } from './talk.js';
 import { httpClient, RodgeUnavailable, type RodgeClient } from './client.js';
 import {
   applyFailure,
@@ -125,7 +124,6 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
     await take(trimmed);
   };
 
-  const held = talk.flowing && !busy && said.trim() !== '' && holdsFigure(said);
   const taken = toldSoFar(state);
   const { essentialsAnswered, essentialsTotal } = stateProgress(state);
 
@@ -239,12 +237,15 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
         </button>
       </div>
 
-      {held ? (
-        <p className="rodgeHold" role="status">
-          Heard a figure. Read it, then Send — the recogniser confuses forty and fourteen.
-        </p>
-      ) : null}
+      {/*
+        No figure-held note, because nothing is held any more.
 
+        A spoken answer carrying a number used to stop here for the person to read and
+        press Send on, which broke the conversation on almost every turn — you cannot talk
+        through a sentence while reaching for a key. The guard it provided now lives in the
+        conversation: Rodge reads every figure back in the turn he records it, and a
+        mishearing is caught by ear and corrected by speaking.
+      */}
       {/*
         What he has from the person, and nothing else.
 

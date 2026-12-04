@@ -1,4 +1,5 @@
 import type { RunEntryView, RunView } from './runView.js';
+import { apiToken, authConfigured } from '../auth/msal.js';
 import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
 import type { ConverseOutcome } from './voice.js';
 import type { ExtractOutcome } from './extraction.js';
@@ -89,15 +90,51 @@ export interface RodgeClient {
  * into the same situation as an unreachable server, which the caller already handles by
  * saying what the parser was going to say.
  */
+/**
+ * The bearer token for the agent routes, or nothing when this build has no sign-in.
+ *
+ * THIS FILE SENT NO TOKEN AT ALL, and every agent route reads one. `api/agent/[action].ts`
+ * calls `authenticate(req.headers.authorization)` before it does anything else, so every
+ * request this client has ever made from a deployment with sign-in turned on was answered
+ * 401 — converse, intake, extract and every run. Rodge did not work in production, and
+ * had not for as long as the route has required a token.
+ *
+ * It was invisible from both ends. Locally there is no sign-in and no API at all, so the
+ * path is never exercised; in production the 401 was reported to the person as "there is
+ * no model configured for this deployment", which is a sentence about the server's
+ * configuration and sent everybody looking in the wrong place — including this session,
+ * twice. Every other module that calls the API attaches the token the same way
+ * (`corpus.ts`, `connectors.ts`, `collab.ts`, `remote.ts`, `narrative.ts`); this one was
+ * simply missed.
+ *
+ * Absent sign-in it returns null and the header is omitted, which is what a local or
+ * unauthenticated build needs.
+ */
+async function bearer(): Promise<string | null> {
+  if (!authConfigured) return null;
+  try {
+    return await apiToken();
+  } catch {
+    // Not signed in, or the token could not be renewed. The request goes without one and
+    // the route's own 401 is what the caller sees — one refusal, from the side that knows.
+    return null;
+  }
+}
+
 async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CALL_TIMEOUT_MS): Promise<unknown> {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), timeoutMs);
+  const token = await bearer();
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
       signal: controller.signal,
-      headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
     });
   } catch (error) {
     clearTimeout(deadline);
@@ -120,7 +157,19 @@ async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CA
     );
   }
   if (response.status === 401 || response.status === 403) {
-    throw new RodgeUnavailable('Sign in to run Rodge — runs are stored against your account.', true);
+    /*
+     * `unconfigured` is false, and that is the correction rather than the wording.
+     *
+     * It was true, and every caller treats `unconfigured` as "this deployment has no
+     * model" and prints exactly that, discarding the message above. So a refused token —
+     * which is a thing about this person's session and fixable by them — was shown as a
+     * missing server configuration, which is not. Two separate investigations in one
+     * session went looking for an absent API key that was present the whole time.
+     */
+    throw new RodgeUnavailable(
+      'Rodge could not be reached with your sign-in. Sign out and back in, then try again.',
+      false,
+    );
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string };

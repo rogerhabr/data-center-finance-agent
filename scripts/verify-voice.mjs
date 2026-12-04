@@ -1302,6 +1302,29 @@ async function waitUntil(page, condition, limitMs = 12_000) {
 }
 
 /**
+ * The same, for a condition held here rather than on the page — what reached the model.
+ *
+ * Returns the wait in ms, or null if it never came true. Null is the useful half: a check
+ * that asserts something did NOT happen has to have waited out the window in which it
+ * could have, and a fixed sleep does not do that under load.
+ *
+ * This is what the selftest caught. Two checks slept `SETTLE_MS` plus a fraction and then
+ * read, which is long enough on an idle machine and not on a loaded one. When the sleep
+ * expired first, the deliberately broken build had not yet done the bad thing and read
+ * exactly like the fixed one, so the break went unnoticed — in CI, in the run that turned
+ * this branch red, and in two local runs on a different check each time. A check that can
+ * pass because the machine was busy is not a check.
+ */
+async function waitForValue(predicate, limitMs = 6_000) {
+  const t0 = Date.now();
+  for (let i = 0; i < Math.ceil(limitMs / 50); i += 1) {
+    if (predicate()) return Date.now() - t0;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return null;
+}
+
+/**
  * The screen a person actually reaches, which nothing above this touches.
  *
  * Everything above drives `VoiceConsole` — the wake-word panel behind the Financing stage.
@@ -1443,7 +1466,14 @@ async function driveRodge(context) {
    * another press. Pressing the button once is the whole point of the last of those.
    */
   {
+    /*
+     * Three replies for two answers. The first is spent on Rodge's own opening — he
+     * speaks before anybody has said anything now — and a queue written for the screen
+     * this replaced handed that greeting the reply meant for the first answer, shifting
+     * every scripted line one turn early.
+     */
     const { page, answers } = await open([
+      { say: 'What are you building?', want: null, done: false },
       { say: 'Where is the site?', want: null, done: false },
       { say: 'How much of the hall is liquid cooled?', want: null, done: false },
     ]);
@@ -1459,7 +1489,7 @@ async function driveRodge(context) {
     await page.evaluate(() => window.__say('a new campus in Dubai'));
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__say('with liquid cooling throughout'));
-    await page.waitForTimeout(SETTLE_MS + 700);
+    await waitForValue(() => answers.length > 0, SETTLE_MS + 4_000);
     check(
       'two final results a breath apart are joined into one answer, not sent as two',
       answers.length === 1 &&
@@ -1519,7 +1549,7 @@ async function driveRodge(context) {
      * the hook's `flowing` exists to end.
      */
     await page.evaluate(() => window.__say('mostly liquid cooled, with air at the edges'));
-    await page.waitForTimeout(SETTLE_MS + 900);
+    await waitForValue(() => answers.length > 1, SETTLE_MS + 4_000);
     check(
       'a second spoken answer is taken with no second press of the button',
       answers.length === 2 && /mostly liquid cooled/.test(answers[1] ?? ''),
@@ -1541,11 +1571,16 @@ async function driveRodge(context) {
     await page.locator('.rodgeMic').click();
     await page.waitForTimeout(250);
     await page.evaluate(() => window.__say('about fourteen megawatts of it'));
-    await page.waitForTimeout(SETTLE_MS + 700);
+    /*
+     * Waited out rather than slept through. The assertion is that nothing was sent, and
+     * the only way to mean it is to give a send the whole window it would have needed:
+     * `null` is the figure never going, and anything else is it having gone.
+     */
+    const went = await waitForValue(() => answers.length > 0, SETTLE_MS + 4_000);
     const held = await rodgeState(page);
     check(
       'a transcript carrying a figure lands in the composer with the reason shown, and is not sent',
-      /fourteen megawatts/.test(held.composer ?? '') && held.held && answers.length === 0,
+      went === null && /fourteen megawatts/.test(held.composer ?? '') && held.held,
       `the composer holds ${JSON.stringify(held.composer)}, the reason is ${held.held ? 'shown' : 'absent'}, ` +
         `and ${answers.length} answer(s) reached the model`,
     );
@@ -1560,15 +1595,36 @@ async function driveRodge(context) {
    * say is not an error, and the thread above it is the record of what they had told him.
    */
   {
-    const { page } = await open([{ want: null, done: false }]);
+    /*
+     * The greeting first, and the reply with no sentence in it second, so the sentence-less
+     * one lands on an answer rather than on Rodge's opening.
+     *
+     * This is why the selftest could not catch the break. With one reply queued, the
+     * opening turn consumed it: the screen met the sentence-less reply before anybody had
+     * spoken, and the break that strips the screen fired while the harness was still
+     * waiting for the screen to appear. The check then asserted a standing screen on a
+     * build that takes it down and found one, because the taking-down had already
+     * happened and been reverted by the next render. A break that fires at the wrong
+     * moment is not a break.
+     */
+    const { page } = await open([
+      { say: 'What are you building?', want: null, done: false },
+      { want: null, done: false },
+    ]);
     await page.locator('.rodgeMic').click();
     await page.waitForTimeout(250);
     await page.evaluate(() => window.__say('a campus in Dubai, nothing fixed yet'));
-    await page.waitForTimeout(SETTLE_MS + 900);
+    /*
+     * The failure this guards is the screen going down, so that is what is waited for.
+     * Sleeping a fixed stretch and then finding the screen still standing proves nothing
+     * when the stretch was shorter than the render: this is the check the selftest missed
+     * in CI, and it missed it by reading too early.
+     */
+    const fell = await waitUntil(page, () => document.querySelector('.rodgeTalk') === null, SETTLE_MS + 4_000);
     const after = await rodgeState(page);
     check(
       'a reply with no sentence in it leaves the screen, the composer and the thread standing',
-      after.onScreen && after.composer !== null && /campus in Dubai/.test(after.thread),
+      fell === null && after.onScreen && after.composer !== null && /campus in Dubai/.test(after.thread),
       after.onScreen
         ? `the composer is ${after.composer === null ? 'gone' : 'there'} and the thread ends ${JSON.stringify(after.thread.slice(-90))}`
         : 'the conversation screen is gone: a reply with no sentence in it took it down',

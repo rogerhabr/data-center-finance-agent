@@ -119,14 +119,17 @@ export function Landing({
 
         <div className="loginPanel">
           <p className="eyebrow">OPEN THE MODEL</p>
-          <h2>Start a new case</h2>
-          <p className="loginPanelIntro">A new model starts empty.</p>
+          {/* "Project", not "case" or "model". What a team starts is a project; "case"
+              is what this tool calls the thing it holds, and leading with the tool's own
+              vocabulary asks the reader to learn it before they have started. */}
+          <h2>Start a new project</h2>
+          <p className="loginPanelIntro">A new project starts empty.</p>
 
           <button type="button" className="loginChoice primaryChoice" onClick={onStartNew}>
             <span className="providerIcon">NEW</span>
             <span>
-              <b>New model</b>
-              <small>Empty case</small>
+              <b>New project</b>
+              <small>Empty — you fill in the stages</small>
             </span>
             <em>→</em>
           </button>

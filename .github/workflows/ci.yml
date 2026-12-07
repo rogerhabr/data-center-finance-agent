@@ -300,10 +300,16 @@ jobs:
           # while he speaks, and a reply with no sentence in it taking the screen down.
           # Every one of those shipped unprovable while the panel checks above stayed green.
           #
+          # 20 to 24 once the conversation checks stopped reading at a guessed moment.
+          # The misses that made this gate flaky were not state leaking between breaks:
+          # one check was asserting a hold the product had removed, and two read a moment
+          # chosen by a sleep, so on a loaded machine the broken build had not yet done the
+          # wrong thing and read exactly like the fixed one.
+          #
           # The floor only rises — a break that stops being checked is a safeguard that
           # has quietly become a sentence in a report.
-          if [ -z "${found}" ] || [ "${found}" -lt 20 ]; then
-            echo "the voice audit caught ${found:-no} of its 20 deliberate breaks"
+          if [ -z "${found}" ] || [ "${found}" -lt 24 ]; then
+            echo "the voice audit caught ${found:-no} of its 24 deliberate breaks"
             exit 1
           fi
       - name: Prove the cockpit audit still discriminates

@@ -1504,6 +1504,14 @@ async function driveRodge(context) {
      * conversation" rather than "Speak" is the other half — the exchange is still running
      * and asking for a press that is not needed would imply it had ended.
      */
+    /*
+     * Waited for, not guessed at. This read a moment chosen by a sleep, and once the
+     * check above began waiting on the answer instead of sleeping past it, that moment
+     * landed after the line had finished — so it reported "he is saying null" on a screen
+     * doing exactly the right thing. A check about what holds WHILE he speaks has to be
+     * taken while he is speaking, or it is a check about something else.
+     */
+    await waitUntil(page, () => typeof window.__utterance?.text === 'string', 8_000);
     const during = await rodgeState(page);
     check(
       'the microphone is shut while Rodge speaks, with the exchange still running',
@@ -1558,31 +1566,45 @@ async function driveRodge(context) {
     await page.close();
   }
 
-  /* ------------------------------------- 5. a heard figure waits to be read rather than go
+  /* --------------------------------------- 5. a heard figure goes, and comes back spoken
    *
-   * The recogniser mishears numbers — forty and fourteen routinely — and a figure nobody
-   * read before it was sent is the thing this product exists to prevent. Words are sent;
-   * numbers land in the composer, where the hold makes the reason obvious without a word of
-   * explanation. A false hold costs one keypress and a false send costs a commercial case,
-   * and the two are not comparable.
+   * This check used to assert the opposite, and the product changed under it.
+   *
+   * A spoken answer carrying a figure was held in the composer for the person to read and
+   * press Send on, because the recogniser confuses forty and fourteen and a figure nobody
+   * read is the thing this product exists to prevent. That stopped the conversation on
+   * almost every turn — it is a tool about megawatts — and stopping to reach for a key is
+   * not something you can do in the middle of a spoken sentence.
+   *
+   * The guard moved rather than went. Rodge says figures now, and every figure he says is
+   * checked against the case before it leaves the server, so he takes the number and reads
+   * it back inside his next question. What this checks is therefore the whole loop: the
+   * answer goes without a keypress, nothing is left stranded in the composer, and the
+   * figure comes back in what he says. Reading it back is the only check there is, so a
+   * reply that records a figure in silence is the failure worth catching.
    */
   {
-    const { page, answers } = await open();
+    const { page, answers } = await open([
+      { say: 'What are you building?', want: null, done: false },
+      { say: 'Fourteen megawatts. Is it liquid cooled?', want: null, done: false },
+    ]);
     await page.locator('.rodgeMic').click();
     await page.waitForTimeout(250);
     await page.evaluate(() => window.__say('about fourteen megawatts of it'));
-    /*
-     * Waited out rather than slept through. The assertion is that nothing was sent, and
-     * the only way to mean it is to give a send the whole window it would have needed:
-     * `null` is the figure never going, and anything else is it having gone.
-     */
-    const went = await waitForValue(() => answers.length > 0, SETTLE_MS + 4_000);
-    const held = await rodgeState(page);
+    // A positive assertion with a wait, where this was a negative one with a sleep. It
+    // fails safe: if the answer never goes, the wait expires and the check reports it,
+    // rather than a short sleep making an unsent answer look like a deliberate hold.
+    await waitForValue(() => answers.length > 0, SETTLE_MS + 6_000);
+    const after = await rodgeState(page);
     check(
-      'a transcript carrying a figure lands in the composer with the reason shown, and is not sent',
-      went === null && /fourteen megawatts/.test(held.composer ?? '') && held.held,
-      `the composer holds ${JSON.stringify(held.composer)}, the reason is ${held.held ? 'shown' : 'absent'}, ` +
-        `and ${answers.length} answer(s) reached the model`,
+      'a spoken figure is sent without a keypress, and read back in his reply',
+      answers.length === 1 &&
+        /fourteen megawatts/.test(answers[0] ?? '') &&
+        (after.composer ?? '') === '' &&
+        /fourteen megawatts/i.test(after.thread),
+      `${answers.length} answer(s) reached the model ${JSON.stringify(answers)}; ` +
+        `the composer holds ${JSON.stringify(after.composer)}; ` +
+        `the thread ends ${JSON.stringify(after.thread.slice(-120))}`,
     );
     await page.close();
   }
@@ -2124,24 +2146,38 @@ async function selftest() {
       'rodge',
     ],
     [
-      'a held figure goes out without anybody reading it',
-      'a transcript carrying a figure lands in the composer with the reason shown, and is not sent',
+      'a spoken figure never reaches the model, as it did when it waited in the composer',
+      'a spoken figure is sent without a keypress, and read back in his reply',
       () => {
         /*
-         * The guard undone at the one place outside the product that can undo it: whatever
-         * lands in the composer is sent straight on. This is the failure the whole product
-         * exists to prevent and the one that hides best — the answer reads fine, the
-         * conversation flows, and the case carries a number nobody ever looked at, because
-         * the recogniser confuses forty and fourteen.
+         * The failure this break stands for changed when the product did.
          *
-         * On a working screen nothing ever rests in the composer, so this fires on one
-         * scenario only.
+         * It used to undo the composer hold — whatever rested in the field was sent
+         * straight on, so a misheard number entered the case unread. There is no hold any
+         * more: the figure goes, and Rodge reading it back is the check. So the failure
+         * worth catching is the other half, the one that would quietly restore the old
+         * behaviour — an answer carrying a number that never leaves the browser.
+         *
+         * Dropped at the request rather than in the product, because no page script can
+         * reach into the screen's own decision about what to send. A request that never
+         * resolves is what a held answer looks like from outside.
          */
-        setInterval(() => {
-          const field = document.querySelector('.rodgeInput');
-          const send = document.querySelector('.rodgeSend');
-          if (field && send && field.value.trim() !== '') send.click();
-        }, 60);
+        const real = window.fetch;
+        window.fetch = async (...args) => {
+          const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url ?? '');
+          if (/\/api\/agent\/intake/.test(url)) {
+            let said = '';
+            try {
+              said = String(JSON.parse(args[1]?.body ?? '{}').said ?? '');
+            } catch {
+              said = '';
+            }
+            // Only an answer with a figure in it, so the opening turn still arrives and
+            // the screen reaches the state this is about.
+            if (/\d|fourteen|forty|fifteen|fifty/i.test(said)) return new Promise(() => {});
+          }
+          return real(...args);
+        };
       },
       'rodge',
     ],

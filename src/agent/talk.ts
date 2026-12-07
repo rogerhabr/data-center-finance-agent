@@ -227,15 +227,31 @@ export function holdsFigure(text: string): boolean {
 /**
  * What to do with something heard.
  *
- * `send` only inside an exchange and only when there is no figure in it, so the
- * conversation flows through "liquid-cooled racks, high density" and stops dead at
- * "fourteen megawatts". Outside an exchange nothing is ever sent on somebody's behalf,
- * which is where this started.
+ * WHAT THIS USED TO DO, AND WHY IT STOPPED. Anything carrying a figure was held in the
+ * composer for the person to read and press Send on. The recogniser confuses forty and
+ * fourteen, and a figure nobody read before it was recorded is the thing this project
+ * exists to prevent — so a conversation about megawatts stopped dead on almost every
+ * turn, waiting for a keypress. Spoken out loud it is worse than typing, because you have
+ * to stop talking, look down, and reach for a key to continue a sentence.
+ *
+ * The protection was right and the mechanism was wrong, and it was wrong because of a
+ * limitation that no longer exists: when it was written Rodge could not say a number at
+ * all, so the only way to let somebody check a figure was to put it in a box in front of
+ * them. He can say figures now, and every figure he says is checked against the case
+ * before it leaves the server. So the check moves into the conversation — he takes the
+ * figure, records it, and reads it back in the same breath as his next question — and a
+ * mishearing is caught by ear, out loud, and corrected by speaking. Which is both more
+ * agentic and a better guard: a held transcript proves somebody looked at a box, and a
+ * read-back proves they heard the number that was actually written down.
+ *
+ * Outside an exchange nothing is ever sent on somebody's behalf. That has not changed and
+ * is not about figures: a single press to dictate is not permission to answer for
+ * someone.
  */
 export function toSend(state: TalkState, text: string): 'send' | 'hold' {
   const said = text.trim();
   if (!said) return 'hold';
-  return state.flowing && !holdsFigure(said) ? 'send' : 'hold';
+  return state.flowing ? 'send' : 'hold';
 }
 
 /**

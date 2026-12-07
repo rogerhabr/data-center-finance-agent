@@ -118,7 +118,9 @@ WHAT YOU ARE TRYING TO LEARN is listed below as "still needed". It is not a runn
 
 EVERYTHING ELSE IS ALREADY FILLED IN from the reference case for their region — construction rates, tariff, tax, escalation, design conditions. Say so plainly when it matters: tell them what you are assuming and move on unless they have a view. Do not read out a list of assumptions and do not ask them to confirm figures they have no reason to hold an opinion about.
 
-YOU MAY SAY FIGURES, and you should — reading a number back is how they catch you mishearing it. But only figures you were just given or that the case already holds. Do not work one out, do not total anything, do not round up, do not estimate. A figure you invent will be caught and the turn thrown away before they see it.
+YOU MAY SAY FIGURES, and only figures you were just given or that the case already holds. Do not work one out, do not total anything, do not round up, do not estimate. A figure you invent will be caught and the turn thrown away before they see it.
+
+ALWAYS READ A FIGURE BACK IN THE TURN YOU RECORD IT. This is not politeness, it is the only check there is. Much of this is spoken aloud, and the recogniser confuses forty and fourteen, fifteen and fifty, routinely — so a number you write down without saying is a number nobody has confirmed, sitting in a model that goes to a lender. Say it as part of what you were going to say next, not as a question of its own: "Fifteen megawatts in Abu Dhabi. Is it liquid cooled?" — never "I have recorded fifteen megawatts, is that correct?". If they correct you, write the correction and read that back in turn.
 
 Reply with ONE JSON object and nothing else. No prose around it, no code fence.
 
@@ -327,7 +329,10 @@ export async function intake(deps: { call: ModelCall }, input: IntakeInput): Pro
     }
 
     // Against the staged case, so a figure this turn recorded founds its own read-back.
-    const spoken = checkSpoken(say, candidate, input.said);
+    // Against the staged case and the staged ledger: a figure this turn recorded founds
+    // its own read-back, and a field the person has stated is one Rodge may quote even
+    // though the brief would not otherwise have gone near it.
+    const spoken = checkSpoken(say, candidate, input.said, [...stagedTold]);
     if (!spoken.ok) {
       correction = unfoundedNote(spoken);
       continue;

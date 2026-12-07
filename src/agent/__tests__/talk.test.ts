@@ -203,20 +203,43 @@ describe('an exchange', () => {
 describe('what may be sent without being read', () => {
   const exchange: TalkState = { speaks: true, mic: 'idle', flowing: true, note: null, fault: null };
 
-  it('holds anything with a digit in it', () => {
+  /*
+   * These two used to assert the opposite, and the change is the point.
+   *
+   * A spoken answer carrying a figure was held in the composer for the person to read and
+   * press Send on. It stopped the conversation on almost every turn — this is a tool about
+   * megawatts — and spoken aloud that is worse than typing, because continuing a sentence
+   * meant stopping, looking down and reaching for a key.
+   *
+   * The protection was right; the mechanism belonged to a version of Rodge that could not
+   * say a number out loud, where putting it in a box was the only way to let anybody check
+   * it. He reads every figure back now, in the turn he records it, and every figure he says
+   * is checked against the case before it leaves the server. The check moved into the
+   * conversation rather than being dropped.
+   */
+  it('sends an answer carrying a figure, because the read-back is the check now', () => {
     for (const said of ['14 MW', 'about 9.5 megawatts', 'tariff is 0.078']) {
+      // Still recognised as carrying a figure — `holdsFigure` has other callers and the
+      // recogniser still confuses forty and fourteen. It no longer stops the turn.
       expect(holdsFigure(said)).toBe(true);
-      expect(toSend(exchange, said)).toBe('hold');
+      expect(toSend(exchange, said)).toBe('send');
     }
   });
 
-  it('holds the words the recogniser confuses', () => {
-    // The whole reason this guard exists: these two are routinely swapped.
+  it('sends the words the recogniser confuses, rather than stopping on them', () => {
     expect(holdsFigure('forty megawatts')).toBe(true);
     expect(holdsFigure('fourteen megawatts')).toBe(true);
     for (const said of ['a hundred racks', 'two phases', 'half the hall', 'twenty per cent']) {
-      expect(toSend(exchange, said)).toBe('hold');
+      expect(toSend(exchange, said)).toBe('send');
     }
+  });
+
+  it('still refuses to answer for somebody outside an exchange, figure or not', () => {
+    // The rule that did NOT change, and the one that was never about figures: a single
+    // press to dictate is not permission to send on somebody's behalf.
+    const pressed = { ...exchange, flowing: false };
+    expect(toSend(pressed, 'fourteen megawatts')).toBe('hold');
+    expect(toSend(pressed, 'a new campus in Dubai')).toBe('hold');
   });
 
   it('sends plain description, which is most of a conversation', () => {

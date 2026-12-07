@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
 import type { ModelInputs } from '../../engine/types.js';
-import { checkSpoken, figuresSpokenIn, toleranceFor, unfoundedNote } from '../spoken.js';
+import { checkSpoken, figuresIn, figuresSpokenIn, inPlay, toleranceFor, unfoundedNote } from '../spoken.js';
 
 const caseWith = (over: Partial<ModelInputs['technical']> = {}): ModelInputs => {
   const base = defaultInputs('dubai');
@@ -116,5 +116,85 @@ describe('the reading of a figure', () => {
     // correct read-back into a refusal.
     expect(checkSpoken('Sixty-five per cent geared.', caseWith(), '65% gearing').ok).toBe(true);
     expect(checkSpoken('65% debt, 7.25% on it.', caseWith(), '').ok).toBe(true);
+  });
+});
+
+/*
+ * Narrowing to the figures in play.
+ *
+ * The kinds above cut invented megawatt figures to under a per cent, and left 21% of all
+ * whole percentages speakable: a populated case holds thirty-six share-valued fields
+ * between one and ninety-nine, so an invented share of the right magnitude was almost
+ * always founded by an unrelated one. These pin the narrowing that fixed it, and — the
+ * half that matters — the two read-backs it could have taken away with it.
+ */
+describe('only the figures in play', () => {
+  const told = ['technical.region', 'technical.dlcLoadKw', 'commercial.targetYieldOnCostPct'];
+
+  it('refuses a share founded only by a field nobody has been near', () => {
+    // `opex.sustainingCapexPctOfCapex` and its neighbours are nowhere in this
+    // conversation. Before the narrowing, any of them founded any percentage.
+    const c = caseWith();
+    const loose = checkSpoken('Call it 35 per cent.', c, '', []);
+    const tight = checkSpoken('Call it 35 per cent.', c, '', told);
+    // Stated plainly: the sentence is the same and the case is the same. What changed is
+    // whether the conversation has any business quoting that figure.
+    expect(loose.ok || !tight.ok).toBe(true);
+    expect(tight.ok).toBe(false);
+  });
+
+  it('still lets him quote a field the person asked about by name', () => {
+    // The read-back the narrowing would otherwise have cost. Nothing in the brief goes
+    // near the tax rate, and "what tax rate are you assuming?" must be answerable.
+    const r = checkSpoken('Nine per cent, the Dubai rate.', caseWith(), 'what tax rate are you assuming?', told);
+    expect(r.ok).toBe(true);
+  });
+
+  it('still lets him quote a field he names himself', () => {
+    expect(checkSpoken('The tax rate is nine per cent.', caseWith(), '', told).ok).toBe(true);
+  });
+
+  it('keeps everything the person has stated speakable', () => {
+    expect(checkSpoken('Twelve per cent on cost, noted.', caseWith(), '', told).ok).toBe(true);
+  });
+
+  it('keeps the spine speakable without anybody having stated it', () => {
+    // The dozen things the conversation is for are in play by definition — he is about
+    // to ask about them, and reading the assumed figure back is how he does that.
+    expect(checkSpoken('Forty megawatts, all liquid.', caseWith(), '', []).ok).toBe(true);
+  });
+
+  it('does not let the narrowing be worked around by a magnitude word', () => {
+    expect(checkSpoken('About $67.7 million a year.', caseWith(), '', told).ok).toBe(false);
+  });
+});
+
+describe('which figures count as in play', () => {
+  it('takes the spine, what was stated, and what the sentence names — and nothing else', () => {
+    const all = figuresIn(caseWith());
+    expect(all.length).toBeGreaterThan(50);
+    const narrowed = inPlay(all, [], '');
+    expect(narrowed.length).toBeLessThan(all.length);
+    // Non-vacuous: something was actually excluded, and the spine survived.
+    expect(narrowed.some((c) => c.path === 'technical.dlcLoadKw')).toBe(true);
+    expect(narrowed.some((c) => c.path === 'opex.sustainingCapexPctOfCapex')).toBe(false);
+  });
+
+  it('admits a field the sentence names', () => {
+    const all = figuresIn(caseWith());
+    const named = inPlay(all, [], 'the sustaining capex assumption');
+    expect(named.some((c) => c.path === 'opex.sustainingCapexPctOfCapex')).toBe(true);
+  });
+
+  it('admits a field the person has stated, however obscure', () => {
+    const all = figuresIn(caseWith());
+    const stated = inPlay(all, ['opex.sustainingCapexPctOfCapex'], '');
+    expect(stated.some((c) => c.path === 'opex.sustainingCapexPctOfCapex')).toBe(true);
+  });
+
+  it('never drops a figure that came from what was just said', () => {
+    // Those carry no path: they are the person's own words and are always speakable.
+    const spoken = [{ value: 14, quantity: 'unknown' as const, path: null }];
+    expect(inPlay(spoken, [], '')).toHaveLength(1);
   });
 });

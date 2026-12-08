@@ -3,6 +3,7 @@ import { MAX_RESTARTS_WITHOUT_RESULT, SETTLE_MS, restartDelayMs } from '../speec
 import {
   GAVE_UP_NOTE,
   closeMic,
+  closesTalk,
   endFlow,
   faultedFlow,
   gaveUp,
@@ -395,5 +396,61 @@ describe('a recogniser that ends itself mid-exchange', () => {
     // "a new campus in Dubai" and never heard "about twelve megawatts".
     expect(SETTLE_MS).toBeGreaterThan(500);
     expect(SETTLE_MS).toBeLessThan(2_000);
+  });
+});
+
+/*
+ * Moved here from `wake.test.ts` when the wake word went.
+ *
+ * The rest of that file tested addressing Rodge by name before each question, which the
+ * panel no longer asks for and which was the reason its microphone behaved nothing like
+ * the intake screen's. This is the part that survived, because closing the microphone by
+ * saying so is a command rather than an address.
+ */
+describe('closing the microphone by saying so', () => {
+  it('closes on the phrases that mean it, with or without the name', () => {
+    for (const said of [
+      'Rodge, stand down',
+      'stand down',
+      'stop listening',
+      'stop the mic',
+      'close the mic',
+      'mute the mic',
+      'mute yourself',
+      'go to sleep',
+      'dismissed',
+    ]) {
+      expect(closesTalk(said), said).toBe(true);
+    }
+  });
+
+  /*
+   * Finishing is not a microphone command. "That's all" and "we're done" reach the
+   * grammar, which asks which stage to open and closes the panel behind him. Pinned, so
+   * nobody puts them back here.
+   */
+  it('leaves finishing to the grammar: "that\'s all" and "we\'re done" are not microphone commands', () => {
+    for (const said of ["that's all", 'that is all', "we're done", 'nothing else', "I'm done"]) {
+      expect(closesTalk(said), said).toBe(false);
+    }
+  });
+
+  /*
+   * The whole point of keeping it. Inside an exchange everything heard is sent to Rodge as
+   * an answer, so without this the sentence "stop listening" is answered rather than
+   * obeyed — which is the worst possible response to somebody asking for the microphone
+   * to be shut.
+   */
+  it('does not close on ordinary speech, or on an answer that happens to mention stopping', () => {
+    for (const said of [
+      'what is the capex?',
+      'Rodge, set the gearing to 60',
+      'stop the chiller',
+      'all of the load is liquid cooled',
+      'we are done with the cost basis stage',
+      'thirty megawatts',
+    ]) {
+      expect(closesTalk(said), said).toBe(false);
+    }
   });
 });

@@ -5,12 +5,13 @@ import {
   SPEECH_PITCH,
   SPEECH_RATE,
   chunkForSpeech,
+  detectSupport,
+  forSpeech,
   pickVoice,
   restartDelayMs,
   speechWatchdogMs,
   type VoiceLike,
 } from './speech.js';
-import { detectSupport } from './useVoice.js';
 import {
   closeMic,
   endFlow,
@@ -40,9 +41,16 @@ import {
  * on a press and the screen says so. Synthesis is local and sends nothing.
  *
  * **And it mishears numbers.** "Forty" and "fourteen" are routinely confused. Nothing here
- * corrects for that, and nothing should. Inside an exchange a transcript with no figure in
- * it is sent, so the conversation flows; one with a figure lands in the composer to be read
- * first. `toSend` makes that call, not this file.
+ * corrects for that, and nothing should. Inside an exchange everything heard is sent, and
+ * the guard against a misheard figure is in the conversation rather than in the microphone:
+ * Rodge reads each figure back in the turn he records it, so a mishearing is caught by ear
+ * and corrected by speaking. `toSend` makes that call, not this file.
+ *
+ * **Two screens, one microphone.** The intake conversation hands over Rodge's current line
+ * as a prop and this says it; the Rodge panel's replies arrive from a parser, a workbook
+ * and a model call, so it calls `say` instead. Before that existed the panel ran its own
+ * recogniser with a wake word and a thirty-second idle close — which is why fixing this
+ * one four times over never changed what the panel did.
  */
 
 const REMEMBER = 'rodge.speaks';
@@ -59,6 +67,8 @@ function remembered(): boolean | null {
 }
 
 export interface Talk extends TalkState {
+  /** Whether he is mid-sentence. For showing; nothing decides anything from it. */
+  talking: boolean;
   /** Turn speech on or off, and remember it. Stops him mid-sentence when turned off. */
   toggleSpeaking: () => void;
   /** Open or shut the microphone. */
@@ -74,6 +84,24 @@ export interface Talk extends TalkState {
    * is on the interface rather than hidden inside the recogniser's own callback.
    */
   pause: () => void;
+  /**
+   * Say a line now, rather than handing one over to be said.
+   *
+   * For a conversation whose replies arrive asynchronously and cannot be held in a prop.
+   * Reopens the microphone when he finishes, exactly as the declarative route does, so
+   * both routes take turns the same way. Nothing to say reopens it immediately.
+   */
+  say: (text: string) => void;
+  /** A turn that ended without a word: the microphone comes back anyway. */
+  settle: () => void;
+  /**
+   * End the exchange and shut the microphone, whatever state it is in.
+   *
+   * Distinct from `toggleListening` because a toggle is only safe when you know what it is
+   * toggling: called to shut a microphone that happened to be shut already, it opens one.
+   * The panel closing on "I'm done" is exactly that case.
+   */
+  stop: () => void;
 }
 
 export function useTalk(
@@ -82,6 +110,15 @@ export function useTalk(
   onHeard: (text: string, andSend: boolean) => void,
 ): Talk {
   const [state, setState] = useState<TalkState>(() => openTalk(detectSupport(), remembered()));
+  /**
+   * Whether he is mid-sentence right now.
+   *
+   * Not in `TalkState`, because nothing in `talk.ts` decides anything from it: it is an
+   * observation about the speech engine, for a screen that wants to show he is talking.
+   * The corner mark is the reason it exists — a mark that cannot distinguish "speaking"
+   * from "waiting" is the one thing it is on screen to do.
+   */
+  const [talking, setTalking] = useState(false);
   const spoken = useRef<string | null>(null);
   const recogniser = useRef<{ stop: () => void; abort: () => void } | null>(null);
   /** The deadline on his finishing, when Chromium does not report it. */
@@ -104,7 +141,9 @@ export function useTalk(
   }, []);
 
   /*
-   * Speaking. Chunked, because long utterances are cut off mid-word by some engines.
+   * Saying one line out loud, and reopening the microphone when he is done.
+   *
+   * Chunked, because long utterances are cut off mid-word by some engines.
    *
    * The microphone reopens when he stops talking and not before — an open one transcribes
    * him and answers his own question — so his finishing is the cue the whole exchange
@@ -117,21 +156,24 @@ export function useTalk(
    * So the cue has a deadline. `speechWatchdogMs` is what `useVoice.ts` used for this and
    * is already tested; what is new is only that this path now uses it too.
    */
-  useEffect(() => {
-    const say = toSpeak(state, line, spoken.current);
-    if (say === null) return;
-    spoken.current = typeof line === 'string' ? line.trim() : '';
-    // Held across runs of this effect, not inside one. It depends on `state`, so it reruns
-    // on every mic transition and would otherwise clear its own deadline on the way past —
-    // leaving exactly the stuck microphone it is here to prevent.
+  const utter = useCallback((say: string) => {
+    // Held in a ref across calls, not inside one: the declarative effect below depends on
+    // `state` and reruns on every mic transition, and a deadline scoped to one run would
+    // clear its own on the way past — leaving exactly the stuck microphone it prevents.
     const finished = () => {
       if (watchdog.current) clearTimeout(watchdog.current);
       watchdog.current = null;
+      setTalking(false);
       setState(reopenMic);
     };
     try {
       const synth = window.speechSynthesis;
-      if (!synth) return;
+      // No synthesis at all. He has finished by definition, and the microphone must come
+      // back regardless, or a browser that cannot speak is one the exchange stalls on.
+      if (!synth) {
+        finished();
+        return;
+      }
       synth.cancel();
       const voice = pickVoice((synth.getVoices?.() ?? []) as unknown as VoiceLike[], SPEECH_LANG);
       const chunks = chunkForSpeech(say);
@@ -149,6 +191,7 @@ export function useTalk(
         }
         synth.speak(utterance);
       });
+      setTalking(true);
       if (watchdog.current) clearTimeout(watchdog.current);
       watchdog.current = setTimeout(finished, speechWatchdogMs(say, SPEECH_RATE));
     } catch {
@@ -156,7 +199,18 @@ export function useTalk(
       // the microphone must still come back, or the failure is permanent.
       finished();
     }
-  }, [line, state]);
+  }, []);
+
+  /*
+   * The declarative route: a screen that holds Rodge's current line hands it over and this
+   * says it once. `toSpeak` refuses a repeat, which is what makes a re-render harmless.
+   */
+  useEffect(() => {
+    const say = toSpeak(state, line, spoken.current);
+    if (say === null) return;
+    spoken.current = typeof line === 'string' ? line.trim() : '';
+    utter(say);
+  }, [line, state, utter]);
 
   /*
    * The same turn-taking when he is not speaking. With the voice off there is no utterance
@@ -233,9 +287,9 @@ export function useTalk(
       const text = pendingText.trim();
       pendingText = '';
       if (dead || !text) return;
-      // Sent when it is words, held in the composer when a figure is in it. The API
-      // mishears numbers, and a figure nobody read before it was sent is the thing this
-      // project exists to prevent.
+      // Sent inside an exchange, and only inside one: a single press to dictate is not
+      // permission to answer on somebody's behalf. The figure guard is the read-back in
+      // the reply, not a hold here.
       const andSend = toSend(live.current, text) === 'send';
       if (andSend) {
         // Shut before the answer goes, not after his reply arrives: an open microphone
@@ -354,5 +408,39 @@ export function useTalk(
 
   const pause = useCallback(() => setState(closeMic), []);
 
-  return { ...state, toggleSpeaking, toggleListening, hush, pause };
+  /*
+   * The imperative route, for a conversation whose replies arrive rather than being held.
+   *
+   * The intake screen owns Rodge's current line and hands it over as a prop, and the
+   * effect above says it. The Rodge panel does not work that way: its replies come from a
+   * parser, a workbook index and a model call, each landing whenever it lands, and the
+   * hook that drives them has always spoken by calling a function. Giving it one here is
+   * what let that panel join this loop instead of keeping a second microphone of its own —
+   * which is the defect this change exists to remove.
+   *
+   * Nothing to say still reopens the microphone. A turn that spoke nothing is still a turn
+   * that ended, and the alternative is an exchange that stalls on silence.
+   */
+  const say = useCallback(
+    (text: string) => {
+      const said = typeof text === 'string' ? text.trim() : '';
+      spoken.current = said || spoken.current;
+      if (!said || !live.current.speaks) {
+        setState(reopenMic);
+        return;
+      }
+      utter(forSpeech(said));
+    },
+    [utter],
+  );
+
+  /** His turn ended without a word. The microphone comes back; the mark stops thinking. */
+  const settle = useCallback(() => {
+    setTalking(false);
+    setState(reopenMic);
+  }, []);
+
+  const stop = useCallback(() => setState(endFlow), []);
+
+  return { ...state, talking, toggleSpeaking, toggleListening, hush, pause, say, settle, stop };
 }

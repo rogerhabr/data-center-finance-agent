@@ -2,14 +2,17 @@ import { launchChromium } from './lib/browser.mjs';
 import { readFileSync } from 'node:fs';
 
 /**
- * The engagement hold, read off the source rather than copied here. The checks below
- * step the page's clock past it to reach `armed`; a copy of the figure drifted once
- * (12 s here against 20 s in useVoice.ts) and reported a regression that was not one.
+ * A pause longer than any the product used to tolerate.
+ *
+ * There was an engagement hold here, read off `useVoice.ts`, and the checks below stepped
+ * the page's clock past it to reach the `armed` state — a microphone held open listening
+ * for Rodge's name. That whole model is gone: the panel runs the same continuous exchange
+ * as the intake screen, opened by a press and closed by a press, never by a timer. So
+ * what was a figure to step past is now a figure to step past and find nothing has
+ * happened, which is the point. Generous on purpose — a hold this long would have closed
+ * the old microphone twice over.
  */
-const ENGAGE_HOLD_MS = Number(
-  (readFileSync(new URL('../src/agent/useVoice.ts', import.meta.url), 'utf8').match(/ENGAGE_HOLD_MS = ([\d_]+)/) ?? [, '0'])[1].replace(/_/g, ''),
-);
-if (!(ENGAGE_HOLD_MS > 0)) throw new Error('could not read ENGAGE_HOLD_MS from src/agent/useVoice.ts');
+const LONG_PAUSE_MS = 60_000;
 
 /**
  * The settle window the conversation screen joins a sentence in, read off the source for
@@ -706,10 +709,10 @@ async function drive(page) {
   await page.getByRole('button', { name: /talk to rodge/i }).click();
   await page.waitForTimeout(300);
   check(
-    'pressing Talk opens the microphone and engages without needing his name',
+    'pressing Talk opens the microphone and he is addressed from that moment, with no name to say',
     (await page.evaluate(() => window.__micOpen === true)) &&
       (await page.locator('.voiceConsole .rodgeMark.is-listening').count()) > 0,
-    'the session did not open engaged',
+    'the exchange did not open listening',
   );
 
   await page.evaluate(() => window.__say('what is the model horizon'));
@@ -728,60 +731,82 @@ async function drive(page) {
   );
 
   /*
-   * Engagement decays on a pause, not on a reply, so `armed` is only reachable by
-   * letting time pass. Advanced rather than waited out.
+   * --- his turn.
+   *
+   * The microphone comes down while he answers — an open one transcribes him and answers
+   * his own question — and the exchange has to survive that, or every reply ends the
+   * conversation. This is what the `armed` state means now: a live exchange in which you
+   * are not being transcribed. It used to mean a microphone held open waiting to hear his
+   * name, which is the thing this change removed.
    */
-  await page.clock.fastForward(ENGAGE_HOLD_MS + 1_000);
+  await page.evaluate(() => window.__say('what is the total capex'));
+  await page.waitForTimeout(500);
+  const hisTurn = {
+    mic: await page.evaluate(() => window.__micOpen),
+    live: (await page.locator('.voiceTalk.is-live').count()) > 0,
+    line: await page.locator('.voiceSession').innerText().catch(() => ''),
+  };
+  check(
+    'the microphone is shut while he answers, with the exchange still running',
+    hisTurn.mic === false && hisTurn.live,
+    `mic open: ${hisTurn.mic}; exchange live: ${hisTurn.live} — a microphone open during his reply transcribes him`,
+  );
+  check(
+    'and the console says it is his turn, rather than leaving a shut microphone unexplained',
+    /his turn/i.test(hisTurn.line),
+    `session line read "${hisTurn.line.slice(0, 80)}"`,
+  );
+
+  const turnColour = await markColour(page);
+  check(
+    'his turn is a different colour from listening, so a shut microphone is not mistaken for a live one',
+    turnColour !== listening,
+    `his turn ${turnColour} against listening ${listening} — if these match, the quieter state is invisible`,
+  );
+
+  await page.evaluate(() => window.__finishSpeaking());
   await page.waitForTimeout(400);
 
-  const armedColour = await markColour(page);
-  check(
-    'armed is a different colour from listening, so an open mic is not mistaken for a live one',
-    armedColour !== listening,
-    `armed ${armedColour} against listening ${listening} — if these match, the quieter state is invisible`,
-  );
-
-  check(
-    'the console says the microphone is open and waiting to be called',
-    /waiting for your call/i.test(await page.locator('.voiceSession').innerText().catch(() => '')),
-    'no armed session line on screen while armed',
-  );
-
-  // --- what it hears while armed and not addressed
-  const beforeStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
-  await page.evaluate(() => window.__say('the chiller plant is on the roof'));
+  /*
+   * --- a pause is a pause.
+   *
+   * The clock is stepped past a minute with nothing said. On the old microphone this was
+   * the idle close and the session would be gone; there is now no timer that can end an
+   * exchange, and this is the check that holds that.
+   */
+  await page.clock.fastForward(LONG_PAUSE_MS);
   await page.waitForTimeout(400);
-  const afterStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
   check(
-    'speech not addressed to Rodge is discarded and never reaches the transcript',
-    afterStray === beforeStray,
-    `the transcript grew from ${beforeStray} to ${afterStray} on an utterance that never named him`,
-  );
-  check(
-    'and it is not shown on screen either',
-    !(await page.locator('.voiceConsole').innerText()).includes('chiller plant'),
-    'an utterance that was not addressed to Rodge was displayed',
+    'a minute of silence does not end the exchange, because no timer may close a microphone',
+    (await page.evaluate(() => window.__micOpen === true)) &&
+      (await page.locator('.voiceTalk.is-live').count()) > 0,
+    'the exchange ended on a pause — the idle close is back',
   );
 
   /*
-   * --- addressing him by name.
+   * --- speech with no name in it.
    *
-   * Measured as a DELTA on the transcript, against a phrase that appears nowhere else in
-   * this run. The first version asserted that the console contained "capex" after the
-   * wake — and an earlier check had already typed "what is the total capex" into the
-   * transcript, so it passed whether or not the wake word worked at all. The selftest
-   * caught it: breaking the wake phrase outright fired nothing. A check that cannot fail
-   * is not a check, and a substring of a growing transcript is the easiest way to write
-   * one by accident.
+   * THE INVERTED CHECK. This used to assert the opposite: that an utterance which never
+   * named Rodge was discarded without being shown, stored or sent on. That was honest
+   * about a wake word, and it is exactly what made the panel useless to talk to — every
+   * question needed his name first. Inside an exchange everything heard is now an answer,
+   * so the same sentence must reach the transcript. Measured as a delta against a phrase
+   * that appears nowhere else in this run: an earlier version of the paired check read a
+   * substring of a growing transcript and passed whether the wake word worked or not.
    */
-  const beforeWake = await page.locator('.voiceTurn, .voiceTranscript li').count();
-  await page.evaluate(() => window.__say('Rodge, what is the model horizon?'));
+  const beforeStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
+  await page.evaluate(() => window.__say('the chiller plant is on the roof'));
   await page.waitForTimeout(600);
-  const afterWake = await page.locator('.voiceTurn, .voiceTranscript li').count();
+  const afterStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
   check(
-    'addressing him by name wakes him and the question is taken',
-    afterWake > beforeWake,
-    `the transcript did not grow on a wake phrase: ${beforeWake} then ${afterWake}`,
+    'speech inside the exchange is taken without his name, instead of being discarded',
+    afterStray > beforeStray,
+    `the transcript did not grow on an utterance that never named him: ${beforeStray} then ${afterStray}`,
+  );
+  check(
+    'and it is written down, so there is a record of what he was told',
+    (await page.locator('.voiceConsole').innerText()).includes('chiller plant'),
+    'what was said inside the exchange never appeared on screen',
   );
 
   // --- closing by voice
@@ -818,7 +843,7 @@ async function drive(page) {
    * into — it passed before only because the old one-shot recogniser closed itself.
    */
   await page
-    .getByRole('button', { name: /microphone open — press to close/i })
+    .getByRole('button', { name: /press to stop/i })
     .click()
     .catch(() => {});
   await page.waitForTimeout(400);
@@ -895,7 +920,7 @@ async function drive(page) {
     const session = await long.locator('.voiceSession').innerText().catch(() => '');
     check(
       'and when he finishes the conversation is still open, without needing his name again',
-      (await long.evaluate(() => window.__micOpen === true)) && /in conversation/i.test(session),
+      (await long.evaluate(() => window.__micOpen === true)) && /listening/i.test(session),
       `mic open: ${await long.evaluate(() => window.__micOpen)}; session line: "${session.slice(0, 60)}"`,
     );
     const beforeAnswer = await long.locator('.voiceTurn').count();
@@ -943,21 +968,25 @@ async function drive(page) {
     );
 
     /*
-     * --------------------------------------- 13. a question waits longer than the hold
+     * --------------------------------------- 13. a question waits a long time
      *
-     * Rodge has just asked about the UPS efficiency. Longer than the engagement hold
-     * passes on the page's clock, and the answer comes without his name.
-     * A question he asked is not a pause; Roger read the electrical options, answered,
-     * and was not heard.
+     * Rodge has just asked about the UPS efficiency. A full minute passes on the page's
+     * clock with nothing said, and then the answer comes.
+     *
+     * This was written against the engagement hold: the complaint behind it was that
+     * Roger read the electrical options, answered, and was not heard, because the hold
+     * had expired and the answer arrived without his name on it. There is no hold to
+     * outlast any more, so what this now proves is that reading a long list of options
+     * before answering costs nothing at all.
      */
-    await long.clock.runFor(ENGAGE_HOLD_MS + 3_000);
+    await long.clock.runFor(LONG_PAUSE_MS);
     await long.waitForTimeout(200);
     const beforeLate = await long.locator('.voiceTurn').count();
     await long.evaluate(() => window.__say('keep'));
     await long.waitForTimeout(400);
     const lateTranscript = await long.locator('.voiceTurns').innerText().catch(() => '');
     check(
-      'an answer that comes after the hold, while a question is open, is still taken without his name',
+      'an answer that comes a minute after his question is still taken, with no name on it',
       (await long.locator('.voiceTurn').count()) > beforeLate && /Keeping the UPS efficiency/i.test(lateTranscript),
       `transcript grew from ${beforeLate} to ${await long.locator('.voiceTurn').count()}; tail: "${lateTranscript.slice(-160)}"`,
     );

@@ -803,7 +803,7 @@ export default function App() {
           thing that shows his state is also the way to reach him. */}
       <RodgeMark
         size="corner"
-        voice={conversation.voice.state}
+        voice={conversation.mark}
         conversation={{
           pending: conversation.session.pending !== null,
           interviewing: conversation.session.interview.active,

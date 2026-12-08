@@ -275,6 +275,32 @@ export function toSpeak(state: TalkState, line: string, lastSpoken: string | nul
 }
 
 /**
+ * The phrases that mean "shut the microphone", whoever they were aimed at.
+ *
+ * This came out of `wake.ts` when the wake word went, and it is the one thing in that file
+ * worth keeping. The wake word was an address — a name to say before every question, which
+ * is the opposite of a conversation — but closing the microphone by saying so is not an
+ * address, it is a command, and it is the only command whose failure a person genuinely
+ * minds. Without it, somebody who says "stop listening" has that sentence sent to Rodge as
+ * though it were an answer, which is both wrong and alarming.
+ *
+ * Finishing is deliberately not here. "That's all" and "we're done" reach the grammar,
+ * which asks which stage to open and closes the panel behind him.
+ */
+const CLOSES =
+  /\b(stand down|stop listening|stop the mic|close the mic|mute the mic|mute yourself|go to sleep|sleep now|dismissed)\b/i;
+
+/**
+ * Whether this utterance means "close the microphone" rather than being an answer.
+ *
+ * No name required, deliberately. A person who wants the microphone shut should not have
+ * to get a name recognised first.
+ */
+export function closesTalk(said: string): boolean {
+  return CLOSES.test(said);
+}
+
+/**
  * Whether an interruption should stop him mid-sentence.
  *
  * It should, every time. Somebody who starts typing or opens the microphone while Rodge is

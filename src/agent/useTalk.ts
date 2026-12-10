@@ -13,6 +13,7 @@ import {
   type VoiceLike,
 } from './speech.js';
 import {
+  beginFlow,
   closeMic,
   endFlow,
   faultedFlow,
@@ -102,6 +103,11 @@ export interface Talk extends TalkState {
    * The panel closing on "I'm done" is exactly that case.
    */
   stop: () => void;
+  /**
+   * Begin an exchange on his turn, for a screen that is a conversation from the moment it
+   * opens. The microphone opens when his first line ends, not before. Idempotent.
+   */
+  begin: () => void;
 }
 
 export function useTalk(
@@ -472,5 +478,7 @@ export function useTalk(
 
   const stop = useCallback(() => setState(endFlow), []);
 
-  return { ...state, talking, toggleSpeaking, toggleListening, hush, pause, say, settle, stop };
+  const begin = useCallback(() => setState(beginFlow), []);
+
+  return { ...state, talking, toggleSpeaking, toggleListening, hush, pause, say, settle, stop, begin };
 }

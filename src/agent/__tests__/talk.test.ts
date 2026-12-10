@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_RESTARTS_WITHOUT_RESULT, SETTLE_MS, restartDelayMs } from '../speech.js';
 import {
   GAVE_UP_NOTE,
+  beginFlow,
   closeMic,
   closesTalk,
   endFlow,
@@ -396,6 +397,54 @@ describe('a recogniser that ends itself mid-exchange', () => {
     // "a new campus in Dubai" and never heard "about twelve megawatts".
     expect(SETTLE_MS).toBeGreaterThan(500);
     expect(SETTLE_MS).toBeLessThan(2_000);
+  });
+});
+
+describe('beginning an exchange on his turn', () => {
+  const can: Support = { canListen: true, canSpeak: true, note: null };
+
+  it('starts the exchange with the microphone still shut, because he is about to speak', () => {
+    const begun = beginFlow(openTalk(can, true));
+    expect(begun.flowing).toBe(true);
+    // The point of the pair: flowing, not listening. An open microphone here would
+    // transcribe his opening question and answer it.
+    expect(begun.mic).toBe('idle');
+  });
+
+  it('opens the microphone as soon as his opening line ends, with no press at all', () => {
+    const begun = beginFlow(openTalk(can, true));
+    expect(resumesListening(begun)).toBe(true);
+    expect(reopenMic(begun).mic).toBe('listening');
+  });
+
+  /*
+   * The defect this exists for. The screen used to open with `flowing` false, so nothing
+   * reopened the microphone after his question and an answer spoken out loud reached
+   * nothing. Pinned as the state the screen must not open in.
+   */
+  it('is required for a reply to reopen anything: without it his line ends on a shut microphone', () => {
+    const idle = openTalk(can, true);
+    expect(idle.flowing).toBe(false);
+    expect(resumesListening(idle)).toBe(false);
+    expect(reopenMic(idle).mic).toBe('idle');
+  });
+
+  it('never begins one on a browser that cannot listen', () => {
+    const cannot = beginFlow(openTalk({ canListen: false, canSpeak: true, note: 'no' }, true));
+    expect(cannot.flowing).toBe(false);
+    expect(cannot.mic).toBe('unavailable');
+  });
+
+  it('leaves an exchange that is already running exactly as it is', () => {
+    const live = toggleMic(openTalk(can, true));
+    expect(live.mic).toBe('listening');
+    expect(beginFlow(live)).toBe(live);
+  });
+
+  it('clears a fault from last time, which is not a warning about the exchange just started', () => {
+    const faulted = faultedFlow(toggleMic(openTalk(can, true)), 'network');
+    expect(faulted.fault).not.toBeNull();
+    expect(beginFlow(faulted).fault).toBeNull();
   });
 });
 

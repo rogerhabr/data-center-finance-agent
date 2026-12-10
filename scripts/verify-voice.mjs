@@ -1390,6 +1390,29 @@ async function openConversation(page, replies = []) {
   return { said, answers };
 }
 
+/**
+ * Make sure the conversation is listening, whatever it took to get there.
+ *
+ * The screen now opens its own exchange — pressing "Build it with Rodge" is the press, and
+ * asking for a second one labelled "Speak" was the defect. So the button is no longer the
+ * way in, and pressing it here would do the opposite of what every call site meant: it
+ * ENDS a running exchange. Seven checks pressed it on the way to their real assertion and
+ * would each have shut the microphone they were about to measure.
+ *
+ * Pressed only when it still reads "Speak", which is the state after a fault or a
+ * give-up — both of which these checks deliberately reach. Returns what it did, so a check
+ * can say whether a press was needed at all.
+ */
+async function ensureListening(page) {
+  const label = () => page.locator('.rodgeMic').textContent().catch(() => '');
+  if (/^\s*Speak\s*$/.test(await label())) {
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(200);
+    return 'pressed';
+  }
+  return 'already';
+}
+
 /** Everything the conversation screen is saying about itself, in one read. */
 const rodgeState = (page) =>
   page.evaluate(() => ({
@@ -1482,9 +1505,39 @@ async function driveRodge(context) {
    * listening. The count of recognisers built is the other half: tolerating the error means
    * nothing unless a new one was actually started each time.
    */
+  /*
+   * ------------------------------------------- 0. it is listening when you arrive
+   *
+   * THE REPORT, four times over: "it does not leave the mic open to listen to the
+   * conversation." The continuous microphone was real from #84 and nothing ever opened it
+   * — the screen arrived with it shut, Rodge asked his opening question out loud, and the
+   * answer spoken back to him reached nothing at all. A person doing that concludes there
+   * is no conversation here, and they are right.
+   *
+   * So the exchange begins with the screen, the microphone opens the moment his opening
+   * line ends, and this is the check that holds it. Nothing is pressed above: the state
+   * read here is the state the screen arrived in.
+   */
   {
     const { page } = await open();
-    await page.locator('.rodgeMic').click();
+    const arrived = await rodgeState(page);
+    check(
+      'the conversation is listening when it opens, with nothing pressed on this screen',
+      arrived.micOpen && arrived.mic === 'Listening',
+      `on arrival the button read ${JSON.stringify(arrived.mic)} and the microphone was ` +
+        `${arrived.micOpen ? 'open' : 'shut'} — shut means an answer spoken to his opening question is heard by nothing`,
+    );
+    check(
+      'and it says so, rather than leaving an open microphone to be noticed',
+      /listening/i.test(arrived.subtitle),
+      `the screen said: ${JSON.stringify(arrived.subtitle.slice(0, 80))}`,
+    );
+    await page.close();
+  }
+
+  {
+    const { page } = await open();
+    await ensureListening(page);
     await page.waitForTimeout(250);
     const pressed = await rodgeState(page);
     for (let i = 0; i < 3; i += 1) {
@@ -1494,7 +1547,7 @@ async function driveRodge(context) {
     }
     const after = await rodgeState(page);
     check(
-      'one press, then bouts of silence: still listening, on a recogniser built afresh each time',
+      'bouts of silence: still listening, on a recogniser built afresh each time',
       pressed.micOpen &&
         after.mic === 'Listening' &&
         after.micOpen &&
@@ -1521,7 +1574,7 @@ async function driveRodge(context) {
       window.__startCount = 0;
     });
     const t0 = Date.now();
-    await page.locator('.rodgeMic').click();
+    await ensureListening(page);
     await waitUntil(page, () => /heard nothing/i.test(document.querySelector('.rodgeTalkHead small')?.textContent ?? ''));
     const gaveUpAt = Date.now() - t0;
     const state = await rodgeState(page);
@@ -1555,14 +1608,14 @@ async function driveRodge(context) {
     await page.evaluate(() => {
       window.__startError = 'not-allowed';
     });
-    await page.locator('.rodgeMic').click();
+    await ensureListening(page);
     await page.waitForTimeout(500);
     const refused = await rodgeState(page);
     // Allowed now, as it would be once the person has done what they were told.
     await page.evaluate(() => {
       window.__startError = null;
     });
-    await page.locator('.rodgeMic').click();
+    await ensureListening(page);
     await page.waitForTimeout(500);
     const retried = await rodgeState(page);
     check(
@@ -1598,7 +1651,7 @@ async function driveRodge(context) {
       { say: 'Where is the site?', want: null, done: false },
       { say: 'How much of the hall is liquid cooled?', want: null, done: false },
     ]);
-    await page.locator('.rodgeMic').click();
+    await ensureListening(page);
     await page.waitForTimeout(250);
 
     /*
@@ -1709,7 +1762,7 @@ async function driveRodge(context) {
       { say: 'What are you building?', want: null, done: false },
       { say: 'Fourteen megawatts. Is it liquid cooled?', want: null, done: false },
     ]);
-    await page.locator('.rodgeMic').click();
+    await ensureListening(page);
     await page.waitForTimeout(250);
     await page.evaluate(() => window.__say('about fourteen megawatts of it'));
     // A positive assertion with a wait, where this was a negative one with a sleep. It
@@ -1754,7 +1807,7 @@ async function driveRodge(context) {
       { say: 'What are you building?', want: null, done: false },
       { want: null, done: false },
     ]);
-    await page.locator('.rodgeMic').click();
+    await ensureListening(page);
     await page.waitForTimeout(250);
     await page.evaluate(() => window.__say('a campus in Dubai, nothing fixed yet'));
     /*
@@ -2117,7 +2170,7 @@ async function selftest() {
      */
     [
       'a bout of silence is treated as fatal, as the shipped screen treated every error',
-      'one press, then bouts of silence: still listening, on a recogniser built afresh each time',
+      'bouts of silence: still listening, on a recogniser built afresh each time',
       () => {
         /*
          * The regression, at the seam a page script can reach: the commonest error in the

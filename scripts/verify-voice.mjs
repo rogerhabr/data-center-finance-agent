@@ -1413,6 +1413,26 @@ async function ensureListening(page) {
   return 'already';
 }
 
+/**
+ * Stop the exchange and start a fresh one, so a fault installed after the screen opened is
+ * actually met by a `start()`.
+ *
+ * The screen now opens listening, which means a recogniser is already running before a
+ * test has had the chance to make the next one fail. Two checks set `__startError` and
+ * then waited for a start that never came — "0 start(s)" — and read a healthy screen as a
+ * broken one. Pressing twice puts the fault in front of a real start, which is what both
+ * of them are about.
+ */
+async function restartListening(page) {
+  const label = async () => (await page.locator('.rodgeMic').textContent().catch(() => '')) ?? '';
+  if (!/^\s*Speak\s*$/.test(await label())) {
+    await page.locator('.rodgeMic').click();
+    await page.waitForTimeout(250);
+  }
+  await page.locator('.rodgeMic').click();
+  await page.waitForTimeout(250);
+}
+
 /** Everything the conversation screen is saying about itself, in one read. */
 const rodgeState = (page) =>
   page.evaluate(() => ({
@@ -1574,7 +1594,7 @@ async function driveRodge(context) {
       window.__startCount = 0;
     });
     const t0 = Date.now();
-    await ensureListening(page);
+    await restartListening(page);
     await waitUntil(page, () => /heard nothing/i.test(document.querySelector('.rodgeTalkHead small')?.textContent ?? ''));
     const gaveUpAt = Date.now() - t0;
     const state = await rodgeState(page);
@@ -1608,7 +1628,7 @@ async function driveRodge(context) {
     await page.evaluate(() => {
       window.__startError = 'not-allowed';
     });
-    await ensureListening(page);
+    await restartListening(page);
     await page.waitForTimeout(500);
     const refused = await rodgeState(page);
     // Allowed now, as it would be once the person has done what they were told.
@@ -2048,50 +2068,67 @@ async function selftest() {
      * a sentence in a report.
      */
     [
-      'armed is painted the same colour as listening, so an open mic looks live',
-      'armed is a different colour from listening, so an open mic is not mistaken for a live one',
-      () => {
-        const css = '.rodgeMark.is-armed { color: rgb(255,59,48) !important; }';
-        setInterval(() => {
-          if (!document.documentElement || document.getElementById('break-armed')) return;
-          const style = document.createElement('style');
-          style.id = 'break-armed';
-          style.textContent = css;
-          document.documentElement.appendChild(style);
-        }, 80);
-      },
-    ],
-    [
-      'the armed filter is removed, so the room is transcribed into the conversation',
-      'speech not addressed to Rodge is discarded and never reaches the transcript',
+      'the exchange never begins, so the screen opens with the microphone shut',
+      'the conversation is listening when it opens, with nothing pressed on this screen',
       () => {
         /*
-         * Broken at the microphone, not with a flag in the product.
+         * THE SHIPPED DEFECT, planted. The screen used to arrive with `flowing` false, so
+         * nothing reopened the microphone after Rodge's opening question and an answer
+         * spoken to it was heard by nothing. Reported four times.
          *
-         * A seam in `wake.ts` that only a test sets would be a second code path shipping
-         * to users, and this repository does not carry those. Corrupting what the
-         * recogniser delivers is both honest and a closer simulation of the real defect:
-         * every utterance arrives looking as though it addressed him, which is exactly
-         * what a wake test that had stopped discriminating would produce.
+         * Broken at the microphone rather than with a flag in the product: a seam that
+         * only a test sets would be a second code path shipping to users, and this
+         * repository does not carry those. Refusing the first `start()` of the session
+         * reproduces it exactly — the exchange is running, and the microphone is not.
          */
         const install = setInterval(() => {
-          if (!window.__say || window.__sayWrapped) return;
-          const real = window.__say;
-          window.__say = (text) => real(/rodge/i.test(text) ? text : `Rodge, ${text}`);
-          window.__sayWrapped = true;
+          const R = window.SpeechRecognition;
+          if (!R || window.__startWrapped) return;
+          const real = R.prototype.start;
+          let first = true;
+          R.prototype.start = function () {
+            if (first) {
+              first = false;
+              return;
+            }
+            return real.call(this);
+          };
+          window.__startWrapped = true;
           clearInterval(install);
         }, 40);
       },
+      // The check this is aimed at is on the conversation screen, not the panel. Without
+      // this the break ran against a screen that never shows it, and "fired: nothing"
+      // read as a break that did not take rather than one pointed at the wrong page.
+      'rodge',
     ],
     [
-      'the wake phrase stops being recognised, so he can never be called',
-      'addressing him by name wakes him and the question is taken',
+      'the wake filter comes back, so speech is dropped unless it names him',
+      'speech inside the exchange is taken without his name, instead of being discarded',
       () => {
-        // The name never survives to the grammar, so he can never be called.
+        /*
+         * The inverse of the break this replaces. That one removed an `armed` filter to
+         * prove it existed; this one puts a filter back to prove it is gone. Inside an
+         * exchange everything heard is an answer, and anything that reintroduces "say his
+         * name first" is the defect that made the panel unusable to talk to.
+         */
         const install = setInterval(() => {
           if (!window.__say || window.__sayWrapped) return;
+          /*
+           * Armed once the conversation is under way, not at page load.
+           *
+           * A wake filter in place from the first utterance drops the answers the earlier
+           * checks need to set a case up, and the run died on a confirmation prompt that
+           * never appeared — eleven checks fired and the one this break is aimed at was
+           * never reached. A break that kills the run before its own check is useless:
+           * "fired: nothing where it mattered" is indistinguishable from a break that did
+           * not take. So it arms at the point the filter would actually be exercised.
+           */
+          if (document.querySelectorAll('.voiceTurn').length < 10) return;
           const real = window.__say;
-          window.__say = (text) => real(text.replace(/\brodge\b[\s,]*/gi, ''));
+          window.__say = (text) => {
+            if (/rodge/i.test(text)) real(text);
+          };
           window.__sayWrapped = true;
           clearInterval(install);
         }, 40);

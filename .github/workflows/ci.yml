@@ -306,10 +306,21 @@ jobs:
           # chosen by a sleep, so on a loaded machine the broken build had not yet done the
           # wrong thing and read exactly like the fixed one.
           #
-          # The floor only rises — a break that stops being checked is a safeguard that
-          # has quietly become a sentence in a report.
-          if [ -z "${found}" ] || [ "${found}" -lt 24 ]; then
-            echo "the voice audit caught ${found:-no} of its 24 deliberate breaks"
+          # 24 to 23, and this is the one direction this number is not supposed to move,
+          # so it needs saying. The wake word was deleted: the panel's Rodge now runs the
+          # same continuous microphone as the conversation screen, with no name to say and
+          # no idle close. Three breaks went with it — the armed colour, the armed filter,
+          # and the wake phrase — because each guarded a check that no longer describes
+          # anything the product does, and a break aimed at a deleted check is caught by
+          # nothing and proves nothing. Two replaced them: the exchange never beginning, so
+          # the screen opens with the microphone shut, which is the defect reported four
+          # times; and the wake filter coming back, so speech is dropped unless it names
+          # him. Net 24 to 23.
+          #
+          # Otherwise the floor only rises — a break that stops being checked is a
+          # safeguard that has quietly become a sentence in a report.
+          if [ -z "${found}" ] || [ "${found}" -lt 23 ]; then
+            echo "the voice audit caught ${found:-no} of its 23 deliberate breaks"
             exit 1
           fi
       - name: Prove the cockpit audit still discriminates

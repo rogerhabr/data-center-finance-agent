@@ -120,6 +120,21 @@ export function useTalk(
    */
   const [talking, setTalking] = useState(false);
   const spoken = useRef<string | null>(null);
+  /**
+   * The voice list, kept from the event rather than asked for when it is needed.
+   *
+   * `speechSynthesis.getVoices()` returns an empty array on the first call in Chromium and
+   * fills in later, announcing it with `voiceschanged`. Reading it at the moment of
+   * speaking therefore gets nothing on the first utterance and often on every utterance,
+   * `pickVoice` returns null, and the browser speaks in its own default — which is the flat
+   * robotic one this project went to some trouble to avoid.
+   *
+   * `useVoice` kept the list from the event and chose from it. `useTalk` was written from
+   * `useVoice` and did not, so every line Rodge has spoken since the conversation was
+   * rebuilt has been in the default voice. Nothing failed, which is why it went unnoticed:
+   * a voice that is merely wrong sounds like a voice.
+   */
+  const voices = useRef<readonly VoiceLike[]>([]);
   const recogniser = useRef<{ stop: () => void; abort: () => void } | null>(null);
   /** The deadline on his finishing, when Chromium does not report it. */
   const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -131,6 +146,21 @@ export function useTalk(
   // depend on the live state read it through here instead.
   const live = useRef(state);
   live.current = state;
+
+  /* Taken at mount and kept current, so the first utterance has a voice to choose from. */
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const take = () => {
+      const list = (synth.getVoices?.() ?? []) as unknown as VoiceLike[];
+      // Only ever replaced by a longer list. Chromium empties it again on some
+      // navigations, and a list that can be lost is one the next utterance speaks without.
+      if (list.length >= voices.current.length) voices.current = list;
+    };
+    take();
+    synth.addEventListener?.('voiceschanged', take);
+    return () => synth.removeEventListener?.('voiceschanged', take);
+  }, []);
 
   const hush = useCallback(() => {
     try {
@@ -175,7 +205,7 @@ export function useTalk(
         return;
       }
       synth.cancel();
-      const voice = pickVoice((synth.getVoices?.() ?? []) as unknown as VoiceLike[], SPEECH_LANG);
+      const voice = pickVoice(voices.current, SPEECH_LANG);
       const chunks = chunkForSpeech(say);
       chunks.forEach((chunk, index) => {
         const utterance = new SpeechSynthesisUtterance(chunk);

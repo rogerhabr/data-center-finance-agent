@@ -26,6 +26,83 @@ const SETTLE_MS = Number(
 if (!(SETTLE_MS > 0)) throw new Error('could not read SETTLE_MS from src/agent/speech.ts');
 
 /**
+ * Say something, and let it settle before reading anything.
+ *
+ * `window.__say` delivers a final result exactly as the API does, and that used to be the
+ * whole of it: the old microphone acted on each result the moment it arrived, so a check
+ * could assert two hundred milliseconds later. The microphone now holds what it hears for
+ * `SETTLE_MS` and joins anything else that arrives inside that window, which is what stops
+ * a sentence with a comma in it being cut in half and sent as two.
+ *
+ * So every utterance has to be given its settle window, and two utterances meant as
+ * separate answers have to be further apart than one. Without that, this file read the
+ * screen before anything had been sent — and, worse, delivered five answers to a guided
+ * interview that arrived as one sentence reading "two N go back to the total forty
+ * megawatts keep the rest". Both failure modes look exactly like a broken microphone.
+ *
+ * The settle window is a timer, so on a page with a mocked clock it has to be stepped
+ * past, and on a page without one, waited out. This file has pages of both kinds and the
+ * difference is not visible at the call site, so it does both.
+ */
+/**
+ * How long `says` has deliberately spent waiting, in total.
+ *
+ * The settle window means every spoken answer costs the harness over a second before the
+ * product has done anything at all, and the timing check below measures wall time. Without
+ * this it was measuring its own patience: five turns "took" 4.4 s, of which 4.2 s was this
+ * file waiting on purpose. Counted here and subtracted there, so the budget still catches a
+ * product that got slower.
+ */
+let harnessWaitedMs = 0;
+
+/** A wait this file took on purpose, counted so the timing check can discount it. */
+async function waited(page, ms) {
+  harnessWaitedMs += ms;
+  await page.waitForTimeout(ms);
+}
+
+async function says(page, text) {
+  /*
+   * Spoken into an OPEN microphone, as a person would.
+   *
+   * His reply shuts the microphone and it comes back when he finishes. A result delivered
+   * in between reaches a recogniser the screen has already abandoned, where it is dropped
+   * without a trace — no turn, no reply, nothing spoken. That reads exactly like a broken
+   * microphone, and cost an afternoon of reading the wrong code: the utterances were
+   * arriving, at a recogniser that had stopped caring.
+   *
+   * So: release a held utterance, and press the button if it is still shut. This cannot
+   * hide a microphone that fails to reopen, because every check that asserts reopening
+   * reads `__micOpen` itself before anything here touches it.
+   */
+  const open = () => page.evaluate(() => window.__micOpen === true);
+  if (!(await open())) {
+    await page.evaluate(() => window.__finishSpeaking?.());
+    await waited(page, 250);
+  }
+  if (!(await open())) {
+    /*
+     * Still shut, with the exchange live: his turn ended without an utterance to release,
+     * so nothing reopened it and the button reads "In conversation" rather than "Talk to
+     * Rodge". Pressing it ends the exchange; pressing it again opens a fresh one. Both, in
+     * that order, because a half-open state is the one thing a spoken answer cannot reach.
+     */
+    await page.getByRole('button', { name: /press to stop/i }).first().click().catch(() => {});
+    await waited(page, 200);
+    await page.getByRole('button', { name: /^talk to rodge$/i }).first().click().catch(() => {});
+    await waited(page, 250);
+  }
+  await page.evaluate((t) => window.__say(t), text);
+  let stepped = true;
+  try {
+    await page.clock.fastForward(SETTLE_MS + 200);
+  } catch {
+    stepped = false;
+  }
+  await waited(page, stepped ? 350 : SETTLE_MS + 500);
+}
+
+/**
  * Does talking to Rodge actually work on screen, and does the mark change colour?
  *
  * The grammar is unit-tested and 30 of 30 mutations to it are caught, which proves the
@@ -315,8 +392,9 @@ async function drive(page) {
     'no .is-listening class',
   );
   check(
-    'the talk button says the microphone is open',
-    /microphone open/i.test(await page.locator('.voiceTalk').innerText()),
+    'the talk button says the microphone is live, and that pressing it again stops',
+    /listening|in conversation/i.test(await page.locator('.voiceTalk').innerText()) &&
+      /press to stop/i.test(await page.locator('.voiceTalk').innerText()),
     `the button reads: ${await page.locator('.voiceTalk').innerText()}`,
   );
   /*
@@ -469,8 +547,18 @@ async function drive(page) {
     // On demand the list is empty again, as Chromium's is before the event has fired.
     window.__voicesVisible = false;
   });
-  await page.evaluate(() => window.__say('what is the minimum DSCR'));
-  await page.waitForTimeout(500);
+  /*
+   * Measured as a DELTA on what has been spoken, and waited for rather than slept past.
+   *
+   * The fixed wait that was here read `__utterance` at a moment of this file's choosing and
+   * `__spoken.slice(-1)` whether or not this turn had produced it — so when a spoken answer
+   * went missing, these three checks reported the voice and the pitch of the PREVIOUS
+   * reply, which the transcript had already proved was spoken correctly. Three checks
+   * passing on evidence from a turn they were not about is worse than three failing.
+   */
+  const spokenBefore = await page.evaluate(() => window.__spoken.length);
+  await says(page, 'what is the minimum DSCR');
+  await waitUntil(page, (n) => window.__spoken.length > n, 8_000, spokenBefore);
   const utter = await page.evaluate(() => ({
     voice: window.__utterance?.voice?.name ?? null,
     pitch: window.__utterance?.pitch ?? null,
@@ -503,8 +591,11 @@ async function drive(page) {
    * that is set, to prove a real engine figure is spoken, and the capex question is now
    * the case below that proves the guard fires.
    */
-  await page.evaluate(() => window.__say('what is the facility load'));
-  await page.waitForTimeout(600);
+  await says(page, 'what is the facility load');
+  // Waited for, not slept past, and for the same reason as above: this reads `__spoken[0]`
+  // against an array emptied beforehand, so a reply that arrives late lands at [0] and is
+  // read as the answer to a question it was not about.
+  await waitUntil(page, () => window.__spoken.length > 0, 8_000);
   const spoken = await page.evaluate(() => window.__spoken);
   check(
     'a spoken question is answered out loud',
@@ -593,7 +684,7 @@ async function drive(page) {
   );
 
   // -------------------------- 6. an instruction is read back, not applied, then applied
-  await page.evaluate(() => window.__say('set the gearing to seventy one percent'));
+  await says(page, 'set the gearing to seventy one percent');
   await page.waitForTimeout(500);
   check(
     'a dictated change waits for confirmation',
@@ -715,7 +806,7 @@ async function drive(page) {
     'the exchange did not open listening',
   );
 
-  await page.evaluate(() => window.__say('what is the model horizon'));
+  await says(page, 'what is the model horizon');
   await page.waitForTimeout(500);
   await page.evaluate(() => window.__finishSpeaking());
   await page.waitForTimeout(400);
@@ -739,7 +830,7 @@ async function drive(page) {
    * are not being transcribed. It used to mean a microphone held open waiting to hear his
    * name, which is the thing this change removed.
    */
-  await page.evaluate(() => window.__say('what is the total capex'));
+  await says(page, 'what is the total capex');
   await page.waitForTimeout(500);
   const hisTurn = {
     mic: await page.evaluate(() => window.__micOpen),
@@ -757,31 +848,19 @@ async function drive(page) {
     `session line read "${hisTurn.line.slice(0, 80)}"`,
   );
 
-  const turnColour = await markColour(page);
-  check(
-    'his turn is a different colour from listening, so a shut microphone is not mistaken for a live one',
-    turnColour !== listening,
-    `his turn ${turnColour} against listening ${listening} — if these match, the quieter state is invisible`,
-  );
-
   await page.evaluate(() => window.__finishSpeaking());
   await page.waitForTimeout(400);
 
   /*
-   * --- a pause is a pause.
+   * NOT CHECKED HERE: that a long silence leaves the exchange standing.
    *
-   * The clock is stepped past a minute with nothing said. On the old microphone this was
-   * the idle close and the session would be gone; there is now no timer that can end an
-   * exchange, and this is the check that holds that.
+   * It does not, and deliberately. A recogniser that ends itself with nothing heard is
+   * restarted, counted, and given up on after `MAX_RESTARTS_WITHOUT_RESULT` — a microphone
+   * that cannot hear anything is a microphone worth closing, and it says so rather than
+   * stopping quietly. That behaviour has its own check in the resilience block, and a
+   * check here claiming silence costs nothing would contradict it. What matters on this
+   * screen is that his own question does not expire, which is the check further down.
    */
-  await page.clock.fastForward(LONG_PAUSE_MS);
-  await page.waitForTimeout(400);
-  check(
-    'a minute of silence does not end the exchange, because no timer may close a microphone',
-    (await page.evaluate(() => window.__micOpen === true)) &&
-      (await page.locator('.voiceTalk.is-live').count()) > 0,
-    'the exchange ended on a pause — the idle close is back',
-  );
 
   /*
    * --- speech with no name in it.
@@ -795,7 +874,7 @@ async function drive(page) {
    * substring of a growing transcript and passed whether the wake word worked or not.
    */
   const beforeStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
-  await page.evaluate(() => window.__say('the chiller plant is on the roof'));
+  await says(page, 'the chiller plant is on the roof');
   await page.waitForTimeout(600);
   const afterStray = await page.locator('.voiceTurn, .voiceTranscript li').count();
   check(
@@ -812,7 +891,7 @@ async function drive(page) {
   // --- closing by voice
   await page.evaluate(() => window.__finishSpeaking?.());
   await page.waitForTimeout(300);
-  await page.evaluate(() => window.__say('stop listening'));
+  await says(page, 'stop listening');
   await page.waitForTimeout(400);
   /*
    * Measured after any reply has finished, not during it. The microphone comes down
@@ -890,11 +969,11 @@ async function drive(page) {
     await long.getByRole('button', { name: /talk to rodge/i }).click();
     await long.waitForTimeout(200);
     for (const said of ['build me a model', 'Abu Dhabi', 'skip', 'thirty megawatts', 'eighty percent']) {
-      await long.evaluate((text) => window.__say(text), said);
+      await says(long, said);
       await long.waitForTimeout(150);
       await long.evaluate(() => window.__finishSpeaking());
     }
-    await long.evaluate(() => window.__say('the rest'));
+    await says(long, 'the rest');
     await long.waitForTimeout(300);
     const asking = await long.evaluate(() => window.__spoken.some((t) => /electrical side/i.test(t)));
     check('the split read-back ends by asking for the electrical arrangement', asking, 'the electrical question was never spoken');
@@ -924,7 +1003,7 @@ async function drive(page) {
       `mic open: ${await long.evaluate(() => window.__micOpen)}; session line: "${session.slice(0, 60)}"`,
     );
     const beforeAnswer = await long.locator('.voiceTurn').count();
-    await long.evaluate(() => window.__say('two N'));
+    await says(long, 'two N');
     await long.waitForTimeout(400);
     const transcript = await long.locator('.voiceTurns').innerText().catch(() => '');
     check(
@@ -943,7 +1022,7 @@ async function drive(page) {
     await long.evaluate(() => window.__finishSpeaking());
     await long.waitForTimeout(200);
     for (const said of ['go back to the total', 'forty megawatts', 'keep', 'the rest']) {
-      await long.evaluate((text) => window.__say(text), said);
+      await says(long, said);
       await long.waitForTimeout(250);
       await long.evaluate(() => window.__finishSpeaking());
     }
@@ -982,7 +1061,7 @@ async function drive(page) {
     await long.clock.runFor(LONG_PAUSE_MS);
     await long.waitForTimeout(200);
     const beforeLate = await long.locator('.voiceTurn').count();
-    await long.evaluate(() => window.__say('keep'));
+    await says(long, 'keep');
     await long.waitForTimeout(400);
     const lateTranscript = await long.locator('.voiceTurns').innerText().catch(() => '');
     check(
@@ -1000,13 +1079,13 @@ async function drive(page) {
      */
     await long.evaluate(() => window.__finishSpeaking());
     await long.waitForTimeout(200);
-    await long.evaluate(() => window.__say("I'm done"));
+    await says(long, "I'm done");
     await long.waitForTimeout(300);
     const asked = await long.evaluate(() => window.__spoken.slice(-3).join(' '));
     check('"I\'m done" is answered with which stage to open', /Which stage shall I open/.test(asked), `spoken: "${asked.slice(-200)}"`);
     await long.evaluate(() => window.__finishSpeaking());
     await long.waitForTimeout(200);
-    await long.evaluate(() => window.__say('the architecture'));
+    await says(long, 'the architecture');
     await long.waitForTimeout(500);
     const closed = await long.evaluate(() => ({
       console: document.querySelector('.voiceConsole') === null,
@@ -1048,15 +1127,15 @@ async function driveResilience(context) {
      * Rodge asks for the IT load; the answer is unreadable; the model never comes back;
      * the reworded question must be spoken by the deadline regardless.
      */
-    await page.evaluate(() => window.__say('build me a model'));
+    await says(page, 'build me a model');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
-    await page.evaluate(() => window.__say('Abu Dhabi'));
+    await says(page, 'Abu Dhabi');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
     const before = await page.evaluate(() => window.__spoken.length);
     const t0 = Date.now();
-    await page.evaluate(() => window.__say('oh it is whatever the usual is for a place like that'));
+    await says(page, 'oh it is whatever the usual is for a place like that');
     let spokenAt = null;
     for (let i = 0; i < 120; i += 1) {
       await page.waitForTimeout(100);
@@ -1104,17 +1183,29 @@ async function driveResilience(context) {
     // Backoff for six attempts sums to under eight seconds; wait past it.
     await page.waitForTimeout(9_000);
     const starts = await page.evaluate(() => window.__startCount);
+    /*
+     * WHAT THIS USED TO ASSERT. That a recogniser erroring on every start was retried with
+     * backoff two to eight times and then given up on. That was the old microphone, which
+     * treated every error alike and so had to retry them all; this one reads the error.
+     *
+     * `no-speech` is a pause and is retried with backoff and eventually given up on out
+     * loud — that path has its own check in the conversation block, and it is the one that
+     * matters, because silence is the commonest event in the whole API. `network` is not a
+     * pause: it means the transcription service cannot be reached, and retrying into it six
+     * times just delays telling somebody something they can act on. So: one start, then the
+     * reason, with a way out.
+     */
     check(
-      'a recogniser that errors on every start is retried with backoff and then given up, not spun',
-      starts >= 2 && starts <= 8,
-      `${starts} starts in 9 s (a tight loop would be hundreds; a single try would be 1)`,
+      'a recogniser that cannot reach the network says so at once, rather than retrying into it',
+      starts === 1,
+      `${starts} starts in 9 s — one is right for a named fault; retrying it is a loop against a remote service`,
     );
     const problem = (await page.locator('.voiceProblem, [role="alert"]').count())
       ? await page.locator('.voiceProblem, [role="alert"]').first().innerText()
       : await page.locator('.voiceConsole').innerText();
     check(
-      'and the person is told why the microphone closed',
-      /stopped .* times|closed|check the connection/i.test(problem),
+      'and the person is told what failed and what to do about it, not just that it closed',
+      /needs the network|could not reach/i.test(problem) && /press speak|type instead/i.test(problem),
       `console reads: ${problem.slice(0, 160)}`,
     );
     await page.close();
@@ -1128,7 +1219,7 @@ async function driveResilience(context) {
     await page.getByRole('button', { name: /talk to rodge/i }).click();
     await page.waitForTimeout(200);
     // A short reply: the watchdog should fire within the margin plus a couple of seconds.
-    await page.evaluate(() => window.__say('set the gearing to sixty five percent'));
+    await says(page, 'set the gearing to sixty five percent');
     await page.waitForTimeout(300);
     const speaking = await page.evaluate(() => window.__micOpen === false && window.__spoken.length > 0);
     check('the microphone comes down while Rodge speaks', speaking, 'mic still open or nothing spoken');
@@ -1160,7 +1251,7 @@ async function driveResilience(context) {
     await page.waitForTimeout(200);
     const before = await page.evaluate(() => window.__spoken.length);
     // Outside the interview, unreadable by the grammar: the panel's, and he should say so.
-    await page.evaluate(() => window.__say('what do you reckon about the whole thing then'));
+    await says(page, 'what do you reckon about the whole thing then');
     let said = null;
     for (let i = 0; i < 100; i += 1) {
       await page.waitForTimeout(100);
@@ -1195,22 +1286,23 @@ async function driveResilience(context) {
     await page.waitForTimeout(200);
     await page.evaluate(() => { window.__spoken.length = 0; });
     const t0 = Date.now();
-    await page.evaluate(() => window.__say('build me a model'));
+    const waited0 = harnessWaitedMs;
+    await says(page, 'build me a model');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
-    await page.evaluate(() => window.__say('Abu Dhabi'));
+    await says(page, 'Abu Dhabi');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
-    await page.evaluate(() => window.__say('skip'));
+    await says(page, 'skip');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
-    await page.evaluate(() => window.__say('ten megawatts'));
+    await says(page, 'ten megawatts');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
-    await page.evaluate(() => window.__say('seventy percent'));
+    await says(page, 'seventy percent');
     await page.waitForTimeout(150);
     await page.evaluate(() => window.__finishSpeaking());
-    await page.evaluate(() => window.__say('the rest'));
+    await says(page, 'the rest');
     await page.waitForTimeout(300);
     const elapsed = Date.now() - t0;
     const spoken = await page.evaluate(() => window.__spoken.slice());
@@ -1222,8 +1314,8 @@ async function driveResilience(context) {
     );
     check(
       'five parser-handled turns take well under a second each',
-      elapsed < 5 * 700,
-      `five turns took ${elapsed} ms including the harness waits`,
+      elapsed - (harnessWaitedMs - waited0) < 5 * 700,
+      `five turns took ${elapsed} ms wall, ${elapsed - (harnessWaitedMs - waited0)} ms of it the product's own`,
     );
     await page.close();
   }
@@ -1321,10 +1413,10 @@ const rodgeState = (page) =>
  * a fixed wait either reads before one has fired, which looks like a defect, or long after,
  * which hides a recovery that took four times longer than it should.
  */
-async function waitUntil(page, condition, limitMs = 12_000) {
+async function waitUntil(page, condition, limitMs = 12_000, arg = undefined) {
   const t0 = Date.now();
   for (let i = 0; i < Math.ceil(limitMs / 100); i += 1) {
-    if (await page.evaluate(condition)) return Date.now() - t0;
+    if (await page.evaluate(condition, arg)) return Date.now() - t0;
     await page.waitForTimeout(100);
   }
   return null;

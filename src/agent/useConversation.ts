@@ -456,18 +456,26 @@ export function useConversation({
   /*
    * The mark's state, in order of what matters most to show.
    *
-   * A fault outranks everything: a refused microphone that still showed "listening" is
-   * what made this feature look as though it did not exist. Speaking outranks thinking
-   * because he cannot be doing both, and `armed` is the gap between his finishing and the
-   * microphone reopening — a live exchange that is not transcribing you, which is the one
-   * state a microphone indicator exists to distinguish.
+   * AN OPEN MICROPHONE OUTRANKS EVERYTHING BUT A FAULT. The mark is on screen so that
+   * nobody has to wonder whether they are being listened to, and a live microphone shown
+   * as anything else defeats the only thing it is for. This had speaking above listening
+   * at first, which is wrong in exactly that way: synthesis reports its end unreliably in
+   * Chromium, so an utterance whose `onend` never arrives left the mark green while the
+   * microphone was open and transcribing. Green for "he is talking" over a live
+   * microphone is not a cosmetic mistake.
+   *
+   * A fault is above it because a refused microphone showing "listening" is the thing
+   * that made this feature look as though it did not exist. Below listening, speaking
+   * outranks thinking — he cannot be doing both — and `armed` is the gap between his
+   * finishing and the microphone reopening: a live exchange that is not transcribing you,
+   * which is the one other state a microphone indicator exists to distinguish.
    */
   const mark: VoiceState = useMemo(() => {
     if (talk.mic === 'unavailable') return 'off';
     if (talk.fault) return 'blocked';
+    if (talk.mic === 'listening') return 'listening';
     if (talk.talking) return 'speaking';
     if (thinking) return 'thinking';
-    if (talk.mic === 'listening') return 'listening';
     return talk.flowing ? 'armed' : 'off';
   }, [talk.mic, talk.fault, talk.talking, talk.flowing, thinking]);
 

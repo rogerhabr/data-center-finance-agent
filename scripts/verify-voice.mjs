@@ -1555,10 +1555,25 @@ async function driveRodge(context) {
    */
   {
     const { page } = await open();
+    /*
+     * Waited for, not sampled. The microphone is deliberately shut while Rodge speaks his
+     * opening line — an open one would transcribe him and answer his own question — and it
+     * opens when that line ends. Reading the instant the screen appears caught the middle
+     * of his sentence on CI and called a working screen broken.
+     *
+     * The wait is bounded and nothing is pressed inside it, so what it proves is unchanged:
+     * the microphone opens on its own on this screen. A screen that never opens it fails
+     * here on the deadline, which is what the planted break in the selftest does.
+     */
+    const openedAfterMs = await waitUntil(
+      page,
+      () => window.__micOpen === true,
+      SETTLE_MS + 8_000,
+    );
     const arrived = await rodgeState(page);
     check(
       'the conversation is listening when it opens, with nothing pressed on this screen',
-      arrived.micOpen && arrived.mic === 'Listening',
+      openedAfterMs !== null && arrived.micOpen && arrived.mic === 'Listening',
       `on arrival the button read ${JSON.stringify(arrived.mic)} and the microphone was ` +
         `${arrived.micOpen ? 'open' : 'shut'} — shut means an answer spoken to his opening question is heard by nothing`,
     );

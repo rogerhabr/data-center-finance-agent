@@ -26,6 +26,21 @@ const SETTLE_MS = Number(
 if (!(SETTLE_MS > 0)) throw new Error('could not read SETTLE_MS from src/agent/speech.ts');
 
 /**
+ * How many times a recogniser that hears nothing is restarted before the microphone gives
+ * up and says so. Read off the source for the same reason as the window above: the bound
+ * on the give-up check is derived from it, and a copy here would drift into a number that
+ * fits the last run rather than the behaviour.
+ */
+const MAX_RESTARTS_WITHOUT_RESULT = Number(
+  (readFileSync(new URL('../src/agent/speech.ts', import.meta.url), 'utf8').match(
+    /MAX_RESTARTS_WITHOUT_RESULT = ([\d_]+)/,
+  ) ?? [, '0'])[1].replace(/_/g, ''),
+);
+if (!(MAX_RESTARTS_WITHOUT_RESULT > 0)) {
+  throw new Error('could not read MAX_RESTARTS_WITHOUT_RESULT from src/agent/speech.ts');
+}
+
+/**
  * Say something, and let it settle before reading anything.
  *
  * `window.__say` delivers a final result exactly as the API does, and that used to be the
@@ -1608,7 +1623,22 @@ async function driveRodge(context) {
     const gaveUp = /heard nothing/i.test(state.subtitle);
     check(
       'a recogniser that hears nothing on every start is retried with backoff, then given up on out loud',
-      gaveUp && gaveUpAt > 5_000 && state.starts >= 2 && state.starts <= 8 && state.mic === 'Speak',
+      /*
+       * The ceiling is derived, not picked. It was a hard-coded 8, which fitted the flow
+       * where this block opened the microphone itself; the screen now opens listening, so
+       * the restart that puts the fault in front of a real start costs an extra one and CI
+       * saw 9. A number chosen to fit the last run is how a bound stops meaning anything.
+       *
+       * What this is actually about is backoff versus a spin: the cap plus the opening
+       * start plus the restart is the honest expectation, and the margin covers the final
+       * retry landing just before the give-up renders. A loop with no backoff does
+       * hundreds in the same eight seconds, so the gap between pass and fail is enormous.
+       */
+      gaveUp &&
+        gaveUpAt > 5_000 &&
+        state.starts >= 2 &&
+        state.starts <= MAX_RESTARTS_WITHOUT_RESULT + 4 &&
+        state.mic === 'Speak',
       `after ${gaveUpAt} ms and ${state.starts} start(s) the button reads ${JSON.stringify(state.mic)} ` +
         `and the subtitle reads ${JSON.stringify(state.subtitle.slice(0, 120))}`,
     );

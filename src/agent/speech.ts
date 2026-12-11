@@ -287,3 +287,52 @@ export function forSpeech(text: string): string {
       .replace(/\b(DSCR|IRR|NPV|PUE|UPS|BOQ|CRAH|CDU|DLC|EPC|IT)\b/g, (m: string) => m.split('').join(' '))
   );
 }
+
+export interface VoiceSupport {
+  /** Speech to text. Chromium and Safari, prefixed; absent in Firefox. */
+  canListen: boolean;
+  /** Text to speech. Near-universal. */
+  canSpeak: boolean;
+  /** Said on screen when either is missing. */
+  note: string | null;
+}
+
+/**
+ * What this browser can do, reported as two capabilities rather than one flag.
+ *
+ * Support is uneven and the halves fail separately: `SpeechRecognition` is Chromium and
+ * Safari, prefixed, and absent from Firefox, while `speechSynthesis` is near-universal.
+ * A reader on Firefox can still be spoken to and is entitled to be told which half is
+ * missing rather than that "voice does not work".
+ *
+ * It lives here, beside the rest of the Web Speech knowledge, because it used to live in
+ * `useVoice.ts` — and that file was a hook. So the only way for anything to ask what the
+ * browser supported was to import from a React hook module, which is how the second
+ * microphone implementation came to import from the first one it replaced.
+ */
+export function detectSupport(
+  w: typeof globalThis & Record<string, unknown> = globalThis as never,
+): VoiceSupport {
+  const canListen = Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition);
+  const canSpeak = typeof w.speechSynthesis !== 'undefined';
+  if (canListen && canSpeak) return { canListen, canSpeak, note: null };
+  if (!canListen && canSpeak) {
+    return {
+      canListen,
+      canSpeak,
+      note: 'This browser cannot transcribe speech, so Rodge can answer out loud but cannot hear you. Type instead, or use Chrome or Edge. Firefox has no speech recognition.',
+    };
+  }
+  if (canListen && !canSpeak) {
+    return {
+      canListen,
+      canSpeak,
+      note: 'This browser cannot speak, so Rodge will answer in writing. Everything it would have said appears in the transcript.',
+    };
+  }
+  return {
+    canListen,
+    canSpeak,
+    note: 'This browser supports neither speech recognition nor speech synthesis. The conversation works as text.',
+  };
+}

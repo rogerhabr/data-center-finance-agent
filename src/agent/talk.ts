@@ -119,6 +119,29 @@ export function closeMic(state: TalkState): TalkState {
 }
 
 /**
+ * Begin an exchange on HIS turn, without opening the microphone yet.
+ *
+ * For a screen whose whole purpose is a conversation, reached by pressing a button that
+ * says so. "Build it with Rodge" is the press: asking somebody to press a second one,
+ * labelled "Speak", before anything they say is heard is the defect this answers — Rodge
+ * asked his opening question and then waited, and a person who speaks into that gets no
+ * response at all. Reported four times, each time as "it does not leave the mic open".
+ *
+ * The microphone stays SHUT here even so, because he is about to speak and an open one
+ * transcribes him and answers his own question. `reopenMic` opens it the moment his
+ * opening line ends, which is the same turn-taking every later answer uses — so there is
+ * one rule for when the microphone opens, not two.
+ *
+ * Still never on a page load alone. This is reached only by a deliberate press on the
+ * previous screen, and the browser's own permission prompt is the other half of that
+ * consent. An exchange already running is left exactly as it is.
+ */
+export function beginFlow(state: TalkState): TalkState {
+  if (state.mic === 'unavailable' || state.flowing) return state;
+  return { ...state, flowing: true, mic: 'idle', fault: null };
+}
+
+/**
  * Shut the microphone and end the exchange with it.
  *
  * The difference from `closeMic` is the whole point of having both: shutting the microphone
@@ -272,6 +295,32 @@ export function toSpeak(state: TalkState, line: string, lastSpoken: string | nul
   const text = typeof line === 'string' ? line.trim() : '';
   if (!text || text === lastSpoken) return null;
   return forSpeech(text);
+}
+
+/**
+ * The phrases that mean "shut the microphone", whoever they were aimed at.
+ *
+ * This came out of `wake.ts` when the wake word went, and it is the one thing in that file
+ * worth keeping. The wake word was an address — a name to say before every question, which
+ * is the opposite of a conversation — but closing the microphone by saying so is not an
+ * address, it is a command, and it is the only command whose failure a person genuinely
+ * minds. Without it, somebody who says "stop listening" has that sentence sent to Rodge as
+ * though it were an answer, which is both wrong and alarming.
+ *
+ * Finishing is deliberately not here. "That's all" and "we're done" reach the grammar,
+ * which asks which stage to open and closes the panel behind him.
+ */
+const CLOSES =
+  /\b(stand down|stop listening|stop the mic|close the mic|mute the mic|mute yourself|go to sleep|sleep now|dismissed)\b/i;
+
+/**
+ * Whether this utterance means "close the microphone" rather than being an answer.
+ *
+ * No name required, deliberately. A person who wants the microphone shut should not have
+ * to get a name recognised first.
+ */
+export function closesTalk(said: string): boolean {
+  return CLOSES.test(said);
 }
 
 /**

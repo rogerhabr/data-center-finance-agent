@@ -22,7 +22,7 @@ import {
 } from '../voice.js';
 import { helpLine } from '../explain.js';
 import { markStateOf } from '../mark.js';
-import { detectSupport } from '../useVoice.js';
+import { detectSupport } from '../speech.js';
 
 /**
  * The conversation, driven without a microphone.

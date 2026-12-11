@@ -115,6 +115,32 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
     setSaid(whole);
   });
 
+  /*
+   * The conversation is listening from the moment it opens.
+   *
+   * WHAT THIS REPLACES, AND WHY IT IS THE WHOLE COMPLAINT. The microphone used to start
+   * shut. Rodge arrived, asked his opening question out loud, and then waited for a press
+   * on a button labelled "Speak" — so somebody who answered him out loud, which is the
+   * only thing this screen invites you to do, was not heard at all. That is what "it does
+   * not leave the mic open to listen to the conversation" means, and it was reported four
+   * times: the continuous microphone built in #84 was real, and nothing ever opened it.
+   *
+   * Pressing "Build it with Rodge" is the press. Asking for a second one, on a screen whose
+   * only purpose is to be talked to, is a step with nothing behind it. The microphone still
+   * does not open on a page load — this screen is reachable only through that button — and
+   * it opens when his opening line ends rather than during it, so he does not transcribe
+   * himself.
+   *
+   * Guarded by a ref, not an empty dependency list: `talk` is a new object every render,
+   * and `begin` is idempotent but the effect would still run on each one.
+   */
+  const begun = useRef(false);
+  useEffect(() => {
+    if (begun.current || talk.mic === 'unavailable') return;
+    begun.current = true;
+    talk.begin();
+  }, [talk]);
+
   const send = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || live.current.busy) return;
@@ -145,7 +171,21 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
         <RodgeMark size="inline" />
         <div>
           <b>Rodge</b>
-          <small>{talk.fault ?? talk.note ?? 'Tell him about the project. He takes it down as you talk.'}</small>
+          {/*
+            The microphone's state in words, because it is open without anybody having
+            pressed anything on this screen and that is not a thing to leave implied. A
+            fault and a browser that cannot listen still come first: both are reasons
+            nothing is being heard, and both have something the person can do about them.
+          */}
+          <small>
+            {talk.fault ??
+              talk.note ??
+              (talk.mic === 'listening'
+                ? 'Listening — just answer him. He takes it down as you talk.'
+                : talk.flowing
+                  ? 'His turn. The microphone opens again when he finishes.'
+                  : 'Tell him about the project. He takes it down as you talk.')}
+          </small>
         </div>
         <button
           type="button"

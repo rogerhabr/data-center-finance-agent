@@ -107,6 +107,26 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   const pool = db();
   const action = typeof req.query.action === 'string' ? req.query.action : '';
 
+  /*
+   * The case chat (api/_lib/chat/route.ts). Its own module, loaded only when asked for, so
+   * the agent's actions do not pay to load it and it does not pay to load them.
+   */
+  if (action === 'chat' || action.startsWith('chat-')) {
+    const [{ chatRoute }, { anthropicChat }] = await Promise.all([
+      import('../_lib/chat/route.js'),
+      import('../_lib/chat/model.js'),
+    ]);
+    await chatRoute(req, res, action, {
+      pool,
+      principal,
+      model: () => {
+        const key = modelKeyFromEnv();
+        return key ? anthropicChat(key) : null;
+      },
+    });
+    return;
+  }
+
   if (action === 'runs') {
     if (req.method === 'GET') {
       const { listRuns } = await import('../_lib/agent/runStore.js');

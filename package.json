@@ -9,7 +9,7 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:pg": "vitest run api/_lib/agent/__tests__/runStore.test.ts api/_lib/agent/__tests__/session.test.ts api/_lib/agent/__tests__/conversation.test.ts api/_lib/knowledge/__tests__/store.test.ts api/_lib/knowledge/__tests__/proposeFromRun.test.ts api/agent/__tests__/runCase.test.ts api/agent/__tests__/knowledgeRoute.test.ts api/agent/__tests__/proposeThroughRoute.test.ts api/_lib/agent/__tests__/lessonStore.test.ts",
+    "test:pg": "vitest run api/_lib/agent/__tests__/runStore.test.ts api/_lib/agent/__tests__/session.test.ts api/_lib/agent/__tests__/conversation.test.ts api/_lib/knowledge/__tests__/store.test.ts api/_lib/knowledge/__tests__/proposeFromRun.test.ts api/agent/__tests__/runCase.test.ts api/agent/__tests__/knowledgeRoute.test.ts api/agent/__tests__/proposeThroughRoute.test.ts api/_lib/agent/__tests__/lessonStore.test.ts api/_lib/chat/__tests__/runner.test.ts api/agent/__tests__/chatRoute.test.ts api/agent/__tests__/chatClient.test.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.api.json && tsc -p tsconfig.scripts.json",
     "build:artifact": "vite build --config vite.artifact.config.ts && node scripts/inline-artifact.mjs",

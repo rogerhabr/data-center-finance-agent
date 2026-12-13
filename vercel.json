@@ -3,7 +3,12 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": null,
+  "fluid": true,
   "functions": {
+    "api/agent/[action].ts": {
+      "runtime": "@vercel/node@5.0.0",
+      "maxDuration": 120
+    },
     "api/**/*.ts": {
       "runtime": "@vercel/node@5.0.0",
       "maxDuration": 60

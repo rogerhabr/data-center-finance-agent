@@ -325,6 +325,49 @@ CREATE TABLE IF NOT EXISTS knowledge_events (
 );
 
 CREATE INDEX IF NOT EXISTS knowledge_events_entry_idx ON knowledge_events (entry_id, seq);
+
+-- The case chat. See api/_lib/chat/store.ts. A conversation belongs to one person; its
+-- turns are claimed by a browser-made turn id so a retried request never runs the model
+-- twice; its events are saved with a sequence number so a dropped stream resumes where it
+-- stopped. told is the set of input paths the person stated in this conversation.
+CREATE TABLE IF NOT EXISTS chat_conversations (
+  conversation_id TEXT PRIMARY KEY,
+  owner_oid       TEXT NOT NULL,
+  owner_email     TEXT NOT NULL,
+  model_id        TEXT,
+  told            JSONB NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations (owner_oid, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_turns (
+  ord             BIGSERIAL PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  turn_id         TEXT NOT NULL,
+  said            TEXT NOT NULL,
+  reply           TEXT NOT NULL,
+  status          TEXT NOT NULL,
+  claim_token     TEXT NOT NULL,
+  failure         TEXT,
+  metrics         JSONB,
+  lease_until     TIMESTAMPTZ NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at     TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS chat_turns_id_idx ON chat_turns (conversation_id, turn_id);
+CREATE INDEX IF NOT EXISTS chat_turns_conversation_idx ON chat_turns (conversation_id, ord);
+
+CREATE TABLE IF NOT EXISTS chat_events (
+  conversation_id TEXT NOT NULL,
+  turn_id         TEXT NOT NULL,
+  seq             INTEGER NOT NULL,
+  event           JSONB NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (conversation_id, turn_id, seq)
+);
 `;
 
 let ready: Promise<void> | null = null;

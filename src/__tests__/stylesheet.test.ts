@@ -53,7 +53,7 @@ describe('src/styles.css', () => {
    * — so the last few rules are the ones worth naming. These are checked as text because a
    * stylesheet has no parser here; the browser audits cover whether they render.
    */
-  it.each(['.matrixOverlay', '.matrixCell', '.rodgeTalk', '.rodgeSaid'])('still defines %s', (selector) => {
+  it.each(['.matrixOverlay', '.matrixCell', '.matrixCiteValue', '.matrixCiteWhy'])('still defines %s', (selector) => {
     expect(source).toContain(`${selector} {`);
   });
 

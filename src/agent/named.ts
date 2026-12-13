@@ -25,7 +25,7 @@ import { defaultInputs } from '../engine/defaults.js';
 import { FIELD_SECTIONS } from '../engine/ledger.js';
 import { REGIONS } from '../engine/reference.js';
 import type { ModelInputs, RegionKey } from '../engine/types.js';
-import { SETTABLE } from './voice.js';
+import { SETTABLE } from './settable.js';
 
 /** Inputs whose default differs between regions: what choosing a region sets. Measured. */
 export const REGION_SEEDED: ReadonlySet<string> = (() => {

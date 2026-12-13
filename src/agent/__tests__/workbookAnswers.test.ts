@@ -5,7 +5,6 @@ import { runModel } from '../../engine/model.js';
 import { buildWorkbook } from '../../excel/workbook.js';
 import { indexWorkbook, type WorkbookIndex } from '../../excel/index.js';
 import { answerWorkbook, asksValue, asksWorkbook, cellFor, through, yearIn } from '../workbookAnswers.js';
-import { interpret, respond, emptySession } from '../voice.js';
 
 const inputs = withDerivedInputs(defaultInputs());
 const results = runModel(inputs);
@@ -30,16 +29,6 @@ describe('which sentences are about the workbook', () => {
   it.each(['what is the equity irr', 'what is pue', 'set the gearing to seventy percent', 'ten megawatts', 'go to the review stage'])('not: %s', (said) =>
     expect(asksWorkbook(said)).toBe(false),
   );
-
-  it('is its own kind in the grammar, ahead of the lexicon and the metric registry', () => {
-    expect(interpret('how is the equity irr computed').kind).toBe('workbook');
-    expect(interpret('what is the equity irr').kind).toBe('question');
-    expect(interpret('what is pue').kind).toBe('explain');
-    const reply = respond(emptySession(), interpret('how is the equity irr computed'), results, new Date('2026-10-18T12:00:00Z'));
-    expect(reply.workbook).toBe('how is the equity irr computed');
-    expect(reply.handoff).toBeNull();
-    expect(reply.say).not.toMatch(/\d/);
-  });
 });
 
 describe('answering from the index', () => {

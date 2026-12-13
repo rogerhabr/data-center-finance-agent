@@ -35,9 +35,9 @@ export const LEXICON: LexiconGroup[] = [
     group: 'Case grid — 02',
     entries: [
       { term: 'Case grid', where: '02 Case grid', meaning: 'Every input on the case down one page, in the order a greenfield project decides them, with its basis, source, settling document and author beside the value. The forms are where a discipline is worked through; the grid is where the whole case is read at once.' },
-      { term: 'Ledger', where: '02 Case grid', meaning: 'The per-case record of where each figure came from. The populator, a form, Rodge and the document reader each record what they write; the reference register says what the reference values stand on, the ledger says what this case’s fields stand on.' },
+      { term: 'Ledger', where: '02 Case grid', meaning: 'The per-case record of where each figure came from. The populator, a form and the document reader each record what they write; the reference register says what the reference values stand on, the ledger says what this case’s fields stand on.' },
       { term: 'Unrecorded', where: '02 Case grid', meaning: 'A field with no ledger entry — a case written before the ledger existed, or a reference default never written through it. A state of its own, shown as one: a missing record is not an estimate any more than a missing tariff is a tariff of nought.' },
-      { term: 'Written by', where: '02 Case grid', meaning: 'Which agent wrote the figure and when: the populator, the document reader, Rodge, or by hand. A hand edit records no source, so it is an estimate until the person states one.' },
+      { term: 'Written by', where: '02 Case grid', meaning: 'Which agent wrote the figure and when: the populator, the document reader, or by hand. A hand edit records no source, so it is an estimate until the person states one.' },
       { term: 'Record', where: '02 Case grid', meaning: 'States the basis and source of a figure in the person’s own words. A basis above an estimate with no source is refused, because a citation nobody can open is worse than a labelled guess.' },
     ],
   },

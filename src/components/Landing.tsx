@@ -1,4 +1,3 @@
-import { RodgeMark } from '../agent/RodgeMark.js';
 import type { ReactNode } from 'react';
 import type { MergedModel } from '../models.js';
 
@@ -7,14 +6,6 @@ interface LandingProps {
   /** Why the list may be incomplete, when the account could not be reached. */
   listNote?: string | null;
   onStartNew: () => void;
-  /**
-   * Start an empty case and hand it straight to Rodge to fill in.
-   *
-   * Separate from `onStartNew` because it is a different intention, not a different
-   * screen: somebody who picks this does not want to look at eighty empty fields and work
-   * out which four matter, they want to be asked.
-   */
-  onBuildWithRodge: () => void;
   onOpen: (model: MergedModel) => void;
   onDelete: (model: MergedModel) => void;
   /**
@@ -72,7 +63,6 @@ export function Landing({
   savedModels,
   listNote,
   onStartNew,
-  onBuildWithRodge,
   onOpen,
   onDelete,
   corpus,
@@ -94,9 +84,6 @@ export function Landing({
 
       <section className="loginLayout">
         <div className="loginStatement">
-          {/* Rodge, centred and moving, before anything else is read. It is idle here
-              because nothing is running — and it says so, rather than implying work. */}
-          <RodgeMark size="hero" />
           <p className="eyebrow">ENGINEERING-LED INVESTMENT MODELLING</p>
           <h1>
             data-center-
@@ -134,34 +121,6 @@ export function Landing({
             <em>→</em>
           </button>
 
-          {/*
-            Second, not first, and that is a decision rather than an accident.
-
-            Leading with it would have been the better advert and the worse change: a team
-            already using this opens the landing page and reaches for the first choice
-            without reading it, and moving what sits there moves their hands. So the
-            established path keeps its place and the offer to talk it through sits directly
-            beneath it, where it is impossible to miss and costs nobody a misclick.
-          */}
-          <button type="button" className="loginChoice rodgeChoice" onClick={onBuildWithRodge}>
-            <span className="providerIcon rodgeChoiceIcon">
-              <RodgeMark size="inline" />
-            </span>
-            <span>
-              <b>Build it with Rodge</b>
-              {/*
-                No count, and no description of a method.
-
-                This said "Seventeen questions, out loud or typed", which was a promise
-                about a form — and a stale one twice over: the interview it described held
-                eighteen, and it is being replaced by a conversation that has no fixed
-                number of anything. A landing page that advertises how many questions it
-                will ask is advertising the part nobody wants.
-              */}
-              <small>Tell him about the project. He takes it down as you talk.</small>
-            </span>
-            <em>→</em>
-          </button>
 
 
           {savedModels.length > 0 ? (

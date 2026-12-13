@@ -2,13 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { Landing } from './components/Landing.js';
 import { HelpPanel } from './help/HelpPanel.js';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid.js';
-import { RodgeMark } from './agent/RodgeMark.js';
-import { RodgePanel } from './agent/RodgePanel.js';
 import { MatrixGrid } from './agent/MatrixGrid.js';
-import { IntakeScreen } from './agent/IntakeScreen.js';
 import type { MatrixRow } from './agent/matrix.js';
-import { useConversation } from './agent/useConversation.js';
-import type { Change } from './agent/voice.js';
 import { runChecks } from './engine/checks.js';
 import { SECTION_STAGE, adviseInputs } from './engine/advice.js';
 import { applyLive, benchmarksFor, gapsFor } from './engine/benchmark.js';
@@ -17,7 +12,7 @@ import { blankInputs, defaultInputs, isBlank, loopDefaults, withDerivedInputs, w
 import { findPlatform, sizeFromPlatform } from './engine/platforms.js';
 import { tierRedundancyDefaults } from './engine/reference.js';
 import { runModel } from './engine/model.js';
-import { rodgeEntry, writeField } from './engine/ledger.js';
+import { writeField } from './engine/ledger.js';
 import { REGIONS } from './engine/reference.js';
 import type { ModelInputs, RegionKey } from './engine/types.js';
 import { ArchitectureStage } from './stages/ArchitectureStage.js';
@@ -155,11 +150,7 @@ export default function App() {
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
-  const [rodgeOpen, setRodgeOpen] = useState(false);
   const [gridOpen, setGridOpen] = useState(false);
-  /** True while Rodge is taking the brief, which is a screen of its own and not a stage. */
-  const [briefing, setBriefing] = useState(false);
-  const [rodgeGoal, setRodgeGoal] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   /**
@@ -436,68 +427,7 @@ export default function App() {
   const panelState = usePanel(inputs, results);
   const panel = panelState.report;
 
-  /*
-   * Talking to Rodge.
-   *
-   * Owned here rather than in the panel for one reason: the corner mark has to turn red
-   * while the microphone is live, and it is rendered here. A session owned by the panel
-   * would leave the mark unable to show the one state a person most needs to see, and
-   * closing the panel would cut a conversation off mid-sentence.
-   *
-   * `results` is passed as a function, not a value. A question asked two minutes into a
-   * session must be answered against the case as it is then, and a captured value would
-   * answer it against the case as it was when the microphone opened.
-   */
-  const latestResults = useRef(results);
-  latestResults.current = results;
-  const latestInputs = useRef(inputs);
-  latestInputs.current = inputs;
-  // Approved knowledge for the open case's client and the shared base; Rodge reads the
-  // latest when he fills a case, as he reads the latest inputs.
   const knowledge = useKnowledge(openModel?.id ?? null);
-  const latestKnowledge = useRef(knowledge);
-  latestKnowledge.current = knowledge;
-
-  const conversation = useConversation({
-    knowledge: () => latestKnowledge.current,
-    results: () => latestResults.current,
-    inputs: () => latestInputs.current,
-    /*
-     * A spoken change goes through the same `patch` a form field uses.
-     *
-     * Deliberately not its own write path. One way into the model means autosave, the
-     * version history, the advice engine and the provenance audit all see a dictated
-     * value exactly as they see a typed one — and it means there is no voice-only route
-     * that could skip a check the form does not.
-     */
-    apply: (change: Change) => {
-      if (change.section === 'technical' && change.key === 'region') {
-        // Through `changeRegion`, because the region carries the design day with it unless
-        // that was set by hand. Writing it with `patch` would set the label and leave the
-        // climate behind, which is the shape of defect this repository keeps finding.
-        changeRegion(change.value as RegionKey);
-        return;
-      }
-      // A quiet change from the populator carries the populator's basis; a figure the
-      // person dictated carries none, and the ledger says so.
-      patch(change.section as never, change.key as never, change.value as never, change.origin ?? rodgeEntry());
-    },
-    onHandoff: (said) => {
-      // Opens the panel with the sentence as the goal to start from. Nothing is answered
-      // here: the agent answers it, with a key, or the person sees it unanswered. Inventing
-      // an answer here is the one thing that must not happen.
-      setRodgeGoal(said);
-      setRodgeOpen(true);
-    },
-    // "Take me back to the projects" and "open the cost basis", by voice. The same two
-    // moves the header button and the rail make.
-    onNavigate: (target) => {
-      if (target === 'landing') leave();
-      else setStage(target);
-    },
-    // "I'm done", and the stage named: the panel closes behind him.
-    onClose: () => setRodgeOpen(false),
-  });
 
   const gaps = useMemo(() => {
     const region = inputs.technical.region;
@@ -733,26 +663,6 @@ export default function App() {
           // the next render. The layout audit caught it; nothing in the suite would have.
           startNew();
         }}
-        onBuildWithRodge={() => {
-          /*
-           * Straight into the conversation, which is what the button says.
-           *
-           * It used to start a new case, open the agent panel and submit "build me a model"
-           * into the voice grammar — which landed the person on the architecture form with
-           * an interview running somewhere behind it. The button promised a conversation
-           * and delivered a form, and that was the one dishonest thing left on this page.
-           *
-           * The case it starts is a region's reference case, not a blank one. A blank case
-           * made the conversation a hundred-question form, because every figure in the
-           * model was unset and none of them could be guessed; from a reference case the
-           * conversation is about the dozen things only the person knows, and the screen
-           * says plainly that everything else is the benchmark until they say otherwise.
-           * The region is the first thing Rodge asks, and the rest is re-based when they
-           * answer.
-           */
-          startNew(withDerivedInputs(defaultInputs()));
-          setBriefing(true);
-        }}
         onOpen={open}
         onDelete={remove}
         corpus={identity?.admin ? <CorpusBrowser onOpen={openFromCorpus} /> : null}
@@ -781,35 +691,8 @@ export default function App() {
   const copy = STAGE_COPY[stage];
   const stageIndex = STAGES.findIndex((s) => s.key === stage);
 
-  if (briefing) {
-    return (
-      <main className="engineeringApp">
-        <IntakeScreen
-          inputs={inputs}
-          onDone={(taken) => {
-            // Whatever was recorded is kept, however the screen is left — including when
-            // somebody gives up on talking and goes to fill the forms.
-            setInputs(taken);
-            setBriefing(false);
-          }}
-        />
-      </main>
-    );
-  }
-
   return (
     <main className="engineeringApp">
-      {/* The corner mark, on every page after the landing one. It opens Rodge, so the
-          thing that shows his state is also the way to reach him. */}
-      <RodgeMark
-        size="corner"
-        voice={conversation.mark}
-        conversation={{
-          pending: conversation.session.pending !== null,
-          interviewing: conversation.session.interview.active,
-        }}
-        onClick={() => setRodgeOpen(true)}
-      />
       <header className="appHeader">
         <div>
           <button type="button" className="brandHome" onClick={leave} title="Back to the projects page. The case is kept as a draft.">
@@ -906,12 +789,6 @@ export default function App() {
           <button type="button" className="helpButton" onClick={() => setKnowledgeOpen(true)}>
             <b>≡</b>
             Knowledge
-          </button>
-          {/* Rodge is first among the three, because it is the one that does
-              something rather than explains something. */}
-          <button type="button" className="helpButton" onClick={() => setRodgeOpen(true)}>
-            <b>◆</b>
-            Rodge
           </button>
         </nav>
       </header>
@@ -1178,9 +1055,6 @@ export default function App() {
       ) : null}
       {provenanceOpen ? (
         <ProvenanceGrid onClose={() => setProvenanceOpen(false)} />
-      ) : null}
-      {rodgeOpen ? (
-        <RodgePanel onClose={() => setRodgeOpen(false)} conversation={conversation} initialGoal={rodgeGoal} />
       ) : null}
       {gridOpen ? <MatrixGrid rows={gridRows} onClose={() => setGridOpen(false)} /> : null}
       {historyOpen ? (

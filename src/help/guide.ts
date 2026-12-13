@@ -40,7 +40,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: '02 Case grid — the whole case, and what each figure stands on',
         detail:
-          'Every input on the case down one page, in the order a greenfield project decides them, with its basis, its source, the document that would settle it and who wrote it beside the value. The populator, a form, Rodge and the document reader each record what they write, so a figure typed over an estimate reads as a hand edit with no source rather than as the estimate it replaced. Edit a value here and it is written through the same path as a form; state a source and the basis is yours to raise — but a basis above an estimate with no source is refused. A field with no record is shown as unrecorded, which is a state and not a guess.',
+          'Every input on the case down one page, in the order a greenfield project decides them, with its basis, its source, the document that would settle it and who wrote it beside the value. The populator, a form and the document reader each record what they write, so a figure typed over an estimate reads as a hand edit with no source rather than as the estimate it replaced. Edit a value here and it is written through the same path as a form; state a source and the basis is yours to raise — but a basis above an estimate with no source is refused. A field with no record is shown as unrecorded, which is a state and not a guess.',
       },
       {
         title: '03 Architecture — what you are building',

@@ -1,11 +1,11 @@
 /**
  * Evaluate an Excel formula against the indexed workbook.
  *
- * This is the one place Rodge computes a figure the engine did not: the owner's decision
+ * This is the one place the agent computes a figure the engine did not: the owner's decision
  * (2026-10-18) that the workbook may be interrogated in any way required, including
  * arithmetic across cells. What keeps it auditable is that nothing here is free-floating:
  * every cell a formula reads comes from the index of the built workbook, is returned with
- * the result, and the formula itself is returned with it — so a figure Rodge computes is
+ * the result, and the formula itself is returned with it — so a figure the agent computes is
  * "this formula over these cells", checkable in the file by a reviewer.
  *
  * The evaluator is fast-formula-parser (MIT). It ships without the finance functions

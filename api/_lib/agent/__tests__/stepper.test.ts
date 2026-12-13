@@ -727,7 +727,7 @@ describe('read_workbook and eval_formula, the interrogation tools', () => {
  * Every figure in a statement was already traceable to an engine call, and that is half
  * the job. The other half was missing: a statement could be perfectly cited and still
  * present a case the engine says is broken as though it were answered. The seeded case in
- * these very tests breaches its DSCR covenant at 1.07x against 1.30x, and Rodge concluded
+ * these very tests breaches its DSCR covenant at 1.07x against 1.30x, and the agent concluded
  * "which clears the hurdle" on it without the suite noticing.
  *
  * The first design rejected such a statement until each failure was acknowledged by id.

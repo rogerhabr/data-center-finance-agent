@@ -1,6 +1,6 @@
 # DEWA tariff table — live extraction
 
-- **Run:** 2026-10-18T11:02Z, branch `claude/project-data-center-finance-hav8la` at `de79553`, key read from `RODGE_API_KEY`
+- **Run:** 2026-10-18T11:02Z, branch `claude/project-data-center-finance-hav8la` at `de79553`, key read from `an alternative key name`
 - **Command:** `npx tsx scripts/extract-live.ts utility-tariff docs/corpus-samples/dewa-tariff-table.png`
 - **Exit status:** 0
 

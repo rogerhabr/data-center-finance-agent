@@ -38,12 +38,20 @@ const STATE_COPY: Record<CellState, { label: string; blurb: string }> = {
 const AGENT_COPY: Record<LedgerAgent, string> = {
   populate: 'the populator',
   extract: 'the extractor',
-  // Figures dictated to the removed voice assistant, still on cases saved before it went.
-  rodge: 'dictated',
+  dictated: 'dictated',
   hand: 'by hand',
   reference: 'the reference',
   knowledge: 'the knowledge base',
 };
+
+/**
+ * Who wrote a figure, in words. Cases saved before an agent value was retired can still
+ * carry it; the only one ever retired named figures dictated by voice, so any value outside
+ * the list reads as dictated rather than as nothing.
+ */
+export function agentCopy(agent: string): string {
+  return (AGENT_COPY as Record<string, string>)[agent] ?? AGENT_COPY.dictated;
+}
 
 /** A probe's reading, written for the strip and the moves cell. Null is the word, never a nought. */
 function probeText(probe: OutputProbe, value: number | null): string {
@@ -246,7 +254,7 @@ function GridRowView({ row, open, onToggle, onValue, onStanding, onOpenDocuments
         <td>
           {row.entry ? (
             <small>
-              {AGENT_COPY[row.entry.agent]}
+              {agentCopy(row.entry.agent)}
               <br />
               {since(row.entry.at)}
             </small>

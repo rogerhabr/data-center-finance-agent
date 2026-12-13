@@ -2,7 +2,7 @@
  * An index of the delivered workbook: every cell, with the row it sits on, the column it
  * sits under, the formula that computes it and the value the engine cached in it.
  *
- * This is what Rodge answers a question about the workbook from, and what he explains a
+ * This is what the agent answers a question about the workbook from, and what it explains a
  * figure's derivation from. It is read off the workbook the writer actually built, never
  * authored beside it, so it cannot describe a sheet the file does not carry or a formula
  * the file does not use. The formulae are the ones LibreOffice recalculates in the parity

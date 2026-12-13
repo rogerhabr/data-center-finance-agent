@@ -45,7 +45,7 @@ export interface DocumentKind {
   settles: readonly string[];
   /** Why it is the document for those fields, in one line. */
   why: string;
-  /** How Rodge asks for it, in one spoken line and with no figure in it. */
+  /** How the agent asks for it, in one spoken line and with no figure in it. */
   ask: string;
 }
 
@@ -204,7 +204,7 @@ export function missingDocuments(inputs: Pick<ModelInputs, 'documents'>): Docume
 }
 
 /**
- * The documents to ask for, as Rodge says them: the ones that would settle the most
+ * The documents to ask for, as the agent says them: the ones that would settle the most
  * fields first, at most `limit` of them, and no figure in the sentence. Returns null when
  * there is nothing left to ask for.
  */

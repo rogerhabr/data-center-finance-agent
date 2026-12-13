@@ -4,7 +4,7 @@
  * The provenance register (`provenance.ts`) says what the REFERENCE values stand on — the
  * tariff the Dubai profile carries, the chiller rating point, the fan wall duty. It knows
  * nothing about a particular case. Once the populator has written those references into a
- * case, somebody has typed over three of them, Rodge has dictated two more and a tariff
+ * case, somebody has typed over three of them, the agent has dictated two more and a tariff
  * schedule has been read for another, the register can no longer say what the field in
  * front of the reader is standing on. That used to be invisible: the populate preview
  * recomputed the basis it WOULD write from the brief, and showed that as though it were
@@ -15,7 +15,7 @@
  * path, saying its basis, its source, which agent wrote it and when, and — for a figure
  * read off a document — the document, the page and the quote. Every write path records
  * an entry: the populator from its own field list, the single `patch` writer on behalf of
- * a form or the grid, Rodge for a dictated figure, the extractor for a reading. A field
+ * a form or the grid, the agent for a dictated figure, the extractor for a reading. A field
  * with no entry is UNRECORDED, which the grid shows as its own state rather than as an
  * estimate: a case saved before the ledger existed has no entries, and a missing record is
  * not a measurement of "estimated" any more than a missing tariff is a tariff of nought.

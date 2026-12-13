@@ -15,7 +15,7 @@ import { makeStepper, type ModelBlock, type ModelCall } from '../stepper.js';
  * between every step exactly as they will be when each step lands in a different
  * container.
  *
- * It exists because Rodge has never run against the real model, and the failures that
+ * It exists because the agent has never run against the real model, and the failures that
  * waits for are sequencing failures: a transcript that loses a turn, a scenario that does
  * not survive a step, a tool result that never reaches the next request, an approved gate
  * that leaves a tool call open. None of those can be seen one turn at a time.

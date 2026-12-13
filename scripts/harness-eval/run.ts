@@ -1,5 +1,5 @@
 /**
- * Harness evaluation — how good is Rodge, under a given harness, on cases with a known answer?
+ * Harness evaluation — how good is the agent, under a given harness, on cases with a known answer?
  *
  *   npx tsx scripts/harness-eval/run.ts --selftest
  *   npx tsx scripts/harness-eval/run.ts [--harness <file.json>] [--split eval] [--limit N]
@@ -11,16 +11,16 @@
  * case, and each of five scripted saboteurs must fail the one check it targets on every
  * case. A grader that cannot fail is not a grader.
  *
- * Without `--selftest` it runs Rodge against the real model: one run per case, on the
+ * Without `--selftest` it runs the agent against the real model: one run per case, on the
  * generated set (cases.ts), under the seed harness or the one in `--harness`. That needs
  * the model key under any of the names in MODEL_KEY_ENV, and costs real money — up to stepBudget model
  * calls per case, over a hundred cases. `--split` and `--limit` cut the spend; `--limit`
  * takes the first N of the chosen cases in their fixed order, so two limited runs score
  * the same cases.
  * Without a key it stops rather than fake a model, because a scored run of a scripted
- * agent reported as Rodge's score would be a fabricated measurement.
+ * agent reported as the agent's score would be a fabricated measurement.
  *
- * `--memory` carries Rodge's lessons across the sweep, as the deployed route does across an
+ * `--memory` carries the agent's lessons across the sweep, as the deployed route does across an
  * owner's runs. It is OFF by default and was not available at all before 2026-11-30, so
  * every harness number recorded before that date is a no-memory number — `grade.ts` passed
  * no `lessons`, the stepper rendered an empty recall block, and the `agent_lessons` table
@@ -210,7 +210,7 @@ interface Checkpoint {
   caseSetId: string;
   model: string;
   /**
-   * Whether the sweep carried Rodge's memory. Part of the key, because it is part of the
+   * Whether the sweep carried the agent's memory. Part of the key, because it is part of the
    * prompt: `recallBlock` appends to the system text, so a memory run and a no-memory run
    * are two harnesses by every definition this file uses, and the checkpoint's whole job is
    * to refuse to put two of those in one denominator.
@@ -298,7 +298,7 @@ async function runLive(): Promise<number> {
   const meter = metered(anthropicCall(key));
 
   /*
-   * Rodge's memory, off unless asked for.
+   * The agent's memory, off unless asked for.
    *
    * One store for the whole sweep, because what is being measured is what accumulates. Two
    * consequences, both real and neither fixable by argument: the cases stop being

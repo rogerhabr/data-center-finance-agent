@@ -46,7 +46,7 @@ describe('indexing the delivered workbook', () => {
 
   it('finds every formula cell cached: a zero or an empty string is a value, not an absence', () => {
     // ExcelJS's `cell.value` omits a falsy result, which once read 3,132 cached zeros as
-    // uncached and had Rodge say the file left them blank. `cell.result` keeps them.
+    // uncached and had the agent say the file left them blank. `cell.result` keeps them.
     const uncached = index.cells.filter((c) => c.formula && c.value === null);
     expect(uncached.map((c) => `${c.sheet}!${c.address}`)).toEqual([]);
     expect(index.byRef.get('Revenue!C34')!.value).toBe(0);

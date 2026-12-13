@@ -6,7 +6,7 @@ import { DOCUMENTS, LIFECYCLE, documentStatus, documentsFor, documentsSettling, 
 /*
  * The registry is the placeholder layer: every estimate the populator writes must have a
  * document that would settle it, every path it names must exist on the case, and what
- * Rodge says about it must carry no digit. Read against the populator's actual output,
+ * The agent says about it must carry no digit. Read against the populator's actual output,
  * not a list, so the next estimated field it starts writing fails here until a document
  * is named for it.
  */

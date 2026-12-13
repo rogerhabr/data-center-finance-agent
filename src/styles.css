@@ -71,7 +71,7 @@
   --fail-fill: #b42318;
   /* ----------------------------------------------------------- the voice states
    *
-   * Red while the microphone is live, green while Rodge is speaking. Both are graphics
+   * Red while the microphone is live, green while the voice assistant is speaking. Both are graphics
    * rather than text, so WCAG 1.4.11 asks 3:1 against what they sit on — but both clear
    * 4.5:1 anyway, which matters because the hero mark prints its caption in the same
    * colour.
@@ -88,7 +88,7 @@
    *
    * Two candidates were rejected on separation rather than on contrast, which is the
    * measurement that actually matters for a state colour. #3ddc84 and #4ade80 both sit 55
-   * from --mint — close enough that "Rodge has finished" and "Rodge is speaking" would
+   * from --mint — close enough that "the assistant has finished" and "the assistant is speaking" would
    * read as the same signal, which defeats the point of colouring states at all. It is
    * the same trap an earlier orange fell into at 35 from --amber.
    */
@@ -117,18 +117,18 @@
    */
   --voice-armed: #d08bff;
   /*
-   * Rodge has asked something and is waiting on you.
+   * The voice assistant has asked something and is waiting on you.
    *
    * This state was `--amber` #e8a84c, which is hue 35 and reads as orange. It was reported
    * as "the orange still shows" after an earlier change moved only the SPEAKING state off
    * orange to green — and the state got more visible in between, not less, because a fix
-   * to the mark stopped it reading "idle" while Rodge was in fact waiting on the person.
+   * to the mark stopped it reading "idle" while the assistant was in fact waiting on the person.
    * Retiring one orange and leaving the one the user actually looks at is the kind of
    * half-fix that reads as no fix at all.
    *
    * `--amber` itself stays. It means "warning, look at this" in about twenty places and
    * removing it would take the app's warning semantics with it; this token is only for the
-   * three places Rodge says he is waiting.
+   * three places the assistant says it is waiting.
    *
    * Basis: `derived`, by the same two measurements as the voice states above.
    *
@@ -144,7 +144,7 @@
    * of the 126 and 131 that were accepted. Two things carry the difference: the hues are
    * from different families, warm pink against violet, which RGB distance understates; and
    * armed means the microphone is open with nothing being recorded, which is a state the
-   * mark shows while Rodge is NOT mid-question. If the two are ever seen to be confused in
+   * mark shows while the assistant is NOT mid-question. If the two are ever seen to be confused in
    * use, this is the number to move, and a yellow is not the way to move it — every yellow
    * measured sat 54 to 67 from --amber, close enough to be the same complaint again.
    */

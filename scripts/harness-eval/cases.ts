@@ -10,7 +10,7 @@ import { REGIONS } from '../../src/engine/reference.js';
 import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/types.js';
 
 /**
- * Cases for scoring Rodge's harness, generated, each with a truth the engine computes.
+ * Cases for scoring the agent's harness, generated, each with a truth the engine computes.
  *
  * A case is a goal in words, the input patch that goal asks for, the region whose default
  * case it starts from, the loop regime it starts on, and the one metric the answer must
@@ -37,7 +37,7 @@ import type { ModelInputs, ModelResults, RegionKey } from '../../src/engine/type
  *  5. moves     the metric moves by more than GRADING_MARGIN x the grading tolerance, so
  *               an agent that ignored the patch, or cited a run from before it, fails
  *
- * Gate 5 exists because of a measured case: `rodge:live`'s default goal changes
+ * Gate 5 exists because of a measured case: the live run's default goal changes
  * `dlcRackKw` 200 -> 120 and minDscr, equity IRR and capex are identical to every digit.
  *
  * Two loop regimes, which is what the two energy bases became.

@@ -24,9 +24,9 @@ if (!kind || !file) {
 }
 // Two names for one variable, and the second exists for a measured reason: a cloud session
 // the user started after saving ANTHROPIC_API_KEY on its environment still printed a count
-// of 0 for it (docs/corpus-samples/live-run-status.md). Claude Code reads that exact name
+// of 0 for it. Claude Code reads that exact name
 // as "bill this session to the key instead of the subscription", so the host may withhold
-// it at launch. A key saved under one of the alternative names is not special to anything but these
+// it at launch. A key saved as MODEL_API_KEY is not special to anything but these
 // scripts; a deployment still sets ANTHROPIC_API_KEY, and the routes read only that.
 const key = modelKeyFromEnv();
 if (!key) {

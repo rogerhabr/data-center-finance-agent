@@ -2,7 +2,7 @@ import { fieldsNamedBy, unnamedIn } from './named.js';
 import { lintFragments } from './valueRef.js';
 
 /**
- * What Rodge carries from one run to the next.
+ * What the agent carries from one run to the next.
  *
  * The measured problem, from the first complete harness eval on 2026-10-23: of 126 cases,
  * 72 concluded and every one of them cited the right figure, while 54 stopped at an approval

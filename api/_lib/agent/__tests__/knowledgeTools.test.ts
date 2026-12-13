@@ -7,7 +7,7 @@ import { makeStepper, type ModelBlock, type ModelCall, type ModelMessage } from 
 import { applyTool, type RunKnowledge } from '../tools.js';
 
 /**
- * Rodge reading the knowledge base: get_reference returns what applies to the region and
+ * The agent reading the knowledge base: get_reference returns what applies to the region and
  * the run's client, with citations, and a conclusion can cite a knowledge figure by ref
  * through the same finish gate as any engine figure.
  */

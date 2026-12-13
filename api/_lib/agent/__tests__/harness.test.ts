@@ -7,7 +7,7 @@ import { makeStepper, SYSTEM, type ModelBlock, type ModelCall, type ModelRequest
 import { TOOL_SCHEMAS } from '../tools.js';
 
 /**
- * The harness is the revisable half of Rodge. These tests pin the line between it and the
+ * The harness is the revisable half of the agent. These tests pin the line between it and the
  * guards: whatever a revision writes into it, the deny set and the finish gate still hold.
  */
 

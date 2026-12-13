@@ -294,7 +294,7 @@ CREATE INDEX IF NOT EXISTS knowledge_client_idx ON knowledge_entries (client);
 
 -- What previous runs showed, per owner.
 --
--- Rodge's memory of his own behaviour, as distinct from his memory of the world: a figure
+-- The agent's memory of its own behaviour, as distinct from its memory of the world: a figure
 -- belongs in knowledge_entries with a basis and a provenance trail, and nothing numeric
 -- lives here at all. A row is derived from a finished run's record by src/agent/lessons.ts
 -- and never composed by the model, for the same reason the model may not write a numeral.

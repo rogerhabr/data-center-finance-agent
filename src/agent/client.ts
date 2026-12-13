@@ -4,8 +4,8 @@ import type { ExtractOutcome } from './extraction.js';
 /**
  * Reading a provided document, through the agent route's `extract` action.
  *
- * This file used to be the whole of the client for Rodge, the conversational assistant.
- * Rodge was removed; what is left is the one call the documents checklist and the
+ * This file used to be the whole of the client for a conversational assistant.
+ * That assistant was removed; what is left is the one call the documents checklist and the
  * knowledge base still make. Thin on purpose: it translates, it does not decide, and it
  * never turns an unavailable backend into an empty success.
  */

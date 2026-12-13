@@ -7,12 +7,11 @@
  * without dragging anything behind it.
  *
  * ANTHROPIC_API_KEY stays first and remains the canonical name: it is what the deployment
- * is configured with, and a later name in this list only answers when it is absent. The
- * other two are the same key under names a host has no reason to withhold from a session,
- * and they are honoured in production as well as in the scripts so that a deployment
- * configured under either of them works rather than silently reporting no model.
+ * is configured with. MODEL_API_KEY is the same key under a name a host has no reason to
+ * withhold from a cloud session (see scripts/extract-live.ts); it only answers when the
+ * first is absent.
  */
-export const MODEL_KEY_ENV = ['ANTHROPIC_API_KEY', 'RODGE_ANTHROPIC_KEY', 'RODGE_API_KEY'] as const;
+export const MODEL_KEY_ENV = ['ANTHROPIC_API_KEY', 'MODEL_API_KEY'] as const;
 
 /** The first of those that is set, or undefined. Never a fallback to a fake key. */
 export function modelKeyFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {

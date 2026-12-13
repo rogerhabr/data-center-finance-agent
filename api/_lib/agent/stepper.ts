@@ -427,7 +427,7 @@ function finish(
    * Every figure in a statement was already traceable to an engine call. What was missing
    * is the other half: a statement could be perfectly cited and still present a case the
    * engine says is broken as though it were answered — the seeded case in this very
-   * repository breaches its DSCR covenant at 1.07x against 1.30x, and Rodge concluded
+   * repository breaches its DSCR covenant at 1.07x against 1.30x, and the agent concluded
    * "which clears the hurdle" on it.
    *
    * The first design rejected the statement until the agent acknowledged each failure by

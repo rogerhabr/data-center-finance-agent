@@ -1,5 +1,5 @@
 /**
- * Rodge on the workbook: where a figure sits, what computes it, and what that reads.
+ * The agent on the workbook: where a figure sits, what computes it, and what that reads.
  *
  * Answered from the index of the workbook the app would download (src/excel/index.ts),
  * never from a model. Every sentence here is composed from a row label, a unit, a cached

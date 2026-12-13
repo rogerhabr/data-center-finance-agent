@@ -7,7 +7,7 @@ import { CASES } from '../cases.js';
 import { freshPool, OWNER, runCase } from '../grade.js';
 
 /**
- * Does the eval driver carry Rodge's memory, and can it tell when it is not carrying it?
+ * Does the eval driver carry the agent's memory, and can it tell when it is not carrying it?
  *
  * Until 2026-11-30 it did not. `grade.ts` built the stepper without `lessons`, the stepper
  * renders `recallBlock(deps.lessons ?? [])`, and so every system prompt in every scored run
@@ -77,7 +77,7 @@ async function seeded() {
   return store;
 }
 
-describe("the eval driver and Rodge's memory", () => {
+describe("the eval driver and the agent's memory", () => {
   it('seeds a lesson that is worth recalling, or the rest of this file proves nothing', async () => {
     const store = await seeded();
     const lessons = await recallLessons(store, OWNER);

@@ -11,7 +11,7 @@ import type { TechnicalInputs } from './types.js';
  * so the same hall is 56% of its heat to liquid and 84% on air at an 80% capture rate.
  * `technical.liquidCapacityPct` and `airCapacityPct` store the heat shares, as every
  * consumer of them always has. These two functions are the only conversion between the
- * two statements; both are exported so the screen, the checks and Rodge all say the
+ * two statements; both are exported so the screen, the checks and the agent all say the
  * shares a person stated and never the heat shares, which were being shown without the
  * capture rate they rest on (owner, 2026-10-18).
  *
@@ -110,7 +110,7 @@ export interface CoolingDelivery {
   captureBasis: string;
   /**
    * The capacities as a person states them: shares of the IT LOAD each path is built
-   * for. These are what the screen, the checks and Rodge say; the heat shares above are
+   * for. These are what the screen, the checks and the agent say; the heat shares above are
    * what the plant is sized on. See `loadSharesFromHeatCapacity`.
    */
   liquidShareOfLoadPct: number;

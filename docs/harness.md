@@ -7,7 +7,7 @@ sets out how to improve it without fooling ourselves.
 
 ```
 npm run harness:eval:selftest   # proves the grader can fail. No key, ~15 s, runs in CI
-npm run harness:eval            # scores Rodge under the seed harness. Needs a key, costs money
+npm run harness:eval            # scores the agent under the seed harness. Needs a key, costs money
 npm run harness:eval -- --harness h.json --out dir   # scores a revised harness
 ```
 
@@ -19,7 +19,7 @@ pp. 12–36 not read. What is taken from it and what is not is in §6.
 
 ## 1. The general approach, in five rules
 
-These apply to any agent in this repository, not only Rodge.
+These apply to any agent in this repository, not only the agent.
 
 | # | Rule | Why |
 |---|---|---|
@@ -35,7 +35,7 @@ independent of it, so no amount of tuning can disable a trip.
 
 ---
 
-## 2. Rodge's harness, split
+## 2. The agent's harness, split
 
 | | Part | Where | Revisable |
 |---|---|---|---|
@@ -70,7 +70,7 @@ saved-model write refused, and a change to a field the goal does not name parked
 mutations of `harness.ts` and `stepper.ts` were each caught.
 
 The two numeric knobs are policy parameters, not measurements. They were chosen when
-Rodge was built and never tuned, because until now there was no score to tune them
+The agent was built and never tuned, because until now there was no score to tune them
 against. Their basis is `estimated`; the score is how they get replaced.
 
 ---
@@ -391,14 +391,14 @@ predicted to survive without it: nothing else re-checked the invariants on the k
 `accepted` have no mutation here for the same reason the throw path doesn't: they drop
 nothing on this population, so no mutation of them is observable on it.
 
-### Finding 1: `rodge:live`'s default goal cannot test anything
+### Finding 1: the live agent script's default goal cannot test anything
 
 *"Size the Dubai case at 120 kW direct-to-chip racks and tell me whether it clears a 1.3
-minimum DSCR."* That is goal 1 of the five in `scripts/live-run.sh`. Changing `dlcRackKw`
+minimum DSCR."* That is goal 1 of the five in the live-run script (since removed). Changing `dlcRackKw`
 from 200 to 120 leaves `minDscr` at 1.1330156826807152, identical to every digit. The
 equity IRR and the capex are identical too. An agent that ignored the instruction entirely
 would cite the right number.
-That goal is useful for watching Rodge work, but no score taken on it means anything. The
+That goal is useful for watching the agent work, but no score taken on it means anything. The
 non-vacuity check prevents a case like it from entering this set.
 
 ### Finding 2: on the default energy basis, the plant moves no money
@@ -490,18 +490,18 @@ same two halves: a measurement, and a selftest proving the measurement can fail.
 | Audit eval | Review stack recall on seeded defects | Defect list + clean bases | Blinding layers must collapse recall to 0/72 | `npm run audit:eval` |
 | Backtests | Engine against published figures | Outside sources | Mutation of the engine | `docs/backtest.md` |
 | Climate | Derived design conditions | NOAA ISD hourly data | 10/10 selftest breaks | `npm run audit:climate` |
-| **Harness eval** | **Rodge, end to end, under a harness** | **The engine on expected inputs** | **Oracle + 5 saboteurs + non-vacuity** | **`npm run harness:eval`** |
+| **Harness eval** | **The agent, end to end, under a harness** | **The engine on expected inputs** | **Oracle + 5 saboteurs + non-vacuity** | **`npm run harness:eval`** |
 
 The first four test the engine and the review layer. None of them scores the agent.
-Rodge's live runs on 2026-10-15 (`docs/corpus-samples/rodge-live-run.md`) were five open
+The agent's live runs on 2026-10-15 (the live-run notes (since removed)) were five open
 goals, read and judged by hand: valuable for finding defects, several since fixed, but with
 no computed truth and no denominator beyond five. Rung 12, *Evaluated*, in
 `docs/championship/02-autonomy-gap.md` §2 is now **instrumented, not yet scored**. The
 instrument exists and is proven; the reading has not been taken.
 
-`rodge:live` stays what its header says it is: an instrument for looking, with no
+the live agent script stays what its header says it is: an instrument for looking, with no
 assertion. `harness:eval` is the instrument for scoring. They share the same run-store
-path but not the same driver loop. `rodge:live` is `.mjs` and prints as it goes. Merging
+path but not the same driver loop. the live agent script is `.mjs` and prints as it goes. Merging
 the two is possible, and isn't done here.
 
 ---
@@ -528,7 +528,7 @@ Two of the paper's results should shape what we expect:
 
 ## 7. What this does not establish
 
-- **Rodge has been scored by this grader once, on the eval split only.** On 2026-10-18,
+- **The agent has been scored by this grader once, on the eval split only.** On 2026-10-18,
   with the owner's key passed inline, `npm run harness:eval -- --split eval` ran the seed
   harness (`f579b6946e6d`, case set `6cee710d3326`, `claude-sonnet-5-5`, step budget 40)
   on the 35 held-out cases: **34 of 35 passed (97%, 95% CI 85%–100%)**; finished 35/35,
@@ -558,15 +558,15 @@ Two of the paper's results should shape what we expect:
   split — between a fifth and a half of the conclusions that were reached. `inputs`, `cites`
   and `correct` were 100% in all three, so `acknowledges` alone decides the headline: every
   case that failed while concluding failed on this and nothing else. It remains the one
-  number to look at first, and nothing in Rodge's memory addresses it (below).
+  number to look at first, and nothing in the agent's memory addresses it (below).
 - **The paper's appendices were not read.** Per-family tables and the exact retention
   protocols (App. B.1, D.3) are taken from the main text's summary of them.
 
 ---
 
-## Rodge's memory, measured (2026-11-30)
+## The agent's memory, measured (2026-11-30)
 
-Until this date the harness could not see Rodge's memory at all. `grade.ts` built the stepper
+Until this date the harness could not see the agent's memory at all. `grade.ts` built the stepper
 without `lessons`; `stepper.ts` renders `recallBlock(deps.lessons ?? [])`, which is the empty
 string; and `agent_lessons` sat in the schema `freshPool` executes, present and empty in every
 run ever scored, read by nothing and written by nothing. Every harness number recorded before

@@ -130,7 +130,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       /*
        * A run tied to a case may draw on that case's client's knowledge, so the caller must
        * be able to open the case. Unchecked, naming another client's case id here would
-       * have been a way to read that client's knowledge through Rodge.
+       * have been a way to read that client's knowledge through the agent.
        */
       const modelId = typeof body.modelId === 'string' && body.modelId ? body.modelId : null;
       if (modelId) await accessToModel(principal, modelId);

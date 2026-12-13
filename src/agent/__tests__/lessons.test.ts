@@ -11,7 +11,7 @@ import {
 } from '../lessons.js';
 
 /**
- * What Rodge carries forward, and what he is not allowed to.
+ * What the agent carries forward, and what it is not allowed to.
  *
  * The measured problem, first complete harness eval on 2026-10-23: 54 of 126 cases stopped
  * at an approval gate because the agent reached for a field the goal did not name. It made

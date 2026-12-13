@@ -86,8 +86,8 @@ describe('the case ledger', () => {
     expect(entryFor(b, 'finance.gearingPct')?.agent).toBe('hand');
     expect(a.ledger.entries).toEqual({});
     // An origin is recorded as given.
-    const c = writeField(a, 'finance', 'gearingPct', 70, { basis: 'estimated', source: 'Dictated; no source stated', agent: 'rodge', at: '2026-10-14T00:00:00Z' });
-    expect(entryFor(c, 'finance.gearingPct')).toMatchObject({ agent: 'rodge', at: '2026-10-14T00:00:00Z' });
+    const c = writeField(a, 'finance', 'gearingPct', 70, { basis: 'estimated', source: 'Dictated; no source stated', agent: 'dictated', at: '2026-10-14T00:00:00Z' });
+    expect(entryFor(c, 'finance.gearingPct')).toMatchObject({ agent: 'dictated', at: '2026-10-14T00:00:00Z' });
     // The same value again is not a hand edit over the extractor's entry.
     const read = { ...a, ledger: recordEntry(a.ledger, 'finance.gearingPct', extractEntry({ id: 'lender-terms', name: 't.pdf' }, { quote: '70%', page: 1 })) };
     const same = writeField(read, 'finance', 'gearingPct', read.finance.gearingPct);

@@ -779,7 +779,7 @@ export const COOLING_FIELD_LABEL = 'Cooling technology';
  * PUE" box became the derived "PUE, annual", and the lexicon entry, the spoken alias in
  * `explain.ts` and two browser audits were all left naming a box that no longer existed.
  * `help.test.ts` did not catch it: it checks that an entry points at a stage that exists,
- * which stage 03 still did. So Rodge answered "what is power usage effectiveness" with a
+ * which stage 03 still did. So the agent answered "what is power usage effectiveness" with a
  * definition of the design figure and sent the reader to a stage showing the annual one.
  */
 export const PUE_ANNUAL_LABEL = 'PUE, annual';

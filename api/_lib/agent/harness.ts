@@ -3,11 +3,11 @@ import { DEFAULT_STEP_BUDGET } from './runStore.js';
 import { TOOL_SCHEMAS } from './tools.js';
 
 /**
- * The part of Rodge that may be revised, and nothing else.
+ * The part of the agent that may be revised, and nothing else.
  *
  * A harness is the program that organises the model's calls: what it is told, how many
  * tools it may call in one turn, how many turns it gets. Everything here is policy — it
- * changes how well Rodge works, not what Rodge is allowed to do. See docs/harness.md.
+ * changes how well the agent works, not what the agent is allowed to do. See docs/harness.md.
  *
  * What is deliberately NOT here, and cannot be expressed by this type:
  *
@@ -36,7 +36,7 @@ export interface Harness {
 }
 
 /**
- * Rodge's harness as it shipped before harness revision existed: h0, the seed.
+ * The agent's harness as it shipped before harness revision existed: h0, the seed.
  *
  * `maxToolsPerTurn: 4` and `stepBudget: DEFAULT_STEP_BUDGET` are policy parameters, not
  * measurements of anything — basis `estimated` in the sense of CLAUDE.md §1: chosen, never

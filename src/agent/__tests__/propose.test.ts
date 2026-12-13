@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { proposalFrom, proposedBy, quoteIsFromAPerson, type ProposalContext } from '../propose.js';
 
 /**
- * The agent proposing a knowledge entry — the one path from Rodge into anything durable.
+ * The agent proposing a knowledge entry — the one path from the agent into anything durable.
  *
  * Everything here is about what the agent CANNOT do. It cannot file shared knowledge, it
  * cannot declare a basis, and above all it cannot file a figure nobody wrote down: the

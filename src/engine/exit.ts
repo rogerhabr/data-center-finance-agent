@@ -19,7 +19,7 @@ import type { ModelInputs } from './types.js';
  *
  * This is the only place the conversion happens. Every reader of the exit — the cash
  * flows, the checks, the workbook — takes this figure, so the two conventions cannot be
- * mixed again. They were: Rodge said "year of operation" while the engine read model
+ * mixed again. They were: The agent said "year of operation" while the engine read model
  * years, and the lease-against-exit check compared a lease counted from COD with an exit
  * counted from closing.
  */

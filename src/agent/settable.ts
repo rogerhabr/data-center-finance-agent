@@ -1,7 +1,7 @@
 /**
  * The case fields an agent may set, with the words a person uses for each.
  *
- * Kept from the voice grammar when Rodge was removed: the agent run's authorisation
+ * Kept from the voice grammar when the voice assistant was removed: the agent run's authorisation
  * (`named.ts`) and the harness evaluation still need to know which fields are settable
  * and what each is called. Nothing here listens, speaks or converses.
  */
@@ -20,7 +20,7 @@ export interface Change {
    * Applied, but not read back as a figure the person gave.
    *
    * The read-back exists so a misheard number is audible before it is believed, and that
-   * argument only applies to numbers somebody actually said. The cooling capacities Rodge
+   * argument only applies to numbers somebody actually said. The cooling capacities the agent
    * writes alongside a load split are DERIVED from that split, and reciting them as though
    * they had been dictated both misattributes them and buries the two figures that matter
    * under four clauses joined by "and". They are stated once, in prose, instead.

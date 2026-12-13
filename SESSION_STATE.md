@@ -138,7 +138,7 @@ navigation timeout that looks like a code fault and is not.
 
 ### Pending / in progress
 
-- **G3 Rodge-as-Max** — not started: skills over grid ops; comps across the 21 regions; exports with citations. G2 shipped (see above); its open edges: workbook ledger columns, the bulk write paths (`reseedFromReference`, `changeRegion`, `changePlatform`, `seedLoops`, `applyAxis`, version restore) not recording.
+- **G3 the agent-as-Max** — not started: skills over grid ops; comps across the 21 regions; exports with citations. G2 shipped (see above); its open edges: workbook ledger columns, the bulk write paths (`reseedFromReference`, `changeRegion`, `changePlatform`, `seedLoops`, `applyAxis`, version restore) not recording.
 - **Live extraction run** once `ANTHROPIC_API_KEY` is in the environment: one real tariff PDF through the checklist, the finding's quote checked against the page by hand.
 
 ---
@@ -150,23 +150,23 @@ navigation timeout that looks like a code fault and is not.
 
 
 ### G2 — the case ledger and the Case grid (2026-10-14)
-- **Ledger** (`src/engine/ledger.ts`, `ModelInputs.ledger`): one entry per written field — basis, source, agent (populate / extract / rodge / hand / reference), time, and for a reading the document, page and quote. Every write path records: the populator from its field list (`populateProject(brief, writtenAt)` is deterministic at one stamp), `writeField` behind the app's `patch` (hand edit = estimate, "no source stated"; an unchanged write records nothing; non-figure sections record nothing), Rodge's changes (`Change.origin`, populate entries for the quiet ones, "dictated" otherwise), the checklist's Apply (`extractEntry`, published with quote/page). No entry = **unrecorded**, a state, never an estimate. The ledger is skipped by `changedFields` and `inputCount`. Hydrate and `withDerivedInputs` backfill an empty ledger on legacy cases.
+- **Ledger** (`src/engine/ledger.ts`, `ModelInputs.ledger`): one entry per written field — basis, source, agent (populate / extract / dictated / hand / reference), time, and for a reading the document, page and quote. Every write path records: the populator from its field list (`populateProject(brief, writtenAt)` is deterministic at one stamp), `writeField` behind the app's `patch` (hand edit = estimate, "no source stated"; an unchanged write records nothing; non-figure sections record nothing), the agent's changes (`Change.origin`, populate entries for the quiet ones, "dictated" otherwise), the checklist's Apply (`extractEntry`, published with quote/page). No entry = **unrecorded**, a state, never an estimate. The ledger is skipped by `changedFields` and `inputCount`. Hydrate and `withDerivedInputs` backfill an empty ledger on legacy cases.
 - **Grid model** (`src/grid/model.ts`, `labels.ts`): 118 rows (every field of the seven figure sections, each named or the test fails), documented fields first under their lifecycle step, the rest by section; value, state, standing, document status, option tables, cell kind. IT load reads derived whatever the ledger says.
 - **Moves** (`src/grid/moves.ts`): what each field moves, measured — one engine run per field with the value nudged (+1 for a whole number, +1 % otherwise, next choice, toggled flag), 14 probes (capex, per MW, facility load, PUE, WUE, UPS installed, cooling installed, racks, EBITDA, equity/project IRR, NPV, min DSCR, levelised cost). Not measured, with the reason: region, platform (own write paths), IT load (derived), text, start date. Whole case ≈ 0.4 s on the deferred inputs. First run found the 1 % nudge on construction months rounded away by `withDerivedInputs` — hence the integer rule.
 - **Stage** `grid` second on the rail ("02 Case grid"); the other eleven renumbered, and 214 hard-coded "NN Label" references renumbered from the rail table by script (`renumber.mjs` in the scratchpad), historical comments left as quoted. Cockpit copy and metrics, guide step, lexicon group (5 terms), `SECTION_STAGE.ledger = 'grid'`, `touchedOn('grid')` counts the whole case by design. Strip of the 14 probes at the top recomputes per edit; Moves column per row; filters by state; find; basis/source editor that refuses published/derived with an empty source.
 - **Proof**: `scripts/verify-grid.mjs` (18 checks; SELFTEST 4 breaks caught; wired in CI on port 4313). Mutations: ledger 9 (M2–M8, W1–W3) and moves 5 (N1–N5) all caught; hydrate's own fallback is shadowed by `withDerivedInputs` and only the type keeps it. Gates: typecheck, 2355 tests, provenance 206, palette 124/124, layout clean (chip on the agent's button face at 1.6:1 and a clamped source were found and fixed), landing, build.
-- **Not done**: the workbook's Inputs sheet does not carry the ledger (rows are label/value with no path; parity-agent territory). The ledger is not written by `reseedFromReference`, `changeRegion`, `changePlatform`, `seedLoops`, `applyAxis` or a version restore — those go through `setInputs`, so fields they move keep their prior entry (stale) or stay unrecorded. G3 (Rodge as Max: skills over grid operations, comps across regions, exports with citations) not started.
+- **Not done**: the workbook's Inputs sheet does not carry the ledger (rows are label/value with no path; parity-agent territory). The ledger is not written by `reseedFromReference`, `changeRegion`, `changePlatform`, `seedLoops`, `applyAxis` or a version restore — those go through `setInputs`, so fields they move keep their prior entry (stale) or stay unrecorded. G3 (the agent as Max: skills over grid operations, comps across regions, exports with citations) not started.
 
 
-### R2 — Rodge, measured against Roger's five observations (2026-10-14, loop iteration 1)
-- **Measured first** (`probe_rodge.ts` in the scratchpad: realistic spoken phrasings through `respond`, no model reachable, as the deployment runs without a key). Found: "what does N plus one mean" mid-interview was read as a 1 MW hall; "one ninety" wrote a 91-dollar price; "six and a half" wrote 6; UPS efficiency, switchgear loss, PUE, rack powers, design day unsettable and unaskable by voice ("use 2N on the electrical side" → panel); "what is the total IT load" → panel; "what is PUE" → treated as a missed answer; no way back to the landing page by voice, and only a "Close model" button at the foot of the last stage by mouse; every unreadable sentence outside the interview → "I have put it in the panel for you", a panel that needs the same absent key — the loop of no-answer.
-- **Fixed**: questions inside the interview are answered (figure, meaning, current value, unknowns, help) and the step re-asked with no miss counted; a question-shaped sentence the grammar cannot read goes to the language layer with the step still open. `parseSpokenNumber`: unit-then-tens is the spoken hundred (190, 250), "and a half/quarter/three quarters" added. New `src/agent/explain.ts`: lexicon-backed explanations (literal term match, then aliases), `navigationIn` (landing / any stage by rail label), `helpLine`/`stillNotLine`, `QUESTION_LIKE`. New Heard kinds `explain`, `navigate`, `help`, `current` (any SETTABLE read back off the case). SETTABLE gains UPS efficiency, switchgear loss, design PUE, design dry-bulb, both rack powers, fan wall and CRAH duties, "on the electrical/mechanical side" phrases; METRICS gains `itLoad`. `actOnConverse` never hands off to the panel: the help line, alternated with the short line (`unreadableLine`) so no sentence is said twice running; the hook says once per session that the deployment has no model when the 501 arrives. Interview: two offer steps after the split (electrical redundancy held for the tier; UPS efficiency and switchgear loss as estimates) — "keep" keeps, an arrangement or figure replaces; `acceptedLine` generalises the tariff accept. Opening names Rodge, the twelve things and the exits, no digit. Closing reads the case back (load, split, both arrangements). `answerFor`'s empty-case guard no longer calls a case with a load but no horizon empty. App: `← Projects` header button and `leave()`, voice navigation via `onNavigate`.
+### R2 — The agent, measured against Roger's five observations (2026-10-14, loop iteration 1)
+- **Measured first** (`a probe script` in the scratchpad: realistic spoken phrasings through `respond`, no model reachable, as the deployment runs without a key). Found: "what does N plus one mean" mid-interview was read as a 1 MW hall; "one ninety" wrote a 91-dollar price; "six and a half" wrote 6; UPS efficiency, switchgear loss, PUE, rack powers, design day unsettable and unaskable by voice ("use 2N on the electrical side" → panel); "what is the total IT load" → panel; "what is PUE" → treated as a missed answer; no way back to the landing page by voice, and only a "Close model" button at the foot of the last stage by mouse; every unreadable sentence outside the interview → "I have put it in the panel for you", a panel that needs the same absent key — the loop of no-answer.
+- **Fixed**: questions inside the interview are answered (figure, meaning, current value, unknowns, help) and the step re-asked with no miss counted; a question-shaped sentence the grammar cannot read goes to the language layer with the step still open. `parseSpokenNumber`: unit-then-tens is the spoken hundred (190, 250), "and a half/quarter/three quarters" added. New `src/agent/explain.ts`: lexicon-backed explanations (literal term match, then aliases), `navigationIn` (landing / any stage by rail label), `helpLine`/`stillNotLine`, `QUESTION_LIKE`. New Heard kinds `explain`, `navigate`, `help`, `current` (any SETTABLE read back off the case). SETTABLE gains UPS efficiency, switchgear loss, design PUE, design dry-bulb, both rack powers, fan wall and CRAH duties, "on the electrical/mechanical side" phrases; METRICS gains `itLoad`. `actOnConverse` never hands off to the panel: the help line, alternated with the short line (`unreadableLine`) so no sentence is said twice running; the hook says once per session that the deployment has no model when the 501 arrives. Interview: two offer steps after the split (electrical redundancy held for the tier; UPS efficiency and switchgear loss as estimates) — "keep" keeps, an arrangement or figure replaces; `acceptedLine` generalises the tariff accept. Opening names the agent, the twelve things and the exits, no digit. Closing reads the case back (load, split, both arrangements). `answerFor`'s empty-case guard no longer calls a case with a load but no horizon empty. App: `← Projects` header button and `leave()`, voice navigation via `onNavigate`.
 - **Proof**: `understanding.test.ts` (17 tests driving whole conversations), coverage test now measures three routes (asked, split, populator); 2373 tests; `verify:voice` 54 checks clean on the built app (3b now expects the help line); layout and landing audits clean; palette unchanged.
 - **Second half of the tick**: the language-model contract widened — shape 4 `explain` (prose, no digit, ≤700 chars, gated server-side and again in `actOnConverse`), the system prompt grounded in the lexicon (`glossary()`), the outstanding question sent for the total-load and split steps too (they have no settable, so the model was told nothing during the two questions it was most reached from), the open question re-asked after a model answer mid-interview. `carry on`/`continue`/`where were we` re-asks the open step. `Conversation.model` ('unknown' | 'absent' | 'present') and a console note naming `ANTHROPIC_API_KEY` when the 501 arrives. Harness check for the spoken close now measures after the reply finishes (its self-test break was masked once unreadable sentences drew a spoken reply).
-- **Browser end-to-end of "Build it with Rodge"** (`drive_entry.mjs` in the scratchpad, typed box, messy transcript): the panel opens with the new opening in under a second, every messy answer lands, asides are answered and the step re-asked, the grid opens by voice, the landing page returns by voice. It also found the worst thing of the day: the interview-built hall had occupancy, lease term and utilisation at nought — never asked, and the populator rightly will not invent them — so revenue was nought and Rodge quoted a minimum DSCR of −0.33× as though it were a measurement. Fixed three ways: the interview asks all three after the price (fifteen questions now; landing copy and opening updated), money figures (DSCR, IRRs, revenue, EBITDA, payback, MOIC — not NPV or margin, which the suite holds as real noughts on a costless case) are said to be unknown at zero occupancy with the field named, and the closing line names every stop-level finding still open ("Two things still stop it: average IT utilisation and stabilised occupancy"). Settables added: occupancy, lease term, utilisation.
-- **Two more found by the entry drive, both deeper than Rodge**: (1) the voice path applied only the populator's 29 listed fields while the New project page applies its whole case — 43 more figures (occupancy 95, utilisation 80, exit year 10 and multiple 18, escalations, operating lines, loop temperatures) never reached a voice-built hall. `ctx.populate` now writes every figure-section field that differs from the blank, listed ones with their basis, unlisted ones recorded as `estimated` with "no per-field basis recorded" so the grid shows the gap; a parity test holds the voice-built case equal to the page-built one. Occupancy and utilisation became offers. A dictated change mid-interview is now a change (read back, yes/no), not an answer; "no" with a change pending drops the change rather than the interview. (2) The engine's headline `minDscr` and `minDscrStabilised` were struck over every period including the years after the exit, while `runFinancing` bounds its cover at the project end — a 10 MW hall sold in year 10 with leases to year 12 read −1.31× on the headline and 1.5× on the criteria. `model.ts` now strikes both over the held years (exit if set, else horizon); the workbook's Returns MIN and the Covenants tested-years row are bounded the same way. Test `coverHeldYears.test.ts`; mutation (bound removed) caught; fuzz and parity run on it.
+- **Browser end-to-end of "Build it with the agent"** (`drive_entry.mjs` in the scratchpad, typed box, messy transcript): the panel opens with the new opening in under a second, every messy answer lands, asides are answered and the step re-asked, the grid opens by voice, the landing page returns by voice. It also found the worst thing of the day: the interview-built hall had occupancy, lease term and utilisation at nought — never asked, and the populator rightly will not invent them — so revenue was nought and the agent quoted a minimum DSCR of −0.33× as though it were a measurement. Fixed three ways: the interview asks all three after the price (fifteen questions now; landing copy and opening updated), money figures (DSCR, IRRs, revenue, EBITDA, payback, MOIC — not NPV or margin, which the suite holds as real noughts on a costless case) are said to be unknown at zero occupancy with the field named, and the closing line names every stop-level finding still open ("Two things still stop it: average IT utilisation and stabilised occupancy"). Settables added: occupancy, lease term, utilisation.
+- **Two more found by the entry drive, both deeper than the agent**: (1) the voice path applied only the populator's 29 listed fields while the New project page applies its whole case — 43 more figures (occupancy 95, utilisation 80, exit year 10 and multiple 18, escalations, operating lines, loop temperatures) never reached a voice-built hall. `ctx.populate` now writes every figure-section field that differs from the blank, listed ones with their basis, unlisted ones recorded as `estimated` with "no per-field basis recorded" so the grid shows the gap; a parity test holds the voice-built case equal to the page-built one. Occupancy and utilisation became offers. A dictated change mid-interview is now a change (read back, yes/no), not an answer; "no" with a change pending drops the change rather than the interview. (2) The engine's headline `minDscr` and `minDscrStabilised` were struck over every period including the years after the exit, while `runFinancing` bounds its cover at the project end — a 10 MW hall sold in year 10 with leases to year 12 read −1.31× on the headline and 1.5× on the criteria. `model.ts` now strikes both over the held years (exit if set, else horizon); the workbook's Returns MIN and the Covenants tested-years row are bounded the same way. Test `coverHeldYears.test.ts`; mutation (bound removed) caught; fuzz and parity run on it.
 - **The fuzz generator never drew an exit** (every v10 case: exitYear 0, leaseTermYears 0): three million cases and the whole exit path — terminal value, truncated flows, held-years cover — was outside the campaign and outside the workbook parity run, which draws the same seeds. The first parity run after the cover change compared 32,578 cells on nine cases and proved nothing, because none of them had an exit. Generator v11 draws the exit year (half the cases), the terminal value basis and value, the multiple, the exit tax and the lease term. Parity on the four seeds where the bound changes the headline then found a pre-existing break: Returns "Years to cumulative equity breakeven" cached a count over the whole horizon while the row is blank past the exit; bounded to the held years. Fallout fixed: the lease-term sensitivity note now excuses the minimum DSCR past the exit (it is held-years bounded) and its test flipped; guided resolutions added for `pe-development-spread` and `pe-wale-at-exit`, which no v10 case ever failed; the debt-sizing witness range widened to 160 seeds since half the cases now sell.
-- **Not done / honest limits**: the language-model path (`api/_lib/agent/converse.ts`) is widened but untestable live here — no `ANTHROPIC_API_KEY` in this sandbox or the deployment; Rodge stays parser-first for figures by design (no invented numbers) and the model remains the fallback for sentences the grammar refuses. "Carry on" after a mid-interview navigation is not a command yet (the interview simply stays open). The Rodge panel does not yet show a "no model configured" badge; the spoken note covers it once per session.
+- **Not done / honest limits**: the language-model path (`api/_lib/agent/converse.ts`) is widened but untestable live here — no `ANTHROPIC_API_KEY` in this sandbox or the deployment; the agent stays parser-first for figures by design (no invented numbers) and the model remains the fallback for sentences the grammar refuses. "Carry on" after a mid-interview navigation is not a command yet (the interview simply stays open). The the agent panel does not yet show a "no model configured" badge; the spoken note covers it once per session.
 
 ## Technical Debt
 
@@ -191,15 +191,15 @@ navigation timeout that looks like a code fault and is not.
 
 ---
 
-## Rodge usability pass — 2026-10-13, second half
+## The agent usability pass — 2026-10-13, second half
 
 Seven reported problems, all seven addressed. Commits `3645af2` (corner mark and
 colour), `4eafe28` (interview), `990ffbe` (language layer).
 
 | Reported | Root cause | Fix |
 |---|---|---|
-| Icon overlaps "Sign out" | `.rodgeMark.is-corner` is `position: fixed`, so it cannot see `.authBar`; measured 34×9px over the button, which took the click | The bar publishes its own measured height as `--authbar-h`; the mark's top consumes it. Guarded in `verify-rodge-mark` at three widths |
-| Orange still shows | An earlier fix moved only the *speaking* state off orange. `--amber` #e8a84c (hue 35) remained on four Rodge waiting surfaces, and the state got *more* visible after the "idle" fix | New `--voice-waiting` #ff9ec4 on all four. `--amber` kept for warnings app-wide |
+| Icon overlaps "Sign out" | `.voiceMark.is-corner` is `position: fixed`, so it cannot see `.authBar`; measured 34×9px over the button, which took the click | The bar publishes its own measured height as `--authbar-h`; the mark's top consumes it. Guarded in `the voice mark check` at three widths |
+| Orange still shows | An earlier fix moved only the *speaking* state off orange. `--amber` #e8a84c (hue 35) remained on four the agent waiting surfaces, and the state got *more* visible after the "idle" fix | New `--voice-waiting` #ff9ec4 on all four. `--amber` kept for warnings app-wide |
 | Capacity question order | Asked liquid and air as two independent absolutes — the person did the arithmetic and nothing reconciled them | Total → liquid share → both halves derived, summing back by construction |
 | Voice too computerish | Announcer register, over-explaining; region question was 103 chars | 29 chars; "And tax?" is 8. Examples moved into the rewords |
 | Stalling | `unclear` re-asked the identical sentence forever — nothing in the loop changed | Per-step reword, a miss admitted, an exit offered by the third attempt |
@@ -283,7 +283,7 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
   nothing. So 20 MW of GB200 at `airLoadKw: 0` builds **no air plant for the
   ~3 MW of residual** those racks really make. The convention appears to be that
   the user puts that residual in `airLoadKw` themselves, which is nowhere stated.
-  Rodge now says the convention out loud; the duplicate name is untouched because
+  The agent now says the convention out loud; the duplicate name is untouched because
   the agreed scope was interview-only. **This is a §1 "two numbers for one
   quantity" defect and it will bite someone.**
 - **`audit:layout` cannot see an overlap with the auth bar** — the preview build
@@ -302,7 +302,7 @@ rather than a commit message. Remedy is the campaign, not a cleverer unit test.
 
 ## Going back to a question — 2026-10-15, later still
 
-Roger: "when there is a wrong entry I am not able to ask Rodge to correct it. I need to be
+Roger: "when there is a wrong entry I am not able to ask the agent to correct it. I need to be
 able to let him go back to a question that he did not get the right answer for, or I gave
 a wrong answer." Built with the three decisions as recommended and signed off: a new total
 re-asks the two shares with the old share offered; a region revisit re-seeds the regional
@@ -358,7 +358,7 @@ list is text, not measured.
   tab was on the pre-merge bundle (the live page is must-revalidate, so a reload fixes
   it), and the grammar was also narrower than the recogniser: "go bak", "go bag",
   "goback", "Go back.", "back", "undo", "previous question", "take that back", and
-  "Rodge, go back" said while engaged (no name is stripped then) now all re-open the last
+  "the agent, go back" said while engaged (no name is stripped then) now all re-open the last
   question. Test lists them; the mutation removing them fails it; harness 60 of 60.
 - The opening is professional: what the platform does (sizing from IT load and cooling
   split, electrical and mechanical plant, capital and operating cost, project finance on
@@ -392,7 +392,7 @@ Two fixes:
   first). Candidate if "cannot hear" persists after this.
 
 **Third report on the electrical question, the exit-year loop, and "I'm done" (same
-evening):** "Rodge is still stuck on the electrical arrangement; he is stuck on the exit
+evening):** "the agent is still stuck on the electrical arrangement; he is stuck on the exit
 year and enters a loop of platform help; he should be able to say I'm done, ask which
 section to open, and close the conversational page."
 - **Electrical:** no transcription this time ("he simply does not understand"), so the
@@ -408,7 +408,7 @@ section to open, and close the conversational page."
   of operation is stored, "hold" stores nought, a calendar year (2035) or a words-sum past
   fifty is refused with the reason. Landing and opening say seventeen.
 - **Finishing:** "I'm done", "that's all", "we're done", "nothing else", "finished",
-  "done" → `done`: Rodge asks which stage to open (the thirteen by name, or "none"),
+  "done" → `done`: The agent asks which stage to open (the thirteen by name, or "none"),
   opens the one named (with or without a verb) and the app closes the panel and the
   microphone after the farewell is handed to synthesis. Mid-interview it keeps the
   answers and ends the interview. Anything else is asked once more with "none" named, so
@@ -425,13 +425,13 @@ is en-US, the utterance language with it, and `pickVoice` ranks: an American nat
 voice, then Google US English, then a natural female voice in any English, then Google UK
 English Female, then an American female voice, then any female, natural, Google male, named
 male. A natural British voice still beats the American SAPI voice, because the metallic
-voice was the first complaint. Recognition stays en-GB; it transcribes Roger, not Rodge.
+voice was the first complaint. Recognition stays en-GB; it transcribes Roger, not the agent.
 Tests pin the order; the harness fake list (Zira, Ryan, Sonia) still yields Sonia.
 
 **The equaliser (same evening):** Roger: "a dynamic coloured equaliser in the shape that
-represents Rodge; every time he is talking, the equaliser is showing ups and downs with
+represents the agent; every time he is talking, the equaliser is showing ups and downs with
 colours." Seven bars over the mark's core (`EQ_BARS` in `mark.ts`, drawn in
-`RodgeMark.tsx`), each on its own short incommensurate period and phase, alternating up
+`the voice mark component`), each on its own short incommensurate period and phase, alternating up
 and down, painted one token each (speak-green, cyan, mint, waiting-pink, armed-violet,
 amber, green) so no literal colour was added (palette 123 of 123). Shown and animated only
 in the speaking state; hidden and still otherwise; half height and still under
@@ -477,9 +477,9 @@ the text handed over. Three changes in `speech.ts` / `useVoice.ts`:
 
 ---
 
-## Rodge could not hear the electrical answer — 2026-10-15, later
+## The agent could not hear the electrical answer — 2026-10-15, later
 
-Roger: "RODGE is unable to hear the answer to his question about the electrical arrangement
+Roger: "the agent is unable to hear the answer to his question about the electrical arrangement
 (N+1, 2N, 4N/3). test and repair."
 
 **Not the parser.** Every form of the three arrangements lands through `changeFor` and the
@@ -487,7 +487,7 @@ interview step: "N plus one", "two N", "2N", "4N/3", "four N over three", "two n
 "2(N+1)", "twice N plus one" each write the right key (probe in the scratchpad,
 `probe-electrical.ts`).
 
-**The microphone.** Two clocks in `useVoice.ts` measure silence towards Rodge: the
+**The microphone.** Two clocks in `useVoice.ts` measure silence towards the agent: the
 engagement hold (12 s, after which he needs his name again) and the idle close (30 s, after
 which the microphone shuts). Both were restarted only when a reply *finished* speaking, so
 they kept counting through the reply itself. The split read-back that precedes the
@@ -550,39 +550,39 @@ run through the three gates by hand and landed as intended.
   Billing → Actions spending limit, or wait for the cycle to reset. Until then the local
   gates above are the only ones that ran.
 - **Vercel refuses commits whose author is not a GitHub account.** Two commits made by
-  `scripts/live-run.sh` carry `live-run@localhost` because the script's git identity
+  the live-run script (since removed) carry `live-run@localhost` because the script's git identity
   fallback fired in a session without one. The merge commit is authored by the merger, so
   production is unaffected; fix the script's fallback before it runs again.
 - Interview is now sixteen questions: total, direct-to-chip share, air share. Air beyond
   the air racks is fan-wall overlap only; chillers on the IT heat plus electrical rooms.
   Stage 3 (loops-basis electrical losses from the UPS and switchgear figures) is held.
 
-## First live run of Rodge and the extractor, and seven fixes from it — 2026-10-15
+## First live run of the agent and the extractor, and seven fixes from it — 2026-10-15
 
 ### Getting the key into a session (five sessions, one answer)
 - `ANTHROPIC_API_KEY` is **withheld** by the cloud platform: the environment dialog says so
   ("won't be used to authenticate requests") and a fresh session counted 0 with it saved.
 - Network secrets never attach to `api.anthropic.com` (documented). The variables box is the
-  route, under any other name. Saved as `RODGE_API_KEY`; the three live scripts read
-  `ANTHROPIC_API_KEY`, `RODGE_ANTHROPIC_KEY` or `RODGE_API_KEY`, in that order.
+  route, under any other name. Saved as `an alternative key name`; the three live scripts read
+  `ANTHROPIC_API_KEY`, `an alternative key name` or `an alternative key name`, in that order.
 - Sessions spawned with `create_session` read the box at creation; an idle VM re-reads it on
   restore. Runs 2 to 5 counted the wrong name or ran before the save. Measurements and the
-  chain of reasoning are in `docs/corpus-samples/live-run-status.md`.
-- `scripts/live-run.sh` is the one-command stage 2: key probe, one authenticated request,
-  extraction, five Rodge goals, raw output pushed. It prints names, lengths and status codes
+  chain of reasoning are in the key-status notes (since removed).
+- the live-run script (since removed) is the one-command stage 2: key probe, one authenticated request,
+  extraction, five the agent goals, raw output pushed. It prints names, lengths and status codes
   only. The organisation had no credit on first use; the API's own 400 said so.
 - **The key value appeared in two screenshots in the session. Rotate it.**
 
-### What the live run showed (`docs/corpus-samples/dewa-live-run.md`, `rodge-live-run.md`)
+### What the live run showed (`docs/corpus-samples/dewa-live-run.md`, the live-run notes (since removed))
 - Extraction: 1 of 2 fields, quote and value correct against the image, unit reported as AED.
   Apply would have written 0.38 into a USD field (3.67×). Fixed: unit guard on Apply.
-- Rodge: the gate held in every run; no uncited digit reached a conclusion. The loop had
+- The agent: the gate held in every run; no uncited digit reached a conclusion. The loop had
   three transcript/ref defects (refs by id only, prose-only turn as prefill, over-cap
   tool_use unanswered), the lint missed number words ("year-ten"), the tool result was cut
   before the headline scalars, and `technical.itLoadMw` was accepted then overwritten so a
   "30 MW" case was 50 MW. All fixed with tests; 13 mutations, all caught.
 - After the fixes every cited figure reproduces exactly from the inputs the transcript
-  prints (`scripts/rodge-live.mjs` now prints set_inputs args).
+  prints (the live agent script now printed set_inputs args).
 
 ### Decided and done: confined autonomy (4cebeea)
 - Autonomous set_inputs may touch only what the goal or a steer names (`src/agent/named.ts`:
@@ -596,18 +596,18 @@ run through the three gates by hand and landed as intended.
 - Number-word lint leaves "one", "first", "second", "half", "quarter" alone; reason in source.
 - Extraction records one slab of four with no reason the others were passed over.
 
-## Rodge hardened, the greenfield spine, and the extraction layer — 2026-10-14, later
+## The agent hardened, the greenfield spine, and the extraction layer — 2026-10-14, later
 
 Commits `e5a396e` (Stage R), `f5699a8` (G0), and this one (G1), pushed. Roger's answers to
 the revamp questions: rows follow the greenfield lifecycle; placeholders for documents
-with prompts for values; the first Rodge run mostly autonomous; "you have to solve" the
-model key; the path with most accuracy and fluidity; network to be widened; and Rodge
+with prompts for values; the first the agent run mostly autonomous; "you have to solve" the
+model key; the path with most accuracy and fluidity; network to be widened; and the agent
 himself to be tested for humanness and hangs.
 
 | Stage | What | Proof |
 |---|---|---|
 | R | Server deadline (8 s spoken), recogniser restart backoff + cap, synthesis watchdog, sentence-chunked speech, a chosen voice, the silent hand-off spoken (a stall reproducible on the committed build), confirmation asked not announced | `verify-voice.mjs` resilience section: 54 checks; five fixes reverted each fail their own check; two helper mutations |
-| G0 | `documents` section on the case; registry of 15 documents × the fields they settle, in lifecycle order; checklist on 01 New project; Rodge's split runs the populator (three answers → full labelled case) and names the documents; populator's basis read from provenance (it had asserted `published` for an estimated tariff and tax rate) | registry tested against the populator's actual estimates; 5 mutations; layout refused the browser-default inputs at 2.4:1 |
+| G0 | `documents` section on the case; registry of 15 documents × the fields they settle, in lifecycle order; checklist on 01 New project; the agent's split runs the populator (three answers → full labelled case) and names the documents; populator's basis read from provenance (it had asserted `published` for an estimated tariff and tax rate) | registry tested against the populator's actual estimates; 5 mutations; layout refused the browser-default inputs at 2.4:1 |
 | G1 | `extract` action on the agent route: a PDF/text document + the fields it should settle → per-field `{found, value, unit, quote, page}` under a structured-output schema, through the injected `ModelCall`; the gate refuses any value whose digits are not in the quote, any PDF finding without a page, any unasked path; unreported = not found; bad shape = unclear. Checklist upload → findings with quote and page → Apply per finding (confirm) → status `confirmed`. `EXTRACT_MODEL = claude-opus-5-5`. Document cap 1.8 MB base64 under the 2 MB body ceiling | 9 scripted-model tests, 5 mutations caught; hints tested for completeness and for carrying no figure; layout audit caught the file inputs escaping the grid at 390 px |
 
 **Not verified:** the live extraction path — no `ANTHROPIC_API_KEY` in this environment (told
@@ -619,7 +619,7 @@ refused).
 
 ## Reseed, default move, rejection/delivery split, and the revamp question — 2026-10-14
 
-Commits `b235370` (reference case → hybrid; Rodge's split reseeds the mechanical rate,
+Commits `b235370` (reference case → hybrid; the agent's split reseeds the mechanical rate,
 quietly, said once) and `6e8c80a` (mechanical cost factor split into rejection and
 delivery), pushed. Roger's calls: quiet reseed · move the default · split the packages
 with a common rejection factor of 1.0 (scope (a): per-path pricing for hybrid only, fixed
@@ -627,7 +627,7 @@ technologies keep their blended calibration) · everything stays user-overridabl
 
 | Decision | Numbers (10 MW Abu Dhabi, 7,000/3,000 kW) |
 |---|---|
-| Rodge reseeds with the split | mech capex 32.60 → 29.70 MUSD; min DSCR 1.390 → 1.434 |
+| The agent reseeds with the split | mech capex 32.60 → 29.70 MUSD; min DSCR 1.390 → 1.434 |
 | Reference case hybrid | factor 1.270; seed 2,921,000 vs 3,105,000 USD/MW; its own advice `check` cleared |
 | Decomposition | f_del 0.889 / 1.778 / 2.333; delivery share 42 / 59 / 66 % per technology; pure liquid delivery 2.0 |
 | 70/70 delivery on the brief | per-path ratio 1.338 vs blended 1.40; mech 31.69 MUSD; DSCR 1.404 |
@@ -651,7 +651,7 @@ cell = LLM output with citation (granted patents); Max is skills over a corpus w
 public evidence it composes a grid. A literal rebuild would put an LLM-authored number
 in every cell, which CLAUDE.md §1 and `valueRef` forbid. Proposed instead: three layers
 around the engine — corpus + extraction agents (cells `extracted` with quote/page,
-`not-found` never 0), a grid of cases × fields with basis chips and a DAG runner, Rodge
+`not-found` never 0), a grid of cases × fields with basis chips and a DAG runner, the agent
 as the Max layer (skills over grid ops). Awaiting Roger on: rows = what first; which real
 documents; which extraction model/key; scope; widening the network allowlist.
 
@@ -678,7 +678,7 @@ Commits `1e837d7` → `651a47c` → `5172ddc` → `54c790a` → `7e040ae`, all o
 | `1e837d7` | Four fields join the dictation registry: liquid/air capacity (%), electrical/mechanical redundancy (option). Spoken forms are generated from the arrangement keys. | 12 mutations caught; the interview coverage invariant restated as a **measurement** (which fields the split writes is observed by driving the step, not listed). |
 | `651a47c` | 27 `COOLING` scalars registered in provenance (they had none; the audit tallied what it was handed). `audit:provenance` now enumerates tables; `SELFTEST=1` removes an entry and expects failure. Estimates 178 → **205**, honest direction. | 3 mutations caught. |
 | `5172ddc` | `hybrid` technology. `COOLING` typed on the static keys so the compiler found all 14 consumers; everything resolves through `coolingProfileFor(t, deployment)`. Scalars deconvolved from DLC's 80%-capture statement then mixed at the deployed heat share; collapses to DLC exactly at h = 0.8. Fuzz gen v10, invariant A9. | 7 mutations caught; fuzz 91,685 scored, 0 failing, bound 1 in 30,561; `--mutate` fires. |
-| `54c790a` | Stage note, advice (a `check` when air racks sit under a fixed liquid technology, quoting both figures), Rodge's split writes `hybrid` quietly and says so once, `coolingType` by voice ("dlc and air" → hybrid), brief populator selects hybrid for a mixed share. | 7 mutations caught; layout audit found and I fixed a 140 px overflow from the long label. |
+| `54c790a` | Stage note, advice (a `check` when air racks sit under a fixed liquid technology, quoting both figures), the agent's split writes `hybrid` quietly and says so once, `coolingType` by voice ("dlc and air" → hybrid), brief populator selects hybrid for a mixed share. | 7 mutations caught; layout audit found and I fixed a 140 px overflow from the long label. |
 | `7e040ae` | Workbook parity for hybrid holds (LibreOffice recalculation, 2,725 cells, 0 mismatches). Two **pre-existing** breaks fixed: commitment fee on drawn debt not the committed facility; "excluding exit" rows blank at exit year 0. | 3 mutations caught; parity sweep seeds 1–60: 156,094 cells, 0 mismatches (was 915). |
 
 ### The numbers, 10 MW Abu Dhabi, 70/30 racks, 80% capture → 56% heat on liquid
@@ -706,7 +706,7 @@ Naive overstated the capex saving two to one. Formula: `s_L = (s_hall − (1−c
 ### Verification run (all green at `7e040ae`)
 
 typecheck · vitest 2,253 (serial) · audit:provenance (205 est.) · audit:palette (124) ·
-audit:layout 0 + SELFTEST 169 · audit:landing 0 + SELFTEST 12 · verify-rodge-mark ·
+audit:layout 0 + SELFTEST 169 · audit:landing 0 + SELFTEST 12 · the voice mark check ·
 build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sweep 0/156,094.
 
 ---
@@ -729,20 +729,20 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 | Hybrid: parser for numbers, model for the rest | A model between a person and a stored financial quantity is the sentinel defect with a new door. The parser is deterministic and its read-back exact, so it keeps every figure it can read; the model gets only the turns it refused. | 2026-10-13 |
 | A model may quote figures, by reference only | Roger's call ("quote the model"). Made safe by mechanism not prompt: `renderStatement` discards any statement with a digit in prose or an unresolved ref, so the model can point at a figure and never author one. | 2026-10-13 |
 | A model-recovered value is held, not applied | A figure reconstructed from a sentence the parser could not read is a weaker claim than a parsed one. Costs one "yes", which every dictated change to a live case already costs. | 2026-10-13 |
-| Rodge offers the regional tariff, labelled an estimate | Stops making the user look one up. Not offered as a published rate: that column is all `basis: 'estimated'` and the regulator sites are blocked, so announcing it as a DEWA rate would be the unfalsifiable citation the rules forbid. | 2026-10-13 |
-| Interview-only for the DLC/air overlap | Roger's call. Rodge states the convention rather than the engine deriving the residual, which would be an engine change and move existing cases' numbers. | 2026-10-13 |
-| Orange retired only on Rodge's waiting states | Roger's call. `--amber` carries "warning, look at this" in ~20 places; retiring it app-wide would take the warning semantics with it. | 2026-10-13 |
+| The agent offers the regional tariff, labelled an estimate | Stops making the user look one up. Not offered as a published rate: that column is all `basis: 'estimated'` and the regulator sites are blocked, so announcing it as a DEWA rate would be the unfalsifiable citation the rules forbid. | 2026-10-13 |
+| Interview-only for the DLC/air overlap | Roger's call. The agent states the convention rather than the engine deriving the residual, which would be an engine change and move existing cases' numbers. | 2026-10-13 |
+| Orange retired only on the agent's waiting states | Roger's call. `--amber` carries "warning, look at this" in ~20 places; retiring it app-wide would take the warning semantics with it. | 2026-10-13 |
 | `--voice-waiting` #ff9ec4 despite 78 from `--voice-armed` | Measured: 9.88:1 and 9.24:1 contrast, 123 from the retired amber, 103 from body text. 78 is the weakest number and is written into the token rather than buried — clear of the 35 and 55 rejected before, short of the 126 and 131 accepted. Every yellow sat 54–67 from amber, i.e. the same complaint again. | 2026-10-13 |
 | Deconvolve before weighting the hybrid scalars | Roger's call, with the proof: DLC's 1.35 is a hall at 80 % capture with a fifth of an air hall inside it; naive weighting dilutes that twice and overstated the capex saving 2:1 (1.174 vs 1.230). Collapse at h = c is the test. | 2026-10-13 |
 | `hybrid` is an option key, not a derived state | Roger's call, overruling my proposal. Made safe by the advice: a fixed liquid technology with air racks gets a `check` quoting both figures, so the toggle is visible rather than a trap. | 2026-10-13 |
 | `COOLING` typed on the static keys | "Delete the duplicate and let the compiler find the call sites" — the type refuses a hybrid index, so all 14 consumers were found by `tsc`, not by grep. | 2026-10-13 |
-| The mechanical rate stays a seeded input | Existing rule: a technology change never rewrites a cost line unseen; the factor reaches capex through the reseed, and a test pins both halves. The Rodge consequence is OQ 5. | 2026-10-13 |
-| Rodge's split writes `hybrid` at every share | Hybrid is the only technology priced at the split just written; at 0 % it is the air profile, at 100 % it is DLC's figures exactly, so there is no share at which it is wrong. Quiet, said once. | 2026-10-13 |
+| The mechanical rate stays a seeded input | Existing rule: a technology change never rewrites a cost line unseen; the factor reaches capex through the reseed, and a test pins both halves. The the agent consequence is OQ 5. | 2026-10-13 |
+| The agent's split writes `hybrid` at every share | Hybrid is the only technology priced at the split just written; at 0 % it is the air profile, at 100 % it is DLC's figures exactly, so there is no share at which it is wrong. Quiet, said once. | 2026-10-13 |
 | No air→DLC migration modelling | Roger's call. The model prices every year at the maturity split; delivery overlap (70/70) is carried as stranded-by-design capacity, which `coolingDelivery.ts` already states. | 2026-10-13 |
 | Unknown capture rate writes no capacity | `?? 0` was a measurement of zero standing in for a missing one, and the note claimed a sizing that had not happened. | 2026-10-13 |
 | Verbless utterances stay handoffs | "cooling technology dlc" without set/make/use is a handoff by the grammar's standing rule for every field; the test cases were corrected, not the gate. | 2026-10-13 |
 | Re-run clean fuzz before committing | `--mutate` had overwritten `fuzz-latest.json` with 94 deliberate failures. Committing that would have put a knowingly corrupt result in the repo as the latest record. | 2026-10-13 |
-| The microphone clocks stop while Rodge speaks | They measure silence towards him and there is none during his own reply. The alternative, shortening the split read-back under 12 s, would have thrown away the read-back a reviewer checks the case against. | 2026-10-15 |
+| The microphone clocks stop while the agent speaks | They measure silence towards it and there is none during its own reply. The alternative, shortening the split read-back under 12 s, would have thrown away the read-back a reviewer checks the case against. | 2026-10-15 |
 | A new total re-asks both shares, old share offered | Roger's call. A share chosen against thirty megawatts is not a decision about forty; "keep" takes it in one word, so the cost is one turn. | 2026-10-15 |
 | Region revisit re-seeds the seeded fields only, and only the ones kept | Roger's call. `withRegion` carries the climate alone; the populator's regional estimates follow the region, a figure the person gave stands, an estimate they accepted was never theirs. | 2026-10-15 |
 | Corrections after the interview go through yes/no | Roger's call. By then the case is live and a correction is a dictated change like any other; during the interview the read-back is the check, as before. | 2026-10-15 |
@@ -765,7 +765,7 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 4. **Should the multi-million-case fuzz campaign get a restart mechanism?** It is a release
    gate that currently cannot complete in this environment. That is a tooling gap, not a
    model gap.
-5. **Should Rodge reseed the mechanical rate when its split sets hybrid?** Nothing was
+5. **Should the agent reseed the mechanical rate when its split sets hybrid?** Nothing was
    entered by a person in that path, so a quiet reseed overrides no one — but it is an
    exception to "never rewrite a cost line unseen". On the 10 MW brief: 32.60 MUSD now;
    reseeded hybrid gives 2,829,000 USD/MW × 10 × 0.94 × overlap uplift.
@@ -780,18 +780,18 @@ build · fuzz clean on the final hash + `--mutate` · excel 137/137 · parity sw
 
 ## Next Session Primer
 
-**Latest (2026-10-15, evening):** two Rodge fixes on the working branch, not yet merged:
+**Latest (2026-10-15, evening):** two the agent fixes on the working branch, not yet merged:
 the microphone clocks pause while he speaks (the electrical question was being asked into
 a closed microphone), and going back to any question by name ("go back to the total",
 "the region is wrong", "change the gearing"), with the three decisions in the log above.
 Merge and deploy when Roger says so; then test "go back" on the live site by voice, which
 is the one thing the harness cannot do.
 
-Start from `docs/corpus-samples/live-run-status.md` (how the key reaches a session; the
-name is `RODGE_API_KEY`) and `rodge-live-run.md` (what the real model does and the three
+Start from the key-status notes (since removed) (how the key reaches a session; the
+name is `an alternative key name`) and the live-run notes (since removed) (what the real model does and the three
 product questions at the end). Everything through `bfe5499` is green: typecheck, 2,433
 tests, provenance (206 estimates), palette (124), layout and landing with self-tests,
-build. `bash scripts/live-run.sh` re-runs the live stage from a session that holds the key;
+build. `bash the live-run script (since removed) re-runs the live stage from a session that holds the key;
 it spends real money, under a dollar per full run. Rotate the key before anything else.
 
 ### Earlier primer
@@ -803,7 +803,7 @@ LLM-authored number in a cell.
 
 **Earlier pass (hybrid cooling):** load `src/engine/coolingProfile.ts` first — its header
 is the whole derivation. `COOLING` is static-keyed; never index it with `t.coolingType`,
-resolve through `coolingProfileFor(t, deployment)`. Rodge now writes `hybrid` with every
+resolve through `coolingProfileFor(t, deployment)`. The agent now writes `hybrid` with every
 split, and the four voice fields (capacities, redundancies) plus `coolingType` are option
 or percent fields in `SETTABLE`. Open: OQ 5–7 above. The parity agent's LibreOffice
 recalculation is the proof the workbook agrees; Excel itself has not been opened.

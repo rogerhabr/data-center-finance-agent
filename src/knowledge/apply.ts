@@ -13,7 +13,7 @@ import type { KnowledgeEntry } from './types.js';
  * Precedence, which is the whole of the design: knowledge replaces what the REFERENCES
  * supplied, never what the person supplied. A field last written by the populator, the
  * reference tables or earlier knowledge may be replaced; one typed by hand, dictated to
- * Rodge or read from this case's own documents is left alone, because a figure for this
+ * The agent or read from this case's own documents is left alone, because a figure for this
  * site outranks a figure for the region.
  */
 

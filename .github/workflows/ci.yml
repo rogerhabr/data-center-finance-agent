@@ -179,7 +179,7 @@ jobs:
         # and at least one layer must catch something the others miss.
         run: npm run audit:eval:selftest
       - name: Prove the harness evaluation can fail
-        # Rodge's grader (docs/harness.md). No key, no model, about a minute and a half:
+        # The agent's grader (docs/harness.md). No key, no model, about a minute and a half:
         # 105 generated cases, each re-checked to move its own metric and to satisfy the
         # engine's invariants; a scripted oracle must pass all of them, and each of five
         # saboteurs must fail the one check it targets on all of them. The live score needs

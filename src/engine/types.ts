@@ -134,7 +134,7 @@ export interface TechnicalInputs {
    *
    *   - `sizeFromPlatform` writes `rackLoadKw * heatToLiquidPct / 100` — the liquid HEAT,
    *     with the rack's air residual moved into `airLoadKw` beside the support racks.
-   *   - A figure entered by hand, or by Rodge's interview, is whatever the person meant,
+   *   - A figure entered by hand, or by the agent's interview, is whatever the person meant,
    *     and most people mean the load ON those racks.
    *
    * KNOWN DISCREPANCY, measured, not yet resolved. `resolveDeployment` counts racks as
@@ -160,7 +160,7 @@ export interface TechnicalInputs {
    *
    * Network, storage and management racks, plus — when `sizeFromPlatform` filled it — the
    * air residual of the liquid racks themselves. The two are summed here and cannot be
-   * told apart afterwards, which is why Rodge now says out loud which convention a split
+   * told apart afterwards, which is why the agent now says out loud which convention a split
    * he wrote was using.
    */
   airLoadKw: number;
@@ -762,7 +762,7 @@ export interface DocumentsSection {
 }
 
 /** Who wrote a field on a case. */
-export type LedgerAgent = 'populate' | 'extract' | 'rodge' | 'hand' | 'reference' | 'knowledge';
+export type LedgerAgent = 'populate' | 'extract' | 'dictated' | 'hand' | 'reference' | 'knowledge';
 
 /**
  * Where one input on a case came from. See `ledger.ts` for why a case needs this beside

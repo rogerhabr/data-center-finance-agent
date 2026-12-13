@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { lessonsFrom, mergeLessons, type Lesson, type RunRecord } from '../../../src/agent/lessons.js';
 
 /**
- * The durable half of Rodge's memory of himself.
+ * The durable half of the agent's memory of itself.
  *
  * `src/agent/lessons.ts` decides what a run teaches and what may be said about it; this only
  * stores and fetches. The split is the one `runStore.ts` already keeps: nothing here

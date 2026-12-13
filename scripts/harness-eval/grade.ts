@@ -44,7 +44,7 @@ import { expectedScenario, startScenario, TOLERANCE, truthOf, type HarnessCase }
  * **What `acknowledges` does not grade: whether the prose says anything about the failure.**
  * An agent that lists every attached id and writes about none of them scores 1 here. That
  * is deliberate and it is the honest limit of a deterministic grader — acknowledging is a
- * claim, not a treatment, and the UI labels it that way too (src/agent/RodgePanel.tsx). The
+ * claim, not a treatment, and the UI labelled it that way too. The
  * check catches the agent that ignores the failures, which is the common failure and the one
  * worth catching; it cannot catch the agent that pays lip service, and nothing short of a
  * model judge or a structured verdict field on `finish` would.
@@ -258,7 +258,7 @@ export const OWNER = 'harness-eval';
  *
  * There is no owner to approve anything in an eval, so a gated run ends with no conclusion.
  * `status` records which it was, and `concluded` below is what the check rates are divided
- * by. Approving on the agent's behalf was considered and rejected: it would measure Rodge
+ * by. Approving on the agent's behalf was considered and rejected: it would measure the agent
  * with an owner standing over it, which is supervised mode and a different product, and it
  * would raise the score by removing the effect of a guard — the one way of moving this
  * number that is never allowed.
@@ -267,7 +267,7 @@ export const OWNER = 'harness-eval';
  * `memory` is the one piece of the production prompt an eval run can choose to omit.
  *
  * The route loads `recallLessons` before the turn and calls `learnFromRun` after the run
- * settles, so a deployed Rodge carries what earlier runs showed its owner. Until 2026-11-30
+ * settles, so a deployed the agent carries what earlier runs showed its owner. Until 2026-11-30
  * this driver passed no `lessons` at all, and `stepper.ts` renders `recallBlock(deps.lessons
  * ?? [])` — an empty string. The table was in the schema `freshPool` executes, so it existed,
  * empty, in every run ever scored, read by nothing and written by nothing. Every published

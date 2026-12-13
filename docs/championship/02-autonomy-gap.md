@@ -17,7 +17,7 @@ from email.
 That was a research failure, not a judgement call — I searched "AI agent named Max" and
 did not search "Hebbia Max", having already decided Matrix was Hebbia's product. The
 conclusion survives and strengthens: Max is taken by three parties, and the most relevant
-of them is the company whose architecture this project is copying. **Rodge stands.**
+of them is the company whose architecture this project is copying. **The agent stands.**
 
 Source basis: search result text only. `hebbia.com` is unreachable from this environment,
 so no Hebbia page has been read. The descriptions of Max differ between sources and should
@@ -48,7 +48,7 @@ rung is a capability a reviewer could test, not a label.
 
 ---
 
-## 2. Where Rodge actually is
+## 2. Where the agent actually is
 
 | # | Capability | State | Evidence |
 |---|---|---|---|
@@ -60,7 +60,7 @@ rung is a capability a reviewer could test, not a label.
 | 6 | Self-correction | **Partial** | A rejected conclusion is returned with reasons and retried. Nothing else self-corrects |
 | 7 | Visible plan | **Missing** | No plan is stated, so no deviation can be shown |
 | 8 | Memory | **Missing** | Every run starts from nothing. Nothing learned survives |
-| 9 | Delegation | **Missing in Rodge** | Six sub-agent definitions exist in `.claude/agents/` and Rodge cannot call any of them |
+| 9 | Delegation | **Missing in the agent** | Six sub-agent definitions exist in `.claude/agents/` and the agent cannot call any of them |
 | 10 | Self-triggering | **Missing** | Cron exists and drives nothing agentic |
 | 11 | Budgeted | **Partial** | Step budget enforced. No token budget, no money budget, nothing displayed |
 | 12 | Evaluated | **Instrumented, unscored** | `npm run harness:eval`: 105 generated cases across 21 regions and both energy bases, each with engine-computed truth; a grader proven able to fail (oracle + 5 saboteurs, `docs/harness.md`). Not yet run against the real model; the 2026-10-15 live runs were hand-judged |
@@ -77,11 +77,11 @@ not exist.
 Everything above except two items is a matter of building the next thing. These two are
 different, because they change what the product *is*.
 
-### 3.1 Nothing measures whether Rodge is any good
+### 3.1 Nothing measures whether the agent is any good
 
 This is the most serious gap in the list and the easiest to overlook, because the test
 count is reassuring. 1,736 tests prove that the lease cannot be stolen, that a denied tool
-does not run, that a fabricated figure is refused. **Not one of them answers "does Rodge
+does not run, that a fabricated figure is refused. **Not one of them answers "does the agent
 size a data centre deal correctly?"**
 
 The championship asks participants to "test the impact of the solution" and to "evaluate
@@ -96,7 +96,7 @@ on it is a credibility move, and this repository already has the culture for it.
 
 ### 3.2 Autonomy with nothing to be autonomous about
 
-Rodge is autonomous in the sense that it can run many steps without asking. It is not
+The agent is autonomous in the sense that it can run many steps without asking. It is not
 autonomous in the sense that matters commercially: **it never starts anything.** A person
 opens it, gives it a goal, and watches.
 
@@ -108,7 +108,7 @@ figure that made last quarter's model wrong and nobody re-ran it.
 
 That is a self-triggering agent, and the infrastructure for it is already here —
 `api/cron/[job].ts`, the Ember live source, the benchmark refresh table, and now a durable
-run row. Wiring Rodge to wake on a changed input and re-run the affected models is a few
+run row. Wiring the agent to wake on a changed input and re-run the affected models is a few
 days of work and is the difference between a demo and a product.
 
 ---
@@ -133,10 +133,10 @@ Mapped onto this project:
 |---|---|---|
 | Matrix: documents × questions, cited cells | **Provenance grid**: regions × reference values, basis per cell | **Built** |
 | — | **Scenario grid**: scenarios × metrics, each cell an engine run | **Missing** |
-| Max: agent over the grid, producing deliverables | **Rodge**: agent over the engine, producing a defended case | Engine side built, no grid integration |
+| Max: agent over the grid, producing deliverables | **The agent**: agent over the engine, producing a defended case | Engine side built, no grid integration |
 
 **The missing middle is the scenario grid**, and it is the piece that makes "Max riding
-over Matrix" true rather than decorative. Today Rodge runs one scenario at a time and
+over Matrix" true rather than decorative. Today the agent runs one scenario at a time and
 writes prose about it. In the Matrix shape it would run *twenty* — Dubai against Riyadh
 against Johor, at three densities, at two gearings — and fill a grid where every cell is
 an engine result with its inputs attached and its provenance reachable.
@@ -146,7 +146,7 @@ extracted from documents and can be wrong, and **ours are computed by a determin
 engine and cannot be**. The grid is the natural output of a deterministic model and
 Hebbia arrived at it from the harder direction.
 
-Order: scenario grid first, then Rodge gains a `fill_grid` tool. The agent stops being a
+Order: scenario grid first, then the agent gains a `fill_grid` tool. The agent stops being a
 thing that writes a paragraph and becomes a thing that fills a comparison nobody had time
 to build.
 
@@ -216,11 +216,11 @@ against what the demo video needs.
 
 | # | Build | Why here |
 |---|---|---|
-| 1 | **Rodge's UI**: run timeline, plan panel, the two modes on screen one, the approval gate rendering its scenario diff | Everything built so far is invisible. This is not polish; it is the submission |
+| 1 | **The agent's UI**: run timeline, plan panel, the two modes on screen one, the approval gate rendering its scenario diff | Everything built so far is invisible. This is not polish; it is the submission |
 | 2 | **Scenario grid** — scenarios × metrics, each cell an engine run | Makes "Matrix with Max over it" real, and it is the strongest visual in the deck |
 | 3 | **Evaluation harness** — cases, a rubric, a published score | The gap that cannot be closed late, and the one the judging criteria name |
 | 4 | **Voice**, chained pipeline, spoken figures from resolved refs only | Demonstrates the thesis better than the screen does |
-| 5 | **Self-triggering** — Rodge wakes on a moved tariff and re-runs what it invalidates | Turns a demo into a product; infrastructure already exists |
+| 5 | **Self-triggering** — The agent wakes on a moved tariff and re-runs what it invalidates | Turns a demo into a product; infrastructure already exists |
 | 6 | **Memory** across runs | Compounding value, but nothing breaks without it |
 | 7 | Delegation to the six existing sub-agents | Real depth, lowest marginal demo value |
 

@@ -611,7 +611,7 @@ export function withRegion(inputs: ModelInputs, next: RegionKey): ModelInputs {
 /**
  * Inputs that `withDerivedInputs` overwrites on every run, so writing them is a no-op the
  * writer cannot see. Every path that lets an agent or a document write a field must refuse
- * these and say what to write instead: on the first live run Rodge set the IT load to
+ * these and say what to write instead: on the first live run the agent set the IT load to
  * thirty megawatts, was told the change had been made, and reported a fifty-megawatt case
  * as "the requested IT load" with every figure in it correct for the wrong case.
  */

@@ -12,7 +12,7 @@ interface Props {
  * rendered conditionally, and a measurement hook inside `AuthGate` would sit after an
  * early return.
  *
- * WHY IT MEASURES ITSELF. Rodge's corner mark is `position: fixed`, so it is laid out
+ * WHY IT MEASURES ITSELF. The voice assistant's corner mark is `position: fixed`, so it is laid out
  * against the viewport and cannot see this bar at all. At `top: 12px` with a 38px mark it
  * occupied y 12-50 and x 1386-1424, while "Sign out" sat at y 7-21 and x 1377-1420 — a
  * 34x9px overlap directly on the button, measured in a browser at 1440x900. The mark has
@@ -21,7 +21,7 @@ interface Props {
  * The offset could have been a second constant holding the bar's height, which would then
  * be a copy of a number this element already knows and would drift the first time the
  * padding or the font changed. Publishing the measured height instead means there is one
- * source for it: this box. `--authbar-h` is read by `.rodgeMark.is-corner` in styles.css.
+ * source for it: this box. `--authbar-h` was read by that mark's corner style, which went with it.
  */
 function AuthBar({ name, email }: { name: string; email: string }) {
   const ref = useRef<HTMLDivElement | null>(null);

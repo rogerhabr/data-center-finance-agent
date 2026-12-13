@@ -3,7 +3,8 @@ import type { ModelInputs, ModelResults } from '../engine/types.js';
 import { useTalk, type Talk } from './useTalk.js';
 import { closesTalk } from './talk.js';
 import type { ConversationKnowledge } from '../knowledge/apply.js';
-import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client.js';
+import { httpClient, openChat, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client.js';
+import { driveChat } from './chatStream.js';
 import { askFor, currentStep } from './interview.js';
 import { helpLine, type NavigateTarget } from './explain.js';
 import { answerWorkbook, asksValue, type WorkbookAnswer } from './workbookAnswers.js';
@@ -88,6 +89,13 @@ export interface Conversation {
   clear: () => void;
 }
 
+export interface ChatRequest {
+  said: string;
+  scenario: ModelInputs;
+  transcript: ReadonlyArray<{ role: 'person' | 'rodge'; text: string }>;
+  told: readonly string[];
+}
+
 export interface ConversationDeps {
   /** The case as it stands. Read at the moment a question is asked, never cached. */
   results: () => ModelResults;
@@ -122,6 +130,12 @@ export interface ConversationDeps {
    * the HTTP client.
    */
   converse?: (request: ConverseRequest) => Promise<ConverseOutcome>;
+  /**
+   * The streaming conversation (api/agent/chat). Injected for the same reason `converse`
+   * is; production opens the real route. A deployment without a model answers 501 and the
+   * panel goes back to the grammar for the rest of the session.
+   */
+  chat?: (body: ChatRequest, signal: AbortSignal) => Promise<Response>;
   /** Approved knowledge for the open case's client and the shared base, read when a sentence is answered. */
   knowledge?: () => ConversationKnowledge | undefined;
 }
@@ -144,6 +158,7 @@ export function useConversation({
   onNavigate,
   onClose,
   converse = httpClient.converse,
+  chat = openChat,
   knowledge,
 }: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
@@ -324,7 +339,7 @@ export function useConversation({
     [results, inputs, converse, rodgeSettles, knowledge, handOff, bounded, noModelNote],
   );
 
-  const submit = useCallback(
+  const grammar = useCallback(
     (said: string) => {
       const heard = interpret(said);
       const reply = respond(current.current, heard, results(), new Date(), inputs(), knowledge?.());
@@ -410,6 +425,118 @@ export function useConversation({
     [results, inputs, apply, onNavigate, onClose, rodgeSettles, fromWorkbook, handOff, converseOrHandOff],
   );
 
+  /*
+   * The conversation proper: one streaming Claude turn, with the transcript as memory and
+   * the engine as its tools (api/_lib/agent/rodgeChat.ts).
+   *
+   * The grammar above still owns what it is certain about and what has a fixed protocol:
+   * a change waiting for yes or no, the guided build, "I'm done", and moving between
+   * stages. Everything else is conversation, and goes here first. The grammar is the
+   * fallback when there is no model, which is what it was always good at: fast, local,
+   * and unable to invent a figure.
+   */
+  const chatState = useRef<'unknown' | 'present' | 'absent'>('unknown');
+  const told = useRef<string[]>([]);
+  const inFlight = useRef<AbortController | null>(null);
+  const streamTo = useRef<{ open: () => void; add: (s: string) => void; close: () => void } | null>(null);
+
+  const commit = useCallback((next: Session) => {
+    current.current = next;
+    setSession(next);
+  }, []);
+
+  const converseWithClaude = useCallback(
+    (said: string) => {
+      inFlight.current?.abort();
+      const controller = new AbortController();
+      inFlight.current = controller;
+      const before = current.current;
+      const transcript = before.turns.slice(-40).map((t) => ({ role: t.who === 'you' ? ('person' as const) : ('rodge' as const), text: t.text }));
+      const at = new Date().toISOString();
+      commit({ ...before, turns: [...before.turns, { who: 'you', text: said, at }] });
+      setThinking(true);
+      streamTo.current?.open();
+      let answer = '';
+      const show = (text: string) => {
+        answer = answer ? `${answer} ${text}` : text;
+        const turns = [...current.current.turns];
+        const last = turns[turns.length - 1];
+        if (last && last.who === 'rodge' && last.at === at) turns[turns.length - 1] = { ...last, text: answer };
+        else turns.push({ who: 'rodge', text: answer, at });
+        commit({ ...current.current, turns });
+      };
+
+      void driveChat(
+        (signal) => chat({ said, scenario: inputs(), transcript, told: told.current }, signal),
+        {
+          sentence: (text) => {
+            if (controller.signal.aborted) return;
+            setThinking(false);
+            show(text);
+            streamTo.current?.add(text);
+          },
+          write: (w) => {
+            if (controller.signal.aborted) return;
+            // Through the app's own patch, like every other write: autosave, history and the
+            // provenance ledger see it as they see a typed value.
+            apply({ section: w.section as Change['section'], key: w.key, value: w.after as number | string, spoken: '' });
+          },
+          end: ({ told: nowTold, failure, spoke }) => {
+            // Superseded by a newer turn: that turn owns the microphone and the speaker now.
+            if (controller.signal.aborted) return;
+            if (inFlight.current === controller) inFlight.current = null;
+            setThinking(false);
+            if (nowTold) {
+              told.current = nowTold;
+              chatState.current = 'present';
+              setModel('present');
+            }
+            if (failure && !spoke) {
+              // Nothing was said, so nothing is lost by answering the old way instead: with
+              // no model the grammar is the whole of Rodge, and with a network fault it is
+              // better than silence. The grammar records the turn and takes the floor itself.
+              if (failure instanceof RodgeUnavailable && failure.unconfigured) {
+                chatState.current = 'absent';
+                setModel('absent');
+              }
+              commit(before);
+              grammar(said);
+              return;
+            }
+            if (failure) {
+              const note = 'I lost the connection before I finished, so that answer may be incomplete.';
+              show(note);
+              streamTo.current?.add(note);
+            }
+            // Every way out of a turn ends here, and this is what hands the microphone back.
+            streamTo.current?.close();
+          },
+        },
+        controller.signal,
+      );
+    },
+    [chat, inputs, apply, commit, grammar],
+  );
+
+  const submit = useCallback(
+    (said: string) => {
+      const now = current.current;
+      if (chatState.current === 'absent' || now.pending || now.interview.active || now.closing) {
+        grammar(said);
+        return;
+      }
+      // A look at what the grammar would do, without doing it: navigation, closing and the
+      // start of the guided build are its protocol, not conversation.
+      const peek = respond(now, interpret(said), results(), new Date(), inputs(), knowledge?.());
+      if (peek.navigate || peek.close || peek.session.interview.active) {
+        grammar(said);
+        return;
+      }
+      converseWithClaude(said);
+    },
+    [grammar, converseWithClaude, results, inputs, knowledge],
+  );
+
 
   const closeMic = useRef<() => void>(() => undefined);
   /* Reached through a ref because the handler below is built before the hook it stops. */
@@ -451,6 +578,7 @@ export function useConversation({
     talk.settle();
   };
   closeMic.current = talk.stop;
+  streamTo.current = talk.stream;
   talkStop.current = talk.stop;
 
   /*
@@ -483,6 +611,9 @@ export function useConversation({
   const dropPending = useCallback(() => submit('no'), [submit]);
 
   const clear = useCallback(() => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    told.current = [];
     talk.hush();
     const fresh = emptySession();
     current.current = fresh;

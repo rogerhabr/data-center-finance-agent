@@ -188,3 +188,12 @@ export function toldSoFar(state: IntakeState): Array<{ path: string; label: stri
     };
   });
 }
+
+/**
+ * True when a turn left his line as it was: a refusal, a failure, a reply that repeated
+ * itself. Nothing new is spoken then, and the screen has to hand the microphone back
+ * itself, because it was the speaking that used to.
+ */
+export function lineUnchanged(before: IntakeState, after: IntakeState): boolean {
+  return (after.line ?? '').trim() === (before.line ?? '').trim();
+}

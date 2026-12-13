@@ -34,6 +34,13 @@ export const CONVERSE_TIMEOUT_MS = 8_000;
 export const RUN_CALL_TIMEOUT_MS = 65_000;
 
 /**
+ * How long the conversation route may take to start answering. The first sentence of a
+ * streamed answer usually arrives in one to three seconds; past this, the person hears
+ * that the server is slow rather than silence.
+ */
+export const CHAT_FIRST_BYTE_MS = 20_000;
+
+/**
  * Restarts of the recogniser allowed with nothing heard in between.
  *
  * A healthy session restarts often — Chromium ends a continuous session on its own every

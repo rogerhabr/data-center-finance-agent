@@ -198,3 +198,25 @@ describe('which figures count as in play', () => {
     expect(inPlay(spoken, [], '')).toHaveLength(1);
   });
 });
+
+describe('figures a tool produced this turn', () => {
+  const inputs = defaultInputs('dubai');
+
+  it('founds a result that is not an input, and only when it was handed in', () => {
+    const say = 'The equity return is 23.15%.';
+    expect(checkSpoken(say, inputs, '').ok).toBe(false);
+    expect(checkSpoken(say, inputs, '', [], [{ value: 23.153, quantity: 'share', path: null }]).ok).toBe(true);
+  });
+
+  it('keeps the kind of a result, so a share cannot found the same digits as power', () => {
+    const extra = [{ value: 23.15, quantity: 'share' as const, path: null }];
+    expect(checkSpoken('The load is 23.15 kW.', inputs, '', [], extra).ok).toBe(false);
+    expect(checkSpoken('The return is 23.15%.', inputs, '', [], extra).ok).toBe(true);
+  });
+
+  it('accepts a result said in millions within the last written digit', () => {
+    const extra = [{ value: 601_806_364, quantity: 'money' as const, path: null }];
+    expect(checkSpoken('Capex is $601.8 million.', inputs, '', [], extra).ok).toBe(true);
+    expect(checkSpoken('Capex is $605 million.', inputs, '', [], extra).ok).toBe(false);
+  });
+});

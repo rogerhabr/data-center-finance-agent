@@ -303,9 +303,14 @@ function matches(
   candidate: Candidate,
   factors: readonly number[],
   quantity: Quantity,
+  /**
+   * What a magnitude word multiplied the written figure by. "601.8 million" is written to
+   * a tenth of a million, so its tolerance is half of that, not half of a tenth.
+   */
+  scale = 1,
 ): boolean {
   if (!compatible(quantity, candidate.quantity)) return false;
-  const tol = toleranceFor(written);
+  const tol = toleranceFor(written) * scale;
   return factors.some((f) => Math.abs(spoken - candidate.value * f) <= tol);
 }
 
@@ -361,6 +366,13 @@ export function checkSpoken(
   heard: string,
   /** What the person has stated. Those figures are always speakable. */
   told: readonly string[] = [],
+  /**
+   * Figures the engine produced this turn that are not inputs: a result read from the
+   * model, a workbook cell, a check's value. Each carries its own kind, so a result read
+   * as a share cannot found the same digits spoken as money. Always in play, because the
+   * only way one gets here is that a tool returned it.
+   */
+  extra: readonly Candidate[] = [],
 ): SpokenCheck {
   // What they just said carries no unit this can trust, so it founds a figure of any
   // kind. That is the read-back, and it is the one place the kinds are deliberately not
@@ -368,6 +380,7 @@ export function checkSpoken(
   const candidates: Candidate[] = [
     ...inPlay(figuresIn(inputs), told, `${say} ${heard}`),
     ...figuresSpokenIn(heard).map((value) => ({ value, quantity: 'unknown' as const, path: null })),
+    ...extra,
   ];
   const unfounded: Unfounded[] = [];
   const prose = withoutIdentifiers(say);
@@ -381,8 +394,8 @@ export function checkSpoken(
     const readings = magnitude ? [base * magnitude, base] : [base];
     const factors = factorsFor(trailing);
     const quantity = magnitude ? 'unknown' : quantityOf(trailing);
-    const founded = readings.some((value) =>
-      candidates.some((c) => matches(value, written, c, factors, quantity)),
+    const founded = readings.some((value, i) =>
+      candidates.some((c) => matches(value, written, c, factors, quantity, magnitude && i === 0 ? magnitude : 1)),
     );
     if (!founded) unfounded.push({ written, value: readings[0]! });
   }

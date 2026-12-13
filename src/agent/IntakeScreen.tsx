@@ -5,6 +5,7 @@ import { httpClient, RodgeUnavailable, type RodgeClient } from './client.js';
 import {
   applyFailure,
   applyTurn,
+  lineUnchanged,
   openIntake,
   rebenchmark,
   requestFor,
@@ -58,6 +59,7 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
   const foot = useRef<HTMLDivElement>(null);
   const live = useRef({ state, busy });
   live.current = { state, busy };
+  const reopen = useRef<() => void>(() => undefined);
 
   /** One turn. `said` is empty for the opening one, which is how he speaks first. */
   const take = useCallback(async (text: string) => {
@@ -67,16 +69,21 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
     try {
       const before = current.scenario.technical.region;
       const outcome = await client.intake(requestFor(current, text));
-      setState((s) => rebenchmark(applyTurn(s, text, outcome), before));
+      const next = rebenchmark(applyTurn(current, text, outcome), before);
+      setState(next);
+      // A refused turn keeps his line, so nothing new is spoken, and it was speaking that
+      // reopened the microphone: it stayed shut with the conversation still running. Every
+      // turn that ends without a new line hands the microphone back here instead.
+      if (!next.unavailable && lineUnchanged(current, next)) reopen.current();
     } catch (error) {
       const unavailable = error instanceof RodgeUnavailable;
-      setState((s) =>
-        applyFailure(
-          s,
-          unavailable && error.unconfigured,
-          error instanceof Error ? error.message : 'Something went wrong taking that down.',
-        ),
+      const next = applyFailure(
+        current,
+        unavailable && error.unconfigured,
+        error instanceof Error ? error.message : 'Something went wrong taking that down.',
       );
+      // No reopening here: a failure takes the conversation off the screen altogether.
+      setState(next);
     } finally {
       setBusy(false);
       setPending(null);
@@ -114,6 +121,7 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
     }
     setSaid(whole);
   });
+  reopen.current = talk.settle;
 
   /*
    * The conversation is listening from the moment it opens.

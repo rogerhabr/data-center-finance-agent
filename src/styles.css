@@ -736,7 +736,8 @@ i {
 
   .railStage {
     padding: 9px 11px;
-  }}
+  }
+}
 
 .workspace {
   max-width: 1440px;
@@ -1492,7 +1493,8 @@ i {
 
   .stageNav button {
     white-space: nowrap;
-  }}
+  }
+}
 
 @media (max-width: 950px) {
   .loginLayout {
@@ -1511,7 +1513,8 @@ i {
 
   .loginStatement h1 {
     font-size: clamp(43px, 9.5vw, 75px);
-  }}
+  }
+}
 
 @media (max-width: 760px) {
   .workspace {
@@ -1600,7 +1603,8 @@ i {
 
   .loginFooter {
     display: none;
-  }}
+  }
+}
 
 /* ------------------------------------------------------------- sensitivity */
 
@@ -2001,7 +2005,8 @@ i {
 
   .saveBar input {
     width: 100%;
-  }}
+  }
+}
 
 /* ------------------------------------------------------------- empty case */
 
@@ -2378,7 +2383,8 @@ i {
   .helpHeader {
     flex-direction: column;
     align-items: flex-start;
-  }}
+  }
+}
 
 /*
  * A mode row carries a choice, not a number, and the shared grid sizes its
@@ -3081,7 +3087,8 @@ i {
 @media (max-width: 640px) {
   .knowledgeList li {
     flex-direction: column;
-  }}
+  }
+}
 
 /* --------------------------------------------------- TCS hydraulics rubric */
 
@@ -3162,7 +3169,8 @@ i {
 
   .hydSpacer {
     display: none;
-  }}
+  }
+}
 
 /* The negative bottom margin here pulled the summary grid up over the heading
    and sheared the descenders off — the Q in "FLOW REQUIREMENTS" lost its tail.
@@ -3660,7 +3668,8 @@ i {
 @media (max-width: 720px) {
   .agentGrid { padding: 14px; }
   .agentHeadline, .agentFlow { grid-template-columns: 1fr; }
-  .agentModalScrim { padding: 8px; }}
+  .agentModalScrim { padding: 8px; }
+}
 
 /* ==========================================================================
    04 Delivery and procurement
@@ -4294,7 +4303,8 @@ i {
     position: static;
     display: block;
     margin-top: 6px;
-  }}
+  }
+}
 
 /* A date computed from a planning allowance rather than a quoted lead time is
    still a date worth acting on, but it must not read as a fact a vendor gave. */
@@ -4797,7 +4807,8 @@ i {
 
   .contestLegend em {
     margin-left: 0;
-  }}
+  }
+}
 
 /* ==========================================================================
    Benchmark gaps — how far each entered value sits from the reference
@@ -4928,7 +4939,8 @@ i {
 
   .benchGap small {
     display: none;
-  }}
+  }
+}
 
 /* Which way an info bubble opens, decided by InfoHint from the marker's own
    position. Centre is the default and the common case. */
@@ -4990,7 +5002,8 @@ i {
   .assumptionRow > em {
     grid-area: unit;
     align-self: center;
-  }}
+  }
+}
 
 /*
  * A control has to be able to show its own value.
@@ -5013,7 +5026,8 @@ i {
     grid-column: 1 / -1;
     min-width: 0;
     width: 100%;
-  }}
+  }
+}
 
 /*
  * A heading focused by code, not by the keyboard.
@@ -5185,7 +5199,8 @@ i {
 
   .pulseBar.is-lit .pulseTrack {
     animation: none;
-  }}
+  }
+}
 
 @media (max-width: 1100px) {
   .agentPulse {
@@ -5196,7 +5211,8 @@ i {
   .pulseBars {
     grid-column: 1 / -1;
     order: 3;
-  }}
+  }
+}
 
 @media (max-width: 720px) {
   .agentPulse {
@@ -5217,7 +5233,8 @@ i {
 
   .pulseHead b {
     white-space: normal;
-  }}
+  }
+}
 
 /* Available to a screen reader, absent from the page. Used where a visual
    encoding — a bar's width — carries information that has no text equivalent. */
@@ -5356,7 +5373,8 @@ i {
 
   .corpusBrowser input[type='search'] {
     width: 100%;
-  }}
+  }
+}
 
 /* Below this the name and the button stop competing for one line. */
 @media (max-width: 560px) {
@@ -5364,7 +5382,8 @@ i {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-  }}
+  }
+}
 
 /* ==========================================================================
    NEW PROJECT, PROGRAMME AND PROCUREMENT
@@ -5644,7 +5663,8 @@ i {
   .populateOptional { grid-template-columns: minmax(0, 1fr); }
   /* A figure that will not wrap is a figure that pushes the table open. On a phone a
      wrapped number is better than a panel the page has to scroll sideways to see. */
-  .populateFields td.num { white-space: normal; }}
+  .populateFields td.num { white-space: normal; }
+}
 
 /* ---------------------------------------------------- the strip while it works */
 /*
@@ -5683,7 +5703,8 @@ i {
 @media (prefers-reduced-motion: reduce) {
   /* The sweep is movement for its own sake to a reader who has asked for less of
      it. The state is still carried, by the dimmed count and the title. */
-  .pulseBar.is-busy .pulseTrack::after { animation: none; opacity: 0; }}
+  .pulseBar.is-busy .pulseTrack::after { animation: none; opacity: 0; }
+}
 
 /* The populate agent's bar, on its own stage. Same vocabulary as the panel strip:
    a bar that means "settled" should look the same wherever it appears. */
@@ -5764,7 +5785,8 @@ i {
 
 @media (max-width: 900px) {
   .actionBalloon { grid-template-columns: 1fr; }
-  .balloonActions { min-width: 0; }}
+  .balloonActions { min-width: 0; }
+}
 
 /* ---------------------------------------------------------------- guided resolution
    The balloon that opens beside a failed criterion. It sits in a spanning row of the
@@ -5836,7 +5858,8 @@ i {
 
 @media (max-width: 640px) {
   .resolutionBalloon { padding: 12px; }
-  .resolutionStepHead { gap: 6px; }}
+  .resolutionStepHead { gap: 6px; }
+}
 
 /* ------------------------------------------------------------------- placeholders
    Unstyled until now, so the colour was whatever the browser derived from the text —
@@ -6223,7 +6246,8 @@ textarea::placeholder {
   }
   .provHead {
     flex-direction: column;
-  }}
+  }
+}
 
 /* ======================================================= autosave and history
  *
@@ -6512,7 +6536,8 @@ textarea::placeholder {
   .recoveryBanner {
     flex-direction: column;
     align-items: stretch;
-  }}
+  }
+}
 
 /* ================================================================ the stage cockpit
  *
@@ -6794,7 +6819,8 @@ textarea::placeholder {
 
   .cockpitPhase {
     order: -1;
-  }}
+  }
+}
 
 /* ===================================================== an input nobody has entered
  *
@@ -7220,4 +7246,5 @@ textarea::placeholder {
 
 @media (max-width: 720px) {
   .matrixTable thead th { min-width: 9rem; }
-  .matrixCorner { min-width: 8rem; }}
+  .matrixCorner { min-width: 8rem; }
+}

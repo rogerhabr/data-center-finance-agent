@@ -1121,6 +1121,12 @@ export interface ModelResults {
   annualEnergyNoFreeCoolingMwh: number;
   /** Contracted annual rent over total funded cost. The quoted yield on cost. */
   yieldOnCostPct: number;
+  /**
+   * The same rent over the same cost, less what churn permanently takes back —
+   * the return on the rent that is actually billed. Equal to `yieldOnCostPct`
+   * when churn is nil, and below it by exactly the churn rate otherwise.
+   */
+  yieldOnBilledRentPct: number;
   /** First-year contracted EBITDA over total funded cost, on the same basis as the yield on cost. */
   developmentYieldFirstYearPct: number;
   /** Stabilised EBITDA over total funded cost. The development yield. */

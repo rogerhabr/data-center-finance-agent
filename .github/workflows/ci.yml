@@ -342,10 +342,35 @@ jobs:
           echo "selftest findings: ${found:-none}"
           # 7 to 11 with the session breaks: armed painted like listening, the armed
           # filter removed, the wake phrase unrecognised, and the spoken close ignored.
-          # The floor only rises — a break that stops being checked is a safeguard that
-          # has quietly become a sentence in a report.
-          if [ -z "${found}" ] || [ "${found}" -lt 11 ]; then
-            echo "the voice audit caught ${found:-no} of its 11 deliberate breaks"
+          # 11 to 20 with the conversation screen the landing page opens, which this audit
+          # did not touch at all until now: silence treated as fatal, a silent giving-up, a
+          # blocked microphone reported as a pause, the settle window gone, the microphone
+          # left suspended on an utterance that never ends, the second answer delivered to
+          # an abandoned recogniser, a held figure sent unread, the microphone left open
+          # while he speaks, and a reply with no sentence in it taking the screen down.
+          # Every one of those shipped unprovable while the panel checks above stayed green.
+          #
+          # 20 to 24 once the conversation checks stopped reading at a guessed moment.
+          # The misses that made this gate flaky were not state leaking between breaks:
+          # one check was asserting a hold the product had removed, and two read a moment
+          # chosen by a sleep, so on a loaded machine the broken build had not yet done the
+          # wrong thing and read exactly like the fixed one.
+          #
+          # 24 to 23, and this is the one direction this number is not supposed to move,
+          # so it needs saying. The wake word was deleted: the panel's Rodge now runs the
+          # same continuous microphone as the conversation screen, with no name to say and
+          # no idle close. Three breaks went with it — the armed colour, the armed filter,
+          # and the wake phrase — because each guarded a check that no longer describes
+          # anything the product does, and a break aimed at a deleted check is caught by
+          # nothing and proves nothing. Two replaced them: the exchange never beginning, so
+          # the screen opens with the microphone shut, which is the defect reported four
+          # times; and the wake filter coming back, so speech is dropped unless it names
+          # him. Net 24 to 23.
+          #
+          # Otherwise the floor only rises — a break that stops being checked is a
+          # safeguard that has quietly become a sentence in a report.
+          if [ -z "${found}" ] || [ "${found}" -lt 23 ]; then
+            echo "the voice audit caught ${found:-no} of its 23 deliberate breaks"
             exit 1
           fi
       - name: Prove the cockpit audit still discriminates

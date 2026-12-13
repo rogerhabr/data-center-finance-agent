@@ -58,6 +58,33 @@ const AUDIT = `(() => {
       push('truncated', el, hiddenX + 'px cut');
     }
 
+    /*
+     * 4. Ink outside its own box, with nothing clipping it.
+     *
+     * The three detectors above all measure boxes: one needs overflow:hidden,
+     * one needs an ellipsis, and the third compares a child's border box to its
+     * parent's. None of them sees text that simply paints past the edge of the
+     * element holding it, because the element's own rect does not move when its
+     * text spills. That is a whole class of defect this audit was blind to, and
+     * it shipped one: a grid track collapsed to 39px, "Cover ratio denominator"
+     * drew 35px outside it over the control beside it, and the audit reported
+     * the page clean at every one of the six widths.
+     *
+     * The measurement is the painted text rather than the box — a Range over
+     * the element's own text nodes. Leaves only: on a container the Range spans
+     * every descendant, so a legitimately positioned child would read as spill.
+     */
+    const textOnly = el.children.length === 0 && el.firstChild?.nodeType === 3 && el.textContent.trim();
+    if (textOnly && !clipsX && cs.textOverflow !== 'ellipsis') {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const ink = range.getBoundingClientRect();
+      // Two pixels of tolerance, matching the escapes-parent rule below:
+      // sub-pixel text metrics routinely put a glyph a fraction past the edge.
+      const spill = Math.round(Math.max(ink.right - r.right, r.left - ink.left));
+      if (spill > 2) push('text-outside-box', el, spill + 'px of text outside a ' + Math.round(r.width) + 'px box');
+    }
+
     // 3. A child sticking out of a parent that is not scrollable.
     const parent = el.parentElement;
     if (parent && inWorkspace(parent)) {
@@ -350,6 +377,12 @@ const SELFTEST_DEFECTS = [
     what: 'a field label ellipsised at 20px',
     css: '.engField > span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; width: 20px; }',
   },
+  {
+    kind: 'text-outside-box',
+    what: 'a currency figure painted past a 24px box with nothing clipping it',
+    // Styles the node injected below, which exists on whatever stage this run ends on.
+    css: '.selftestSpill { display: block; width: 24px; white-space: nowrap; overflow: visible; }',
+  },
 ];
 
 if (process.env.SELFTEST) {
@@ -374,6 +407,33 @@ if (process.env.SELFTEST) {
   await page.addStyleTag({
     content: SELFTEST_DEFECTS.map((d) => `/* ${d.kind}: ${d.what} */\n    ${d.css}`).join('\n'),
   });
+
+  /*
+   * Ink outside its own box, with nothing clipping it.
+   *
+   * The shape the other four detectors are blind to: the element's own rect does
+   * not move when its text spills, so only a measurement of the painted text
+   * finds it. A currency string has no space to break at, so a column too narrow
+   * for it paints the number over whatever is beside it — which is how
+   * "$4,321,980,000" drew 11px past its column at phone and tablet width while
+   * this audit reported the page clean at all six.
+   *
+   * A node of its own rather than a rule aimed at the app's markup. The probes
+   * above pick selectors that happen to exist wherever this run lands, and the
+   * two that would carry an unbreakable number — `.capexRow b` and the stat
+   * tiles — are on stages this run does not end on, so the rule was silently
+   * styling nothing and the kind came back missing. An injected node is on
+   * whatever stage this is.
+   */
+  await page.evaluate(() => {
+    const host = document.querySelector('.workspace');
+    if (!host) return;
+    const el = document.createElement('b');
+    el.className = 'selftestSpill';
+    el.textContent = '$4,321,980,000';
+    host.appendChild(el);
+  });
+  await page.waitForTimeout(150);
   await page.waitForTimeout(300);
   const probe = await page.evaluate(AUDIT);
   const caught = new Set(probe.map((p) => p.kind));

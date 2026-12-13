@@ -3,6 +3,7 @@ import { blankInputs, defaultInputs, withDerivedInputs } from '../../engine/defa
 import { runModel } from '../../engine/model.js';
 import { runChecks } from '../../engine/checks.js';
 import { writeField } from '../../engine/ledger.js';
+import { PUE_ANNUAL_LABEL, PUE_DESIGN_DAY_LABEL } from '../../engine/reference.js';
 import type { ModelInputs } from '../../engine/types.js';
 import { EXPLAINS, QUESTION_LIKE, explainTerm, helpLine, navigationIn, termIn } from '../explain.js';
 import { INTERVIEW, idleInterview } from '../interview.js';
@@ -271,9 +272,18 @@ describe('the electrical parameters by voice', () => {
 
 describe('what Rodge knows and where he can take you', () => {
   it('explains a term from the lexicon, and only when asked what it means', () => {
-    // The lexicon has a 'PUE' entry of its own; the literal match wins over the alias.
-    expect(explainTerm('what is PUE')?.term).toBe('PUE');
-    expect(explainTerm('what is power usage effectiveness')?.term).toMatch(/PUE/);
+    /*
+     * One question, one answer. Until 2026-11-30 the lexicon carried a bare 'PUE' entry
+     * beside the stage-03 one, so these two phrasings of the same question returned
+     * different entries with different definitions pointing at different places — the
+     * literal match won for the abbreviation and the alias for the words. Asserted as
+     * equal to each other, not merely as matching /PUE/, which both of them did while
+     * they disagreed.
+     */
+    expect(explainTerm('what is PUE')?.term).toBe(PUE_ANNUAL_LABEL);
+    expect(explainTerm('what is power usage effectiveness')?.term).toBe(explainTerm('what is PUE')?.term);
+    // The design-day figure is a different quantity and is reachable under its own name.
+    expect(explainTerm('what is PUE at the design day')?.term).toBe(PUE_DESIGN_DAY_LABEL);
     expect(explainTerm('explain DSCR to me')?.term).toBe('DSCR');
     expect(explainTerm('what is debt service cover')?.term).toMatch(/DSCR/);
     expect(explainTerm('what does gearing mean')?.term).toBe('Debt / equity');
@@ -287,7 +297,7 @@ describe('what Rodge knows and where he can take you', () => {
 
   it('speaks the meaning and where it lives', () => {
     const { last } = converse(['what is PUE']);
-    expect(last).toMatch(/^PUE: Power Usage Effectiveness/);
+    expect(last).toMatch(new RegExp(`^${PUE_ANNUAL_LABEL}: Facility power over IT power`));
     const { last: where } = converse(['what does electrical redundancy mean']);
     expect(where).toMatch(/It is on the Architecture stage\.$/);
   });

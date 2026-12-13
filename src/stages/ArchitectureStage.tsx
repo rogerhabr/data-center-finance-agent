@@ -6,6 +6,8 @@ import {
   COOLING_FIELD_LABEL,
   ELECTRICAL_REDUNDANCY,
   MECHANICAL_REDUNDANCY,
+  PUE_ANNUAL_LABEL,
+  PUE_DESIGN_DAY_LABEL,
   REGIONS,
   REGION_GROUPS,
   TIER_LABELS,
@@ -452,7 +454,7 @@ export function ArchitectureStage({
           is worth seeing; it is just no longer something anybody can type their way into.
         */}
         <DerivedField
-          label="PUE, annual"
+          label={PUE_ANNUAL_LABEL}
           value={architecture.thermal.indicativePue.toFixed(3)}
           unit="×"
           /*
@@ -464,7 +466,13 @@ export function ArchitectureStage({
             1.28–1.55" while the check beside it passed at "1.26 vs 1.15–1.30" — two bands
             for one quantity, disagreeing on the shipped default.
           */
-          note={`From the loop temperatures and ${region.label}'s design conditions. ${region.label} band ${pueBand[0].toFixed(2)}–${pueBand[1].toFixed(2)} for this cooling topology. At the design day this configuration draws ${architecture.thermal.designDayPue.toFixed(3)}×, which is what the plant must carry.`}
+          /*
+           * The note names the design-day figure by its term, rather than describing it.
+           * The lexicon defines both PUEs and points the reader at this stage for each, and
+           * an entry that sends somebody here to find a term the screen never says is the
+           * defect the lexicon's own header warns about.
+           */
+          note={`From the loop temperatures and ${region.label}'s design conditions. ${region.label} band ${pueBand[0].toFixed(2)}–${pueBand[1].toFixed(2)} for this cooling topology. ${PUE_DESIGN_DAY_LABEL} is ${architecture.thermal.designDayPue.toFixed(3)}×, which is what the plant must carry.`}
         />
         <NumberField
           label="Average IT utilisation"

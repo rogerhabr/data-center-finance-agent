@@ -1,5 +1,5 @@
 import { readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 /**
  * Vercel's Hobby plan deploys at most twelve serverless functions, and this project sits
@@ -19,7 +19,13 @@ export function functionFiles(root: string): string[] {
       if (name.startsWith('_') || name === '__tests__' || name === 'node_modules') continue;
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
-      else if (/\.ts$/.test(name) && !/\.d\.ts$|\.test\.ts$/.test(name)) out.push(relative(root, path));
+      // Reported with forward slashes whatever the host filesystem uses. These are the
+      // paths Vercel will deploy, and it counts them in POSIX; on Windows `relative` hands
+      // back `api\agent\[action].ts`, which matched neither the assertion that the walk is
+      // not vacuous nor the `/_lib/` exclusion the next test makes.
+      else if (/\.ts$/.test(name) && !/\.d\.ts$|\.test\.ts$/.test(name)) {
+        out.push(relative(root, path).split(sep).join('/'));
+      }
     }
   };
   walk(join(root, 'api'));

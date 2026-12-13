@@ -31,6 +31,7 @@
     "parity:triage": "npx tsx scripts/parity-triage.ts",
     "verify:sensitivity": "node scripts/verify-sensitivity.mjs",
     "rodge:live": "node --import tsx scripts/rodge-live.mjs",
+    "rodge:chat": "npx tsx scripts/rodge-chat.ts",
     "audit:autosave": "node scripts/audit-autosave.mjs",
     "audit:climate": "node scripts/audit-climate.mjs",
     "climate:verify": "tsx scripts/climate/derive-climate.ts --verify",

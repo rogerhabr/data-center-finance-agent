@@ -34,6 +34,13 @@ export const CONVERSE_TIMEOUT_MS = 8_000;
 export const RUN_CALL_TIMEOUT_MS = 65_000;
 
 /**
+ * How long the conversation route may take to start answering. The first sentence of a
+ * streamed answer usually arrives in one to three seconds; past this, the person hears
+ * that the server is slow rather than silence.
+ */
+export const CHAT_FIRST_BYTE_MS = 20_000;
+
+/**
  * Restarts of the recogniser allowed with nothing heard in between.
  *
  * A healthy session restarts often — Chromium ends a continuous session on its own every
@@ -51,6 +58,21 @@ export function restartDelayMs(attempt: number): number {
   if (!Number.isFinite(attempt) || attempt <= 0) return 0;
   return Math.min(4_000, 250 * 2 ** (attempt - 1));
 }
+
+/**
+ * How long a held microphone waits after a phrase before handing it on, ms.
+ *
+ * The recogniser returns a final result at every pause, and a pause is not the end of a
+ * thought: "a new campus in Dubai" arrives, then half a second later "about twelve
+ * megawatts". Sending the first the instant it lands is how an interface talks over
+ * somebody, and it is what the previous build did — it ended the whole session at that
+ * same pause, so the second half was never heard at all.
+ *
+ * `estimated`: conversational pauses within a sentence run to about half a second, and
+ * the gap before somebody expects an answer is around two. This sits between, long enough
+ * to carry a clause boundary and short enough that nobody wonders whether it heard them.
+ */
+export const SETTLE_MS = 1_200;
 
 /**
  * Speaking rate assumed for the watchdog, words per minute at rate 1.0.
@@ -271,4 +293,53 @@ export function forSpeech(text: string): string {
       // "thirty megawatts of IT" was read as "of it".
       .replace(/\b(DSCR|IRR|NPV|PUE|UPS|BOQ|CRAH|CDU|DLC|EPC|IT)\b/g, (m: string) => m.split('').join(' '))
   );
+}
+
+export interface VoiceSupport {
+  /** Speech to text. Chromium and Safari, prefixed; absent in Firefox. */
+  canListen: boolean;
+  /** Text to speech. Near-universal. */
+  canSpeak: boolean;
+  /** Said on screen when either is missing. */
+  note: string | null;
+}
+
+/**
+ * What this browser can do, reported as two capabilities rather than one flag.
+ *
+ * Support is uneven and the halves fail separately: `SpeechRecognition` is Chromium and
+ * Safari, prefixed, and absent from Firefox, while `speechSynthesis` is near-universal.
+ * A reader on Firefox can still be spoken to and is entitled to be told which half is
+ * missing rather than that "voice does not work".
+ *
+ * It lives here, beside the rest of the Web Speech knowledge, because it used to live in
+ * `useVoice.ts` — and that file was a hook. So the only way for anything to ask what the
+ * browser supported was to import from a React hook module, which is how the second
+ * microphone implementation came to import from the first one it replaced.
+ */
+export function detectSupport(
+  w: typeof globalThis & Record<string, unknown> = globalThis as never,
+): VoiceSupport {
+  const canListen = Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition);
+  const canSpeak = typeof w.speechSynthesis !== 'undefined';
+  if (canListen && canSpeak) return { canListen, canSpeak, note: null };
+  if (!canListen && canSpeak) {
+    return {
+      canListen,
+      canSpeak,
+      note: 'This browser cannot transcribe speech, so Rodge can answer out loud but cannot hear you. Type instead, or use Chrome or Edge. Firefox has no speech recognition.',
+    };
+  }
+  if (canListen && !canSpeak) {
+    return {
+      canListen,
+      canSpeak,
+      note: 'This browser cannot speak, so Rodge will answer in writing. Everything it would have said appears in the transcript.',
+    };
+  }
+  return {
+    canListen,
+    canSpeak,
+    note: 'This browser supports neither speech recognition nor speech synthesis. The conversation works as text.',
+  };
 }

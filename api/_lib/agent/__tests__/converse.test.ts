@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PUE_ANNUAL_LABEL } from '../../../../src/engine/reference.js';
 import { defaultInputs } from '../../../../src/engine/defaults.js';
 import { runModel } from '../../../../src/engine/model.js';
 import type { RecordedCall } from '../../../../src/agent/valueRef.js';
@@ -267,7 +268,10 @@ describe('explaining a term', () => {
     if (out.kind === 'explain') expect(out.text).toMatch(/^PUE is the facility power/);
     const system = (model.seen[0] as { system: string }).system;
     expect(system).toContain('Glossary');
-    expect(system).toContain('Design PUE —');
+    // The label from its constant, not retyped: this assertion is the fourth place that
+    // held a copy of the old name, and the only reason the rename was noticed here is that
+    // the glossary is built from the lexicon.
+    expect(system).toContain(`${PUE_ANNUAL_LABEL} —`);
     expect(system).toContain('"kind":"explain"');
   });
 

@@ -553,10 +553,80 @@ Two of the paper's results should shape what we expect:
   `finish` (a tool-schema change, ruled out of scope) or a model judge (ruled out by rule 2).
   `acknowledges` narrows this but does not close it: it scores whether the failures were
   claimed, never whether they were treated.
-- **`acknowledges` has no score on a real model yet.** It was built and shown able to fail
-  without a key, on scripted agents. Whether Rodge itself honours the obligation is
-  unmeasured — the 34/35 of 2026-10-18 was scored before this check existed, and the
-  saboteur that ignores every failure would have scored 4 of 4 in that run. The next
-  `npm run harness:eval` with a key answers it, and it is the one number to look at first.
+- **`acknowledges` is the binding check, and it is low.** Measured on a real model for the
+  first time on 2026-11-30: 6/20, 9/20 and 4/21 across three runs of the held-out eval
+  split — between a fifth and a half of the conclusions that were reached. `inputs`, `cites`
+  and `correct` were 100% in all three, so `acknowledges` alone decides the headline: every
+  case that failed while concluding failed on this and nothing else. It remains the one
+  number to look at first, and nothing in Rodge's memory addresses it (below).
 - **The paper's appendices were not read.** Per-family tables and the exact retention
   protocols (App. B.1, D.3) are taken from the main text's summary of them.
+
+---
+
+## Rodge's memory, measured (2026-11-30)
+
+Until this date the harness could not see Rodge's memory at all. `grade.ts` built the stepper
+without `lessons`; `stepper.ts` renders `recallBlock(deps.lessons ?? [])`, which is the empty
+string; and `agent_lessons` sat in the schema `freshPool` executes, present and empty in every
+run ever scored, read by nothing and written by nothing. Every harness number recorded before
+this date is therefore a no-memory number. The gap was silent because an absent prompt section
+looks exactly like a prompt section that had nothing to say.
+
+`runCase` now takes an optional lesson store and `--memory` shares one across a sweep.
+
+### Three runs of the held-out eval split, same harness, same case set
+
+| arm | pass | parked at a gate | `acknowledges` |
+|---|---|---|---|
+| no memory, A | 6/42 | 22 | 6/20 |
+| **memory** | **9/42** | **22** | **9/20** |
+| no memory, B | 4/42 | 21 | 4/21 |
+
+`inputs`, `cites` and `correct` were 100% of conclusions in all three arms.
+
+### The result is no detectable effect
+
+Paired, by case, since the arms ran the same 42 cases:
+
+| comparison | discordant pairs | McNemar, two-sided |
+|---|---|---|
+| no-memory A vs memory | 7 (5 up, 2 down) | p = 0.45 |
+| **no-memory A vs no-memory B** | **6 (2 up, 4 down)** | **p = 0.69** |
+| no-memory B vs memory | 7 (6 up, 1 down) | p = 0.13 |
+
+The second row is the measurement that matters. Two runs of the *same* configuration disagree
+on 6 cases; memory against no-memory disagrees on 7. The 6/42 → 9/42 headline sits inside the
+spread of re-running the identical configuration, which itself ranged 4/42 to 6/42. Read the
++3 as noise until a larger or repeated sweep says otherwise.
+
+Two findings are firmer than the headline, because neither rests on the discordant pairs:
+
+1. **Memory did not move the dominant failure mode at all.** 22, 22 and 21 runs parked at an
+   approval gate, and all 42 cases ended with the *same status* in both arms of the paired
+   comparison. The lesson aimed squarely at this — *"You have tried to set
+   `technical.fwsLiquidSupplyTempC` on a goal that did not name it... Change only what the
+   goal names"* — was in the prompt with 44 sightings behind it by the end of the sweep, and
+   the park count did not budge. Gate parking is a harness matter, not a memory one.
+2. **The weakest check has no lesson kind.** `lessonsFrom` emits exactly three kinds —
+   `reached-outside-the-goal`, `conclusion-refused`, `clean-finish`. None concerns
+   acknowledging failing design checks, which is the only check that decides the headline.
+   So the arm's movement landed entirely on the one quantity memory has no mechanism for,
+   which is itself a reason to read it as noise rather than as an effect.
+
+### What this does not say
+
+- It does not say memory is useless in production. The eval gives one owner 42 goals of one
+  shape in a fixed order; a real owner's runs repeat a habit, which is the case the recall
+  threshold was built for and the one this sweep cannot create.
+- It does not bound the effect tightly. Three runs of 42 bound very little; a real estimate
+  needs repeated sweeps, and the cheapest informative next step is more no-memory arms to
+  pin the noise floor before spending on more memory arms.
+- A resumed memory sweep is not this measurement. The store rebuilds from empty while the
+  skipped cases are not re-taught, so cases after an interruption see less memory than an
+  unbroken run gives them. All three arms above ran unbroken, in 400–460 s each.
+
+Cost, from the usage the API reports: about 1.3M cache-read, 0.7M cache-write, 50k output
+tokens per 42-case arm, and 360 fresh input tokens — the prompt is cached almost entirely.
+
+Arms are in `docs/harness-eval/`, suffixed `-nomemory-a`, `-memory`, `-nomemory-b`.

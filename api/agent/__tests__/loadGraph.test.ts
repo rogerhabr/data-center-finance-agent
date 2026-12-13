@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -21,7 +22,13 @@ import { describe, expect, it } from 'vitest';
  * appeared to reach ExcelJS and six of them were types.
  */
 
-const ROOT = new URL('../../../', import.meta.url).pathname;
+/*
+ * `fileURLToPath`, not `.pathname`. On Windows a file URL's pathname is `/C:/Users/…`,
+ * with a leading slash before the drive letter, and joining that onto anything produces a
+ * path the filesystem resolves against the working directory — `C:\C:\Users\…`. Every one
+ * of these fourteen checks died on that, which nobody saw because CI is Linux.
+ */
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 function valueImports(file: string): string[] {
   const src = readFileSync(file, 'utf8');
@@ -39,6 +46,16 @@ function resolve(from: string, spec: string): string | null {
   return null;
 }
 
+/**
+ * Whether `resolve` handed back a file on disk or a bare package name.
+ *
+ * It was `startsWith('/')`, which is only true of an absolute path on a POSIX filesystem.
+ * On Windows every resolved file is `C:\…`, so each one was read as a package name, the
+ * walk never descended, and the control test — the one proving none of this is vacuous —
+ * reported that the stepper cannot reach ExcelJS.
+ */
+const isFile = (r: string): boolean => path.isAbsolute(r);
+
 /** The path from a file to a package through value imports only, or null. */
 function pathTo(file: string, target: string, seen = new Set<string>(), trail: string[] = []): string[] | null {
   if (seen.has(file)) return null;
@@ -46,7 +63,7 @@ function pathTo(file: string, target: string, seen = new Set<string>(), trail: s
   for (const spec of valueImports(file)) {
     const r = resolve(file, spec);
     if (!r) continue;
-    if (!r.startsWith('/')) {
+    if (!isFile(r)) {
       if (r === target) return [...trail, file, r];
       continue;
     }
@@ -64,7 +81,7 @@ function graph(file: string, seen = new Set<string>()): Set<string> {
   seen.add(file);
   for (const spec of valueImports(file)) {
     const r = resolve(file, spec);
-    if (r && r.startsWith('/')) graph(r, seen);
+    if (r && isFile(r)) graph(r, seen);
     else if (r) seen.add(`pkg:${r}`);
   }
   return seen;
@@ -140,7 +157,7 @@ describe('the agent route at module scope', () => {
     'anthropic.js',
     'converse.js',
     'extract.js',
-    'intake.js',
+    'converseIntake.js',
     'knowledge/route.js',
     'knowledge/run.js',
   ])('loads %s on demand rather than never', (mod) => {

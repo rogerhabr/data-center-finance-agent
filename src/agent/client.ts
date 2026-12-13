@@ -1,9 +1,10 @@
 import type { RunEntryView, RunView } from './runView.js';
-import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
+import { apiToken, authConfigured } from '../auth/msal.js';
+import { CHAT_FIRST_BYTE_MS, CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
 import type { ConverseOutcome } from './voice.js';
 import type { ExtractOutcome } from './extraction.js';
 import type { ModelInputs } from '../engine/types.js';
-import type { IntakeResult } from '../../api/_lib/agent/intake.js';
+import type { IntakeResult } from '../../api/_lib/agent/converseIntake.js';
 
 export type { ConverseOutcome };
 
@@ -46,6 +47,15 @@ export interface IntakeRequest {
   said: string;
   scenario: ModelInputs;
   transcript: ReadonlyArray<{ role: 'rodge' | 'person'; text: string }>;
+  /**
+   * The paths the person has actually stated.
+   *
+   * Carried because the case now opens on the region's reference figures rather than on
+   * zeros, so a populated field is no longer evidence that anybody said anything. Without
+   * this the conversation would read its own benchmarks back as answers and finish before
+   * it had asked.
+   */
+  told: readonly string[];
 }
 
 /** What came back: the turn, and the case with the turn's writes on it. */
@@ -80,15 +90,51 @@ export interface RodgeClient {
  * into the same situation as an unreachable server, which the caller already handles by
  * saying what the parser was going to say.
  */
+/**
+ * The bearer token for the agent routes, or nothing when this build has no sign-in.
+ *
+ * THIS FILE SENT NO TOKEN AT ALL, and every agent route reads one. `api/agent/[action].ts`
+ * calls `authenticate(req.headers.authorization)` before it does anything else, so every
+ * request this client has ever made from a deployment with sign-in turned on was answered
+ * 401 — converse, intake, extract and every run. Rodge did not work in production, and
+ * had not for as long as the route has required a token.
+ *
+ * It was invisible from both ends. Locally there is no sign-in and no API at all, so the
+ * path is never exercised; in production the 401 was reported to the person as "there is
+ * no model configured for this deployment", which is a sentence about the server's
+ * configuration and sent everybody looking in the wrong place — including this session,
+ * twice. Every other module that calls the API attaches the token the same way
+ * (`corpus.ts`, `connectors.ts`, `collab.ts`, `remote.ts`, `narrative.ts`); this one was
+ * simply missed.
+ *
+ * Absent sign-in it returns null and the header is omitted, which is what a local or
+ * unauthenticated build needs.
+ */
+async function bearer(): Promise<string | null> {
+  if (!authConfigured) return null;
+  try {
+    return await apiToken();
+  } catch {
+    // Not signed in, or the token could not be renewed. The request goes without one and
+    // the route's own 401 is what the caller sees — one refusal, from the side that knows.
+    return null;
+  }
+}
+
 async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CALL_TIMEOUT_MS): Promise<unknown> {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), timeoutMs);
+  const token = await bearer();
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
       signal: controller.signal,
-      headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
     });
   } catch (error) {
     clearTimeout(deadline);
@@ -111,13 +157,69 @@ async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CA
     );
   }
   if (response.status === 401 || response.status === 403) {
-    throw new RodgeUnavailable('Sign in to run Rodge — runs are stored against your account.', true);
+    /*
+     * `unconfigured` is false, and that is the correction rather than the wording.
+     *
+     * It was true, and every caller treats `unconfigured` as "this deployment has no
+     * model" and prints exactly that, discarding the message above. So a refused token —
+     * which is a thing about this person's session and fixable by them — was shown as a
+     * missing server configuration, which is not. Two separate investigations in one
+     * session went looking for an absent API key that was present the whole time.
+     */
+    throw new RodgeUnavailable(
+      'Rodge could not be reached with your sign-in. Sign out and back in, then try again.',
+      false,
+    );
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string };
     throw new RodgeUnavailable(body.error ?? `The server returned ${response.status}.`, false);
   }
   return response.json();
+}
+
+/**
+ * The conversation route, opened as a stream.
+ *
+ * Kept apart from `call` because the body is server-sent events read as they arrive, not
+ * one JSON object. A 501 (no key) and a 404 (no API at all, as under `vite preview`) are
+ * both "no model here", so the panel falls back to its grammar without a word lost.
+ */
+export async function openChat(body: unknown, signal: AbortSignal, firstByteMs: number = CHAT_FIRST_BYTE_MS): Promise<Response> {
+  const token = await bearer();
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal.addEventListener('abort', onAbort, { once: true });
+  const deadline = setTimeout(() => controller.abort(), firstByteMs);
+  let response: Response;
+  try {
+    response = await fetch('/api/agent/chat', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new RodgeUnavailable(
+      controller.signal.aborted ? 'The server did not start answering in time.' : `Could not reach the server: ${error instanceof Error ? error.message : 'network error'}`,
+      false,
+    );
+  } finally {
+    clearTimeout(deadline);
+  }
+  // From here the person's own abort still ends the read; the first-byte deadline is spent.
+  if (response.status === 501 || response.status === 404) {
+    throw new RodgeUnavailable('This deployment has no model configured, so Rodge cannot run here.', true);
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new RodgeUnavailable('Rodge could not be reached with your sign-in. Sign out and back in, then try again.', false);
+  }
+  if (!response.ok || !response.body) {
+    const detail = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new RodgeUnavailable(detail.error ?? `The server returned ${response.status}.`, false);
+  }
+  return response;
 }
 
 export const httpClient: RodgeClient = {

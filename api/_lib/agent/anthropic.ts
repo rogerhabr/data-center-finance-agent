@@ -1,3 +1,5 @@
+import { AuthError } from '../auth.js';
+import { MODEL_KEY_ENV } from '../modelKey.js';
 import type { ModelCall, ModelReply } from './stepper.js';
 
 /**
@@ -92,6 +94,27 @@ export function anthropicCall(apiKey: string): ModelCall {
       // The body carries the reason — a bad tool schema, a malformed transcript — and
       // losing it leaves a status code and no way to tell which.
       const detail = await response.text().catch(() => '');
+
+      /*
+       * A rejected key is said out loud, where everything else is not.
+       *
+       * `handler` turns any ordinary error into a 500 and the words "Request failed.",
+       * which is right for internal detail and wrong for this: the deployment's own
+       * credential has been refused, nothing the person does will change it, and the
+       * operator is the only one who can act. Reported as a generic failure it cost this
+       * project three rounds of investigation — a missing model, then a missing sign-in,
+       * and only then the key itself, which had been invalid the whole time.
+       *
+       * It names the variable and not the value. An `AuthError` is passed through to the
+       * caller verbatim, so nothing here may carry a secret, and nothing here does.
+       */
+      if (response.status === 401 || response.status === 403) {
+        throw new AuthError(
+          502,
+          `The model refused this deployment's API key. Replace ${MODEL_KEY_ENV[0]} in the ` +
+            'project environment with a current key and redeploy; nothing on this screen can fix it.',
+        );
+      }
       throw new Error(`Anthropic API returned ${response.status}: ${detail.slice(0, 500)}`);
     }
 

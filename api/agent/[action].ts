@@ -243,6 +243,70 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
    * degrading a conversation into one would be offering the thing this replaced while
    * calling it Rodge.
    */
+  /*
+   * Rodge, as one streaming conversation (api/_lib/agent/rodgeChat.ts).
+   *
+   * Server-sent events, one JSON object per event: sentences as each passes the figure
+   * check, writes to the case, and a closing event carrying the case back. Like intake,
+   * the browser owns the case and nothing is stored here. Absent a key it is a 501, which
+   * the panel reads as "use the grammar", exactly as before this route existed.
+   */
+  if (action === 'chat') {
+    if (req.method !== 'POST') {
+      methodNotAllowed(res, ['POST']);
+      return;
+    }
+    const key = modelKeyFromEnv();
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+    const body = readJsonBody(req);
+    const said = typeof body.said === 'string' ? body.said.trim() : '';
+    if (!said) throw new AuthError(400, 'Nothing was said.');
+    if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
+    const scenario = body.scenario;
+    if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) {
+      throw new AuthError(400, 'The case to talk about is required.');
+    }
+    const transcript = Array.isArray(body.transcript)
+      ? (body.transcript as unknown[])
+          .filter((t): t is { role: string; text: string } => Boolean(t) && typeof t === 'object')
+          .filter((t) => (t.role === 'rodge' || t.role === 'person') && typeof t.text === 'string')
+          .slice(-MAX_TRANSCRIPT)
+          .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID * 2) }))
+      : [];
+    const told = Array.isArray(body.told)
+      ? (body.told as unknown[]).filter((p): p is string => typeof p === 'string').slice(0, 200)
+      : [];
+
+    const [{ chatTurn }, { anthropicChat }] = await Promise.all([
+      import('../_lib/agent/rodgeChat.js'),
+      import('../_lib/agent/rodgeModel.js'),
+    ]);
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    const controller = new AbortController();
+    req.on('close', () => controller.abort());
+    const send = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+    try {
+      for await (const event of chatTurn(anthropicChat(key), { said, scenario: scenario as never, transcript, told }, controller.signal)) {
+        send(event);
+      }
+    } catch (error) {
+      // Headers are gone, so the failure travels as an event. A refused key says so; the
+      // rest stays generic here and in full in the platform log.
+      console.error('[chat]', error);
+      send({ type: 'error', message: error instanceof AuthError ? error.message : 'Rodge could not finish that answer.' });
+    }
+    res.end();
+    return;
+  }
+
   if (action === 'intake') {
     if (req.method !== 'POST') {
       methodNotAllowed(res, ['POST']);
@@ -268,13 +332,20 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
           .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID) }))
       : [];
 
+    // What the person has actually stated, as opposed to what the case happens to hold.
+    // The conversation now opens on the region's reference figures, so a populated field
+    // is no evidence anybody said anything, and this is the only record that is.
+    const told = Array.isArray(body.told)
+      ? (body.told as unknown[]).filter((p): p is string => typeof p === 'string').slice(0, 200)
+      : [];
+
     const [{ intake }, { anthropicCall }] = await Promise.all([
-      import('../_lib/agent/intake.js'),
+      import('../_lib/agent/converseIntake.js'),
       import('../_lib/agent/anthropic.js'),
     ]);
     const result = await intake(
       { call: anthropicCall(key) },
-      { said, scenario: scenario as never, transcript },
+      { said, scenario: scenario as never, transcript, told },
     );
     // The scenario goes back with the turn's writes on it: the browser owns the case and
     // this is the only way it learns what was recorded.

@@ -175,8 +175,16 @@ function rederive(): Manifest {
  * compares against what a reviewer opening the file would see.
  */
 export function readReferenceBlocks(
-  source: string,
+  rawSource: string,
 ): Record<string, ClimateBlock & { edition: string; wmo: string; elevationM: number }> {
+  /*
+   * Line endings normalised first. Every pattern below anchors on `\n`, and git checks
+   * this file out as CRLF on Windows — so the very first region failed to match and the
+   * whole audit threw "no region block for 'abu-dhabi'", on a file that was perfectly
+   * well-formed. What is being read is the text a reviewer would see, never how its lines
+   * happen to end.
+   */
+  const source = rawSource.replace(/\r\n/g, '\n');
   const out: Record<string, ClimateBlock & { edition: string; wmo: string; elevationM: number }> =
     {};
   for (const { key } of STATIONS) {

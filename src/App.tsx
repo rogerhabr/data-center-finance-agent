@@ -5,7 +5,7 @@ import { ProvenanceGrid } from './provenance/ProvenanceGrid.js';
 import { RodgeMark } from './agent/RodgeMark.js';
 import { RodgePanel } from './agent/RodgePanel.js';
 import { MatrixGrid } from './agent/MatrixGrid.js';
-import { Brief } from './agent/Brief.js';
+import { IntakeScreen } from './agent/IntakeScreen.js';
 import type { MatrixRow } from './agent/matrix.js';
 import { useConversation } from './agent/useConversation.js';
 import type { Change } from './agent/voice.js';
@@ -532,8 +532,16 @@ export default function App() {
     setEntered(false);
   };
 
-  const startNew = () => {
-    const fresh = blankInputs();
+  /**
+   * A new case, empty.
+   *
+   * `seed` takes a case to start from instead, which is how the conversation opens on a
+   * region's reference figures rather than on zeros. A blank case is right for somebody
+   * who came to fill the forms in — every field they see is one they chose — and wrong
+   * for a conversation, where it meant a hundred unanswerable questions.
+   */
+  const startNew = (seed?: ModelInputs) => {
+    const fresh = seed ?? blankInputs();
     setInputs(fresh);
     setSensitivity(defaultSensitivityState(fresh));
     setOpenModel(null);
@@ -718,7 +726,13 @@ export default function App() {
       <Landing
         savedModels={savedModels}
         listNote={listNote}
-        onStartNew={startNew}
+        onStartNew={() => {
+          // Wrapped, not passed. `startNew` now takes an optional case to start from, and
+          // handed straight to a click handler it receives the MouseEvent as that case —
+          // which replaced the whole model with an event object and took the app down on
+          // the next render. The layout audit caught it; nothing in the suite would have.
+          startNew();
+        }}
         onBuildWithRodge={() => {
           /*
            * Straight into the conversation, which is what the button says.
@@ -727,8 +741,16 @@ export default function App() {
            * into the voice grammar — which landed the person on the architecture form with
            * an interview running somewhere behind it. The button promised a conversation
            * and delivered a form, and that was the one dishonest thing left on this page.
+           *
+           * The case it starts is a region's reference case, not a blank one. A blank case
+           * made the conversation a hundred-question form, because every figure in the
+           * model was unset and none of them could be guessed; from a reference case the
+           * conversation is about the dozen things only the person knows, and the screen
+           * says plainly that everything else is the benchmark until they say otherwise.
+           * The region is the first thing Rodge asks, and the rest is re-based when they
+           * answer.
            */
-          startNew();
+          startNew(withDerivedInputs(defaultInputs()));
           setBriefing(true);
         }}
         onOpen={open}
@@ -762,7 +784,7 @@ export default function App() {
   if (briefing) {
     return (
       <main className="engineeringApp">
-        <Brief
+        <IntakeScreen
           inputs={inputs}
           onDone={(taken) => {
             // Whatever was recorded is kept, however the screen is left — including when
@@ -781,7 +803,7 @@ export default function App() {
           thing that shows his state is also the way to reach him. */}
       <RodgeMark
         size="corner"
-        voice={conversation.voice.state}
+        voice={conversation.mark}
         conversation={{
           pending: conversation.session.pending !== null,
           interviewing: conversation.session.interview.active,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputs } from '../defaults.js';
+import { blankInputs, defaultInputs, withDerivedInputs } from '../defaults.js';
 import { runChecks } from '../checks.js';
 import { runModel } from '../model.js';
 import type { ModelInputs } from '../types.js';
@@ -142,5 +142,64 @@ describe('construction financing convergence', () => {
       (90 / 100) * (base.finance.arrangementFeePct / 100),
       12,
     );
+  });
+});
+
+/*
+ * Under a yield basis there is no rate to enter: it is solved from the target
+ * and the funded cost. The levelised-cost check said "With no contract rate
+ * entered" whenever the solve produced nothing, which blamed the reader for
+ * leaving blank the one field the engine deliberately ignores in that mode and
+ * sent them to fix the input that would change nothing. The same false positive
+ * `adviseInputs` and `unpricedInputs` each already record having made once.
+ */
+describe('what the levelised-cost check says when there is no rate', () => {
+  /*
+   * A hall is deployed — the check is skipped outright when nothing is — but no
+   * cost basis has been entered yet, so the funded cost is nil and the yield
+   * solve returns null exactly as an unentered rate does. That is the real
+   * state Roger hit: twelve megawatts on stage 03, a target on stage 06, and
+   * stage 04 never opened.
+   */
+  const unpriced = (mode: 'price' | 'yield'): ModelInputs => {
+    const base = blankInputs();
+    return withDerivedInputs({
+      ...base,
+      technical: { ...base.technical, dlcLoadKw: 12_000, dlcRackKw: 120, horizonYears: 25 },
+      commercial: {
+        ...base.commercial,
+        pricingMode: mode,
+        priceUsdPerKwMonth: null,
+        targetYieldOnCostPct: 12,
+        targetOccupancyPct: 90,
+      },
+    });
+  };
+
+  /*
+   * Asserted present, never skipped when absent. A `return` on a missing check
+   * turns both of these into tests that pass on a fixture that stopped
+   * reaching the branch — which is exactly what the first draft of this did,
+   * silently, after zeroing three cost rates left enough funded cost behind for
+   * the solve to succeed.
+   */
+  const detailFor = (mode: 'price' | 'yield'): string => {
+    const inputs = unpriced(mode);
+    const results = runModel(inputs);
+    expect(results.capex.total, 'the fixture must leave the solve with nothing to divide into').toBe(0);
+    expect(results.effectivePriceUsdPerKwMonth, 'and therefore no rate').toBeNull();
+    const check = runChecks(inputs, results).find((c) => c.id === 'price-vs-levelised-cost');
+    expect(check, 'the levelised-cost check must run on a deployed hall').toBeDefined();
+    return check?.detail ?? '';
+  };
+
+  it('blames the missing rate under a rate basis, where that is the input', () => {
+    expect(detailFor('price')).toContain('no contract rate entered');
+  });
+
+  it('blames the solve, not the reader, under a yield basis', () => {
+    const detail = detailFor('yield');
+    expect(detail).not.toContain('no contract rate entered');
+    expect(detail).toContain('funded cost');
   });
 });

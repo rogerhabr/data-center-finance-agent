@@ -468,6 +468,29 @@ const ENTRIES: Record<string, (ctx: Ctx) => ResolutionStep[]> = {
       'The other direction, and the one to take only if the compression is real. Acceleration has a cost and the model has nowhere to put it unless it is entered, so a programme compressed on paper improves the case by exactly the amount it is wrong.',
     ),
   ],
+  /*
+   * The third, which only the calendar revealed.
+   *
+   * `pmo-stale-export` warns past 30 days and fails past 90, so a programme imported once
+   * and never replaced crosses into a failure on its own, with nobody touching the case.
+   * The corpus could not see that coming: its fixture carries a fixed export date, so the
+   * finding sat at `warn` — outside the corpus, which collects failures — until the
+   * ninety-first day, and then main went red on a test nobody had changed. A registry
+   * measured against a corpus of what fails *today* is blind to anything that only fails
+   * later, and this is what that looks like.
+   */
+  'pmo-stale-export': () => [
+    step(
+      'Import a current export, and read the data date rather than the file date',
+      PROGRAMME,
+      'Everything in the delivery section — the finish date, the float, the slip against baseline, the cost of delay — is being controlled against a schedule this old. Nothing here is wrong so much as out of date, which is the harder failure to notice, because every figure still looks like a figure. The data date is the one that matters: a file exported this morning from a schedule last updated in the spring is as stale as its data date says, whatever the export stamp reads.',
+    ),
+    step(
+      'Or say out loud that the programme is frozen, and why',
+      PROGRAMME,
+      'A schedule that genuinely has not moved is a legitimate answer — a project on hold, a contract not yet awarded. It is worth recording as a position rather than leaving as an omission: a lender reading a delivery section controlled against a year-old programme will ask which of the two it is, and the gap between "frozen" and "nobody re-exported it" is the whole question.',
+    ),
+  ],
 
   // ------------------------------------------------------------------ private equity
   /*

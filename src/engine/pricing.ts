@@ -28,6 +28,33 @@ export function contractedKw(inputs: ModelInputs): number {
 }
 
 /**
+ * The kW that actually gets billed: contracted, less what churn takes back.
+ *
+ * The yield is quoted on contracted capacity — that is the deliberate choice
+ * above, and the exported workbook mirrors it. The consequence was invisible:
+ * a case carrying churn bills less rent than the solve assumed, so the target
+ * is not the return on the money that arrives, and the row reported the target
+ * back verbatim however much churn was entered. Measured on the default case,
+ * a 12% target with 10% churn earns 10.8% on billed rent.
+ *
+ * Both numbers are real and they answer different questions, so both are
+ * published and neither is inferred from the other by whoever is reading.
+ */
+export function billedKw(inputs: ModelInputs): number {
+  return contractedKw(inputs) * (1 - Math.max(0, inputs.commercial.churnPct) / 100);
+}
+
+/** Rent actually billed over funded cost, once churn has taken its share. */
+export function yieldOnBilledRentPct(
+  inputs: ModelInputs,
+  rateUsdPerKwMonth: number,
+  totalFundedCost: number,
+): number {
+  if (!(totalFundedCost > 0)) return 0;
+  return ((billedKw(inputs) * rateUsdPerKwMonth * 12) / totalFundedCost) * 100;
+}
+
+/**
  * Annual contracted rent at a given rate, before escalation — the numerator of
  * the yield, matching the first full contracted year.
  */

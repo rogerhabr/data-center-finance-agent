@@ -1,8 +1,10 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ModelInputs, ModelResults } from '../engine/types.js';
-import { useVoice, type VoiceControls } from './useVoice.js';
+import { useTalk, type Talk } from './useTalk.js';
+import { closesTalk } from './talk.js';
 import type { ConversationKnowledge } from '../knowledge/apply.js';
-import { httpClient, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client.js';
+import { httpClient, openChat, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client.js';
+import { driveChat } from './chatStream.js';
 import { askFor, currentStep } from './interview.js';
 import { helpLine, type NavigateTarget } from './explain.js';
 import { answerWorkbook, asksValue, type WorkbookAnswer } from './workbookAnswers.js';
@@ -19,16 +21,32 @@ import {
   type Change,
   type Reply,
   type Session,
+  type VoiceState,
 } from './voice.js';
 
 /**
  * The conversation, wired to the model.
  *
- * `voice.ts` decides what a sentence means and what may be said back; `useVoice` owns the
+ * `voice.ts` decides what a sentence means and what may be said back; `useTalk` owns the
  * microphone and the speaker; this joins the two to the case on screen. It lives in `App`
  * rather than inside the Rodge panel for one reason: the corner mark has to turn red while
  * the microphone is live, and the mark is in `App`. A voice session owned by the panel
  * would leave the mark unable to show the one state it most needs to.
+ *
+ * WHICH MICROPHONE, AND WHY IT CHANGED. This used to own `useVoice`: one recogniser per
+ * utterance, a wake word to address him by, an `armed` phase that discarded everything not
+ * addressed to him, and a thirty-second idle close. The intake conversation was rebuilt on
+ * `useTalk` — continuous, no wake word, the microphone reopening itself after each of his
+ * answers — and this hook was left on the old one. So there were two microphones in the
+ * product with opposite behaviour, and the panel reached from the corner mark on every page
+ * kept the old one through four rounds of fixing "the microphone". That is the whole of this
+ * change: one implementation, and the panel on it.
+ *
+ * It costs the wake word, deliberately. Addressing him by name before each question is the
+ * opposite of a conversation, and the thirty-second close is the thing that shut the
+ * microphone mid-thought. The microphone is now opened by a press and shut by a press, a
+ * departure or a failure — never by a timer — and while an exchange is running everything
+ * heard goes to him rather than being weighed for whether it was addressed to him.
  *
  * An applied change goes through the same `patch` every field on every stage uses, so a
  * spoken instruction and a typed one are indistinguishable downstream — including to
@@ -37,7 +55,18 @@ import {
  */
 
 export interface Conversation {
-  voice: VoiceControls;
+  voice: Talk;
+  /**
+   * What the corner mark shows, in the vocabulary the mark already speaks.
+   *
+   * Derived here rather than read off the microphone because one of the six states is not
+   * the microphone's to know: `thinking` is a model call in flight, and this hook is the
+   * only thing that knows one is. `useVoice` tracked it by watching which of its own
+   * methods were called, which made "thinking" a side effect of speaking rather than a
+   * fact about the conversation — and left the mark stuck on it whenever a turn ended
+   * without a word.
+   */
+  mark: VoiceState;
   session: Session;
   /**
    * Put a sentence to Rodge, however it arrived.
@@ -52,10 +81,19 @@ export interface Conversation {
    * found out: unknown until the first sentence the parser could not read is tried.
    */
   model: 'unknown' | 'absent' | 'present';
+  /** Whether a model call, workbook lookup or index build is in flight. */
+  thinking: boolean;
   /** Apply or drop a pending change by hand, for anyone who would rather click. */
   confirmPending: () => void;
   dropPending: () => void;
   clear: () => void;
+}
+
+export interface ChatRequest {
+  said: string;
+  scenario: ModelInputs;
+  transcript: ReadonlyArray<{ role: 'person' | 'rodge'; text: string }>;
+  told: readonly string[];
 }
 
 export interface ConversationDeps {
@@ -92,6 +130,12 @@ export interface ConversationDeps {
    * the HTTP client.
    */
   converse?: (request: ConverseRequest) => Promise<ConverseOutcome>;
+  /**
+   * The streaming conversation (api/agent/chat). Injected for the same reason `converse`
+   * is; production opens the real route. A deployment without a model answers 501 and the
+   * panel goes back to the grammar for the rest of the session.
+   */
+  chat?: (body: ChatRequest, signal: AbortSignal) => Promise<Response>;
   /** Approved knowledge for the open case's client and the shared base, read when a sentence is answered. */
   knowledge?: () => ConversationKnowledge | undefined;
 }
@@ -114,10 +158,19 @@ export function useConversation({
   onNavigate,
   onClose,
   converse = httpClient.converse,
+  chat = openChat,
   knowledge,
 }: ConversationDeps): Conversation {
   const [session, setSession] = useState<Session>(emptySession);
   const [model, setModel] = useState<'unknown' | 'absent' | 'present'>('unknown');
+  /**
+   * A model call, a workbook index or a lookup is in flight.
+   *
+   * Declared here rather than beside the microphone because the callbacks below set it and
+   * are built before the microphone exists. It is cleared wherever a turn ends — spoken,
+   * silent or failed — and not by whichever of them happens to run.
+   */
+  const [thinking, setThinking] = useState(false);
 
   /*
    * The session, readable from inside the recogniser's callback.
@@ -244,6 +297,9 @@ export function useConversation({
         // After a model answer mid-interview, the open question is asked again, so an
         // aside the model took does not leave the person wondering what was being asked.
         const again = asked && (reply.say === null || !reply.say.includes(asked)) ? ` ${asked}` : '';
+        // He is thinking from here until something is said, and the mark says so. Both
+        // branches below end in `rodgeSettles` or `handOff`, each of which speaks.
+        setThinking(true);
         void converse({
           said: reply.handoff,
           question,
@@ -283,7 +339,7 @@ export function useConversation({
     [results, inputs, converse, rodgeSettles, knowledge, handOff, bounded, noModelNote],
   );
 
-  const submit = useCallback(
+  const grammar = useCallback(
     (said: string) => {
       const heard = interpret(said);
       const reply = respond(current.current, heard, results(), new Date(), inputs(), knowledge?.());
@@ -336,6 +392,7 @@ export function useConversation({
        */
       if (reply.workbook) {
         const said = reply.workbook;
+        setThinking(true);
         void fromWorkbook(said)
           .then((answer) => {
             if (answer.kind === 'none') handOff(said, reply.say);
@@ -354,6 +411,7 @@ export function useConversation({
       if (reply.handoff && asksValue(reply.handoff)) {
         const said = reply.handoff;
         const placeholder = reply.say;
+        setThinking(true);
         void fromWorkbook(said)
           .then((answer) => {
             if (answer.kind === 'value' || answer.kind === 'where' || answer.kind === 'derive') rodgeSettles(placeholder, answer.text);
@@ -367,26 +425,200 @@ export function useConversation({
     [results, inputs, apply, onNavigate, onClose, rodgeSettles, fromWorkbook, handOff, converseOrHandOff],
   );
 
+  /*
+   * The conversation proper: one streaming Claude turn, with the transcript as memory and
+   * the engine as its tools (api/_lib/agent/rodgeChat.ts).
+   *
+   * The grammar above still owns what it is certain about and what has a fixed protocol:
+   * a change waiting for yes or no, the guided build, "I'm done", and moving between
+   * stages. Everything else is conversation, and goes here first. The grammar is the
+   * fallback when there is no model, which is what it was always good at: fast, local,
+   * and unable to invent a figure.
+   */
+  const chatState = useRef<'unknown' | 'present' | 'absent'>('unknown');
+  const told = useRef<string[]>([]);
+  const inFlight = useRef<AbortController | null>(null);
+  const streamTo = useRef<{ open: () => void; add: (s: string) => void; close: () => void } | null>(null);
+
+  const commit = useCallback((next: Session) => {
+    current.current = next;
+    setSession(next);
+  }, []);
+
+  const converseWithClaude = useCallback(
+    (said: string) => {
+      inFlight.current?.abort();
+      const controller = new AbortController();
+      inFlight.current = controller;
+      const before = current.current;
+      const transcript = before.turns.slice(-40).map((t) => ({ role: t.who === 'you' ? ('person' as const) : ('rodge' as const), text: t.text }));
+      const at = new Date().toISOString();
+      commit({ ...before, turns: [...before.turns, { who: 'you', text: said, at }] });
+      setThinking(true);
+      streamTo.current?.open();
+      let answer = '';
+      const show = (text: string) => {
+        answer = answer ? `${answer} ${text}` : text;
+        const turns = [...current.current.turns];
+        const last = turns[turns.length - 1];
+        if (last && last.who === 'rodge' && last.at === at) turns[turns.length - 1] = { ...last, text: answer };
+        else turns.push({ who: 'rodge', text: answer, at });
+        commit({ ...current.current, turns });
+      };
+
+      void driveChat(
+        (signal) => chat({ said, scenario: inputs(), transcript, told: told.current }, signal),
+        {
+          sentence: (text) => {
+            if (controller.signal.aborted) return;
+            setThinking(false);
+            show(text);
+            streamTo.current?.add(text);
+          },
+          write: (w) => {
+            if (controller.signal.aborted) return;
+            // Through the app's own patch, like every other write: autosave, history and the
+            // provenance ledger see it as they see a typed value.
+            apply({ section: w.section as Change['section'], key: w.key, value: w.after as number | string, spoken: '' });
+          },
+          end: ({ told: nowTold, failure, spoke }) => {
+            // Superseded by a newer turn: that turn owns the microphone and the speaker now.
+            if (controller.signal.aborted) return;
+            if (inFlight.current === controller) inFlight.current = null;
+            setThinking(false);
+            if (nowTold) {
+              told.current = nowTold;
+              chatState.current = 'present';
+              setModel('present');
+            }
+            if (failure && !spoke) {
+              // Nothing was said, so nothing is lost by answering the old way instead: with
+              // no model the grammar is the whole of Rodge, and with a network fault it is
+              // better than silence. The grammar records the turn and takes the floor itself.
+              if (failure instanceof RodgeUnavailable && failure.unconfigured) {
+                chatState.current = 'absent';
+                setModel('absent');
+              }
+              commit(before);
+              grammar(said);
+              return;
+            }
+            if (failure) {
+              const note = 'I lost the connection before I finished, so that answer may be incomplete.';
+              show(note);
+              streamTo.current?.add(note);
+            }
+            // Every way out of a turn ends here, and this is what hands the microphone back.
+            streamTo.current?.close();
+          },
+        },
+        controller.signal,
+      );
+    },
+    [chat, inputs, apply, commit, grammar],
+  );
+
+  const submit = useCallback(
+    (said: string) => {
+      const now = current.current;
+      if (chatState.current === 'absent' || now.pending || now.interview.active || now.closing) {
+        grammar(said);
+        return;
+      }
+      // A look at what the grammar would do, without doing it: navigation, closing and the
+      // start of the guided build are its protocol, not conversation.
+      const peek = respond(now, interpret(said), results(), new Date(), inputs(), knowledge?.());
+      if (peek.navigate || peek.close || peek.session.interview.active) {
+        grammar(said);
+        return;
+      }
+      converseWithClaude(said);
+    },
+    [grammar, converseWithClaude, results, inputs, knowledge],
+  );
+
 
   const closeMic = useRef<() => void>(() => undefined);
-  const voice = useVoice({
-    onHeard: submit,
-    // An open interview question, or a change waiting on a yes, is Rodge waiting on an answer.
-    holdsOpen: () => current.current.interview.active || current.current.pending !== null,
+  /* Reached through a ref because the handler below is built before the hook it stops. */
+  const talkStop = useRef<() => void>(() => undefined);
+
+  /*
+   * Everything heard inside an exchange is an answer, and goes straight to him.
+   *
+   * `useTalk` hands over a transcript and whether the exchange should send it; outside an
+   * exchange it sends nothing, which is the one case this has to respect. There is no
+   * composer on this panel to hold a half-answer in, so a transcript that arrives with
+   * `andSend` false — the recogniser gave up with words still pending — is still put to
+   * him rather than dropped, because the alternative is losing what somebody just said.
+   */
+  const talk = useTalk('', (said) => {
+    // "Stop listening" shuts the microphone instead of being answered. The only spoken
+    // command that survived the wake word, because it is the one whose failure a person
+    // minds: the alternative is that sentence arriving as an answer to his last question.
+    if (closesTalk(said)) {
+      talkStop.current();
+      return;
+    }
+    submit(said);
   });
-  speak.current = voice.say;
-  settle.current = voice.settle;
-  closeMic.current = voice.stopListening;
+
+  /*
+   * Speaking clears "thinking", because the answer has arrived.
+   *
+   * Wrapped rather than assigned straight through: the hook knows when a model call is in
+   * flight and the microphone does not, so the flag is set where the call starts and
+   * cleared wherever a turn ends — spoken, silent, or failed.
+   */
+  speak.current = (text: string) => {
+    setThinking(false);
+    talk.say(text);
+  };
+  settle.current = () => {
+    setThinking(false);
+    talk.settle();
+  };
+  closeMic.current = talk.stop;
+  streamTo.current = talk.stream;
+  talkStop.current = talk.stop;
+
+  /*
+   * The mark's state, in order of what matters most to show.
+   *
+   * AN OPEN MICROPHONE OUTRANKS EVERYTHING BUT A FAULT. The mark is on screen so that
+   * nobody has to wonder whether they are being listened to, and a live microphone shown
+   * as anything else defeats the only thing it is for. This had speaking above listening
+   * at first, which is wrong in exactly that way: synthesis reports its end unreliably in
+   * Chromium, so an utterance whose `onend` never arrives left the mark green while the
+   * microphone was open and transcribing. Green for "he is talking" over a live
+   * microphone is not a cosmetic mistake.
+   *
+   * A fault is above it because a refused microphone showing "listening" is the thing
+   * that made this feature look as though it did not exist. Below listening, speaking
+   * outranks thinking — he cannot be doing both — and `armed` is the gap between his
+   * finishing and the microphone reopening: a live exchange that is not transcribing you,
+   * which is the one other state a microphone indicator exists to distinguish.
+   */
+  const mark: VoiceState = useMemo(() => {
+    if (talk.mic === 'unavailable') return 'off';
+    if (talk.fault) return 'blocked';
+    if (talk.mic === 'listening') return 'listening';
+    if (talk.talking) return 'speaking';
+    if (thinking) return 'thinking';
+    return talk.flowing ? 'armed' : 'off';
+  }, [talk.mic, talk.fault, talk.talking, talk.flowing, thinking]);
 
   const confirmPending = useCallback(() => submit('yes'), [submit]);
   const dropPending = useCallback(() => submit('no'), [submit]);
 
   const clear = useCallback(() => {
-    voice.hush();
+    inFlight.current?.abort();
+    inFlight.current = null;
+    told.current = [];
+    talk.hush();
     const fresh = emptySession();
     current.current = fresh;
     setSession(fresh);
-  }, [voice]);
+  }, [talk]);
 
-  return { voice, session, model, submit, confirmPending, dropPending, clear };
+  return { voice: talk, mark, session, model, submit, confirmPending, dropPending, clear, thinking };
 }

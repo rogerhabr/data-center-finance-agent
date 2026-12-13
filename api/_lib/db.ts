@@ -329,11 +329,45 @@ CREATE INDEX IF NOT EXISTS knowledge_events_entry_idx ON knowledge_events (entry
 
 let ready: Promise<void> | null = null;
 
-/** Idempotent bootstrap, awaited once per warm instance. */
+/**
+ * The lock every instance takes before touching the schema.
+ *
+ * Any constant will do; it only has to be the same one everywhere. Written out rather
+ * than hashed from a string so it is greppable in `pg_locks` when somebody is looking at
+ * a stuck bootstrap.
+ */
+export const SCHEMA_LOCK = 8_421_577;
+
+/**
+ * Idempotent bootstrap, awaited once per warm instance and serialised across them.
+ *
+ * WHY THE LOCK. This runs thirty-three DDL statements as one implicit transaction, and
+ * several of them — every `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` — take an
+ * `AccessExclusiveLock` on their table whether or not there is anything to add. The
+ * browser opens six API calls at once on first load, each of them reaches a cold
+ * function, and each cold function runs this. Two of them holding locks from earlier
+ * statements while reaching for the same table later is a deadlock, and Postgres picks
+ * one and kills it:
+ *
+ *   error: deadlock detected
+ *   Process 768 waits for AccessExclusiveLock on relation 24588; blocked by process 767.
+ *   Process 767 waits for AccessExclusiveLock on relation 24588; blocked by process 768.
+ *
+ * Which reached the person as an intermittent 500 on the saved-models list — the page
+ * loading with their work missing, and loading correctly on a retry, which is the
+ * hardest shape of bug to report and the easiest to disbelieve.
+ *
+ * `pg_advisory_xact_lock` is held until the implicit transaction around this script ends
+ * and is released whatever happens to it, crash included. The second instance waits for
+ * the first rather than racing it, and finds every statement already satisfied.
+ */
 export function ensureSchema(): Promise<void> {
   if (!ready) {
     ready = db()
-      .query(SCHEMA)
+      // Prepended rather than run separately: it must be inside the same transaction as
+      // the DDL, and a second `query` call would be a second transaction that releases
+      // the lock before the script it was taken for has run.
+      .query(`SELECT pg_advisory_xact_lock(${SCHEMA_LOCK});\n${SCHEMA}`)
       .then(() => undefined)
       .catch((error) => {
         // A failed bootstrap must not be cached as success, or every later

@@ -44,6 +44,15 @@ export interface ModelRequest {
   model?: string;
   /** A structured-output format, for a caller that wants one JSON object and nothing else. */
   outputFormat?: unknown;
+  /**
+   * A spoken turn: no reasoning pass before the reply, and low effort.
+   *
+   * For a caller with a person waiting in silence and no tools to plan around. Without it
+   * the model's default applies — adaptive thinking at high effort — which is right for an
+   * agent run and was measured (estimated, from the production failure on 2026-12-13) to
+   * push a single intake turn past the eight seconds the screen then allowed.
+   */
+  quick?: boolean;
 }
 
 export interface ModelMessage {

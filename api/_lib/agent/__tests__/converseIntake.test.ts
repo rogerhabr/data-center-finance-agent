@@ -5,6 +5,7 @@ import type { ModelCall } from '../stepper.js';
 import {
   INTAKE_SYSTEM,
   MAX_RETRIES,
+  OPENING_PROMPT,
   impossibleFor,
   intake,
   refuseWrite,
@@ -275,5 +276,40 @@ describe('reading a figure back', () => {
     if (r.kind !== 'turn') return;
     expect(r.say).toContain('Fifteen megawatts');
     expect(scenario.technical.dlcLoadKw).toBe(15_000);
+  });
+});
+
+describe('a second turn, as the browser now sends it', () => {
+  it('opens on the person, then reads its own question, then the answer', async () => {
+    const seen: Array<{ messages: Array<{ role: string; content: unknown }>; quick?: boolean }> = [];
+    const call: ModelCall = async (req) => {
+      seen.push({ messages: req.messages as never, quick: req.quick });
+      return { content: [{ type: 'text', text: JSON.stringify({ say: 'Noted. Liquid cooled?', writes: [], ready: false }) }] };
+    };
+    const r = await intake(
+      { call },
+      {
+        said: 'Dubai, forty megawatts',
+        scenario: dubai(),
+        transcript: [{ role: 'rodge', text: 'Where is the site?' }],
+        told: [],
+      },
+    );
+    expect(r.kind).toBe('turn');
+    expect(seen[0]!.messages).toEqual([
+      { role: 'user', content: OPENING_PROMPT },
+      { role: 'assistant', content: 'Where is the site?' },
+      { role: 'user', content: 'Dubai, forty megawatts' },
+    ]);
+  });
+
+  it('asks for a quick turn, because somebody is waiting at the field', async () => {
+    let quick: boolean | undefined;
+    const call: ModelCall = async (req) => {
+      quick = req.quick;
+      return { content: [{ type: 'text', text: JSON.stringify({ say: 'Where is the site?', writes: [], ready: false }) }] };
+    };
+    await run({ call }, { said: '' });
+    expect(quick).toBe(true);
   });
 });

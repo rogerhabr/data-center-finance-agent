@@ -68,3 +68,35 @@ describe('every other failure', () => {
     await expect(ask()).rejects.not.toBeInstanceOf(AuthError);
   });
 });
+
+describe('a quick turn', () => {
+  const bodyOf = async (req: Parameters<ReturnType<typeof anthropicCall>>[0]) => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      new Response(JSON.stringify({ content: [{ type: 'text', text: '{}' }], stop_reason: 'end_turn' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await anthropicCall('sk-not-a-real-key')(req);
+    return JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as Record<string, unknown>;
+  };
+
+  it('asks for no reasoning pass and low effort', async () => {
+    const body = await bodyOf({ system: 's', messages: [{ role: 'user', content: 'hi' }], quick: true });
+    expect(body.thinking).toEqual({ type: 'between_tools' });
+    expect(body.output_config).toEqual({ effort: 'low' });
+  });
+
+  it('keeps a structured format alongside the effort', async () => {
+    const format = { type: 'json_schema', schema: { type: 'object' } };
+    const body = await bodyOf({ system: 's', messages: [{ role: 'user', content: 'hi' }], quick: true, outputFormat: format });
+    expect(body.output_config).toEqual({ format, effort: 'low' });
+  });
+
+  it('leaves an ordinary call exactly as it was', async () => {
+    const body = await bodyOf({ system: 's', messages: [{ role: 'user', content: 'hi' }] });
+    expect(body.thinking).toBeUndefined();
+    expect(body.output_config).toBeUndefined();
+  });
+});

@@ -83,7 +83,17 @@ export function anthropicCall(apiKey: string): ModelCall {
         messages: cacheableMessages(req.messages),
         // Structured output when asked for: the API enforces the schema, so a reply is
         // either the agreed shape or an error, never prose that looks like it.
-        ...(req.outputFormat ? { output_config: { format: req.outputFormat } } : {}),
+        ...(req.outputFormat || req.quick
+          ? {
+              output_config: {
+                ...(req.outputFormat ? { format: req.outputFormat } : {}),
+                ...(req.quick ? { effort: 'low' } : {}),
+              },
+            }
+          : {}),
+        // A quick turn thinks only between tool calls, and these calls have none, so it
+        // answers without a reasoning pass. Same setting as the panel's conversation.
+        ...(req.quick ? { thinking: { type: 'between_tools' } } : {}),
         // Omitted entirely when the caller wants none, rather than sent as an empty
         // list: a request carrying `tools: []` reads as "there are tools and none apply".
         ...(req.tools ? { tools: req.tools } : {}),

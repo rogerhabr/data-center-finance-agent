@@ -82,8 +82,14 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
         unavailable && error.unconfigured,
         error instanceof Error ? error.message : 'Something went wrong taking that down.',
       );
-      // No reopening here: a failure takes the conversation off the screen altogether.
       setState(next);
+      // A turn that did not come back keeps the conversation: what they said goes back in
+      // the field to send again, and the microphone is handed back because nothing new
+      // will be spoken to reopen it.
+      if (!next.unavailable) {
+        if (text) setSaid(text);
+        reopen.current();
+      }
     } finally {
       setBusy(false);
       setPending(null);

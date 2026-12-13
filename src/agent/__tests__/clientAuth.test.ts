@@ -123,3 +123,53 @@ describe('what a refusal is called', () => {
     await expect(httpClient.intake(request)).rejects.toThrow(/deadlock/);
   });
 });
+
+describe('the deadline is the server\'s, not the sign-in\'s', () => {
+  it('sends the request even when the token renewal stalls, without a token', async () => {
+    vi.useFakeTimers();
+    try {
+      // A silent renewal that never settles, as a hidden frame does when the browser stalls it.
+      vi.mocked(apiToken).mockImplementationOnce(() => new Promise<string>(() => undefined));
+      fetchMock = respondWith(200, { result: { kind: 'turn', say: 'Noted.', writes: [], told: [], ready: false }, scenario: {} });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const pending = httpClient.intake(request);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await pending;
+
+      // It used to go out already aborted, or not at all, and blame the server.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(headersOf(fetchMock.mock.calls[0]![1]).Authorization).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a turn of the brief longer than eight seconds to answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchSlow = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          setTimeout(
+            () =>
+              resolve(
+                new Response(JSON.stringify({ result: { kind: 'turn', say: 'Noted.', writes: [], told: [], ready: false }, scenario: {} }), {
+                  status: 200,
+                  headers: { 'content-type': 'application/json' },
+                }),
+              ),
+            12_000,
+          );
+        }),
+      );
+      vi.stubGlobal('fetch', fetchSlow);
+      const pending = httpClient.intake(request);
+      await vi.advanceTimersByTimeAsync(12_000);
+      // Twelve seconds: past the old eight, inside the new limit. It answers.
+      await expect(pending).resolves.toMatchObject({ result: { say: 'Noted.' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

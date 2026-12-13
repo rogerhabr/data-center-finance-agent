@@ -79,10 +79,21 @@ export function requestFor(state: IntakeState, said: string): IntakeRequest {
     said,
     scenario: state.scenario,
     told: state.told,
-    transcript: state.past.flatMap((t) => [
-      { role: 'rodge' as const, text: t.line },
-      { role: 'person' as const, text: t.said },
-    ]),
+    transcript: [
+      ...state.past.flatMap((t) => [
+        { role: 'rodge' as const, text: t.line },
+        { role: 'person' as const, text: t.said },
+      ]),
+      /*
+       * The question being answered.
+       *
+       * It was left out, and that is why the second turn went wrong: `past` only gains an
+       * exchange once its answer is back, so the line on screen — the one the person is
+       * answering — never reached the model. Turn two arrived as a bare "fifteen" with no
+       * question in front of it, and every later turn was one question behind.
+       */
+      ...(state.line ? [{ role: 'rodge' as const, text: state.line }] : []),
+    ],
   };
 }
 
@@ -118,14 +129,26 @@ export function applyTurn(state: IntakeState, said: string, out: IntakeOutcome):
   };
 }
 
-/** What a failed turn does to it. `unconfigured` is the deployment, not the sentence. */
+/**
+ * What a failed turn does to it. `unconfigured` is the deployment, not the sentence.
+ *
+ * Only a deployment with no model ends the conversation. Anything else — a slow turn, a
+ * dropped connection, a refused sign-in — is one turn that did not come back, and it used
+ * to end the brief too: one slow answer and the person was looking at "Fill it in myself"
+ * with everything they had said so far still on the case but no way to go on saying it.
+ * Now the question stays, the reason shows under it, and they say it again.
+ */
 export function applyFailure(state: IntakeState, unconfigured: boolean, message: string): IntakeState {
-  return {
-    ...state,
-    unavailable: unconfigured
-      ? 'There is no model configured for this deployment, so Rodge cannot take the brief here.'
-      : message,
-  };
+  if (unconfigured) {
+    return {
+      ...state,
+      unavailable: 'There is no model configured for this deployment, so Rodge cannot take the brief here.',
+    };
+  }
+  // Before he has said anything there is no question to stay on, so the opening failing
+  // is still the end of it.
+  if (state.line === null) return { ...state, unavailable: message };
+  return { ...state, retry: `${message} Say that again, or press Send.` };
 }
 
 /**

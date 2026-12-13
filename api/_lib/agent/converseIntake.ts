@@ -246,6 +246,9 @@ export function impossibleFor(unit: string, value: number): string | null {
  */
 export const MAX_RETRIES = 2;
 
+/** What the opening turn sends in place of anything said. */
+export const OPENING_PROMPT = '(they have said nothing yet — open the conversation)';
+
 /**
  * One turn.
  *
@@ -264,7 +267,15 @@ export async function intake(deps: { call: ModelCall }, input: IntakeInput): Pro
     );
     const reply = await deps.call({
       system,
+      // Somebody is waiting at a field, usually listening. See ModelRequest.quick.
+      quick: true,
       messages: [
+        // The browser now sends the question being answered, so a second turn's transcript
+        // opens on Rodge's line. The API wants the person first, and what the person
+        // "said" on the opening turn is this same placeholder, so the record stays true.
+        ...(input.transcript[0]?.role === 'rodge'
+          ? [{ role: 'user' as const, content: OPENING_PROMPT }]
+          : []),
         ...input.transcript.map((t) => ({
           role: (t.role === 'person' ? 'user' : 'assistant') as 'user' | 'assistant',
           content: t.text,
@@ -273,7 +284,7 @@ export async function intake(deps: { call: ModelCall }, input: IntakeInput): Pro
           role: 'user' as const,
           content: correction
             ? `${input.said || '(nothing said yet)'}\n\n[Your last reply was not usable: ${correction}]`
-            : input.said || '(they have said nothing yet — open the conversation)',
+            : input.said || OPENING_PROMPT,
         },
       ],
     });

@@ -1,6 +1,6 @@
 import type { RunEntryView, RunView } from './runView.js';
 import { apiToken, authConfigured } from '../auth/msal.js';
-import { CHAT_FIRST_BYTE_MS, CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
+import { CHAT_FIRST_BYTE_MS, CONVERSE_TIMEOUT_MS, INTAKE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS, TOKEN_WAIT_MS } from './speech.js';
 import type { ConverseOutcome } from './voice.js';
 import type { ExtractOutcome } from './extraction.js';
 import type { ModelInputs } from '../engine/types.js';
@@ -110,21 +110,33 @@ export interface RodgeClient {
  * Absent sign-in it returns null and the header is omitted, which is what a local or
  * unauthenticated build needs.
  */
-async function bearer(): Promise<string | null> {
+async function bearer(waitMs: number = TOKEN_WAIT_MS): Promise<string | null> {
   if (!authConfigured) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await apiToken();
+    // Bounded: see TOKEN_WAIT_MS. A renewal that never settles is treated as no token.
+    return await Promise.race([
+      apiToken(),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), waitMs);
+      }),
+    ]);
   } catch {
     // Not signed in, or the token could not be renewed. The request goes without one and
     // the route's own 401 is what the caller sees — one refusal, from the side that knows.
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CALL_TIMEOUT_MS): Promise<unknown> {
+  // The token first, then the clock. The deadline is the server's, and it used to start
+  // before the sign-in had produced a token, so a slow renewal spent it and the request
+  // went out already aborted — or never went at all — under a message blaming the server.
+  const token = await bearer();
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), timeoutMs);
-  const token = await bearer();
   let response: Response;
   try {
     response = await fetch(path, {
@@ -233,12 +245,11 @@ export const httpClient: RodgeClient = {
     return body.result;
   },
   async intake(request) {
-    // A turn of the brief is somebody waiting at a field, not a run: it gets the spoken
-    // deadline rather than the minute a run is allowed.
+    // Its own deadline, not the spoken one: see INTAKE_TIMEOUT_MS.
     return (await call(
       '/api/agent/intake',
       { method: 'POST', body: JSON.stringify(request) },
-      CONVERSE_TIMEOUT_MS,
+      INTAKE_TIMEOUT_MS,
     )) as IntakeOutcome;
   },
   async extract(request) {

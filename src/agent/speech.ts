@@ -30,6 +30,30 @@
  */
 export const CONVERSE_TIMEOUT_MS = 8_000;
 
+/**
+ * How long a turn of the brief may wait on the server.
+ *
+ * `estimated`. Not the spoken deadline above, which it used to share: that one is short
+ * because the parser's reworded question is ready the whole time, and the brief has no
+ * fallback — a turn that does not come back is a turn lost. It also has more to do than a
+ * spoken reply: read the answer, record the figures, check every figure in the reply
+ * against the case, and ask again (up to twice) when one does not hold. Eight seconds
+ * passed the opening turn and failed the first answer, in production, on 2026-12-13.
+ * Thirty is half the function's sixty-second ceiling.
+ */
+export const INTAKE_TIMEOUT_MS = 30_000;
+
+/**
+ * How long the sign-in may take to produce a token before the call goes without one.
+ *
+ * `estimated`. Renewing a token silently runs in a hidden frame that some browsers stall,
+ * and that wait used to be counted against the server's deadline: a stalled renewal
+ * reported itself as "the server did not answer" with no request ever sent. Bounded on
+ * its own now, and a call that goes without a token gets the route's own refusal, which
+ * says to sign in again.
+ */
+export const TOKEN_WAIT_MS = 10_000;
+
 /** How long a run step may take. Vercel's own ceiling is 60 s; this sits just past it. */
 export const RUN_CALL_TIMEOUT_MS = 65_000;
 

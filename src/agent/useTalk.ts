@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SETTLE_MS,
   SPEECH_LANG,
@@ -28,6 +28,7 @@ import {
   toggleSpeech,
   type TalkState,
 } from './talk.js';
+import { closeQueue, drained, openQueue, queued, spokeOne, type SpeakQueue } from './speakQueue.js';
 
 /**
  * The browser half of speaking and listening, and nothing else.
@@ -93,6 +94,12 @@ export interface Talk extends TalkState {
    * both routes take turns the same way. Nothing to say reopens it immediately.
    */
   say: (text: string) => void;
+  /**
+   * An answer that arrives a sentence at a time. `open` before the first sentence, `add`
+   * each one as it arrives, `close` once nothing more is coming, whatever the reason. The
+   * microphone reopens when the answer is closed and the last sentence has been spoken.
+   */
+  stream: { open: () => void; add: (sentence: string) => void; close: () => void };
   /** A turn that ended without a word: the microphone comes back anyway. */
   settle: () => void;
   /**
@@ -471,6 +478,77 @@ export function useTalk(
   );
 
   /** His turn ended without a word. The microphone comes back; the mark stops thinking. */
+  const queue = useRef<SpeakQueue>(closeQueue(openQueue()));
+  const queuedText = useRef('');
+  // Which answer an utterance belongs to. Cancelling the last answer fires its utterances'
+  // error handlers after the next answer has opened; they must not count against it.
+  const generation = useRef(0);
+  const finishStream = useCallback(() => {
+    if (!drained(queue.current)) return;
+    if (watchdog.current) clearTimeout(watchdog.current);
+    watchdog.current = null;
+    setTalking(false);
+    setState(reopenMic);
+  }, []);
+
+  const streamOpen = useCallback(() => {
+    hush();
+    generation.current += 1;
+    queue.current = openQueue();
+    queuedText.current = '';
+  }, [hush]);
+
+  const streamAdd = useCallback(
+    (sentence: string) => {
+      const text = typeof sentence === 'string' ? forSpeech(sentence.trim()) : '';
+      spoken.current = sentence;
+      if (!text || !live.current.speaks || queue.current.closed) return;
+      const synth = window.speechSynthesis;
+      if (!synth) return;
+      const voice = pickVoice(voices.current, SPEECH_LANG);
+      const mine = generation.current;
+      try {
+        for (const chunk of chunkForSpeech(text)) {
+          const utterance = new SpeechSynthesisUtterance(chunk);
+          utterance.lang = SPEECH_LANG;
+          utterance.rate = SPEECH_RATE;
+          utterance.pitch = SPEECH_PITCH;
+          if (voice) utterance.voice = voice as unknown as SpeechSynthesisVoice;
+          let counted = true;
+          const done = () => {
+            if (!counted || mine !== generation.current) return;
+            counted = false;
+            queue.current = spokeOne(queue.current);
+            finishStream();
+          };
+          utterance.onend = done;
+          utterance.onerror = done;
+          queue.current = queued(queue.current);
+          synth.speak(utterance);
+        }
+      } catch {
+        return;
+      }
+      setTalking(true);
+      // One watchdog for everything queued so far: a synthesiser that never reports the
+      // end of an utterance must not hold the microphone shut for good.
+      queuedText.current = `${queuedText.current} ${text}`;
+      if (watchdog.current) clearTimeout(watchdog.current);
+      watchdog.current = setTimeout(() => {
+        queue.current = { ...queue.current, pending: 0 };
+        finishStream();
+      }, speechWatchdogMs(queuedText.current, SPEECH_RATE));
+    },
+    [finishStream],
+  );
+
+  const streamClose = useCallback(() => {
+    queue.current = closeQueue(queue.current);
+    finishStream();
+  }, [finishStream]);
+
+  const stream = useMemo(() => ({ open: streamOpen, add: streamAdd, close: streamClose }), [streamOpen, streamAdd, streamClose]);
+
   const settle = useCallback(() => {
     setTalking(false);
     setState(reopenMic);
@@ -480,5 +558,5 @@ export function useTalk(
 
   const begin = useCallback(() => setState(beginFlow), []);
 
-  return { ...state, talking, toggleSpeaking, toggleListening, hush, pause, say, settle, stop, begin };
+  return { ...state, talking, toggleSpeaking, toggleListening, hush, pause, say, stream, settle, stop, begin };
 }

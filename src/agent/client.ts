@@ -1,6 +1,6 @@
 import type { RunEntryView, RunView } from './runView.js';
 import { apiToken, authConfigured } from '../auth/msal.js';
-import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
+import { CHAT_FIRST_BYTE_MS, CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
 import type { ConverseOutcome } from './voice.js';
 import type { ExtractOutcome } from './extraction.js';
 import type { ModelInputs } from '../engine/types.js';
@@ -176,6 +176,50 @@ async function call(path: string, init?: RequestInit, timeoutMs: number = RUN_CA
     throw new RodgeUnavailable(body.error ?? `The server returned ${response.status}.`, false);
   }
   return response.json();
+}
+
+/**
+ * The conversation route, opened as a stream.
+ *
+ * Kept apart from `call` because the body is server-sent events read as they arrive, not
+ * one JSON object. A 501 (no key) and a 404 (no API at all, as under `vite preview`) are
+ * both "no model here", so the panel falls back to its grammar without a word lost.
+ */
+export async function openChat(body: unknown, signal: AbortSignal, firstByteMs: number = CHAT_FIRST_BYTE_MS): Promise<Response> {
+  const token = await bearer();
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal.addEventListener('abort', onAbort, { once: true });
+  const deadline = setTimeout(() => controller.abort(), firstByteMs);
+  let response: Response;
+  try {
+    response = await fetch('/api/agent/chat', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new RodgeUnavailable(
+      controller.signal.aborted ? 'The server did not start answering in time.' : `Could not reach the server: ${error instanceof Error ? error.message : 'network error'}`,
+      false,
+    );
+  } finally {
+    clearTimeout(deadline);
+  }
+  // From here the person's own abort still ends the read; the first-byte deadline is spent.
+  if (response.status === 501 || response.status === 404) {
+    throw new RodgeUnavailable('This deployment has no model configured, so Rodge cannot run here.', true);
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new RodgeUnavailable('Rodge could not be reached with your sign-in. Sign out and back in, then try again.', false);
+  }
+  if (!response.ok || !response.body) {
+    const detail = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new RodgeUnavailable(detail.error ?? `The server returned ${response.status}.`, false);
+  }
+  return response;
 }
 
 export const httpClient: RodgeClient = {

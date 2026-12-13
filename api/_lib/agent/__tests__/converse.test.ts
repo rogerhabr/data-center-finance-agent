@@ -286,3 +286,15 @@ describe('explaining a term', () => {
     expect((await converse({ call: says(text(`{"kind":"explain","text":"${long}"}`)) }, input())).kind).toBe('unclear');
   });
 });
+
+describe('a spoken turn is quick', () => {
+  it('asks for no reasoning pass, because the parser is waiting on an eight-second deadline', async () => {
+    let quick: boolean | undefined;
+    const call: ModelCall = async (req) => {
+      quick = req.quick;
+      return { content: [{ type: 'text', text: JSON.stringify({ kind: 'unclear', why: 'test' }) }] };
+    };
+    await converse({ call }, input());
+    expect(quick).toBe(true);
+  });
+});

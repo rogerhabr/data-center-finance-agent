@@ -6,7 +6,7 @@ import type { ConversationKnowledge } from '../knowledge/apply.js';
 import { httpClient, openChat, RodgeUnavailable, type ConverseOutcome, type ConverseRequest } from './client.js';
 import { driveChat } from './chatStream.js';
 import { askFor, currentStep } from './interview.js';
-import { helpLine, type NavigateTarget } from './explain.js';
+import type { NavigateTarget } from './explain.js';
 import { answerWorkbook, asksValue, type WorkbookAnswer } from './workbookAnswers.js';
 import type { WorkbookIndex } from '../excel/index.js';
 import {
@@ -17,7 +17,9 @@ import {
   respond,
   settableByKey,
   settleHandoff,
-  unreadableLine,
+  missedLine,
+  afterChatFailure,
+  NO_ANSWER_LINE,
   type Change,
   type Reply,
   type Session,
@@ -204,16 +206,20 @@ export function useConversation({
    * one when the last thing Rodge said was the long one — the bound that turns a loop of
    * no-answer into two turns and a way out.
    */
-  const bounded = useCallback((text: string) => {
+  const bounded = useCallback((text: string, said: string) => {
     const last = [...current.current.turns].reverse().find((t) => t.who === 'rodge')?.text ?? null;
-    return text === helpLine() ? unreadableLine(last) : text;
+    // See `missedLine`: with a model behind him, a miss is one plain line, never the menu.
+    return missedLine(text, last, said, chatState.current !== 'absent');
   }, []);
 
   /** Once per session: this deployment has no model, said in plain words before the fallback. */
   const toldNoModel = useRef(false);
   const noModelNote = useCallback((error: unknown): string => {
     const noModel = error instanceof RodgeUnavailable && /no model/i.test(error.message);
-    if (noModel) setModel('absent');
+    if (noModel) {
+      setModel('absent');
+      chatState.current = 'absent';
+    }
     if (!noModel || toldNoModel.current) return '';
     toldNoModel.current = true;
     return 'One thing to know: this deployment has no language model configured, so I can only take plain figures, the questions I know by name, and the terms in the help. ';
@@ -268,7 +274,7 @@ export function useConversation({
 
   /** The language layer, then the panel: the two steps a sentence takes once the grammar and the workbook have passed on it. */
   const converseOrHandOff = useCallback(
-    (reply: Reply) => {
+    (reply: Reply, said: string) => {
       if (reply.handoff) {
         const step = currentStep(reply.session.interview);
         const field = step ? settableByKey(step.id) : undefined;
@@ -313,7 +319,7 @@ export function useConversation({
             const action = actOnConverse(outcome, reply.say);
             if (action.kind === 'say') {
               const spoken = outcome.kind === 'answer' || outcome.kind === 'explain' ? `${action.text}${again}` : action.text;
-              rodgeSettles(reply.say, bounded(spoken), action.pending);
+              rodgeSettles(reply.say, bounded(spoken, said), action.pending);
             } else handOff(reply.handoff as string, reply.say);
           })
           .catch((error: unknown) => {
@@ -323,13 +329,13 @@ export function useConversation({
             // left to feel like a parser.
             const action = actOnConverse({ kind: 'unclear', why: 'unreachable' }, reply.say);
             const text = action.kind === 'say' ? action.text : reply.say ?? '';
-            rodgeSettles(reply.say, `${noModelNote(error)}${bounded(text)}`, action.kind === 'say' ? action.pending : null);
+            rodgeSettles(reply.say, `${noModelNote(error)}${bounded(text, said)}`, action.kind === 'say' ? action.pending : null);
           });
         return;
       }
 
       if (reply.say) {
-        speak.current(reply.say);
+        speak.current(bounded(reply.say, said));
         return;
       }
       // Nothing to say and nothing handed off: the turn is over, and the mark must not
@@ -415,12 +421,12 @@ export function useConversation({
         void fromWorkbook(said)
           .then((answer) => {
             if (answer.kind === 'value' || answer.kind === 'where' || answer.kind === 'derive') rodgeSettles(placeholder, answer.text);
-            else converseOrHandOff(reply);
+            else converseOrHandOff(reply, said);
           })
-          .catch(() => converseOrHandOff(reply));
+          .catch(() => converseOrHandOff(reply, said));
         return;
       }
-      converseOrHandOff(reply);
+      converseOrHandOff(reply, said);
     },
     [results, inputs, apply, onNavigate, onClose, rodgeSettles, fromWorkbook, handOff, converseOrHandOff],
   );
@@ -491,19 +497,24 @@ export function useConversation({
               chatState.current = 'present';
               setModel('present');
             }
-            if (failure && !spoke) {
-              // Nothing was said, so nothing is lost by answering the old way instead: with
-              // no model the grammar is the whole of Rodge, and with a network fault it is
-              // better than silence. The grammar records the turn and takes the floor itself.
-              if (failure instanceof RodgeUnavailable && failure.unconfigured) {
-                chatState.current = 'absent';
-                setModel('absent');
-              }
+            const unconfigured = failure instanceof RodgeUnavailable && failure.unconfigured;
+            const next = afterChatFailure(failure, spoke, unconfigured);
+            if (next === 'grammar') {
+              // No model on this deployment: the grammar is the whole of Rodge, and it
+              // records the turn and takes the floor itself.
+              chatState.current = 'absent';
+              setModel('absent');
               commit(before);
               grammar(said);
               return;
             }
-            if (failure) {
+            if (next === 'no-answer') {
+              // Not the grammar: see `afterChatFailure`. One plain line, and the microphone
+              // goes back below.
+              show(NO_ANSWER_LINE);
+              streamTo.current?.add(NO_ANSWER_LINE);
+            }
+            if (next === 'incomplete') {
               const note = 'I lost the connection before I finished, so that answer may be incomplete.';
               show(note);
               streamTo.current?.add(note);

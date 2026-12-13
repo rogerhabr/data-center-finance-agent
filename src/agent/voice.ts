@@ -2567,6 +2567,49 @@ export function unreadableLine(previous: string | null): string {
   return previous === help || previous === stillNotLine() ? stillNotLine() : help;
 }
 
+/** What Rodge says, with a model behind him, to a sentence nothing could read. */
+export const MISSED_LINE = "I didn't get that one. Could you say it another way?";
+/** The second miss in a row: different words, so nothing is said twice running. */
+export const MISSED_AGAIN_LINE = 'Still not getting it. Try it as a question about the case, in your own words.';
+/** A conversation turn that failed before a word of it was spoken. */
+export const NO_ANSWER_LINE = "I didn't get an answer back that time, so nothing changed. Say it again when you're ready.";
+
+/**
+ * The line for a sentence nobody could read, once there is a model behind Rodge.
+ *
+ * THE LOOP THIS ENDS. The help list ("I can set a field... answer a figure... explain a
+ * term...") and its short partner were the grammar's answer to anything it could not
+ * parse, and they alternate by design. That is right with no model: the grammar is all of
+ * Rodge and the list is the honest menu. With a model it is wrong — a slow or failed
+ * language call fell back to the grammar, the grammar recited the list, and the next miss
+ * recited its partner, so a conversation turned into the two help sections taking turns.
+ * With a model present the menu is said only to somebody who asked for help.
+ *
+ * Without a model this is `unreadableLine` exactly as before.
+ */
+export function missedLine(text: string, previous: string | null, said: string, modelPresent: boolean): string {
+  const help = helpLine();
+  if (!modelPresent) return text === help ? unreadableLine(previous) : text;
+  if (text !== help && text !== stillNotLine()) return text;
+  // Asked for: the menu is the answer, as often as it is asked.
+  if (asksHelp(said)) return help;
+  return previous === MISSED_LINE || previous === MISSED_AGAIN_LINE ? MISSED_AGAIN_LINE : MISSED_LINE;
+}
+
+/**
+ * What a streamed conversation turn that failed does next.
+ *
+ * Only a deployment with no model goes back to the grammar. A timeout or a dropped
+ * connection used to as well, which put the help list in the place of an answer; now
+ * Rodge says the turn did not come back and that nothing changed, which is true, and the
+ * person says it again.
+ */
+export function afterChatFailure(failure: unknown, spoke: boolean, unconfigured: boolean): 'none' | 'grammar' | 'no-answer' | 'incomplete' {
+  if (!failure) return 'none';
+  if (spoke) return 'incomplete';
+  return unconfigured ? 'grammar' : 'no-answer';
+}
+
 /** What an input holds now, read off the case. No inputs means it is not known here. */
 /**
  * A cooling capacity said by a person is a share of the IT LOAD; the field stores a share

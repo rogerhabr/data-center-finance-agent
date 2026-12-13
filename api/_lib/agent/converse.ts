@@ -198,6 +198,11 @@ ${glossary()}`;
   try {
     reply = await deps.call({
       system,
+      // A spoken turn with an eight-second deadline and the parser's line waiting: no
+      // reasoning pass, low effort. Without it this ran at the model's default (adaptive
+      // thinking, high effort), ran out the deadline, and the parser's fallback — often
+      // the help list — was spoken in place of an answer. See ModelRequest.quick.
+      quick: true,
       messages: [{ role: 'user', content: input.said }],
     });
   } catch (error) {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LIFECYCLE, documentsFor } from '../agent/documents.js';
-import { httpClient, RodgeUnavailable, type RodgeClient } from '../agent/client.js';
+import { httpClient, ExtractUnavailable, type ExtractClient } from '../agent/client.js';
 import { applyBlocker, changesFromFindings, type Finding } from '../agent/extraction.js';
 import { fieldsFor } from '../agent/fieldHints.js';
 import { extractEntry } from '../engine/ledger.js';
@@ -11,7 +11,7 @@ interface Props {
   inputs: ModelInputs;
   patch: Patch;
   /** Injected so the checklist can be driven without a server. */
-  client?: RodgeClient;
+  client?: ExtractClient;
 }
 
 /** What one document's reading came back with, kept beside it until applied. */
@@ -80,7 +80,7 @@ export function DocumentsChecklist({ inputs, patch, client = httpClient }: Props
       setReadings((r) => ({ ...r, [id]: { name: file.name, findings: outcome.findings, note: found ? null : 'Read it, and found none of these figures stated in it.', busy: false } }));
       setProvided(id, file.name, 'extracted');
     } catch (error) {
-      const why = error instanceof RodgeUnavailable ? error.message : 'the server could not be reached';
+      const why = error instanceof ExtractUnavailable ? error.message : 'the server could not be reached';
       setReadings((r) => ({ ...r, [id]: { name: file.name, findings: null, note: `Not read: ${why}`, busy: false } }));
     }
   };

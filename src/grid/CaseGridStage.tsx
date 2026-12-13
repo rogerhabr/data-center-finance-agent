@@ -38,7 +38,8 @@ const STATE_COPY: Record<CellState, { label: string; blurb: string }> = {
 const AGENT_COPY: Record<LedgerAgent, string> = {
   populate: 'the populator',
   extract: 'the extractor',
-  rodge: 'Rodge',
+  // Figures dictated to the removed voice assistant, still on cases saved before it went.
+  rodge: 'dictated',
   hand: 'by hand',
   reference: 'the reference',
   knowledge: 'the knowledge base',

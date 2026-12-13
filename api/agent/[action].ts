@@ -4,9 +4,8 @@ import { accessToModel } from '../_lib/access.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import type { RunMode } from '../_lib/agent/runStore.js';
-import type { OutstandingQuestion } from '../_lib/agent/converse.js';
 import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
-import { MODEL_KEY_ENV, modelKeyFromEnv } from '../_lib/modelKey.js';
+import { modelKeyFromEnv } from '../_lib/modelKey.js';
 
 
 /*
@@ -58,24 +57,6 @@ import { MODEL_KEY_ENV, modelKeyFromEnv } from '../_lib/modelKey.js';
  */
 const MAX_GOAL = 2_000;
 const MAX_STEER = 2_000;
-const MAX_SAID = 1_000;
-/** Turns of the brief carried back to the model. Enough to keep a thread, not a session. */
-const MAX_TRANSCRIPT = 40;
-/** Enough for the whole metric registry, bounded so a caller cannot send a prompt. */
-const MAX_CITABLE = 64;
-
-/** The outstanding interview question, or null. Validated rather than trusted. */
-function parseQuestion(raw: unknown): OutstandingQuestion | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const q = raw as Record<string, unknown>;
-  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  const id = str(q.id);
-  const ask = str(q.ask);
-  const unit = str(q.unit);
-  const name = str(q.name);
-  return id && ask && unit && name ? { id, ask, unit, name } : null;
-}
-
 /** The largest document accepted, base64 characters: under the route's body ceiling with room for the fields. */
 const MAX_DOCUMENT_BASE64 = 1_800_000; // ~1.35 MB of PDF, under MAX_BODY_BYTES with the fields beside it
 const MAX_FIELDS = 40;
@@ -175,189 +156,10 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   }
 
   /*
-   * One conversational turn, with no run behind it.
-   *
-   * Placed above the run id requirement because it has none: this is the turn Rodge's own
-   * parser could not take, it holds no state, and it writes nothing. It is here rather
-   * than in a route of its own because this project sits on the twelve-function ceiling,
-   * which is the same reason the connectors share one route.
-   *
-   * Absent a key it is a 501 and says so, which the browser treats as "answer with the
-   * reworded question instead". A deployment with no model degrades to the deterministic
-   * parser rather than to silence.
-   */
-  if (action === 'converse') {
-    if (req.method !== 'POST') {
-      methodNotAllowed(res, ['POST']);
-      return;
-    }
-    const key = modelKeyFromEnv();
-    if (!key) {
-      /*
-       * Naming the variables, because the message without them is a dead end. "No model is
-       * configured" tells somebody who has just set one in their host's dashboard nothing
-       * about why it did not arrive, and the commonest reasons — set on the wrong
-       * environment, saved without a redeploy, a typo in the name — are all invisible from
-       * the screen. The names are the one thing this side knows for certain.
-       */
-      json(res, 501, {
-        error: 'No model is configured for this deployment.',
-        lookedFor: MODEL_KEY_ENV,
-      });
-      return;
-    }
-    const body = readJsonBody(req);
-    const said = typeof body.said === 'string' ? body.said.trim() : '';
-    if (!said) throw new AuthError(400, 'Nothing was said.');
-    if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
-
-    const [{ converse }, { anthropicCall }] = await Promise.all([
-      import('../_lib/agent/converse.js'),
-      import('../_lib/agent/anthropic.js'),
-    ]);
-    const result = await converse(
-      { call: anthropicCall(key) },
-      {
-        said,
-        question: parseQuestion(body.question),
-        citable: Array.isArray(body.citable) ? (body.citable as never[]).slice(0, MAX_CITABLE) : [],
-        // The engine result arrives from the browser, which is where the case lives. It is
-        // the caller's own model and it is never stored here.
-        recorded: [{ id: 'model', tool: 'run_model', result: body.results }],
-      },
-    );
-    json(res, 200, { result });
-    return;
-  }
-
-  /*
-   * One turn of the brief, taken by talking.
-   *
-   * Placed beside `converse` and for the same reasons: it holds no state, it needs no run,
-   * and it writes nothing here. The case arrives from the browser, the turn's writes are
-   * applied to that copy and it goes straight back — so a person's unsaved case never
-   * rests on this server, exactly as it does not for `converse` or `extract`.
-   *
-   * Absent a key it is a 501 and says so. There is no deterministic fallback on this path
-   * on purpose: the old interview was a question list with a grammar behind it, and
-   * degrading a conversation into one would be offering the thing this replaced while
-   * calling it Rodge.
-   */
-  /*
-   * Rodge, as one streaming conversation (api/_lib/agent/rodgeChat.ts).
-   *
-   * Server-sent events, one JSON object per event: sentences as each passes the figure
-   * check, writes to the case, and a closing event carrying the case back. Like intake,
-   * the browser owns the case and nothing is stored here. Absent a key it is a 501, which
-   * the panel reads as "use the grammar", exactly as before this route existed.
-   */
-  if (action === 'chat') {
-    if (req.method !== 'POST') {
-      methodNotAllowed(res, ['POST']);
-      return;
-    }
-    const key = modelKeyFromEnv();
-    if (!key) {
-      json(res, 501, { error: 'No model is configured for this deployment.' });
-      return;
-    }
-    const body = readJsonBody(req);
-    const said = typeof body.said === 'string' ? body.said.trim() : '';
-    if (!said) throw new AuthError(400, 'Nothing was said.');
-    if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
-    const scenario = body.scenario;
-    if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) {
-      throw new AuthError(400, 'The case to talk about is required.');
-    }
-    const transcript = Array.isArray(body.transcript)
-      ? (body.transcript as unknown[])
-          .filter((t): t is { role: string; text: string } => Boolean(t) && typeof t === 'object')
-          .filter((t) => (t.role === 'rodge' || t.role === 'person') && typeof t.text === 'string')
-          .slice(-MAX_TRANSCRIPT)
-          .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID * 2) }))
-      : [];
-    const told = Array.isArray(body.told)
-      ? (body.told as unknown[]).filter((p): p is string => typeof p === 'string').slice(0, 200)
-      : [];
-
-    const [{ chatTurn }, { anthropicChat }] = await Promise.all([
-      import('../_lib/agent/rodgeChat.js'),
-      import('../_lib/agent/rodgeModel.js'),
-    ]);
-
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-    const controller = new AbortController();
-    req.on('close', () => controller.abort());
-    const send = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
-    try {
-      for await (const event of chatTurn(anthropicChat(key), { said, scenario: scenario as never, transcript, told }, controller.signal)) {
-        send(event);
-      }
-    } catch (error) {
-      // Headers are gone, so the failure travels as an event. A refused key says so; the
-      // rest stays generic here and in full in the platform log.
-      console.error('[chat]', error);
-      send({ type: 'error', message: error instanceof AuthError ? error.message : 'Rodge could not finish that answer.' });
-    }
-    res.end();
-    return;
-  }
-
-  if (action === 'intake') {
-    if (req.method !== 'POST') {
-      methodNotAllowed(res, ['POST']);
-      return;
-    }
-    const key = modelKeyFromEnv();
-    if (!key) {
-      json(res, 501, { error: 'No model is configured for this deployment.' });
-      return;
-    }
-    const body = readJsonBody(req);
-    const said = typeof body.said === 'string' ? body.said.trim() : '';
-    if (said.length > MAX_SAID) throw new AuthError(400, 'That was too long.');
-    const scenario = body.scenario;
-    if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) {
-      throw new AuthError(400, 'The case to take the brief against is required.');
-    }
-    const transcript = Array.isArray(body.transcript)
-      ? (body.transcript as unknown[])
-          .filter((t): t is { role: string; text: string } => Boolean(t) && typeof t === 'object')
-          .filter((t) => (t.role === 'rodge' || t.role === 'person') && typeof t.text === 'string')
-          .slice(-MAX_TRANSCRIPT)
-          .map((t) => ({ role: t.role as 'rodge' | 'person', text: t.text.slice(0, MAX_SAID) }))
-      : [];
-
-    // What the person has actually stated, as opposed to what the case happens to hold.
-    // The conversation now opens on the region's reference figures, so a populated field
-    // is no evidence anybody said anything, and this is the only record that is.
-    const told = Array.isArray(body.told)
-      ? (body.told as unknown[]).filter((p): p is string => typeof p === 'string').slice(0, 200)
-      : [];
-
-    const [{ intake }, { anthropicCall }] = await Promise.all([
-      import('../_lib/agent/converseIntake.js'),
-      import('../_lib/agent/anthropic.js'),
-    ]);
-    const result = await intake(
-      { call: anthropicCall(key) },
-      { said, scenario: scenario as never, transcript, told },
-    );
-    // The scenario goes back with the turn's writes on it: the browser owns the case and
-    // this is the only way it learns what was recorded.
-    json(res, 200, { result, scenario });
-    return;
-  }
-
-  /*
    * Reading a provided document. The document arrives from the browser as base64 and is
    * forwarded to the model with the fields it should settle; nothing is stored here and
    * nothing is written to the case here — the browser shows each finding with its quote
-   * and page and the person applies it. Absent a key it is a 501, like converse.
+   * and page and the person applies it. Absent a key it is a 501 and says so.
    */
   if (action === 'extract') {
     if (req.method !== 'POST') {

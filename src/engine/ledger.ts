@@ -62,11 +62,6 @@ export function handEntry(at: string = new Date().toISOString()): LedgerEntry {
   return { basis: 'estimated', source: 'Entered by hand; no source stated', agent: 'hand', at };
 }
 
-/** The entry a dictated figure records: the person said it, and said nothing about where it came from. */
-export function rodgeEntry(at: string = new Date().toISOString()): LedgerEntry {
-  return { basis: 'estimated', source: 'Dictated to Rodge; no source stated', agent: 'rodge', at };
-}
-
 /**
  * The entry a figure read off a document records.
  *

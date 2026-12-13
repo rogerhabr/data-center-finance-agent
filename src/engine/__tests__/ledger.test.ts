@@ -8,7 +8,6 @@ import {
   isFieldSection,
   ledgerFromFields,
   recordEntry,
-  rodgeEntry,
   tallyLedger,
   writeField,
 } from '../ledger.js';
@@ -42,8 +41,6 @@ describe('the case ledger', () => {
   it('gives a hand edit and a dictated figure no better basis than an estimate, and says no source was stated', () => {
     expect(handEntry().basis).toBe('estimated');
     expect(handEntry().source).toMatch(/no source stated/);
-    expect(rodgeEntry().basis).toBe('estimated');
-    expect(rodgeEntry().agent).toBe('rodge');
   });
 
   it('records a reading with the document, the page and the quote, and only a quoted reading earns published', () => {
@@ -89,7 +86,7 @@ describe('the case ledger', () => {
     expect(entryFor(b, 'finance.gearingPct')?.agent).toBe('hand');
     expect(a.ledger.entries).toEqual({});
     // An origin is recorded as given.
-    const c = writeField(a, 'finance', 'gearingPct', 70, rodgeEntry('2026-10-14T00:00:00Z'));
+    const c = writeField(a, 'finance', 'gearingPct', 70, { basis: 'estimated', source: 'Dictated; no source stated', agent: 'rodge', at: '2026-10-14T00:00:00Z' });
     expect(entryFor(c, 'finance.gearingPct')).toMatchObject({ agent: 'rodge', at: '2026-10-14T00:00:00Z' });
     // The same value again is not a hand edit over the extractor's entry.
     const read = { ...a, ledger: recordEntry(a.ledger, 'finance.gearingPct', extractEntry({ id: 'lender-terms', name: 't.pdf' }, { quote: '70%', page: 1 })) };

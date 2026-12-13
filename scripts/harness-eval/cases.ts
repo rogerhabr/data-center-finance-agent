@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { invalidSetInputs } from '../../api/_lib/agent/tools.js';
 import { fieldsNamedBy } from '../../src/agent/named.js';
-import { SETTABLE } from '../../src/agent/voice.js';
+import { SETTABLE } from '../../src/agent/settable.js';
 import { defaultInputs } from '../../src/engine/defaults.js';
 import { rng } from '../../src/engine/fuzz/generate.js';
 import { checkInvariants } from '../../src/engine/fuzz/invariants.js';

@@ -1,6 +1,6 @@
 import { DERIVED_INPUTS } from '../engine/defaults.js';
 import { FIELD_HINTS } from './fieldHints.js';
-import type { Change } from './voice.js';
+import type { Change } from './settable.js';
 
 /** One finding as the server returns it. Mirrors `api/_lib/agent/extract.ts`. */
 export interface Finding {

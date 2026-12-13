@@ -4,6 +4,7 @@ import { resolveRef, type Fragment, type ValueRef } from '../../src/agent/valueR
 import type { ModelInputs } from '../../src/engine/types.js';
 import { SCHEMA } from '../../api/_lib/db.js';
 import type { Harness } from '../../api/_lib/agent/harness.js';
+import { learnFromRun, recallLessons } from '../../api/_lib/agent/lessonStore.js';
 import { createRun, getRun, readEntries, step, type RunEntry } from '../../api/_lib/agent/runStore.js';
 import { loadSession, recordedFrom, saveMessages, saveScenario } from '../../api/_lib/agent/session.js';
 import { makeStepper, type ModelCall } from '../../api/_lib/agent/stepper.js';
@@ -236,7 +237,14 @@ export function grade(
   return { checks, pass: CHECKS.every((k) => checks[k]), truth, cited };
 }
 
-const OWNER = 'harness-eval';
+/**
+ * The owner every eval run belongs to.
+ *
+ * Exported because lessons are scoped to an owner, so a test that seeds the store has to
+ * seed it under this exact value. A second copy of the literal in the test file would pass
+ * while measuring a store nobody reads.
+ */
+export const OWNER = 'harness-eval';
 
 /**
  * Run one case until it stops.
@@ -255,12 +263,34 @@ const OWNER = 'harness-eval';
  * would raise the score by removing the effect of a guard — the one way of moving this
  * number that is never allowed.
  */
+/**
+ * `memory` is the one piece of the production prompt an eval run can choose to omit.
+ *
+ * The route loads `recallLessons` before the turn and calls `learnFromRun` after the run
+ * settles, so a deployed Rodge carries what earlier runs showed its owner. Until 2026-11-30
+ * this driver passed no `lessons` at all, and `stepper.ts` renders `recallBlock(deps.lessons
+ * ?? [])` — an empty string. The table was in the schema `freshPool` executes, so it existed,
+ * empty, in every run ever scored, read by nothing and written by nothing. Every published
+ * harness number is therefore a no-memory number, which is worth knowing before any of them
+ * is compared against a run made with this argument supplied.
+ *
+ * Pass one pool for a whole sweep, not one per case: the quantity being measured is what
+ * accumulates across runs, so a fresh store per case would measure nothing and look like it
+ * had measured something. That shared store is also the cost — cases stop being independent
+ * and their order starts to matter. See `run.ts` for what that does to a resumed sweep.
+ *
+ * Recall is read once here rather than inside the loop. Production reads it per request, but
+ * a run only teaches once it has settled, so lessons cannot change mid-case and the two are
+ * the same read.
+ */
 export async function runCase(
   pool: Pool,
   c: HarnessCase,
   harness: Harness,
   call: ModelCall,
+  memory?: Pool,
 ): Promise<CaseResult> {
+  const lessons = memory ? await recallLessons(memory, OWNER) : [];
   const created = await createRun(pool, {
     ownerOid: OWNER,
     ownerEmail: `${OWNER}@local`,
@@ -286,6 +316,7 @@ export async function runCase(
         recorded: session.recorded,
         messages: session.messages,
         harness,
+        lessons,
       }),
     );
     if (!result.ok) break;
@@ -298,6 +329,14 @@ export async function runCase(
   const entries = await readEntries(pool, created.runId, 0, 2000);
   const scenario = (final.scenario as ModelInputs | null) ?? startScenario(c);
   const graded = grade(c, { status: final.status, scenario, entries });
+
+  /*
+   * What this run teaches the next one, from its own record and nothing else — the same
+   * three arguments the route passes. A gated run teaches here too, and must: the reach
+   * outside the goal is recorded in the arguments the gate parked, so the run that ends
+   * `awaiting_approval` is the one with something to say.
+   */
+  if (memory) await learnFromRun(memory, OWNER, { goal: c.goal, status: final.status, entries }, new Date());
 
   return {
     id: c.id,

@@ -11,6 +11,7 @@
  * term, or the acronym it carries, is in the sentence. The meaning spoken is the lexicon's
  * own line, authored and reviewed with the rest of the help; nothing is composed here.
  */
+import { PUE_ANNUAL_LABEL } from '../engine/reference.js';
 import { LEXICON, type LexiconEntry } from '../help/lexicon.js';
 import { STAGES, type Stage } from '../state.js';
 
@@ -25,9 +26,17 @@ export const EXPLAINS =
  */
 export const QUESTION_LIKE = /^\s*(what|why|which|when|where|who|is|are|does|do|can|could|should|would|how (?!much|many)|explain|define|tell me)\b|\?\s*$/i;
 
-/** Short names people use for terms whose lexicon entry is named differently. */
-const ALIASES: ReadonlyArray<[RegExp, string]> = [
-  [/\bp\.?u\.?e\.?\b|power usage effectiveness/i, 'Design PUE'],
+/**
+ * Short names people use for terms whose lexicon entry is named differently.
+ *
+ * Exported only so a test can check every target still names an entry. `termIn` drops an
+ * alias whose target has gone, silently, which is how the 'Design PUE' alias survived six
+ * weeks after the screen renamed that box: asking in words returned nothing from the alias
+ * and the abbreviation was answered by a different entry, so neither path looked broken.
+ */
+export const ALIASES: ReadonlyArray<[RegExp, string]> = [
+  // The bare word means the headline figure: the annual one, which is what the screen shows.
+  [/\bp\.?u\.?e\.?\b|power usage effectiveness/i, PUE_ANNUAL_LABEL],
   [/\bw\.?u\.?e\.?\b|water usage effectiveness/i, 'WUE'],
   [/\bn ?\+ ?1\b|n plus one|two ?n\b|2n\b|redundan/i, 'Electrical redundancy'],
   [/\bd\.?s\.?c\.?r\.?\b|debt service cover/i, 'DSCR covenant'],

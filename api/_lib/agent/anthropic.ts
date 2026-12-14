@@ -78,7 +78,7 @@ export function anthropicCall(apiKey: string): ModelCall {
       },
       body: JSON.stringify({
         model: req.model ?? AGENT_MODEL,
-        max_tokens: MAX_TOKENS,
+        max_tokens: req.maxTokens ?? MAX_TOKENS,
         system: cacheableSystem(req.system),
         messages: cacheableMessages(req.messages),
         // Structured output when asked for: the API enforces the schema, so a reply is

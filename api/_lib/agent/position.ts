@@ -1,4 +1,5 @@
-import type { ModelBlock, ModelCall } from './stepper.js';
+import type { ModelCall } from './stepper.js';
+import { textFrom, unreadableBecause } from './modelReply.js';
 import type { Requirement } from './requirements.js';
 
 /**
@@ -67,6 +68,15 @@ export interface PositionDeps {
 
 export const POSITION_MODEL = 'claude-opus-5-5';
 
+/**
+ * The ceiling on taking positions, sized the same way as the read that feeds it.
+ *
+ * One position per requirement — a stance, a reason and its citations — over as many
+ * requirements as the read returned. Well under the reader's own ceiling, since a
+ * position quotes nothing, but far above a single step of the agent loop.
+ */
+export const POSITION_MAX_TOKENS = 16_000;
+
 export const POSITION_SYSTEM = `You answer an employer's requirements for a data centre on behalf of a provider, using only the facts you are given about that provider.
 
 Rules, each absolute:
@@ -128,6 +138,7 @@ export async function takePositions(
   try {
     reply = await deps.call({
       model: POSITION_MODEL,
+      maxTokens: POSITION_MAX_TOKENS,
       system: POSITION_SYSTEM,
       outputFormat: positionOutputFormat(requirements, facts),
       messages: [
@@ -146,18 +157,14 @@ export async function takePositions(
     return { kind: 'unclear', why: error instanceof Error ? error.message : 'the model could not be reached' };
   }
 
-  const text = reply.content
-    .filter((b: ModelBlock) => b.type === 'text' && typeof b.text === 'string')
-    .map((b: ModelBlock) => b.text as string)
-    .join('')
-    .trim();
+  const text = textFrom(reply);
   if (!text) return { kind: 'unclear', why: 'the model returned nothing' };
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { kind: 'unclear', why: 'the reply was not the agreed shape' };
+    return { kind: 'unclear', why: unreadableBecause(reply) };
   }
   const raw = (parsed as { positions?: unknown })?.positions;
   if (!Array.isArray(raw)) return { kind: 'unclear', why: 'the reply carried no positions' };

@@ -89,15 +89,16 @@ export const MAX_QUOTE_CHARS = 600;
 export const MAX_REQUIREMENTS = 150;
 
 /**
- * The ceiling on the read, sized from what it is asked to produce.
+ * The ceiling on one section's read.
  *
- * At most MAX_REQUIREMENTS requirements, each carrying a quote of up to MAX_QUOTE_CHARS
- * plus a demand and four short fields: on the order of 200 tokens apiece. The default
- * ceiling of 4,000 is meant for one step of the agent loop and cuts a real tender off
- * within the first dozen obligations, which loses the whole read rather than the tail of
- * it, because unterminated JSON cannot be parsed at all.
+ * Sized from what a section can hold, not from what a document can: a few thousand
+ * characters yield a dozen or so obligations, each with its quote, which is well inside
+ * this. The ceiling matters less than the clock — a function here is killed at 60 seconds
+ * and generation is the slow part — so asking for a reply this size is also what keeps a
+ * single call comfortably inside that. A whole document is read by reading its sections;
+ * see src/documents/sections.ts for why it cannot be read in one call at all.
  */
-export const REQUIREMENTS_MAX_TOKENS = 32_000;
+export const REQUIREMENTS_MAX_TOKENS = 6_000;
 
 export const REQUIREMENTS_SYSTEM = `You read an employer's requirements document for a data centre — a request for proposal, a specification, a scope of works, a schedule of requirements — and list what it obliges a provider to do.
 

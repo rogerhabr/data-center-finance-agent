@@ -1,6 +1,7 @@
 import { digitsAppearInQuote } from '../../../src/provenance/quote.js';
 import { documentBlock } from './documentBlock.js';
-import type { ModelBlock, ModelCall } from './stepper.js';
+import { describeReply, emptyBecause, textFrom, unreadableBecause } from './modelReply.js';
+import type { ModelCall } from './stepper.js';
 
 /**
  * Reading a figure out of a document, without ever authoring one.
@@ -153,18 +154,18 @@ export async function extract(deps: ExtractDeps, input: ExtractInput): Promise<E
     return { kind: 'unclear', why: error instanceof Error ? error.message : 'the model could not be reached' };
   }
 
-  const text = reply.content
-    .filter((b: ModelBlock) => b.type === 'text' && typeof b.text === 'string')
-    .map((b: ModelBlock) => b.text as string)
-    .join('')
-    .trim();
-  if (!text) return { kind: 'unclear', why: 'the model returned nothing' };
+  const text = textFrom(reply);
+  if (!text) {
+    console.warn(`[extract] unusable reply: ${describeReply(reply)}`);
+    return { kind: 'unclear', why: emptyBecause(reply) };
+  }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { kind: 'unclear', why: 'the reply was not the agreed shape' };
+    console.warn(`[extract] unparsable reply: ${describeReply(reply)}`);
+    return { kind: 'unclear', why: unreadableBecause(reply) };
   }
   const raw = (parsed as { findings?: unknown })?.findings;
   if (!Array.isArray(raw)) return { kind: 'unclear', why: 'the reply carried no findings' };

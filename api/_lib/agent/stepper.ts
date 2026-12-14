@@ -44,6 +44,15 @@ export interface ModelRequest {
   model?: string;
   /** A structured-output format, for a caller that wants one JSON object and nothing else. */
   outputFormat?: unknown;
+  /**
+   * A ceiling on the reply, for a caller whose answer is long by nature.
+   *
+   * The default suits a step of the agent loop, which answers in a paragraph or a tool
+   * call. A reader that lists every obligation in a tender, quoting each one, needs
+   * several times that: when the ceiling cuts the reply the JSON is left unterminated and
+   * nothing can be recovered from it, so the whole read is lost over the last few words.
+   */
+  maxTokens?: number;
 }
 
 export interface ModelMessage {

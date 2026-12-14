@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_QUOTE_CHARS,
+  REQUIREMENTS_MAX_TOKENS,
   REQUIREMENTS_MODEL,
   comparable,
   quoteAppearsIn,
@@ -73,6 +74,23 @@ describe('readRequirements', () => {
       source: { type: 'text', media_type: 'text/plain', data: SOURCE },
       title: 'I-13.docx',
     });
+  });
+
+  it('asks for a ceiling sized to a real tender, not the agent loop default', async () => {
+    const call = says(json([GOOD]));
+    await readRequirements({ call }, asText());
+    expect(call.seen[0].maxTokens).toBe(REQUIREMENTS_MAX_TOKENS);
+    expect(REQUIREMENTS_MAX_TOKENS).toBeGreaterThan(20_000);
+  });
+
+  it('says the reply was cut short, not misshapen, when the ceiling stopped it', async () => {
+    // Exactly what a real tender produced: valid JSON, truncated mid-string.
+    const call = (async () => ({
+      content: [{ type: 'text' as const, text: '{"requirements":[{"ref":"R-01","quote":"All halls shall be loc' }],
+      stopReason: 'max_tokens',
+    })) as unknown as ModelCall;
+    const out = await readRequirements({ call }, asText());
+    expect(out).toEqual({ kind: 'unclear', why: 'the reply was cut short before it was complete' });
   });
 
   it('refuses a requirement whose words are not in the document', async () => {

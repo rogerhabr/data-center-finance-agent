@@ -1,5 +1,6 @@
 import { documentBlock, textOf } from './documentBlock.js';
-import type { ModelBlock, ModelCall } from './stepper.js';
+import { describeReply, emptyBecause, textFrom, unreadableBecause } from './modelReply.js';
+import type { ModelCall } from './stepper.js';
 
 /**
  * Reading what an employer requires out of the document that requires it.
@@ -87,6 +88,17 @@ export const MAX_QUOTE_CHARS = 600;
 /** Most requirements returned from one document. Past this the document is being read wrong. */
 export const MAX_REQUIREMENTS = 150;
 
+/**
+ * The ceiling on the read, sized from what it is asked to produce.
+ *
+ * At most MAX_REQUIREMENTS requirements, each carrying a quote of up to MAX_QUOTE_CHARS
+ * plus a demand and four short fields: on the order of 200 tokens apiece. The default
+ * ceiling of 4,000 is meant for one step of the agent loop and cuts a real tender off
+ * within the first dozen obligations, which loses the whole read rather than the tail of
+ * it, because unterminated JSON cannot be parsed at all.
+ */
+export const REQUIREMENTS_MAX_TOKENS = 32_000;
+
 export const REQUIREMENTS_SYSTEM = `You read an employer's requirements document for a data centre — a request for proposal, a specification, a scope of works, a schedule of requirements — and list what it obliges a provider to do.
 
 Rules, each absolute:
@@ -163,6 +175,7 @@ export async function readRequirements(
   try {
     reply = await deps.call({
       model: REQUIREMENTS_MODEL,
+      maxTokens: REQUIREMENTS_MAX_TOKENS,
       system: REQUIREMENTS_SYSTEM,
       outputFormat: requirementsOutputFormat(),
       messages: [
@@ -182,18 +195,18 @@ export async function readRequirements(
     return { kind: 'unclear', why: error instanceof Error ? error.message : 'the model could not be reached' };
   }
 
-  const text = reply.content
-    .filter((b: ModelBlock) => b.type === 'text' && typeof b.text === 'string')
-    .map((b: ModelBlock) => b.text as string)
-    .join('')
-    .trim();
-  if (!text) return { kind: 'unclear', why: 'the model returned nothing' };
+  const text = textFrom(reply);
+  if (!text) {
+    console.warn(`[requirements] unusable reply: ${describeReply(reply)}`);
+    return { kind: 'unclear', why: emptyBecause(reply) };
+  }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { kind: 'unclear', why: 'the reply was not the agreed shape' };
+    console.warn(`[requirements] unparsable reply: ${describeReply(reply)}`);
+    return { kind: 'unclear', why: unreadableBecause(reply) };
   }
   const raw = (parsed as { requirements?: unknown })?.requirements;
   if (!Array.isArray(raw)) return { kind: 'unclear', why: 'the reply carried no requirements' };

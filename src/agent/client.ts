@@ -1,6 +1,6 @@
 import type { RunEntryView, RunView } from './runView.js';
 import { apiToken, authConfigured } from '../auth/msal.js';
-import { CONVERSE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
+import { CONVERSE_TIMEOUT_MS, INTAKE_TIMEOUT_MS, RUN_CALL_TIMEOUT_MS } from './speech.js';
 import type { ConverseOutcome } from './voice.js';
 import type { ExtractOutcome } from './extraction.js';
 import type { ModelInputs } from '../engine/types.js';
@@ -189,12 +189,19 @@ export const httpClient: RodgeClient = {
     return body.result;
   },
   async intake(request) {
-    // A turn of the brief is somebody waiting at a field, not a run: it gets the spoken
-    // deadline rather than the minute a run is allowed.
+    /*
+     * The brief's own deadline, not the spoken one.
+     *
+     * It had the spoken deadline, and the comment here said a turn of the brief is
+     * somebody waiting at a field rather than a run. True, and beside the point: the
+     * spoken deadline is short because a spoken turn that misses it is answered by the
+     * parser anyway. Nothing answers for this one, so eight seconds turned a model that
+     * was still writing into "The server did not answer within 8 seconds."
+     */
     return (await call(
       '/api/agent/intake',
       { method: 'POST', body: JSON.stringify(request) },
-      CONVERSE_TIMEOUT_MS,
+      INTAKE_TIMEOUT_MS,
     )) as IntakeOutcome;
   },
   async extract(request) {

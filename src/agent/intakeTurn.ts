@@ -119,13 +119,29 @@ export function applyTurn(state: IntakeState, said: string, out: IntakeOutcome):
 }
 
 /** What a failed turn does to it. `unconfigured` is the deployment, not the sentence. */
+/**
+ * A turn that failed.
+ *
+ * ONLY `unconfigured` ENDS THE CONVERSATION, and that is the correction. Every failure
+ * used to set `unavailable`, which is the screen's terminal state: the thread, everything
+ * the person had said, the composer and the microphone were all replaced by the message
+ * and a button out. A timed-out model call did that — one slow turn and a conversation
+ * that was going fine was over, with no way back into it.
+ *
+ * A deployment with no model configured is genuinely terminal: no amount of trying again
+ * puts a key there. Everything else — a timeout, a dropped connection, a 500, a refused
+ * sign-in — is this turn failing, so it goes to `retry`, which the screen already shows
+ * in the thread without taking anything down. What was said is still on screen, and the
+ * next thing said carries on from it.
+ */
 export function applyFailure(state: IntakeState, unconfigured: boolean, message: string): IntakeState {
-  return {
-    ...state,
-    unavailable: unconfigured
-      ? 'There is no model configured for this deployment, so Rodge cannot take the brief here.'
-      : message,
-  };
+  if (unconfigured) {
+    return {
+      ...state,
+      unavailable: 'There is no model configured for this deployment, so Rodge cannot take the brief here.',
+    };
+  }
+  return { ...state, retry: message };
 }
 
 /**

@@ -1609,6 +1609,99 @@ async function driveRodge(context) {
     await page.close();
   }
 
+  /* --------------------------- 1b. a turn that fails does not take the conversation down
+   *
+   * THE REPORT, with a screenshot: a conversation that was going fine came back as
+   * "The server did not answer within 8 seconds." and nothing else — no thread, no
+   * composer, no microphone, no record of anything said, just that line and a button out
+   * of the conversation. Two faults met there.
+   *
+   * The deadline was the SPOKEN one, which is short because a spoken turn that misses it
+   * is answered by the parser instead. This path has no parser behind it, so the same
+   * deadline produced no answer at all while the model was still writing. And every
+   * failure, however ordinary, was written to `unavailable`, which is the screen's
+   * terminal state: a timeout said the same thing as a deployment with no model on it.
+   *
+   * Only "no model configured" is terminal now. Everything else keeps the conversation,
+   * hands back the words that were said, reopens the microphone, and offers the turn
+   * again — checked here, because every one of those was lost in the shipped version.
+   */
+  {
+    const { page } = await open();
+    await waitUntil(page, () => window.__micOpen === true, SETTLE_MS + 8_000);
+    const before = await rodgeState(page);
+
+    /*
+     * The next turn, and only the next turn, fails at the network.
+     *
+     * Switched with a flag and `route.fallback()` rather than installed and then removed:
+     * `page.unroute` drops EVERY handler for the pattern, the stub in `openConversation`
+     * included, so the recovered turn went looking for a server that does not exist in a
+     * preview build and failed again. That read as the product keeping a stale failure on
+     * screen, which it does not — `applyTurn` clears it — and it was the audit's own
+     * teardown that caused it.
+     */
+    let failIntake = true;
+    await page.route('**/api/agent/intake', async (route) =>
+      failIntake ? route.abort() : route.fallback(),
+    );
+    await page.locator('.rodgeInput').fill('forty megawatts in Dubai');
+    await page.locator('.rodgeInput').press('Enter');
+    await waitUntil(page, () => document.querySelector('.rodgeRetry') !== null);
+    const failed = await rodgeState(page);
+    const stillThere = await page.evaluate(() => ({
+      thread: document.querySelector('.rodgeThread') !== null,
+      composer: document.querySelector('.rodgeInput') !== null,
+      gone: document.querySelector('.rodgeGone') !== null,
+      reason: document.querySelector('.rodgeRetry')?.textContent ?? '',
+      again: document.querySelector('.rodgeRetryAgain') !== null,
+    }));
+    check(
+      'a failed turn keeps the conversation, rather than replacing it with the failure',
+      !stillThere.gone && stillThere.thread && stillThere.composer && failed.thread.includes(before.line ?? ''),
+      `the screen ${stillThere.gone ? 'was replaced by the failure' : 'stood'}; thread ` +
+        `${stillThere.thread ? 'present' : 'GONE'}, composer ${stillThere.composer ? 'present' : 'GONE'}, ` +
+        `and his opening line ${failed.thread.includes(before.line ?? '') ? 'is still on it' : 'IS NOT'}`,
+    );
+    check(
+      'and it says why, with the turn offered again and the words handed back',
+      /did not answer|could not reach|went wrong/i.test(stillThere.reason) &&
+        stillThere.again &&
+        failed.composer === 'forty megawatts in Dubai',
+      `it said ${JSON.stringify(stillThere.reason.slice(0, 90))}, the composer holds ` +
+        `${JSON.stringify(failed.composer)} and there ${stillThere.again ? 'is' : 'is NO'} a way to try again`,
+    );
+    check(
+      'and the microphone is listening again, not left shut on a turn that never came',
+      failed.micOpen,
+      `after the failure the button reads ${JSON.stringify(failed.mic)} and the microphone is ` +
+        `${failed.micOpen ? 'open' : 'shut'} — shut means the answer repeated out loud is heard by nothing`,
+    );
+
+    /*
+     * The server comes back, and the same turn pressed again goes through.
+     *
+     * The press is GUARDED, because a click on a button that is not there throws and takes
+     * the rest of the run with it. A deliberate break that stopped the failure appearing at
+     * all did exactly that: this block died on the missing button, every check after it in
+     * this screen never ran, and the break the selftest was measuring went unnoticed for a
+     * reason that had nothing to do with the behaviour it names.
+     */
+    failIntake = false;
+    const offered = await page.locator('.rodgeRetryAgain').count();
+    if (offered > 0) await page.locator('.rodgeRetryAgain').click();
+    const recovered =
+      offered > 0 ? await waitUntil(page, () => document.querySelector('.rodgeRetry') === null) : null;
+    check(
+      'and the conversation carries on once the server answers again',
+      recovered !== null,
+      recovered === null
+        ? 'pressing "Try again" after the server recovered left the failure on screen'
+        : `the turn went through ${recovered} ms after the press`,
+    );
+    await page.close();
+  }
+
   /* ------------------------- 2. a microphone that hears nothing is given up on, and said so
    *
    * The other end of the same tolerance. Silence is shrugged off, but restarting a

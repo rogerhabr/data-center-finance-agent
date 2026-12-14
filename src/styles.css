@@ -8309,6 +8309,29 @@ textarea::placeholder {
   color: var(--amber);
 }
 
+/* The way back into a conversation a failed turn interrupted, beside the reason it gives. */
+.rodgeRetryAgain {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 3px 10px;
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--amber);
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.rodgeRetryAgain:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+}
+
+.rodgeRetryAgain:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .rodgeTyping {
   display: inline-flex;
   gap: 5px;

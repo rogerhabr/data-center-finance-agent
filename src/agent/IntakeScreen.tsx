@@ -59,9 +59,21 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
   const live = useRef({ state, busy });
   live.current = { state, busy };
 
+  /*
+   * What the last turn tried, so a failed one can be tried again.
+   *
+   * Empty for the opening turn, which is the case that needs this most: a failure there
+   * leaves a screen with no conversation on it at all, and nothing the person can type
+   * is the thing that failed.
+   */
+  const lastTried = useRef('');
+  /** Reopens the microphone after a turn. Set once `talk` exists, below. */
+  const resume = useRef<() => void>(() => {});
+
   /** One turn. `said` is empty for the opening one, which is how he speaks first. */
   const take = useCallback(async (text: string) => {
     const current = live.current.state;
+    lastTried.current = text;
     setBusy(true);
     setPending(text || null);
     try {
@@ -70,13 +82,27 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
       setState((s) => rebenchmark(applyTurn(s, text, outcome), before));
     } catch (error) {
       const unavailable = error instanceof RodgeUnavailable;
+      const terminal = unavailable && error.unconfigured;
       setState((s) =>
         applyFailure(
           s,
-          unavailable && error.unconfigured,
+          terminal,
           error instanceof Error ? error.message : 'Something went wrong taking that down.',
         ),
       );
+      /*
+       * Give back what was said, and the microphone with it.
+       *
+       * The turn failed, so nothing was recorded — but the words were cleared from the
+       * composer when they were sent, and the microphone was shut for his turn that never
+       * came. Leaving both that way asks somebody to say the whole thing again into a
+       * microphone that is not listening, which is how a transient failure became a dead
+       * end even before it took the screen down.
+       */
+      if (!terminal) {
+        if (text) setSaid((now) => now || text);
+        resume.current();
+      }
     } finally {
       setBusy(false);
       setPending(null);
@@ -114,6 +140,7 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
     }
     setSaid(whole);
   });
+  resume.current = talk.settle;
 
   /*
    * The conversation is listening from the moment it opens.
@@ -219,7 +246,26 @@ export function IntakeScreen({ inputs, onDone, client = httpClient }: IntakeScre
           </p>
         ) : null}
 
-        {state.retry ? <p className="rodgeSaid rodgeSaid--him rodgeRetry">{state.retry}</p> : null}
+        {state.retry ? (
+          <p className="rodgeSaid rodgeSaid--him rodgeRetry">
+            {state.retry}
+            {/*
+              A way back in, beside the reason.
+
+              Without it the only route out of a failed opening turn is to type something
+              at a Rodge who never spoke, because the thing that failed was not anything
+              the person said. Sending the same turn again is one press.
+            */}
+            <button
+              type="button"
+              className="rodgeRetryAgain"
+              onClick={() => void take(lastTried.current)}
+              disabled={busy}
+            >
+              Try again
+            </button>
+          </p>
+        ) : null}
 
         <div ref={foot} />
       </div>

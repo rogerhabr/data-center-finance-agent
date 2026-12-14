@@ -30,6 +30,22 @@
  */
 export const CONVERSE_TIMEOUT_MS = 8_000;
 
+/**
+ * How long a turn of the brief may wait on the model.
+ *
+ * NOT the spoken deadline above, and the difference is the fallback. A spoken turn that
+ * times out is answered by the parser, which is ready the whole time, so cutting it off
+ * at eight seconds costs the better wording and nothing else. A turn of the brief has no
+ * such second answer: cutting it off produces a failure and no reply at all, which is
+ * what shipped — eight seconds, one cold function plus one model call, and the person was
+ * shown an error for an answer that was still on its way.
+ *
+ * So it waits as long as a model turn actually takes, and the screen keeps saying he is
+ * writing while it does. `estimated`, against Vercel's 60 s ceiling: long enough for a
+ * cold start and a long transcript, short enough to still be a failure rather than a hang.
+ */
+export const INTAKE_TIMEOUT_MS = 30_000;
+
 /** How long a run step may take. Vercel's own ceiling is 60 s; this sits just past it. */
 export const RUN_CALL_TIMEOUT_MS = 65_000;
 

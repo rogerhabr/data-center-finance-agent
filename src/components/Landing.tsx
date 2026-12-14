@@ -26,6 +26,13 @@ interface LandingProps {
   recovery?: ReactNode;
   /** The way into the knowledge base, or nothing when this build has no sign-in. */
   knowledge?: ReactNode;
+  /**
+   * The way into reading an employer's requirements document, or nothing.
+   *
+   * Passed in for the reason the others are: whether a document can be read is the
+   * server's answer about this deployment, not a landing page's to assume.
+   */
+  requirements?: ReactNode;
 }
 
 /**
@@ -68,6 +75,7 @@ export function Landing({
   corpus,
   recovery,
   knowledge,
+  requirements,
 }: LandingProps) {
   return (
     <main className="loginGate">
@@ -160,6 +168,7 @@ export function Landing({
       </section>
 
       {knowledge}
+      {requirements}
       {corpus}
 
       <div className="loginFooter">

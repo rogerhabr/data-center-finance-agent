@@ -2,6 +2,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type RequirementsClient } from '../agent/client.js';
 import { base64Of, convert } from '../documents/convert.js';
 import { splitIntoSections } from '../documents/sections.js';
+
+/**
+ * Requirements per call when taking positions.
+ *
+ * Small enough that a batch is answered well inside the 60 seconds a function here is
+ * given, which is the same constraint that makes the document itself be read in sections.
+ */
+export const POSITION_BATCH = 15;
 import {
   STANCE_LABEL,
   STANCE_ORDER,
@@ -105,27 +113,47 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
        * the pages a quote is checked against, so it is still sent whole and is still
        * subject to the same ceiling.
        */
-      const sections =
+      const queue =
         document.mediaType === 'text/plain' && typeof source === 'string'
-          ? splitIntoSections(source).map((section) => ({
-              index: section.index,
-              document: {
-                ...document,
-                base64: base64Of(new TextEncoder().encode(section.text)),
-              },
-            }))
-          : [{ index: 1, document }];
+          ? splitIntoSections(source).map((section) => ({ label: String(section.index), text: section.text, depth: 0 }))
+          : [{ label: '1', text: null as string | null, depth: 0 }];
+      const total = queue.length;
 
       const gathered: Requirement[] = [];
       const gatheredRefused: Requirement[] = [];
       const seen = new Set<string>();
       const failures: string[] = [];
-      setProgress(sections.length > 1 ? { done: 0, total: sections.length } : null);
-      for (const section of sections) {
+      let finished = 0;
+      setProgress(total > 1 ? { done: 0, total } : null);
+      while (queue.length > 0) {
+        const section = queue.shift()!;
+        const payload =
+          section.text === null
+            ? document
+            : { ...document, base64: base64Of(new TextEncoder().encode(section.text)) };
         try {
-          const outcome = await client.requirements(section.document);
-          if (outcome.kind === 'unclear') failures.push(`section ${section.index}: ${outcome.why}`);
-          else {
+          const outcome = await client.requirements(payload);
+          if (outcome.kind === 'unclear') {
+            /*
+             * A section cut short is one whose obligations outrun a single reply, not one
+             * that cannot be read. Halving it and reading each half is the answer that
+             * costs only the sections that need it: a sparse document still goes at full
+             * section size, and a dense one is subdivided exactly where it is dense.
+             * Twice is the limit — a third failure is a real failure, and saying so beats
+             * splitting until something fits.
+             */
+            if (outcome.why.includes('cut short') && section.text !== null && section.depth < 2) {
+              const cut = Math.floor(section.text.length / 2);
+              const breakAt = section.text.lastIndexOf('\n', cut);
+              const at = breakAt > section.text.length / 4 ? breakAt : cut;
+              queue.unshift(
+                { label: `${section.label}a`, text: section.text.slice(0, at), depth: section.depth + 1 },
+                { label: `${section.label}b`, text: section.text.slice(at), depth: section.depth + 1 },
+              );
+              continue;
+            }
+            failures.push(`section ${section.label}: ${outcome.why}`);
+          } else {
             // The overlap between sections repeats text on purpose, so the same
             // requirement can come back twice. The first one read wins.
             for (const r of outcome.requirements) {
@@ -136,9 +164,10 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
             for (const r of outcome.refused) if (!seen.has(r.ref)) gatheredRefused.push(r);
           }
         } catch (error) {
-          failures.push(`section ${section.index}: ${error instanceof ExtractUnavailable ? error.message : 'could not be read'}`);
+          failures.push(`section ${section.label}: ${error instanceof ExtractUnavailable ? error.message : 'could not be read'}`);
         }
-        setProgress(sections.length > 1 ? { done: section.index, total: sections.length } : null);
+        if (section.depth === 0) finished += 1;
+        setProgress(total > 1 ? { done: finished, total } : null);
       }
       setProgress(null);
 
@@ -156,7 +185,7 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
       // what is on screen is then known to be part of the document, not all of it.
       if (failures.length > 0) {
         setNote(
-          `${failures.length} of ${sections.length} sections could not be read, so this list is incomplete. ${failures[0]}`,
+          `${failures.length} of ${total} sections could not be read, so this list is incomplete. ${failures[0]}`,
         );
       }
     },
@@ -168,15 +197,40 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
       if (requirements.length === 0) return;
       setPhase('answering');
       setNote(null);
-      try {
-        const outcome = await client.assess({ requirements, facts: withFacts });
-        if (outcome.kind === 'unclear') {
-          setNote(`The requirements could not be answered: ${outcome.why}`);
-        } else {
-          setPositions(outcome.positions);
+
+      /*
+       * Positions are taken a batch at a time, for the same reason the document is read a
+       * section at a time: one call carrying every requirement runs past the 60 seconds a
+       * function here is given. Every batch is shown the whole set of facts, because a
+       * fact that settles a requirement may have been given for a different one, and the
+       * requirements are what is divided, never the evidence.
+       */
+      const batches: Requirement[][] = [];
+      for (let i = 0; i < requirements.length; i += POSITION_BATCH) {
+        batches.push(requirements.slice(i, i + POSITION_BATCH));
+      }
+      const taken: Position[] = [];
+      const failures: string[] = [];
+      setProgress(batches.length > 1 ? { done: 0, total: batches.length } : null);
+      for (const [i, batch] of batches.entries()) {
+        try {
+          const outcome = await client.assess({ requirements: batch, facts: withFacts });
+          if (outcome.kind === 'unclear') failures.push(`batch ${i + 1}: ${outcome.why}`);
+          else taken.push(...outcome.positions);
+        } catch (error) {
+          failures.push(`batch ${i + 1}: ${error instanceof ExtractUnavailable ? error.message : 'could not be answered'}`);
         }
-      } catch (error) {
-        setNote(error instanceof ExtractUnavailable ? error.message : 'The requirements could not be answered.');
+        setProgress(batches.length > 1 ? { done: i + 1, total: batches.length } : null);
+      }
+      setProgress(null);
+
+      if (taken.length > 0) setPositions(taken);
+      if (failures.length > 0) {
+        setNote(
+          taken.length === 0
+            ? `The requirements could not be answered: ${failures[0]}`
+            : `${failures.length} of ${batches.length} batches could not be answered, so some requirements are unanswered. ${failures[0]}`,
+        );
       }
       setPhase('idle');
     },
@@ -253,7 +307,13 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
               </p>
               {positions.length === 0 ? (
                 <button type="button" className="primaryButton" disabled={busy} onClick={() => void answer(facts)}>
-                  {phase === 'answering' ? 'Answering…' : facts.length ? 'Answer them' : 'Answer them with nothing known yet'}
+                  {phase === 'answering'
+                    ? progress
+                      ? `Answering ${progress.done + 1} of ${progress.total}…`
+                      : 'Answering…'
+                    : facts.length
+                      ? 'Answer them'
+                      : 'Answer them with nothing known yet'}
                 </button>
               ) : (
                 <ul className="reqTally">

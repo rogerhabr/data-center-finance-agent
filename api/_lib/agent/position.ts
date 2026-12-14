@@ -1,5 +1,5 @@
 import type { ModelCall } from './stepper.js';
-import { textFrom, unreadableBecause } from './modelReply.js';
+import { describeReply, emptyBecause, textFrom, unreadableBecause } from './modelReply.js';
 import type { Requirement } from './requirements.js';
 
 /**
@@ -158,12 +158,16 @@ export async function takePositions(
   }
 
   const text = textFrom(reply);
-  if (!text) return { kind: 'unclear', why: 'the model returned nothing' };
+  if (!text) {
+    console.warn(`[position] unusable reply: ${describeReply(reply)}`);
+    return { kind: 'unclear', why: emptyBecause(reply) };
+  }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
+    console.warn(`[position] unparsable reply: ${describeReply(reply)}`);
     return { kind: 'unclear', why: unreadableBecause(reply) };
   }
   const raw = (parsed as { positions?: unknown })?.positions;

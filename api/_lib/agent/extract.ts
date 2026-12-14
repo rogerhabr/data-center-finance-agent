@@ -1,6 +1,6 @@
 import { digitsAppearInQuote } from '../../../src/provenance/quote.js';
 import { documentBlock } from './documentBlock.js';
-import { textFrom, unreadableBecause } from './modelReply.js';
+import { describeReply, emptyBecause, textFrom, unreadableBecause } from './modelReply.js';
 import type { ModelCall } from './stepper.js';
 
 /**
@@ -155,12 +155,16 @@ export async function extract(deps: ExtractDeps, input: ExtractInput): Promise<E
   }
 
   const text = textFrom(reply);
-  if (!text) return { kind: 'unclear', why: 'the model returned nothing' };
+  if (!text) {
+    console.warn(`[extract] unusable reply: ${describeReply(reply)}`);
+    return { kind: 'unclear', why: emptyBecause(reply) };
+  }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
+    console.warn(`[extract] unparsable reply: ${describeReply(reply)}`);
     return { kind: 'unclear', why: unreadableBecause(reply) };
   }
   const raw = (parsed as { findings?: unknown })?.findings;

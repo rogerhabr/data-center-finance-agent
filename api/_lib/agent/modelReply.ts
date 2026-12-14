@@ -41,3 +41,35 @@ export function unreadableBecause(reply: ModelReply): string {
     ? 'the reply was cut short before it was complete'
     : 'the reply was not the agreed shape';
 }
+
+/**
+ * Why a reply carried no text at all.
+ *
+ * A ceiling reached before the first block is emitted leaves the content empty rather
+ * than partial, so "the model returned nothing" and "the reply was cut short" are the
+ * same event seen at two moments. Reporting the first of those as if the model had simply
+ * declined is the same misdiagnosis as calling a truncated reply misshapen, one step
+ * earlier: it points away from the ceiling, which is the thing to change.
+ */
+export function emptyBecause(reply: ModelReply): string {
+  return wasCutShort(reply) ? 'the reply was cut short before it was complete' : 'the model returned nothing';
+}
+
+/**
+ * A one-line account of a reply that could not be used, for the server's log.
+ *
+ * Carries no document text and no model output — only the shape of what came back:
+ * why it stopped, what it cost, how many characters of text it held and how many blocks.
+ * The document is under NDA and the reply quotes it, so neither belongs in a log; the
+ * numbers do, and they are the whole diagnosis.
+ *
+ * Without this a failed read is a 200 with an empty log, and the only evidence is the
+ * sentence shown to whoever is standing at the screen. Three separate causes have now
+ * presented as one such sentence, and each was found by reasoning backwards from the
+ * wording rather than by reading what happened. This is what makes the next one evidence.
+ */
+export function describeReply(reply: ModelReply): string {
+  const u = reply.usage;
+  const cost = u ? ` in=${u.inputTokens} out=${u.outputTokens}` : '';
+  return `stop=${reply.stopReason ?? 'none'} blocks=${reply.content.length} chars=${textFrom(reply).length}${cost}`;
+}

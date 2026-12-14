@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { textFrom, unreadableBecause, wasCutShort } from '../modelReply.js';
+import { describeReply, emptyBecause, textFrom, unreadableBecause, wasCutShort } from '../modelReply.js';
 import type { ModelReply } from '../stepper.js';
 
 /*
@@ -49,5 +49,35 @@ describe('unreadableBecause', () => {
 
   it('blames the shape when the model finished and still got it wrong', () => {
     expect(unreadableBecause(reply('sorry, I cannot', 'end_turn'))).toBe('the reply was not the agreed shape');
+  });
+});
+
+describe('emptyBecause', () => {
+  it('blames the ceiling when nothing came back because the ceiling was reached first', () => {
+    expect(emptyBecause({ content: [], stopReason: 'max_tokens' })).toBe(
+      'the reply was cut short before it was complete',
+    );
+  });
+
+  it('says the model returned nothing when it simply did', () => {
+    expect(emptyBecause({ content: [], stopReason: 'end_turn' })).toBe('the model returned nothing');
+  });
+});
+
+describe('describeReply', () => {
+  it('accounts for the reply without quoting any of it', () => {
+    const line = describeReply({
+      content: [{ type: 'text', text: 'All halls shall be located in the United Arab Emirates.' }],
+      stopReason: 'max_tokens',
+      usage: { inputTokens: 12_000, outputTokens: 4_000, cacheReadTokens: 0, cacheCreationTokens: 0 },
+    });
+    expect(line).toBe('stop=max_tokens blocks=1 chars=55 in=12000 out=4000');
+    // The document is under NDA and the reply quotes it: the log carries numbers only.
+    expect(line).not.toContain('halls');
+    expect(line).not.toContain('Emirates');
+  });
+
+  it('still reports what it can when the caller had no usage', () => {
+    expect(describeReply({ content: [] })).toBe('stop=none blocks=0 chars=0');
   });
 });

@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AuthError, authenticate } from '../_lib/auth.js';
+import { testPrincipal } from '../_lib/testSignIn.js';
 import { accessToModel } from '../_lib/access.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
@@ -102,16 +103,24 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     await knowledgeRoute(req, res);
     return;
   }
-  const principal = await authenticate(req.headers.authorization);
+  const action = typeof req.query.action === 'string' ? req.query.action : '';
+  const isChat = action === 'chat' || action.startsWith('chat-');
+  /*
+   * Scripted chat test runs on a preview may sign in with a shared secret (see
+   * api/_lib/testSignIn.ts); it is closed on production and never consulted for any
+   * action but the chat's.
+   */
+  const principal =
+    (isChat ? await testPrincipal(req.headers.authorization) : null) ??
+    (await authenticate(req.headers.authorization));
   await ensureSchema();
   const pool = db();
-  const action = typeof req.query.action === 'string' ? req.query.action : '';
 
   /*
    * The case chat (api/_lib/chat/route.ts). Its own module, loaded only when asked for, so
    * the agent's actions do not pay to load it and it does not pay to load them.
    */
-  if (action === 'chat' || action.startsWith('chat-')) {
+  if (isChat) {
     const [{ chatRoute }, { anthropicChat }] = await Promise.all([
       import('../_lib/chat/route.js'),
       import('../_lib/chat/model.js'),

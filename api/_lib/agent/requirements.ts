@@ -1,3 +1,4 @@
+import { documentBlock, textOf } from './documentBlock.js';
 import type { ModelBlock, ModelCall } from './stepper.js';
 
 /**
@@ -152,18 +153,6 @@ export function quoteAppearsIn(quote: string, text: string): boolean {
   return comparable(text).includes(q);
 }
 
-/** The text of a document that reached us as text, for the gate to check against. */
-function textOf(document: RequirementsDocument): string | null {
-  if (document.mediaType !== 'text/plain') return null;
-  try {
-    const binary = typeof atob === 'function' ? atob(document.base64) : Buffer.from(document.base64, 'base64').toString('binary');
-    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-    return new TextDecoder('utf-8').decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
 export async function readRequirements(
   deps: RequirementsDeps,
   document: RequirementsDocument,
@@ -180,13 +169,7 @@ export async function readRequirements(
         {
           role: 'user',
           content: [
-            document.mediaType.startsWith('image/')
-              ? { type: 'image', source: { type: 'base64', media_type: document.mediaType, data: document.base64 } }
-              : {
-                  type: 'document',
-                  source: { type: 'base64', media_type: document.mediaType, data: document.base64 },
-                  title: document.name,
-                },
+            documentBlock(document),
             {
               type: 'text',
               text: `The document is "${document.name}". List what it requires of a data centre provider.`,

@@ -42,6 +42,21 @@ describe('digits in the quote', () => {
 });
 
 describe('extract', () => {
+  it('sends a text document as a text source, not as base64 the API refuses', async () => {
+    const call = says(json([]));
+    const body = 'Energy charge: 0.078 USD per kWh';
+    await extract({ call }, { document: { name: 'tariff.txt', mediaType: 'text/plain', base64: Buffer.from(body, 'utf8').toString('base64') }, fields: [TARIFF] });
+    const block = (call.seen[0].messages[0].content as Array<Record<string, unknown>>)[0];
+    expect(block).toEqual({ type: 'document', source: { type: 'text', media_type: 'text/plain', data: body }, title: 'tariff.txt' });
+  });
+
+  it('still sends a PDF as a base64 document', async () => {
+    const call = says(json([]));
+    await extract({ call }, { document: DOC, fields: [TARIFF] });
+    const block = (call.seen[0].messages[0].content as Array<Record<string, unknown>>)[0];
+    expect(block).toEqual({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DOC.base64 }, title: DOC.name });
+  });
+
   it('returns a finding with its quote and page, and asks the right model with the schema', async () => {
     const model = says(json([{ path: TARIFF.path, found: true, value: 0.078, unit: 'USD/kWh', quote: 'Energy charge 0.078 USD/kWh', page: 3 }]));
     const result = await extract({ call: model }, { document: DOC, fields: [TARIFF] });

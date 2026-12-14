@@ -69,7 +69,7 @@ describe('describeReply', () => {
     const line = describeReply({
       content: [{ type: 'text', text: 'All halls shall be located in the United Arab Emirates.' }],
       stopReason: 'max_tokens',
-      usage: { inputTokens: 12_000, outputTokens: 4_000, cacheReadTokens: 0, cacheCreationTokens: 0 },
+      usage: { inputTokens: 12_000, outputTokens: 4_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
     });
     expect(line).toBe('stop=max_tokens blocks=1 chars=55 in=12000 out=4000');
     // The document is under NDA and the reply quotes it: the log carries numbers only.

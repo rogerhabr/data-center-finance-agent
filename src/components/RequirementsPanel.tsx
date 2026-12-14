@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type RequirementsClient } from '../agent/client.js';
 import { base64Of, convert } from '../documents/convert.js';
 import { splitIntoSections } from '../documents/sections.js';
+import { identityOf, uniqueRef } from '../documents/identity.js';
 
 /**
  * Requirements per call when taking positions.
@@ -121,7 +122,11 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
 
       const gathered: Requirement[] = [];
       const gatheredRefused: Requirement[] = [];
-      const seen = new Set<string>();
+      // What has been read, by the document's own words rather than by its numbering, and
+      // which references are already spoken for. See src/documents/identity.ts for why.
+      const read = new Set<string>();
+      const listedAsRefused = new Set<string>();
+      const usedRefs = new Set<string>();
       const failures: string[] = [];
       let finished = 0;
       setProgress(total > 1 ? { done: 0, total } : null);
@@ -154,14 +159,32 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
             }
             failures.push(`section ${section.label}: ${outcome.why}`);
           } else {
-            // The overlap between sections repeats text on purpose, so the same
-            // requirement can come back twice. The first one read wins.
+            /*
+             * The overlap between sections repeats text on purpose, so the same requirement
+             * comes back twice and the first reading of it wins. Sameness is the quote, not
+             * the reference — two clauses in different sections can carry the same bare
+             * number, and collapsing those would lose one of them silently.
+             */
             for (const r of outcome.requirements) {
-              if (seen.has(r.ref)) continue;
-              seen.add(r.ref);
-              gathered.push(r);
+              const id = identityOf(r);
+              if (read.has(id)) continue;
+              read.add(id);
+              const ref = uniqueRef(r.ref, usedRefs, section.label);
+              usedRefs.add(ref);
+              gathered.push(ref === r.ref ? r : { ...r, ref });
             }
-            for (const r of outcome.refused) if (!seen.has(r.ref)) gatheredRefused.push(r);
+            /*
+             * A requirement read in one section and refused in another section's overlap
+             * belongs in the list it was read into, not in both.
+             */
+            for (const r of outcome.refused) {
+              const id = identityOf(r);
+              if (read.has(id) || listedAsRefused.has(id)) continue;
+              listedAsRefused.add(id);
+              const ref = uniqueRef(r.ref, usedRefs, section.label);
+              usedRefs.add(ref);
+              gatheredRefused.push(ref === r.ref ? r : { ...r, ref });
+            }
           }
         } catch (error) {
           failures.push(`section ${section.label}: ${error instanceof ExtractUnavailable ? error.message : 'could not be read'}`);

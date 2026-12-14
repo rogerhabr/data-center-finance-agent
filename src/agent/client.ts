@@ -1,5 +1,6 @@
 import { apiToken, authConfigured } from '../auth/msal.js';
 import type { ExtractOutcome } from './extraction.js';
+import type { KnownFact, PositionOutcome, Requirement, RequirementsOutcome } from './requirements.js';
 
 /**
  * Reading a provided document, through the agent route's `extract` action.
@@ -32,6 +33,20 @@ export interface ExtractRequest {
 export interface ExtractClient {
   extract(request: ExtractRequest): Promise<ExtractOutcome>;
 }
+
+/**
+ * Reading an employer's requirements, and answering them.
+ *
+ * Two calls because they are re-run for different reasons: the document is read once and
+ * the answer is re-taken every time the team learns another fact.
+ */
+export interface RequirementsClient {
+  requirements(document: ExtractRequest['document']): Promise<RequirementsOutcome>;
+  assess(input: { requirements: readonly Requirement[]; facts: readonly KnownFact[] }): Promise<PositionOutcome>;
+}
+
+/** Reading a whole requirements document takes longer than reading a figure out of one. */
+export const REQUIREMENTS_TIMEOUT_MS = 120_000;
 
 /**
  * The bearer token for the agent route, or nothing when this build has no sign-in.
@@ -89,9 +104,25 @@ async function call(path: string, init: RequestInit, timeoutMs: number = EXTRACT
   return response.json();
 }
 
-export const httpClient: ExtractClient = {
+export const httpClient: ExtractClient & RequirementsClient = {
   async extract(request) {
     const body = (await call('/api/agent/extract', { method: 'POST', body: JSON.stringify(request) })) as { result: ExtractOutcome };
+    return body.result;
+  },
+  async requirements(document) {
+    const body = (await call(
+      '/api/agent/requirements',
+      { method: 'POST', body: JSON.stringify({ document }) },
+      REQUIREMENTS_TIMEOUT_MS,
+    )) as { result: RequirementsOutcome };
+    return body.result;
+  },
+  async assess(input) {
+    const body = (await call(
+      '/api/agent/assess',
+      { method: 'POST', body: JSON.stringify(input) },
+      REQUIREMENTS_TIMEOUT_MS,
+    )) as { result: PositionOutcome };
     return body.result;
   },
 };

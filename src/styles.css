@@ -7248,3 +7248,337 @@ textarea::placeholder {
   .matrixTable thead th { min-width: 9rem; }
   .matrixCorner { min-width: 8rem; }
 }
+/*
+ * The employer's requirements panel.
+ *
+ * Built around what is unsettled rather than what is answered, so the stance colours run
+ * one way only: amber for a requirement nobody here can answer, coral for one that is not
+ * met, cyan for an exception the employer must be told about, mint for one that rests on a
+ * stated fact. All four are existing tokens, chosen bright-on-dark so the contrast audit
+ * has nothing new to find.
+ */
+.reqOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  padding: 3vh 3vw;
+  background: rgba(4, 10, 17, 0.94);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: auto;
+}
+
+.reqPanel {
+  width: min(960px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: flex-start;
+}
+
+.reqHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.reqHeader h2 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--text);
+}
+
+.reqEyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.reqDrop {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.reqDrop p {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.reqFile {
+  display: none;
+}
+
+.reqAside {
+  color: var(--muted-2) !important;
+  font-size: 12px !important;
+}
+
+.reqSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.reqCount {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.reqCount strong,
+.reqTally strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.reqRefused {
+  color: var(--amber);
+}
+
+.reqTally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.reqTally-unknown strong { color: var(--amber); }
+.reqTally-no-comply strong { color: var(--coral); }
+.reqTally-exception strong { color: var(--cyan); }
+.reqTally-comply strong { color: var(--mint); }
+
+.reqVerdict {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--amber);
+  background: rgba(232, 168, 76, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.reqVerdict-clear {
+  border-left-color: var(--mint);
+  background: rgba(83, 224, 182, 0.08);
+}
+
+.reqList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reqItem {
+  padding: 14px 16px;
+  border: 1px solid var(--line-soft);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.reqItem-unknown { border-left-color: var(--amber); }
+.reqItem-no-comply { border-left-color: var(--coral); }
+.reqItem-exception { border-left-color: var(--cyan); }
+.reqItem-comply { border-left-color: var(--mint); }
+
+.reqItemHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.reqRef {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.reqStance {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.reqStance-unknown { color: var(--amber); }
+.reqStance-no-comply { color: var(--coral); }
+.reqStance-exception { color: var(--cyan); }
+.reqStance-comply { color: var(--mint); }
+
+.reqTopic,
+.reqMust {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+  text-transform: uppercase;
+}
+
+.reqMust {
+  color: var(--text);
+}
+
+.reqDemand {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.reqQuote {
+  margin: 0 0 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.reqQuote cite {
+  font-style: normal;
+  color: var(--muted-2);
+}
+
+.reqBecause,
+.reqCites,
+.reqDowngraded {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.reqCites {
+  color: var(--muted-2);
+}
+
+.reqDowngraded {
+  color: var(--amber);
+}
+
+.reqQuestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(232, 168, 76, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.reqAnswer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.reqAnswer label {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.reqAnswer textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.reqAnswerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reqRefusedList,
+.reqFacts {
+  padding: 12px 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.reqRefusedList summary,
+.reqFacts summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.reqRefusedList ul,
+.reqFacts ul,
+.reqRejected {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+
+.reqRejected {
+  margin: 0;
+  color: var(--amber);
+  font-size: 12px;
+  list-style: none;
+  padding-left: 0;
+}
+
+.reqSource {
+  color: var(--muted-2);
+}
+
+.reqNote {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--coral);
+  background: rgba(239, 106, 104, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.loginRequirements {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}

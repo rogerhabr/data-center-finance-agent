@@ -1,0 +1,328 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ExtractUnavailable, httpClient, type RequirementsClient } from '../agent/client.js';
+import { convert } from '../documents/convert.js';
+import {
+  STANCE_LABEL,
+  STANCE_ORDER,
+  TOPIC_LABEL,
+  summarise,
+  type KnownFact,
+  type Position,
+  type Requirement,
+} from '../agent/requirements.js';
+
+/**
+ * The employer's requirements, read and answered.
+ *
+ * A provider is sent a document — a request for proposal, a specification, a schedule of
+ * requirements — and has to say, requirement by requirement, where it stands. Doing that
+ * by hand is a day's work and the part that gets skipped is the part that matters: the
+ * requirements nobody here can actually evidence.
+ *
+ * So this screen is built around the open questions rather than the answers. A document is
+ * read into requirements, each carrying the document's own words; each requirement is
+ * answered against the facts the team has supplied, and anything the facts do not settle
+ * comes back as a question. Answering a question adds a fact, and the answer is taken
+ * again — the loop the whole thing exists for.
+ *
+ * The screen cannot talk itself into a position. The server's gate downgrades any claim
+ * that cites no fact, and this shows the downgrade rather than hiding it, so a model that
+ * wanted to assert a certification is visible as having wanted to.
+ */
+
+interface RequirementsPanelProps {
+  /** Defaulted so the tests can script the server, as the documents checklist does. */
+  client?: RequirementsClient;
+  onClose: () => void;
+}
+
+type Phase = 'idle' | 'reading' | 'answering';
+
+interface Rejected {
+  name: string;
+  why: string;
+}
+
+/** A fact's id is generated: the person writes what is true, not a key for it. */
+let factCounter = 0;
+const nextFactId = (): string => `f${++factCounter}`;
+
+export function RequirementsPanel({ client = httpClient, onClose }: RequirementsPanelProps) {
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [note, setNote] = useState<string | null>(null);
+  const [documentName, setDocumentName] = useState<string | null>(null);
+  const [requirements, setRequirements] = useState<Requirement[]>([]);
+  const [refusedRequirements, setRefusedRequirements] = useState<Requirement[]>([]);
+  const [rejected, setRejected] = useState<Rejected[]>([]);
+  const [facts, setFacts] = useState<KnownFact[]>([]);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [answering, setAnswering] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const summary = useMemo(() => summarise(requirements, positions), [requirements, positions]);
+  const byRef = useMemo(() => new Map(requirements.map((r) => [r.ref, r])), [requirements]);
+
+  const read = useCallback(
+    async (files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      setPhase('reading');
+      setNote(null);
+      setRejected([]);
+      const accepted: Array<{ name: string; mediaType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp'; base64: string }> = [];
+      const refusedFiles: Rejected[] = [];
+      for (const file of Array.from(files)) {
+        const outcome = await convert({ name: file.name, mediaType: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
+        if (outcome.kind === 'converted') accepted.push({ name: outcome.document.name, mediaType: outcome.document.mediaType, base64: outcome.document.base64 });
+        else refusedFiles.push({ name: file.name, why: outcome.why });
+      }
+      setRejected(refusedFiles);
+      if (accepted.length === 0) {
+        setPhase('idle');
+        setNote('Nothing could be read. Provide the requirements as PDF, Word, Excel or text.');
+        return;
+      }
+      // One document per pass: a requirement cites the document it came from, and merging
+      // two employers' documents into one list loses which of them asked for what.
+      const document = accepted[0];
+      if (accepted.length > 1) setNote(`Read "${document.name}". Provide the others one at a time — a requirement belongs to the document that states it.`);
+      try {
+        const outcome = await client.requirements(document);
+        if (outcome.kind === 'unclear') {
+          setPhase('idle');
+          setNote(`The document could not be read: ${outcome.why}`);
+          return;
+        }
+        setDocumentName(document.name);
+        setRequirements(outcome.requirements);
+        setRefusedRequirements(outcome.refused);
+        setPositions([]);
+        setPhase('idle');
+      } catch (error) {
+        setPhase('idle');
+        setNote(error instanceof ExtractUnavailable ? error.message : 'The document could not be read.');
+      }
+    },
+    [client],
+  );
+
+  const answer = useCallback(
+    async (withFacts: readonly KnownFact[]) => {
+      if (requirements.length === 0) return;
+      setPhase('answering');
+      setNote(null);
+      try {
+        const outcome = await client.assess({ requirements, facts: withFacts });
+        if (outcome.kind === 'unclear') {
+          setNote(`The requirements could not be answered: ${outcome.why}`);
+        } else {
+          setPositions(outcome.positions);
+        }
+      } catch (error) {
+        setNote(error instanceof ExtractUnavailable ? error.message : 'The requirements could not be answered.');
+      }
+      setPhase('idle');
+    },
+    [client, requirements],
+  );
+
+  const addFact = useCallback(
+    (statement: string) => {
+      const trimmed = statement.trim();
+      if (!trimmed) return;
+      const fact: KnownFact = { id: nextFactId(), statement: trimmed, source: 'told to it by the team' };
+      const next = [...facts, fact];
+      setFacts(next);
+      setDraft('');
+      setAnswering(null);
+      void answer(next);
+    },
+    [answer, facts],
+  );
+
+  const ordered = useMemo(() => {
+    const rank = (p: Position) => STANCE_ORDER.indexOf(p.stance);
+    return [...positions].sort((a, b) => rank(a) - rank(b) || a.ref.localeCompare(b.ref, undefined, { numeric: true }));
+  }, [positions]);
+
+  const busy = phase !== 'idle';
+
+  return (
+    <div className="reqOverlay" role="dialog" aria-modal="true" aria-label="Employer's requirements">
+      <div className="reqPanel">
+        <header className="reqHeader">
+          <div>
+            <p className="reqEyebrow">EMPLOYER'S REQUIREMENTS</p>
+            <h2>{documentName ?? 'Read a requirements document'}</h2>
+          </div>
+          <button type="button" className="outlineButton" onClick={onClose}>
+            Close
+          </button>
+        </header>
+
+        {requirements.length === 0 ? (
+          <section className="reqDrop">
+            <p>
+              Provide the document the employer sent — a request for proposal, a specification, a schedule of
+              requirements. PDF, Word, Excel, text and photographed pages are read.
+            </p>
+            <input
+              ref={fileInput}
+              type="file"
+              className="reqFile"
+              multiple
+              onChange={(event) => void read(event.target.files)}
+              disabled={busy}
+              aria-label="Requirements document"
+            />
+            <button type="button" className="primaryButton" disabled={busy} onClick={() => fileInput.current?.click()}>
+              {phase === 'reading' ? 'Reading the document…' : 'Choose a document'}
+            </button>
+            <p className="reqAside">
+              It reads what the document obliges a provider to do, quoting the document for each requirement. It does
+              not decide whether any of it is met — that comes next, and only from facts you give it.
+            </p>
+          </section>
+        ) : (
+          <>
+            <section className="reqSummary">
+              <p className="reqCount">
+                <strong>{requirements.length}</strong> requirements read
+                {refusedRequirements.length ? <> · <span className="reqRefused">{refusedRequirements.length} refused for want of evidence</span></> : null}
+              </p>
+              {positions.length === 0 ? (
+                <button type="button" className="primaryButton" disabled={busy} onClick={() => void answer(facts)}>
+                  {phase === 'answering' ? 'Answering…' : facts.length ? 'Answer them' : 'Answer them with nothing known yet'}
+                </button>
+              ) : (
+                <ul className="reqTally">
+                  {STANCE_ORDER.map((stance) => (
+                    <li key={stance} className={`reqTally-${stance}`}>
+                      <strong>{summary.byStance[stance]}</strong> {STANCE_LABEL[stance]}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {positions.length > 0 && summary.openMandatory > 0 ? (
+                <p className="reqVerdict">
+                  <strong>{summary.openMandatory}</strong> mandatory {summary.openMandatory === 1 ? 'requirement is' : 'requirements are'} not
+                  settled. A response cannot be sent while that is true.
+                </p>
+              ) : null}
+              {positions.length > 0 && summary.openMandatory === 0 ? (
+                <p className="reqVerdict reqVerdict-clear">Every mandatory requirement has a position resting on a stated fact.</p>
+              ) : null}
+            </section>
+
+            {ordered.length > 0 ? (
+              <ol className="reqList">
+                {ordered.map((position) => {
+                  const requirement = byRef.get(position.ref);
+                  return (
+                    <li key={position.ref} className={`reqItem reqItem-${position.stance}`}>
+                      <div className="reqItemHead">
+                        <span className="reqRef">{position.ref}</span>
+                        <span className={`reqStance reqStance-${position.stance}`}>{STANCE_LABEL[position.stance]}</span>
+                        {requirement ? <span className="reqTopic">{TOPIC_LABEL[requirement.topic]}</span> : null}
+                        {requirement?.obligation === 'mandatory' ? <span className="reqMust">MANDATORY</span> : null}
+                      </div>
+                      {requirement ? <p className="reqDemand">{requirement.demand}</p> : null}
+                      {requirement ? (
+                        <blockquote className="reqQuote">
+                          “{requirement.quote}”{requirement.page ? <cite> — page {requirement.page}</cite> : null}
+                        </blockquote>
+                      ) : null}
+                      {position.because ? <p className="reqBecause">{position.because}</p> : null}
+                      {position.cites.length > 0 ? (
+                        <p className="reqCites">
+                          Resting on: {position.cites.map((id) => facts.find((f) => f.id === id)?.statement ?? id).join(' · ')}
+                        </p>
+                      ) : null}
+                      {position.downgraded ? (
+                        <p className="reqDowngraded">Held back: {position.downgraded}.</p>
+                      ) : null}
+                      {position.question ? (
+                        answering === position.ref ? (
+                          <form
+                            className="reqAnswer"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              addFact(draft);
+                            }}
+                          >
+                            <label htmlFor={`answer-${position.ref}`}>{position.question}</label>
+                            <textarea
+                              id={`answer-${position.ref}`}
+                              value={draft}
+                              rows={3}
+                              onChange={(event) => setDraft(event.target.value)}
+                              placeholder="What is true, and what evidences it."
+                            />
+                            <div className="reqAnswerActions">
+                              <button type="submit" className="primaryButton" disabled={busy || !draft.trim()}>
+                                Add it and answer again
+                              </button>
+                              <button type="button" className="outlineButton" onClick={() => { setAnswering(null); setDraft(''); }}>
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <p className="reqQuestion">
+                            <span>{position.question}</span>
+                            <button type="button" className="linkButton" disabled={busy} onClick={() => { setAnswering(position.ref); setDraft(''); }}>
+                              Answer this
+                            </button>
+                          </p>
+                        )
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : null}
+
+            {refusedRequirements.length > 0 ? (
+              <details className="reqRefusedList">
+                <summary>{refusedRequirements.length} refused for want of evidence</summary>
+                <ul>
+                  {refusedRequirements.map((r, i) => (
+                    <li key={`${r.ref}-${i}`}>
+                      <strong>{r.ref}</strong> — {r.refused}. {r.demand ? <em>{r.demand}</em> : null}
+                    </li>
+                  ))}
+                </ul>
+                <p className="reqAside">
+                  These were stated and then dropped: for a document read as text, a requirement whose words are not in
+                  the file does not survive. They are shown so a document that produces many of them is visible as one.
+                </p>
+              </details>
+            ) : null}
+
+            {facts.length > 0 ? (
+              <details className="reqFacts">
+                <summary>{facts.length} {facts.length === 1 ? 'fact' : 'facts'} it has been given</summary>
+                <ul>
+                  {facts.map((f) => (
+                    <li key={f.id}>
+                      {f.statement} <span className="reqSource">({f.source})</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </>
+        )}
+
+        {rejected.length > 0 ? (
+          <ul className="reqRejected">
+            {rejected.map((r) => (
+              <li key={r.name}>{r.why}</li>
+            ))}
+          </ul>
+        ) : null}
+        {note ? <p className="reqNote">{note}</p> : null}
+      </div>
+    </div>
+  );
+}

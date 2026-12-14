@@ -5,6 +5,8 @@ import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import type { RunMode } from '../_lib/agent/runStore.js';
 import type { ExtractDocument, ExtractField } from '../_lib/agent/extract.js';
+import type { Obligation, Requirement, Topic } from '../_lib/agent/requirements.js';
+import type { KnownFact } from '../_lib/agent/position.js';
 import { modelKeyFromEnv } from '../_lib/modelKey.js';
 
 
@@ -60,6 +62,11 @@ const MAX_STEER = 2_000;
 /** The largest document accepted, base64 characters: under the route's body ceiling with room for the fields. */
 const MAX_DOCUMENT_BASE64 = 1_800_000; // ~1.35 MB of PDF, under MAX_BODY_BYTES with the fields beside it
 const MAX_FIELDS = 40;
+/** Most requirements answered in one pass, and most facts offered to answer them with. */
+const MAX_REQUIREMENTS = 150;
+const MAX_FACTS = 60;
+const OBLIGATIONS = ['mandatory', 'optional', 'informational'] as const;
+const TOPICS = ['site', 'capacity', 'power', 'cooling', 'programme', 'commercial', 'compliance', 'security', 'operations', 'other'] as const;
 
 function parseDocument(raw: unknown): ExtractDocument | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -85,6 +92,46 @@ function parseFields(raw: unknown): ExtractField[] {
       unit: typeof f.unit === 'string' ? f.unit.slice(0, 40) : '',
       hint: typeof f.hint === 'string' ? f.hint.slice(0, 300) : '',
     });
+  }
+  return out;
+}
+
+/*
+ * A requirement and a fact come back from the browser to be answered, so both are parsed
+ * here as strictly as they were produced. The quote is not re-checked against the document
+ * — the document is not in this request — which is why `assess` never upgrades a stance:
+ * it can only read the requirements it is given and say what is not settled.
+ */
+function parseRequirements(raw: unknown): Requirement[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Requirement[] = [];
+  for (const item of raw.slice(0, MAX_REQUIREMENTS)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const ref = typeof r.ref === 'string' ? r.ref.trim().slice(0, 40) : '';
+    const quote = typeof r.quote === 'string' ? r.quote.trim().slice(0, 600) : '';
+    const demand = typeof r.demand === 'string' ? r.demand.trim().slice(0, 300) : '';
+    const obligation = OBLIGATIONS.find((o) => o === r.obligation);
+    const topic = TOPICS.find((t) => t === r.topic);
+    if (!ref || !quote || !demand || !obligation || !topic) continue;
+    const page = typeof r.page === 'number' && Number.isInteger(r.page) && r.page >= 1 ? r.page : null;
+    out.push({ ref, quote, demand, obligation: obligation as Obligation, topic: topic as Topic, page });
+  }
+  return out;
+}
+
+function parseFacts(raw: unknown): KnownFact[] {
+  if (!Array.isArray(raw)) return [];
+  const out: KnownFact[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, MAX_FACTS)) {
+    if (!item || typeof item !== 'object') continue;
+    const f = item as Record<string, unknown>;
+    const id = typeof f.id === 'string' ? f.id.trim().slice(0, 40) : '';
+    const statement = typeof f.statement === 'string' ? f.statement.trim().slice(0, 600) : '';
+    if (!id || !statement || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, statement, source: typeof f.source === 'string' ? f.source.trim().slice(0, 200) : 'provided by the team' });
   }
   return out;
 }
@@ -181,6 +228,58 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
       import('../_lib/agent/anthropic.js'),
     ]);
     const result = await extract({ call: anthropicCall(key) }, { document, fields });
+    json(res, 200, { result });
+    return;
+  }
+
+  /*
+   * Reading an employer's requirements document, and answering it.
+   *
+   * Two actions rather than one because they fail differently and are re-run for different
+   * reasons: reading a document is slow, costs the most and is done once; answering it is
+   * re-run every time the team learns another fact. Keeping them apart means a new fact
+   * does not pay to read the document again.
+   */
+  if (action === 'requirements') {
+    if (req.method !== 'POST') {
+      methodNotAllowed(res, ['POST']);
+      return;
+    }
+    const key = modelKeyFromEnv();
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+    const body = readJsonBody(req);
+    const document = parseDocument(body.document);
+    if (!document) throw new AuthError(400, 'A document with a name, a media type and base64 content is required.');
+    const [{ readRequirements }, { anthropicCall }] = await Promise.all([
+      import('../_lib/agent/requirements.js'),
+      import('../_lib/agent/anthropic.js'),
+    ]);
+    const result = await readRequirements({ call: anthropicCall(key) }, document);
+    json(res, 200, { result });
+    return;
+  }
+
+  if (action === 'assess') {
+    if (req.method !== 'POST') {
+      methodNotAllowed(res, ['POST']);
+      return;
+    }
+    const key = modelKeyFromEnv();
+    if (!key) {
+      json(res, 501, { error: 'No model is configured for this deployment.' });
+      return;
+    }
+    const body = readJsonBody(req);
+    const requirements = parseRequirements(body.requirements);
+    if (requirements.length === 0) throw new AuthError(400, 'At least one requirement to answer is required.');
+    const [{ takePositions }, { anthropicCall }] = await Promise.all([
+      import('../_lib/agent/position.js'),
+      import('../_lib/agent/anthropic.js'),
+    ]);
+    const result = await takePositions({ call: anthropicCall(key) }, { requirements, facts: parseFacts(body.facts) });
     json(res, 200, { result });
     return;
   }

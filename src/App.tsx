@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing.js';
+import { RequirementsPanel } from './components/RequirementsPanel.js';
 import { HelpPanel } from './help/HelpPanel.js';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid.js';
 import { MatrixGrid } from './agent/MatrixGrid.js';
@@ -153,6 +154,7 @@ export default function App() {
   const [gridOpen, setGridOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [requirementsOpen, setRequirementsOpen] = useState(false);
   /**
    * Unsaved work found on arrival, read once.
    *
@@ -677,6 +679,22 @@ export default function App() {
               {knowledgeOpen ? <KnowledgePanel modelId={null} onClose={() => setKnowledgeOpen(false)} onChanged={knowledge.refresh} /> : null}
             </>
           ) : null
+        }
+        requirements={
+          /*
+           * Not gated on sign-in, unlike the knowledge base beside it. Reading a document
+           * needs a model key on the server, which is the server's fact to state: absent
+           * one the route answers 501 and the panel says so. Hiding the way in would turn
+           * a missing dependency into a feature that was never built.
+           */
+          <>
+            <section className="loginRequirements">
+              <button type="button" className="outlineButton" onClick={() => setRequirementsOpen(true)}>
+                Read an employer's requirements
+              </button>
+            </section>
+            {requirementsOpen ? <RequirementsPanel onClose={() => setRequirementsOpen(false)} /> : null}
+          </>
         }
         recovery={
           recovery ? (

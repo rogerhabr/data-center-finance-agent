@@ -1,6 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AuthError, authenticate } from '../_lib/auth.js';
-import { testPrincipal } from '../_lib/testSignIn.js';
 import { accessToModel } from '../_lib/access.js';
 import { db, ensureSchema } from '../_lib/db.js';
 import { handler, json, methodNotAllowed, readJsonBody } from '../_lib/http.js';
@@ -111,7 +110,7 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
    * action but the chat's.
    */
   const principal =
-    (isChat ? await testPrincipal(req.headers.authorization) : null) ??
+    (isChat ? await (await import('../_lib/testSignIn.js')).testPrincipal(req.headers.authorization) : null) ??
     (await authenticate(req.headers.authorization));
   await ensureSchema();
   const pool = db();

@@ -64,6 +64,17 @@ describe('readRequirements', () => {
     expect(call.seen[0].outputFormat).toBeTruthy();
   });
 
+  it('sends the document as a text source, which is the form the API accepts', async () => {
+    const call = says(json([GOOD]));
+    await readRequirements({ call }, asText());
+    const block = (call.seen[0].messages[0].content as Array<Record<string, unknown>>)[0];
+    expect(block).toEqual({
+      type: 'document',
+      source: { type: 'text', media_type: 'text/plain', data: SOURCE },
+      title: 'I-13.docx',
+    });
+  });
+
   it('refuses a requirement whose words are not in the document', async () => {
     const invented = { ...GOOD, ref: 'R-99', quote: 'The provider shall hold ISO 27001 certification.', demand: 'Hold ISO 27001.' };
     const out = await readRequirements({ call: says(json([GOOD, invented])) }, asText());

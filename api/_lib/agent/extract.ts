@@ -1,4 +1,5 @@
 import { digitsAppearInQuote } from '../../../src/provenance/quote.js';
+import { documentBlock } from './documentBlock.js';
 import type { ModelBlock, ModelCall } from './stepper.js';
 
 /**
@@ -136,15 +137,10 @@ export async function extract(deps: ExtractDeps, input: ExtractInput): Promise<E
         {
           role: 'user',
           content: [
-            // A page or a table photographed is an image block; a PDF or text a document block.
-            // The gate is the same either way, except that an image has no page to demand.
-            input.document.mediaType.startsWith('image/')
-              ? { type: 'image', source: { type: 'base64', media_type: input.document.mediaType, data: input.document.base64 } }
-              : {
-                  type: 'document',
-                  source: { type: 'base64', media_type: input.document.mediaType, data: input.document.base64 },
-                  title: input.document.name,
-                },
+            // A page or a table photographed is an image block; a PDF or text a document
+            // block — but a text document carries its characters, not base64, which the
+            // API refuses. The gate is the same whichever form it took.
+            documentBlock(input.document),
             {
               type: 'text',
               text: `The document is "${input.document.name}". Report on these fields:\n${brief(input.fields)}`,

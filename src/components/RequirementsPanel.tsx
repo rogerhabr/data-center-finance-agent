@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type RequirementsClient } from '../agent/client.js';
-import { convert } from '../documents/convert.js';
+import { base64Of, convert } from '../documents/convert.js';
+import { splitIntoSections } from '../documents/sections.js';
 import {
   STANCE_LABEL,
   STANCE_ORDER,
@@ -58,6 +59,7 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
   const [positions, setPositions] = useState<Position[]>([]);
   const [answering, setAnswering] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const summary = useMemo(() => summarise(requirements, positions), [requirements, positions]);
@@ -71,14 +73,20 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
       setRejected([]);
       const accepted: Array<{ name: string; mediaType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | 'image/webp'; base64: string }> = [];
       const refusedFiles: Rejected[] = [];
+      // The characters of the first document that had any, for cutting it into sections.
+      let source: string | null = null;
       for (const file of Array.from(files)) {
         const outcome = await convert({ name: file.name, mediaType: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
-        if (outcome.kind === 'converted') accepted.push({ name: outcome.document.name, mediaType: outcome.document.mediaType, base64: outcome.document.base64 });
+        if (outcome.kind === 'converted') {
+          accepted.push({ name: outcome.document.name, mediaType: outcome.document.mediaType, base64: outcome.document.base64 });
+          if (source === null) source = outcome.document.text;
+        }
         else refusedFiles.push({ name: file.name, why: outcome.why });
       }
       setRejected(refusedFiles);
       if (accepted.length === 0) {
         setPhase('idle');
+        setProgress(null);
         setNote('Nothing could be read. Provide the requirements as PDF, Word, Excel or text.');
         return;
       }
@@ -86,21 +94,70 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
       // two employers' documents into one list loses which of them asked for what.
       const document = accepted[0];
       if (accepted.length > 1) setNote(`Read "${document.name}". Provide the others one at a time — a requirement belongs to the document that states it.`);
-      try {
-        const outcome = await client.requirements(document);
-        if (outcome.kind === 'unclear') {
-          setPhase('idle');
-          setNote(`The document could not be read: ${outcome.why}`);
-          return;
+
+      /*
+       * A document that reached us as text is read in sections; anything else goes whole.
+       *
+       * A function on this plan is killed at 60 seconds, and reading a real tender end to
+       * end takes minutes — the first live attempt died exactly there. Sections are what
+       * make the read possible, so this is not a fast path and a slow path but the only
+       * path for the documents that need it. A PDF cannot be cut this way without losing
+       * the pages a quote is checked against, so it is still sent whole and is still
+       * subject to the same ceiling.
+       */
+      const sections =
+        document.mediaType === 'text/plain' && typeof source === 'string'
+          ? splitIntoSections(source).map((section) => ({
+              index: section.index,
+              document: {
+                ...document,
+                base64: base64Of(new TextEncoder().encode(section.text)),
+              },
+            }))
+          : [{ index: 1, document }];
+
+      const gathered: Requirement[] = [];
+      const gatheredRefused: Requirement[] = [];
+      const seen = new Set<string>();
+      const failures: string[] = [];
+      setProgress(sections.length > 1 ? { done: 0, total: sections.length } : null);
+      for (const section of sections) {
+        try {
+          const outcome = await client.requirements(section.document);
+          if (outcome.kind === 'unclear') failures.push(`section ${section.index}: ${outcome.why}`);
+          else {
+            // The overlap between sections repeats text on purpose, so the same
+            // requirement can come back twice. The first one read wins.
+            for (const r of outcome.requirements) {
+              if (seen.has(r.ref)) continue;
+              seen.add(r.ref);
+              gathered.push(r);
+            }
+            for (const r of outcome.refused) if (!seen.has(r.ref)) gatheredRefused.push(r);
+          }
+        } catch (error) {
+          failures.push(`section ${section.index}: ${error instanceof ExtractUnavailable ? error.message : 'could not be read'}`);
         }
-        setDocumentName(document.name);
-        setRequirements(outcome.requirements);
-        setRefusedRequirements(outcome.refused);
-        setPositions([]);
+        setProgress(sections.length > 1 ? { done: section.index, total: sections.length } : null);
+      }
+      setProgress(null);
+
+      if (gathered.length === 0) {
         setPhase('idle');
-      } catch (error) {
-        setPhase('idle');
-        setNote(error instanceof ExtractUnavailable ? error.message : 'The document could not be read.');
+        setNote(`The document could not be read: ${failures[0] ?? 'nothing was found in it'}`);
+        return;
+      }
+      setDocumentName(document.name);
+      setRequirements(gathered);
+      setRefusedRequirements(gatheredRefused);
+      setPositions([]);
+      setPhase('idle');
+      // A section that failed is said plainly rather than passed off as a complete read:
+      // what is on screen is then known to be part of the document, not all of it.
+      if (failures.length > 0) {
+        setNote(
+          `${failures.length} of ${sections.length} sections could not be read, so this list is incomplete. ${failures[0]}`,
+        );
       }
     },
     [client],
@@ -176,7 +233,11 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
               aria-label="Requirements document"
             />
             <button type="button" className="primaryButton" disabled={busy} onClick={() => fileInput.current?.click()}>
-              {phase === 'reading' ? 'Reading the document…' : 'Choose a document'}
+              {phase === 'reading'
+                ? progress
+                  ? `Reading section ${progress.done + 1} of ${progress.total}…`
+                  : 'Reading the document…'
+                : 'Choose a document'}
             </button>
             <p className="reqAside">
               It reads what the document obliges a provider to do, quoting the document for each requirement. It does

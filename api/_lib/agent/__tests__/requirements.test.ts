@@ -76,11 +76,11 @@ describe('readRequirements', () => {
     });
   });
 
-  it('asks for a ceiling sized to a real tender, not the agent loop default', async () => {
+  it('asks for a ceiling sized to a section, not the agent loop default', async () => {
     const call = says(json([GOOD]));
     await readRequirements({ call }, asText());
     expect(call.seen[0].maxTokens).toBe(REQUIREMENTS_MAX_TOKENS);
-    expect(REQUIREMENTS_MAX_TOKENS).toBeGreaterThan(20_000);
+    expect(REQUIREMENTS_MAX_TOKENS).toBeGreaterThan(4_000);
   });
 
   it('says the reply was cut short, not misshapen, when the ceiling stopped it', async () => {

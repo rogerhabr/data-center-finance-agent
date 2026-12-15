@@ -40,6 +40,7 @@ const AGENT_COPY: Record<LedgerAgent, string> = {
   extract: 'the extractor',
   // Figures dictated to the removed voice assistant, still on cases saved before it went.
   rodge: 'dictated',
+  chat: 'the case chat',
   hand: 'by hand',
   reference: 'the reference',
   knowledge: 'the knowledge base',

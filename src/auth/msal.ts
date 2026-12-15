@@ -75,12 +75,14 @@ export async function signOut(): Promise<void> {
  * Entra says interaction is genuinely required, so an expired token does not
  * throw the user out mid-edit for no reason.
  */
-export async function apiToken(): Promise<string> {
+export async function apiToken(options: { fresh?: boolean } = {}): Promise<string> {
   const client = await msal();
   const account = client.getAllAccounts()[0];
   if (!account) throw new Error('Not signed in.');
   try {
-    const result = await client.acquireTokenSilent({ scopes: [API_SCOPE], account });
+    // `fresh` skips the cached token: the server refused the last one, so reusing it
+    // would be refused again.
+    const result = await client.acquireTokenSilent({ scopes: [API_SCOPE], account, forceRefresh: options.fresh === true });
     return result.accessToken;
   } catch (error) {
     // Any silent failure falls back to interaction, not only a consent one.

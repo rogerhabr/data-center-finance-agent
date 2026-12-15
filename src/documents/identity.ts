@@ -1,4 +1,4 @@
-import type { Requirement } from '../../api/_lib/agent/requirements.js';
+import type { Requirement } from '../agent/requirements.js';
 
 /*
  * Which two readings are the same requirement, and how a reference stays unique.
@@ -63,4 +63,54 @@ export function uniqueRef(ref: string, used: ReadonlySet<string>, section: strin
   }
   /* istanbul ignore next -- unreachable: the loop tries more names than the set can hold. */
   return `${located} #${used.size + 3}`;
+}
+
+/*
+ * Telling a clause from a table row that restates it.
+ *
+ * A tender states an obligation once as a clause and often again in a summary table, in short
+ * form, under the same reference. Both are read and both are real quotes, but there is one
+ * obligation to answer, not two, and two rows double-count it and ask for the same evidence twice.
+ *
+ * What separates them is not length — the four obligations recovered by keying on the quote were
+ * all short too, and one of them was five words. It is sentence punctuation. A table cell is a
+ * label and carries none; a clause is a sentence and ends in one. That is not a guess about house
+ * style but how the document is written, and it held for all ten collisions in the first real
+ * document read here:
+ *
+ *   "Named contact and inspection file"                    → the summary table's row
+ *   "Annual compliance audit by Infinia"                   → the summary table's row
+ *   "The procedure is written down and tested."            → a separate obligation
+ *   "If the measured ratio is lower, Infinia adds racks."  → a separate obligation
+ *
+ * Being wrong here would mean folding away a real obligation, which is the silent loss that keying
+ * on the quote exists to prevent — so nothing is discarded. The folded wording is kept on the
+ * requirement it folds into and shown beneath it. A wrong call then costs a redundant line on
+ * screen, never an obligation, which is the only trade worth making in either direction.
+ */
+
+/** Longer than this and it is prose, whatever its punctuation. */
+const LABEL_CHARS = 120;
+
+/** Sentence punctuation a clause ends in and a table cell does not. */
+const ENDS_A_SENTENCE = /[.;:!?]["'’”)]?$/;
+
+/** A heading or table cell: short, and not a sentence. */
+export function readsAsALabel(quote: string): boolean {
+  const text = quote.trim();
+  return text.length > 0 && text.length <= LABEL_CHARS && !ENDS_A_SENTENCE.test(text);
+}
+
+/**
+ * Of two readings sharing one reference, which is the other's restatement.
+ *
+ * `'candidate'` and `'existing'` name the one to fold away; `'separate'` keeps both, because two
+ * labels are two table rows and two sentences are two clauses, and in neither case does one
+ * restate the other.
+ */
+export function restatementOf(candidate: string, existing: string): 'candidate' | 'existing' | 'separate' {
+  const candidateIsLabel = readsAsALabel(candidate);
+  const existingIsLabel = readsAsALabel(existing);
+  if (candidateIsLabel === existingIsLabel) return 'separate';
+  return candidateIsLabel ? 'candidate' : 'existing';
 }

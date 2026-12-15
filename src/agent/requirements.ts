@@ -30,6 +30,12 @@ export interface Requirement {
   page: number | null;
   /** Present only on a requirement the gate refused. */
   refused?: string;
+  /**
+   * The document's other wordings of this same obligation, where it states it more than once —
+   * a clause and, elsewhere, a summary table restating it. Set where the sections are assembled,
+   * which is the only place that sees two readings at once; never by the reader.
+   */
+  alsoStated?: string[];
 }
 
 export type RequirementsOutcome =

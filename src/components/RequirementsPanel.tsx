@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type RequirementsClient } from '../agent/client.js';
 import { base64Of, convert } from '../documents/convert.js';
 import { splitIntoSections } from '../documents/sections.js';
-import { identityOf, uniqueRef } from '../documents/identity.js';
+import { identityOf, restatementOf, uniqueRef } from '../documents/identity.js';
 
 /**
  * Requirements per call when taking positions.
@@ -127,6 +127,9 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
       const read = new Set<string>();
       const listedAsRefused = new Set<string>();
       const usedRefs = new Set<string>();
+      // Where each of the document's own references has already been read, so a later reading under
+      // that reference can be checked against the earlier one before it becomes a second row.
+      const seenUnder = new Map<string, number[]>();
       const failures: string[] = [];
       let finished = 0;
       setProgress(total > 1 ? { done: 0, total } : null);
@@ -169,8 +172,37 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
               const id = identityOf(r);
               if (read.has(id)) continue;
               read.add(id);
+              /*
+               * A document states an obligation once as a clause and often again in a summary
+               * table under the same reference. That is one obligation to answer, so the table's
+               * wording is folded into the clause instead of standing as a second row — and it is
+               * folded, never dropped, so that a wrong call costs a redundant line rather than an
+               * obligation. Two clauses sharing a reference are still two requirements.
+               */
+              const siblings = seenUnder.get(r.ref) ?? [];
+              let folded = false;
+              for (const at of siblings) {
+                const verdict = restatementOf(r.quote, gathered[at].quote);
+                if (verdict === 'separate') continue;
+                if (verdict === 'candidate') {
+                  gathered[at] = { ...gathered[at], alsoStated: [...(gathered[at].alsoStated ?? []), r.quote] };
+                } else {
+                  // The earlier reading was the table's; this one is the clause, so it takes over
+                  // the row and keeps the reference the rest of the panel already knows it by.
+                  const wasThere = gathered[at];
+                  gathered[at] = {
+                    ...r,
+                    ref: wasThere.ref,
+                    alsoStated: [...(wasThere.alsoStated ?? []), wasThere.quote],
+                  };
+                }
+                folded = true;
+                break;
+              }
+              if (folded) continue;
               const ref = uniqueRef(r.ref, usedRefs, section.label);
               usedRefs.add(ref);
+              seenUnder.set(r.ref, [...siblings, gathered.length]);
               gathered.push(ref === r.ref ? r : { ...r, ref });
             }
             /*
@@ -375,6 +407,11 @@ export function RequirementsPanel({ client = httpClient, onClose }: Requirements
                         <blockquote className="reqQuote">
                           “{requirement.quote}”{requirement.page ? <cite> — page {requirement.page}</cite> : null}
                         </blockquote>
+                      ) : null}
+                      {requirement?.alsoStated?.length ? (
+                        <p className="reqAlsoStated">
+                          Also stated as: {requirement.alsoStated.map((q) => `“${q}”`).join(' · ')}
+                        </p>
                       ) : null}
                       {position.because ? <p className="reqBecause">{position.because}</p> : null}
                       {position.cites.length > 0 ? (

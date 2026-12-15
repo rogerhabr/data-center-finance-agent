@@ -7465,6 +7465,18 @@ textarea::placeholder {
   color: var(--muted-2);
 }
 
+/* Where the document states one obligation more than once, the other wordings sit under the
+   clause rather than becoming a second requirement. Kept visible: a wrong fold should cost a
+   line here, never an obligation. */
+.reqAlsoStated {
+  margin: -4px 0 8px;
+  padding-left: 12px;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1.5;
+}
+
 .reqBecause,
 .reqCites,
 .reqDowngraded {

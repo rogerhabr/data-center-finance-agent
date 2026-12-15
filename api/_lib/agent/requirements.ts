@@ -62,6 +62,15 @@ export interface Requirement {
   page: number | null;
   /** Why a stated requirement was refused, when it was. */
   refused?: string;
+  /**
+   * The document's other wordings of this same obligation, where it states it more than once.
+   *
+   * A tender often carries a clause and, elsewhere, a summary table restating it in short form.
+   * Both are read, and the short one is folded in here rather than kept as a second requirement:
+   * it is one obligation to answer, not two. Never set by the reader — the fold happens where the
+   * sections are assembled, which is the only place that sees two readings at once.
+   */
+  alsoStated?: string[];
 }
 
 export interface RequirementsDocument {

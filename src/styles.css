@@ -7468,6 +7468,18 @@ textarea::placeholder {
 /* Where the document states one obligation more than once, the other wordings sit under the
    clause rather than becoming a second requirement. Kept visible: a wrong fold should cost a
    line here, never an obligation. */
+/* Set apart from the plain cluster buttons beside it, because it is the only one that
+   does the whole job rather than a part of it — and because buried among identical
+   siblings it went unnoticed. */
+.askButton {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.askButton b {
+  color: var(--mint);
+}
+
 /* ---- Ask the model: the conversational front door to a run ---------------------------
    Two voices are distinguished throughout, because the platform's whole discipline is that
    a claim and its evidence are not the same thing. `.convText` is composed from the run's

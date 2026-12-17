@@ -304,7 +304,14 @@ function walk(root: unknown, path: string): { found: boolean; value: unknown } {
   return { found: true, value: node };
 }
 
-const FORMATTERS: Record<RefFormat, (v: number) => string> = {
+/**
+ * How a figure of each format is written, and the only place it is decided.
+ *
+ * Exported because the approval gate shows a figure too — what a parked change would do to
+ * the headlines — and a second table rendering the same union would be the copy that drifts.
+ * A reader comparing a diff against a conclusion has to see one number written one way.
+ */
+export const FORMATTERS: Record<RefFormat, (v: number) => string> = {
   number: (v) => v.toLocaleString('en-US', { maximumFractionDigits: 2 }),
   integer: (v) => Math.round(v).toLocaleString('en-US'),
   percent: (v) => `${v.toFixed(2)}%`,

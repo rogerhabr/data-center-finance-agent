@@ -7468,6 +7468,141 @@ textarea::placeholder {
 /* Where the document states one obligation more than once, the other wordings sit under the
    clause rather than becoming a second requirement. Kept visible: a wrong fold should cost a
    line here, never an obligation. */
+/* ---- Ask the model: the conversational front door to a run ---------------------------
+   Two voices are distinguished throughout, because the platform's whole discipline is that
+   a claim and its evidence are not the same thing. `.convText` is composed from the run's
+   own record and every figure in it came from there; `.convBecause` is the agent's own
+   prose. They are styled apart so a reader can see which is which without being told. */
+.convPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.convHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.convEyebrow {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+}
+
+.convEmpty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.convThread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.convLine {
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+
+.convLine-you {
+  border-left-color: var(--accent, #6aa9ff);
+}
+
+.convLine-gate {
+  border-left-color: #d7a13b;
+}
+
+.convLine-engine {
+  border-left-color: #c4584f;
+}
+
+.convText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* The agent's own words, not a figure anything checked. */
+.convBecause {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.55;
+}
+
+.convSteps {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.convDiff {
+  margin-top: 6px;
+}
+
+.convMetrics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.convMetric {
+  color: var(--muted);
+}
+
+.convDiffBroken {
+  margin: 0;
+  color: #c4584f;
+  font-size: 12px;
+}
+
+.convChecks {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: #c4584f;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.convThinking {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 12px;
+}
+
+.convGateActions,
+.convAsk {
+  display: flex;
+  gap: 8px;
+}
+
+.convAsk input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.convAdopt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .reqAlsoStated {
   margin: -4px 0 8px;
   padding-left: 12px;

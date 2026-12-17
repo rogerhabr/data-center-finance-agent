@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type AgentRunView, type RunClient, type RunEntryView } from '../agent/client.js';
 import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
-import { createVoice, voiceSupport, type VoiceChannel, type VoiceState } from '../agent/speech.js';
+import { createVoice, voiceSupport, type Duplex, type VoiceChannel, type VoiceState } from '../agent/speech.js';
 import { lineToSpeech } from '../agent/speechText.js';
 import { hydrate } from '../state.js';
 import type { ModelInputs } from '../engine/types.js';
@@ -81,6 +81,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [thinking, setThinking] = useState<string | null>(null);
   const [handsFree, setHandsFree] = useState(false);
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  /* Only known once listening has started, and only then is it worth telling anybody. */
+  const [duplex, setDuplex] = useState<Duplex>('half');
   const [heard, setHeard] = useState('');
   const [micTrouble, setMicTrouble] = useState<string | null>(null);
   /* The highest entry already shown, so each step asks only for what is new. */
@@ -104,7 +106,10 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         sendNow.current(utterance);
       },
       onHearing: setHeard,
-      onState: setVoiceState,
+      onState: (state) => {
+        setVoiceState(state);
+        setDuplex(voice.current?.duplex() ?? 'half');
+      },
       onTrouble: (message) => {
         setMicTrouble(message);
         setHandsFree(false);
@@ -345,9 +350,17 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             {voiceLabel}
           </button>
           {voiceState === 'speaking' ? (
-            <button type="button" className="linkButton" onClick={() => voice.current?.silence()}>
-              Stop speaking
-            </button>
+            <>
+              <button type="button" className="linkButton" onClick={() => voice.current?.silence()}>
+                Stop speaking
+              </button>
+              {/*
+               * Said only where it is true. Barge-in needs both a microphone this page owns and
+               * the track overload on recognition; where either is missing the microphone is
+               * stopped for the sentence and this control is the only way to cut it short.
+               */}
+              {duplex === 'full' ? <span className="convMicNote">or just talk over it</span> : null}
+            </>
           ) : null}
           {heard ? <p className="convHeard">{heard}</p> : null}
           {handsFree && !heard ? (
@@ -358,7 +371,10 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
              * is no on-device mode in either. Somebody dictating a tariff or a site name is
              * entitled to know that at the moment they do it.
              */
-            <p className="convMicNote">Your browser sends microphone audio to its speech service to transcribe it.</p>
+            <p className="convMicNote">
+              Your browser sends microphone audio to its speech service to transcribe it.
+              {duplex === 'full' ? ' You can interrupt it by speaking.' : ''}
+            </p>
           ) : null}
         </div>
       ) : null}

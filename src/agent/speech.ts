@@ -12,9 +12,16 @@
  * is stopped before a sentence is spoken and started again after — not muted, stopped, because
  * a muted stream still ends the recognition session on its own timer.
  *
- * **Barge-in matters more than it sounds.** A surface you cannot interrupt is one you wait
- * for, and waiting is the thing a voice front door is supposed to remove. Saying anything new
- * cancels what is being spoken.
+ * **Barge-in, and why ducking is still the fallback.** Leaving the microphone open while the
+ * synthesiser talks is the only way to interrupt it by voice, and doing so means the recogniser
+ * hands back the agent's own sentence as the reader's next utterance. Two things stop that. The
+ * capture asks for acoustic echo cancellation, which helps where the platform routes synthesis
+ * through the browser's render path or the reader is on headphones — and often does nothing,
+ * because `speechSynthesis` is usually rendered by the operating system, outside the signal the
+ * canceller has a reference for. So the mechanism that has to hold is `echo.ts`, at the text
+ * layer, where we know exactly what the agent is saying. Where neither the track overload nor
+ * the microphone is available, the channel falls back to stopping the microphone as before: a
+ * surface that cannot be interrupted by voice, rather than one that interrupts itself.
  *
  * **Where the audio goes.** Chrome and Edge both send microphone audio to a vendor service to
  * transcribe it; neither has an on-device mode. That is a disclosure the surface has to make
@@ -22,13 +29,16 @@
  * text composer stays equal and the microphone is off until it is asked for.
  */
 
+import { createEchoGuard } from './echo.js';
+
 /** The constructor is not in TypeScript's DOM lib, though the result types are. */
 interface Recognition extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
   maxAlternatives: number;
-  start(): void;
+  /** Chrome 135 added the track overload; without it recognition opens its own capture. */
+  start(audioTrack?: MediaStreamTrack): void;
   stop(): void;
   abort(): void;
   onresult: ((event: { resultIndex: number; results: SpeechRecognitionResultList }) => void) | null;
@@ -89,8 +99,18 @@ export interface VoiceHandlers {
   onTrouble?: (message: string) => void;
 }
 
+/**
+ * Whether the microphone stays open while the agent speaks.
+ *
+ * `full` is barge-in: say something and the sentence stops. `half` is the fallback, where the
+ * microphone is stopped for the duration and only the on-screen control can interrupt.
+ */
+export type Duplex = 'full' | 'half';
+
 export interface VoiceChannel {
   readonly support: VoiceSupport;
+  /** Which mode the channel settled into, known only once listening has started. */
+  duplex: () => Duplex;
   listening: () => boolean;
   listen: () => void;
   hush: () => void;
@@ -121,6 +141,37 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
   let hearing = false;
   let disposed = false;
   let recognition: Recognition | null = null;
+  let capture: MediaStream | null = null;
+  let track: MediaStreamTrack | null = null;
+  let duplex: Duplex = 'half';
+  const guard = createEchoGuard();
+
+  /**
+   * A capture the canceller has had a chance to work on.
+   *
+   * Asked for even though it frequently cannot cancel synthesised speech, because where it can
+   * it is free, and because owning the stream is what lets the track be handed to recognition
+   * instead of letting it open a second, unprocessed one.
+   */
+  const acquire = async (): Promise<void> => {
+    if (track || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      capture = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      track = capture.getAudioTracks()[0] ?? null;
+    } catch {
+      /* Denied or no device. Recognition will ask for itself and report its own refusal. */
+      capture = null;
+      track = null;
+    }
+  };
+
+  const release = () => {
+    capture?.getTracks().forEach((t) => t.stop());
+    capture = null;
+    track = null;
+  };
 
   const announce = (state: VoiceState) => handlers.onState?.(state);
 
@@ -146,12 +197,29 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
         const said = result[0]?.transcript ?? '';
         if (result.isFinal) {
           const utterance = said.trim();
-          if (utterance) handlers.onHeard(utterance);
+          if (!utterance) continue;
+          /* The agent hearing itself. Dropped silently: it is not something anybody said. */
+          if (guard.isEcho(utterance)) continue;
+          if (speaking) stopSpeaking();
+          handlers.onHeard(utterance);
         } else {
           partial += said;
         }
       }
-      handlers.onHearing?.(partial.trim());
+      const guess = partial.trim();
+      /*
+       * Interrupting on the guess rather than on the finished sentence.
+       *
+       * A final result arrives a second or more after somebody stops talking, and an agent
+       * that keeps speaking for that second has not really been interrupted. So the sentence
+       * is cut as soon as the running guess is something the agent is not itself saying. Two
+       * words are required because a single stray syllable is the shape a missed echo takes,
+       * and the cost of being wrong here is the agent stopping when it should not have.
+       */
+      if (speaking && guess && !guard.isEcho(guess) && guess.split(/\s+/).length >= 2) {
+        stopSpeaking();
+      }
+      handlers.onHearing?.(guess);
     };
 
     /* Words have started arriving: this is the state the stylesheet calls `listen`. */
@@ -178,12 +246,14 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
      */
     next.onend = () => {
       hearing = false;
-      if (disposed || speaking || !wanted) {
+      /* In full duplex a lapsed session is restarted even mid-sentence: that is the point. */
+      if (disposed || !wanted || (speaking && duplex === 'half')) {
         settle();
         return;
       }
       try {
-        next.start();
+        if (track && track.readyState === 'live') next.start(track);
+        else next.start();
       } catch {
         wanted = false;
         settle();
@@ -194,23 +264,65 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
   };
 
   const startListening = () => {
-    if (disposed || !wanted || speaking) return;
+    if (disposed || !wanted) return;
+    /* In half duplex the microphone is stopped for the sentence; in full it never stops. */
+    if (speaking && duplex === 'half') return;
     recognition ??= build();
     if (!recognition) return;
     try {
-      recognition.start();
-    } catch {
-      /* Already running: the API throws rather than no-op, and that is the state we wanted. */
+      /*
+       * The track overload is what makes full duplex possible: without it recognition opens
+       * its own capture, which no canceller has touched. Detected by trying it — the overload
+       * is optional, so its absence cannot be read off the function.
+       */
+      if (track && track.readyState === 'live') {
+        recognition.start(track);
+        duplex = 'full';
+      } else {
+        recognition.start();
+        duplex = 'half';
+      }
+    } catch (error) {
+      if (error instanceof TypeError && track) {
+        /* The overload is not here. Half duplex, and the capture is of no further use. */
+        duplex = 'half';
+        release();
+        try {
+          recognition.start();
+        } catch {
+          /* Already running, which is the state we wanted. */
+        }
+      }
+      /* Any other throw is "already running", which is also the state we wanted. */
     }
     settle();
   };
+
+  /** Begin listening, acquiring a processed capture first where one can be had. */
+  const beginListening = () => {
+    void acquire().then(() => startListening());
+  };
+
+  /** Cut the sentence in progress and let the guard know the agent has stopped. */
+  function stopSpeaking() {
+    if (!support.speak) return;
+    window.speechSynthesis.cancel();
+    speaking = false;
+    guard.finished();
+    settle();
+  }
 
   const say = (text: string) => {
     if (disposed || !support.speak || !text.trim()) return;
     speaking = true;
     hearing = false;
-    /* Stop, not pause: a running session would transcribe the next sentence as an answer. */
-    recognition?.stop();
+    /*
+     * The guard is told before a word is played, because recognition can return the opening
+     * of the sentence before this function has finished running.
+     */
+    guard.spoke(text);
+    /* Half duplex stops the microphone outright; full duplex leans on the guard instead. */
+    if (duplex === 'half') recognition?.stop();
     announce('speaking');
 
     const utterance = new SpeechSynthesisUtterance(text);
@@ -233,7 +345,8 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
       /* Only the last sentence in the queue hands the microphone back. */
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
       speaking = false;
-      if (wanted) startListening();
+      guard.finished();
+      if (wanted && duplex === 'half') startListening();
       else settle();
     };
     utterance.onend = done;
@@ -244,29 +357,30 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
 
   return {
     support,
+    duplex: () => duplex,
     listening: () => wanted,
     listen: () => {
       wanted = true;
-      startListening();
+      beginListening();
     },
     hush: () => {
       wanted = false;
       hearing = false;
       recognition?.stop();
+      /* Give the device back: an open microphone nobody asked for is the thing to avoid. */
+      release();
+      guard.clear();
       settle();
     },
     say,
-    silence: () => {
-      if (!support.speak) return;
-      window.speechSynthesis.cancel();
-      speaking = false;
-      settle();
-    },
+    silence: stopSpeaking,
     dispose: () => {
       disposed = true;
       wanted = false;
       recognition?.abort();
       recognition = null;
+      release();
+      guard.clear();
       if (support.speak) window.speechSynthesis.cancel();
     },
   };

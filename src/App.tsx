@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landing } from './components/Landing.js';
 import { RequirementsPanel } from './components/RequirementsPanel.js';
+import { ConversationPanel } from './components/ConversationPanel.js';
 import { HelpPanel } from './help/HelpPanel.js';
 import { ProvenanceGrid } from './provenance/ProvenanceGrid.js';
 import { MatrixGrid } from './agent/MatrixGrid.js';
@@ -150,6 +151,7 @@ export default function App() {
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [gridOpen, setGridOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -798,6 +800,14 @@ export default function App() {
           {/* The case against other cases, a question to a column. Outside the sequence
               because comparing is not a step in building: it is what you do once there is
               something to compare, and from wherever you happen to be standing. */}
+          {/* The front door to the run: say what you want and let it work the case. Beside
+              the grid because both are things you do to a case rather than steps in building
+              one — and this one is the only surface here that can carry out the whole of a
+              request instead of answering a part of it. */}
+          <button type="button" className="helpButton" onClick={() => setAskOpen(true)}>
+            <b>◇</b>
+            Ask
+          </button>
           <button type="button" className="helpButton" onClick={() => setGridOpen(true)}>
             <b>▦</b>
             Grid
@@ -1068,6 +1078,16 @@ export default function App() {
         </div>
       </div>
       {helpOpen ? <HelpPanel onClose={() => setHelpOpen(false)} /> : null}
+      {askOpen ? (
+        <ConversationPanel
+          inputs={inputs}
+          onAdopt={(next) => {
+            setInputs(next);
+            setAskOpen(false);
+          }}
+          onClose={() => setAskOpen(false)}
+        />
+      ) : null}
       {knowledgeOpen ? (
         <KnowledgePanel modelId={openModel?.id ?? null} onClose={() => setKnowledgeOpen(false)} onChanged={knowledge.refresh} />
       ) : null}

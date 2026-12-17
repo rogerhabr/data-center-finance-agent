@@ -7514,15 +7514,16 @@ textarea::placeholder {
 }
 
 .convLine-you {
-  border-left-color: var(--accent, #6aa9ff);
+  border-left-color: var(--cyan);
 }
 
+/* Amber: the run has stopped and is waiting on a person. */
 .convLine-gate {
-  border-left-color: #d7a13b;
+  border-left-color: var(--amber);
 }
 
 .convLine-engine {
-  border-left-color: #c4584f;
+  border-left-color: var(--fail-text);
 }
 
 .convText {
@@ -7568,14 +7569,14 @@ textarea::placeholder {
 
 .convDiffBroken {
   margin: 0;
-  color: #c4584f;
+  color: var(--fail-text);
   font-size: 12px;
 }
 
 .convChecks {
   margin: 6px 0 0;
   padding-left: 18px;
-  color: #c4584f;
+  color: var(--fail-text);
   font-size: 12px;
   line-height: 1.6;
 }

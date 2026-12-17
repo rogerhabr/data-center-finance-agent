@@ -691,6 +691,22 @@ export default function App() {
            */
           <>
             <section className="loginRequirements">
+              {/*
+                * Two ways in that are not the numbered sequence: hand the model a document,
+                * or tell it in words what you want. Both reach the same engine; what differs
+                * is what you happen to be holding. Starting a conversation starts an empty
+                * case first, because the agent works on a case and there has to be one.
+                */}
+              <button
+                type="button"
+                className="primaryButton"
+                onClick={() => {
+                  setAskOpen(true);
+                  startNew();
+                }}
+              >
+                Ask the model to build a case
+              </button>
               <button type="button" className="outlineButton" onClick={() => setRequirementsOpen(true)}>
                 Read an employer's requirements
               </button>
@@ -800,13 +816,13 @@ export default function App() {
           {/* The case against other cases, a question to a column. Outside the sequence
               because comparing is not a step in building: it is what you do once there is
               something to compare, and from wherever you happen to be standing. */}
-          {/* The front door to the run: say what you want and let it work the case. Beside
-              the grid because both are things you do to a case rather than steps in building
-              one — and this one is the only surface here that can carry out the whole of a
-              request instead of answering a part of it. */}
-          <button type="button" className="helpButton" onClick={() => setAskOpen(true)}>
+          {/* The front door to the run. Set apart from the rest of the cluster rather than
+              styled as one more of them: it is the only control here that can carry out the
+              whole of a request instead of answering a part of it, and as the eighteenth
+              identical button in a dense rail it was simply not found. */}
+          <button type="button" className="helpButton askButton" onClick={() => setAskOpen(true)}>
             <b>◇</b>
-            Ask
+            Ask the model
           </button>
           <button type="button" className="helpButton" onClick={() => setGridOpen(true)}>
             <b>▦</b>

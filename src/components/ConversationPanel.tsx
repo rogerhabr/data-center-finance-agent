@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type AgentRunView, type RunClient, type RunEntryView } from '../agent/client.js';
 import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
+import { createVoice, voiceSupport, type VoiceChannel, type VoiceState } from '../agent/speech.js';
+import { lineToSpeech } from '../agent/speechText.js';
 import { hydrate } from '../state.js';
 import type { ModelInputs } from '../engine/types.js';
 
@@ -19,6 +21,12 @@ import type { ModelInputs } from '../engine/types.js';
  * work is legible while it happens rather than only once it is over, and the gate where the
  * agent stops to ask permission becomes a turn in the conversation instead of a dialog.
  *
+ * **Hands-free.** The microphone is the same door, not a second one: an utterance goes through
+ * `turnFor` exactly as a typed line does, so a spoken "yes" at a gate is an approval for the
+ * same reason a typed one is, and anything carrying more than assent is steering. Nothing about
+ * voice decides anything — which is the whole reason this was safe to add, and the reason it is
+ * not the assistant that was removed from this app, which had a model and a grammar of its own.
+ *
  * **What it will not do.** It does not touch the case on screen. The run carries its own copy
  * of the scenario, starting from this one, and changes it freely; adopting that back is a
  * button the reader presses. A conversation that silently rewrote the model underneath
@@ -28,6 +36,14 @@ import type { ModelInputs } from '../engine/types.js';
 
 /** How long to keep advancing one question before handing the turn back. */
 const MAX_STEPS_PER_TURN = 24;
+
+/** What the indicator says in each state, in the words of what is actually happening. */
+const VOICE_LABEL: Record<VoiceState, string> = {
+  idle: 'Use voice',
+  armed: 'Microphone open',
+  listening: 'Hearing you',
+  speaking: 'Speaking',
+};
 
 interface Props {
   /** The case on screen. The run starts from a copy of it and never writes back. */
@@ -63,13 +79,59 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [run, setRun] = useState<AgentRunView | null>(null);
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState<string | null>(null);
+  const [handsFree, setHandsFree] = useState(false);
+  const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  const [heard, setHeard] = useState('');
+  const [micTrouble, setMicTrouble] = useState<string | null>(null);
   /* The highest entry already shown, so each step asks only for what is new. */
   const cursor = useRef(0);
+
+  const support = useMemo(() => voiceSupport(), []);
+  const voice = useRef<VoiceChannel | null>(null);
+  /*
+   * The microphone outlives any one render and has to reach the current `send`, which is
+   * rebuilt whenever the run changes. A ref rather than a dependency because re-creating the
+   * recognition session on every state change would drop the utterance being spoken into it.
+   */
+  const sendNow = useRef<(utterance: string) => void>(() => {});
+  const speakingOn = useRef(false);
+  speakingOn.current = handsFree;
+
+  useEffect(() => {
+    const channel = createVoice({
+      onHeard: (utterance) => {
+        setHeard('');
+        sendNow.current(utterance);
+      },
+      onHearing: setHeard,
+      onState: setVoiceState,
+      onTrouble: (message) => {
+        setMicTrouble(message);
+        setHandsFree(false);
+      },
+    });
+    voice.current = channel;
+    return () => {
+      channel.dispose();
+      voice.current = null;
+    };
+  }, []);
 
   const show = useCallback((entries: readonly RunEntryView[]) => {
     const lines = narrate(entries);
     if (lines.length === 0) return;
     setSaid((before) => [...before, ...lines.map((l) => ({ ...l, id: `${l.seq}` }))]);
+    /*
+     * Spoken from the same lines the panel renders, so the ear and the eye get one record.
+     * `lineToSpeech` returns null for anything not worth hearing, the reader's own words
+     * included, and respells the rest — a figure is said as a figure, never read out as the
+     * characters it was written with.
+     */
+    if (!speakingOn.current) return;
+    for (const line of lines) {
+      const sentence = lineToSpeech(line);
+      if (sentence) voice.current?.say(sentence);
+    }
   }, []);
 
   /**
@@ -106,6 +168,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     async (utterance: string) => {
       const turn = turnFor(utterance, run?.status ?? null);
       if (turn.kind === 'nothing') return;
+      /* Saying something new stops the sentence in progress: a surface you must wait for is
+       * the thing hands-free was supposed to remove. */
+      voice.current?.silence();
       setDraft('');
       setBusy(true);
       setSaid((before) => [...before, { ...aside(utterance, 'you') }]);
@@ -145,7 +210,44 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     [client, drive, inputs, run],
   );
 
+  sendNow.current = (utterance: string) => void send(utterance);
+
   const atAGate = run?.status === 'awaiting_approval';
+
+  /**
+   * Hands-free on, or off and quiet.
+   *
+   * Turning it on says one word aloud. That is not decoration: the speaker is the half of
+   * this that fails silently — a blocked microphone announces itself, a muted tab does not —
+   * and discovering it after asking a real question means waiting through a run for nothing.
+   */
+  const toggleVoice = useCallback(() => {
+    const channel = voice.current;
+    if (!channel) return;
+    setMicTrouble(null);
+    if (handsFree) {
+      channel.hush();
+      channel.silence();
+      setHeard('');
+      setHandsFree(false);
+      return;
+    }
+    setHandsFree(true);
+    speakingOn.current = true;
+    channel.listen();
+    channel.say('Listening.');
+  }, [handsFree]);
+
+  /*
+   * The one state the channel cannot know about.
+   *
+   * A gate is the agent waiting on the person, which this stylesheet has a measured colour
+   * for and an argument about why it is not the amber that means "warning". The channel only
+   * knows about the microphone, so the run's own status supplies this.
+   */
+  const waiting = handsFree && atAGate && voiceState !== 'speaking';
+  const voiceShown = waiting ? 'waiting' : voiceState;
+  const voiceLabel = waiting ? 'Waiting on your answer' : VOICE_LABEL[voiceState];
 
   /*
    * Over the case, not under it.
@@ -230,6 +332,43 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         </div>
       ) : null}
 
+      {support.listen ? (
+        <div className="convVoice" data-state={voiceShown}>
+          <button
+            type="button"
+            className="convMic"
+            aria-pressed={handsFree}
+            onClick={toggleVoice}
+            title={handsFree ? 'Stop using the microphone' : 'Ask and be answered out loud'}
+          >
+            <span className="convMicDot" aria-hidden="true" />
+            {voiceLabel}
+          </button>
+          {voiceState === 'speaking' ? (
+            <button type="button" className="linkButton" onClick={() => voice.current?.silence()}>
+              Stop speaking
+            </button>
+          ) : null}
+          {heard ? <p className="convHeard">{heard}</p> : null}
+          {handsFree && !heard ? (
+            /*
+             * Said where the microphone is, not in a settings page nobody opens.
+             *
+             * Chrome and Edge both transcribe by sending the audio to a vendor service; there
+             * is no on-device mode in either. Somebody dictating a tariff or a site name is
+             * entitled to know that at the moment they do it.
+             */
+            <p className="convMicNote">Your browser sends microphone audio to its speech service to transcribe it.</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {micTrouble ? (
+        <p className="convMicTrouble" id="conv-mic-trouble">
+          {micTrouble}
+        </p>
+      ) : null}
+
       <form
         className="convAsk"
         onSubmit={(event) => {
@@ -246,6 +385,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
           value={draft}
           disabled={busy}
           placeholder={atAGate ? 'Answer the question above, or say what to do instead' : 'Say what you want'}
+          aria-describedby={micTrouble ? 'conv-mic-trouble' : undefined}
           onChange={(event) => setDraft(event.target.value)}
         />
         <button type="submit" className="primaryButton" disabled={busy || !draft.trim()}>

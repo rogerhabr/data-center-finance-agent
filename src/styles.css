@@ -7631,6 +7631,117 @@ textarea::placeholder {
   font-size: 12px;
 }
 
+/*
+ * The voice bar.
+ *
+ * Every colour here is one of the --voice-* tokens, which were measured for this exact job
+ * and outlived the assistant they were made for: contrast on both surfaces this sits on, and
+ * RGB separation from each other so two states cannot be read as one. Nothing new is mixed
+ * in, which is also why the palette count does not move.
+ */
+.convVoice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.convMic {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  background: var(--field);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.convMic:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.convMicDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentcolor;
+  flex: 0 0 auto;
+}
+
+/*
+ * Idle is the only state drawn in the body colour: a microphone that is off should not be
+ * advertising itself, and the four live states are the ones worth a colour.
+ */
+.convVoice[data-state='armed'] .convMic {
+  border-color: var(--voice-armed);
+  color: var(--voice-armed);
+}
+
+.convVoice[data-state='listening'] .convMic {
+  border-color: var(--voice-listen);
+  color: var(--voice-listen);
+}
+
+.convVoice[data-state='speaking'] .convMic {
+  border-color: var(--voice-speak);
+  color: var(--voice-speak);
+}
+
+.convVoice[data-state='waiting'] .convMic {
+  border-color: var(--voice-waiting);
+  color: var(--voice-waiting);
+}
+
+/* Only the state that means "your words are being taken down" moves. */
+.convVoice[data-state='listening'] .convMicDot {
+  animation: convPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes convPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .convVoice[data-state='listening'] .convMicDot {
+    animation: none;
+  }
+}
+
+/* The running guess, shown so nothing is sent that the reader has not seen heard. */
+.convHeard {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--voice-listen);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.convMicNote {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.convMicTrouble {
+  margin: 0;
+  color: var(--fail-text);
+  font-size: 12px;
+}
+
 .reqAlsoStated {
   margin: -4px 0 8px;
   padding-left: 12px;

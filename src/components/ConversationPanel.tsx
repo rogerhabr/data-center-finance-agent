@@ -147,8 +147,17 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
 
   const atAGate = run?.status === 'awaiting_approval';
 
+  /*
+   * Over the case, not under it.
+   *
+   * The scrim is the one the help and knowledge panels already use: this is a thing you open,
+   * read and close, exactly as those are, and a second fixed-overlay rule saying the same
+   * would be the copy that drifts. Without it the panel rendered at the foot of the document
+   * and the button looked broken.
+   */
   return (
-    <section className="convPanel" aria-label="Ask the model">
+    <div className="helpOverlay" role="dialog" aria-modal="true" aria-label="Ask the model">
+    <section className="convPanel">
       <header className="convHead">
         <span className="convEyebrow">ASK THE MODEL</span>
         <h2>Say what you want from this case</h2>
@@ -228,7 +237,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
           void send(draft);
         }}
       >
-        <label htmlFor="conv-ask" className="srOnly">
+        <label htmlFor="conv-ask" className="visuallyHidden">
           What do you want from this case?
         </label>
         <input
@@ -266,5 +275,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         </p>
       ) : null}
     </section>
+    </div>
   );
 }

@@ -7477,6 +7477,21 @@ textarea::placeholder {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: min(760px, 100%);
+  max-height: 94vh;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: var(--shadow-2);
+}
+
+/* The thread scrolls; the question box and the gate's buttons stay put. A gate you
+   have to scroll to find is a gate that gets missed. */
+.convThread {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .convHead {

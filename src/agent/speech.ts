@@ -30,6 +30,7 @@
  */
 
 import { createEchoGuard } from './echo.js';
+import type { LocalStatus } from './onDevice.js';
 
 /** The constructor is not in TypeScript's DOM lib, though the result types are. */
 interface Recognition extends EventTarget {
@@ -47,9 +48,17 @@ interface Recognition extends EventTarget {
   onstart: (() => void) | null;
   onspeechstart: (() => void) | null;
   onspeechend: (() => void) | null;
+  /** Chrome's on-device switch. Absent on builds without it; see `canProcessLocally`. */
+  processLocally?: boolean;
 }
 
-type RecognitionCtor = new () => Recognition;
+interface RecognitionCtor {
+  new (): Recognition;
+  /** Chrome's on-device model query. `langs` is required; the call throws without it. */
+  available?: (opts: { langs: string[]; processLocally: boolean }) => Promise<LocalStatus>;
+  /** Fetches the model. Resolves false where it cannot be had. */
+  install?: (opts: { langs: string[]; processLocally: boolean }) => Promise<boolean>;
+}
 
 function recognitionCtor(): RecognitionCtor | null {
   if (typeof window === 'undefined') return null;
@@ -71,6 +80,41 @@ export function voiceSupport(): VoiceSupport {
   };
 }
 
+/**
+ * Whether this build has the on-device switch at all.
+ *
+ * Read off the prototype rather than an instance, because assigning `processLocally` to a
+ * build that does not have it quietly creates an ordinary property — which would then read
+ * back as true and be taken for a working local engine. That is precisely the false claim
+ * `onDevice.ts` exists to make impossible, so it must not be let in here either.
+ */
+export function canProcessLocally(): boolean {
+  const Ctor = recognitionCtor();
+  return Ctor !== null && 'processLocally' in Ctor.prototype;
+}
+
+/** What Chrome says about a local model for this language. */
+export async function localStatus(lang: string): Promise<LocalStatus> {
+  const Ctor = recognitionCtor();
+  if (!Ctor?.available || !canProcessLocally()) return 'unavailable';
+  try {
+    return await Ctor.available({ langs: [lang], processLocally: true });
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** Fetch the local model. The reader has to have asked: this downloads. */
+export async function installLocal(lang: string): Promise<boolean> {
+  const Ctor = recognitionCtor();
+  if (!Ctor?.install || !canProcessLocally()) return false;
+  try {
+    return await Ctor.install({ langs: [lang], processLocally: true });
+  } catch {
+    return false;
+  }
+}
+
 /*
  * The four states, and why there are four rather than three.
  *
@@ -88,6 +132,9 @@ export function voiceSupport(): VoiceSupport {
  * privacy indicator worse than none.
  */
 export type VoiceState = 'idle' | 'armed' | 'listening' | 'speaking';
+
+/** One language for recognition, synthesis and the model query, so the three cannot drift. */
+export const VOICE_LANG = 'en-GB';
 
 export interface VoiceHandlers {
   /** A finished utterance. The only thing that should ever be acted on. */
@@ -111,6 +158,17 @@ export interface VoiceChannel {
   readonly support: VoiceSupport;
   /** Which mode the channel settled into, known only once listening has started. */
   duplex: () => Duplex;
+  /**
+   * Whether recognition is running on this machine. Observed from a start the engine
+   * accepted, never from the preference — see `onDevice.ts` for why that distinction is the
+   * whole point.
+   */
+  onDevice: () => boolean;
+  /**
+   * Ask for local recognition from now on. Restarts the session, and a session that cannot
+   * honour it stops with an error rather than quietly going back to the vendor.
+   */
+  preferLocal: (want: boolean) => void;
   listening: () => boolean;
   listen: () => void;
   hush: () => void;
@@ -131,7 +189,7 @@ const TROUBLE: Record<string, string> = {
 /** Errors that are how the API says "nothing happened", not that something went wrong. */
 const BENIGN: ReadonlySet<string> = new Set(['no-speech', 'aborted']);
 
-export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChannel {
+export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLocal = false): VoiceChannel {
   const support = voiceSupport();
   const Ctor = recognitionCtor();
 
@@ -144,6 +202,8 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
   let capture: MediaStream | null = null;
   let track: MediaStreamTrack | null = null;
   let duplex: Duplex = 'half';
+  let wantLocal = startLocal && canProcessLocally();
+  let onDevice = false;
   const guard = createEchoGuard();
 
   /**
@@ -189,6 +249,19 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
     next.interimResults = true;
     next.maxAlternatives = 1;
     next.lang = lang;
+    if (canProcessLocally()) next.processLocally = wantLocal;
+
+    /*
+     * The one place `onDevice` is allowed to become true.
+     *
+     * Chrome refuses a start it cannot honour instead of falling back, so a session that
+     * asked to be local and then started is local. Nothing else is evidence of that, and
+     * nothing else sets this.
+     */
+    next.onstart = () => {
+      onDevice = wantLocal && canProcessLocally();
+      settle();
+    };
 
     next.onresult = (event) => {
       let partial = '';
@@ -233,6 +306,22 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
     };
 
     next.onerror = (event) => {
+      onDevice = false;
+      /*
+       * A local session that cannot start does NOT quietly become a remote one. Somebody
+       * who asked for on-device did so to keep the audio in the room, and sending it to a
+       * vendor instead because the model was missing is the exact harm the option exists to
+       * avoid. Voice stops, and says why.
+       */
+      if (wantLocal && !BENIGN.has(event.error)) {
+        wanted = false;
+        handlers.onTrouble?.(
+          'On-device recognition could not start, and audio was not sent anywhere instead. ' +
+            'Turn off “Keep audio on this device” to use the browser’s speech service.',
+        );
+        settle();
+        return;
+      }
       if (BENIGN.has(event.error)) return;
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') wanted = false;
       handlers.onTrouble?.(TROUBLE[event.error] ?? `The microphone stopped: ${event.error}.`);
@@ -363,9 +452,20 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
       wanted = true;
       beginListening();
     },
+    onDevice: () => onDevice,
+    preferLocal: (want) => {
+      wantLocal = want && canProcessLocally();
+      onDevice = false;
+      /* The flag is read when a session is built, so the old one has to go. */
+      recognition?.abort();
+      recognition = null;
+      if (wanted) beginListening();
+      else settle();
+    },
     hush: () => {
       wanted = false;
       hearing = false;
+      onDevice = false;
       recognition?.stop();
       /* Give the device back: an open microphone nobody asked for is the thing to avoid. */
       release();
@@ -377,6 +477,7 @@ export function createVoice(handlers: VoiceHandlers, lang = 'en-GB'): VoiceChann
     dispose: () => {
       disposed = true;
       wanted = false;
+      onDevice = false;
       recognition?.abort();
       recognition = null;
       release();

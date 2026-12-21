@@ -2,7 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type AgentRunView, type RunClient, type RunEntryView } from '../agent/client.js';
 import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
-import { createVoice, voiceSupport, type Duplex, type VoiceChannel, type VoiceState } from '../agent/speech.js';
+import {
+  VOICE_LANG,
+  canProcessLocally,
+  createVoice,
+  installLocal,
+  localStatus,
+  voiceSupport,
+  type Duplex,
+  type VoiceChannel,
+  type VoiceState,
+} from '../agent/speech.js';
+import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js';
 import { lineToSpeech } from '../agent/speechText.js';
 import { hydrate } from '../state.js';
 import type { ModelInputs } from '../engine/types.js';
@@ -36,6 +47,25 @@ import type { ModelInputs } from '../engine/types.js';
 
 /** How long to keep advancing one question before handing the turn back. */
 const MAX_STEPS_PER_TURN = 24;
+
+/** Where the reader's answer to the on-device question is kept between visits. */
+const LOCAL_PREF = 'dcfa.voice.onDevice';
+
+const savedLocalPref = (): boolean => {
+  try {
+    return window.localStorage.getItem(LOCAL_PREF) === 'yes';
+  } catch {
+    return false;
+  }
+};
+
+const saveLocalPref = (on: boolean): void => {
+  try {
+    window.localStorage.setItem(LOCAL_PREF, on ? 'yes' : 'no');
+  } catch {
+    /* Private browsing, or storage full. The preference simply does not persist. */
+  }
+};
 
 /** What the indicator says in each state, in the words of what is actually happening. */
 const VOICE_LABEL: Record<VoiceState, string> = {
@@ -83,6 +113,10 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   /* Only known once listening has started, and only then is it worth telling anybody. */
   const [duplex, setDuplex] = useState<Duplex>('half');
+  const [onDevice, setOnDevice] = useState(false);
+  const [localStat, setLocalStat] = useState<LocalStatus>('unavailable');
+  const [wantLocal, setWantLocal] = useState(savedLocalPref);
+  const [installing, setInstalling] = useState(false);
   const [heard, setHeard] = useState('');
   const [micTrouble, setMicTrouble] = useState<string | null>(null);
   /* The highest entry already shown, so each step asks only for what is new. */
@@ -109,6 +143,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       onState: (state) => {
         setVoiceState(state);
         setDuplex(voice.current?.duplex() ?? 'half');
+        /* Read back rather than assumed: the claim shown to the reader rests on this. */
+        setOnDevice(voice.current?.onDevice() ?? false);
       },
       onTrouble: (message) => {
         setMicTrouble(message);
@@ -119,6 +155,18 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     return () => {
       channel.dispose();
       voice.current = null;
+    };
+  }, []);
+
+  /* Asked once, when the panel opens: the answer depends on the browser, not on the case. */
+  useEffect(() => {
+    if (!canProcessLocally()) return;
+    let live = true;
+    void localStatus(VOICE_LANG).then((status) => {
+      if (live) setLocalStat(status);
+    });
+    return () => {
+      live = false;
     };
   }, []);
 
@@ -243,6 +291,36 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     channel.say('Listening.');
   }, [handsFree]);
 
+  /**
+   * Turn local recognition on, fetching the model first where that is what it takes.
+   *
+   * The download is the reason this is a button and not a default: it is a file the reader
+   * has to agree to, and agreeing to it is exactly what pressing this means.
+   */
+  const toggleLocal = useCallback(async () => {
+    setMicTrouble(null);
+    if (wantLocal) {
+      setWantLocal(false);
+      saveLocalPref(false);
+      voice.current?.preferLocal(false);
+      return;
+    }
+    if (localStat === 'downloadable') {
+      setInstalling(true);
+      const got = await installLocal(VOICE_LANG);
+      const now = await localStatus(VOICE_LANG);
+      setLocalStat(now);
+      setInstalling(false);
+      if (!got || now !== 'available') {
+        setMicTrouble('The on-device speech model could not be downloaded, so nothing has changed.');
+        return;
+      }
+    }
+    setWantLocal(true);
+    saveLocalPref(true);
+    voice.current?.preferLocal(true);
+  }, [localStat, wantLocal]);
+
   /*
    * The one state the channel cannot know about.
    *
@@ -363,18 +441,37 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             </>
           ) : null}
           {heard ? <p className="convHeard">{heard}</p> : null}
+          {canProcessLocally() ? (
+            <button
+              type="button"
+              className="convLocal"
+              aria-pressed={onDevice}
+              disabled={installing || localStat === 'unavailable' || localStat === 'downloading'}
+              onClick={() => void toggleLocal()}
+            >
+              {installing ? 'Downloading the speech model…' : toggleLabel(localStat, wantLocal)}
+            </button>
+          ) : null}
+
           {handsFree && !heard ? (
             /*
-             * Said where the microphone is, not in a settings page nobody opens.
-             *
-             * Chrome and Edge both transcribe by sending the audio to a vendor service; there
-             * is no on-device mode in either. Somebody dictating a tariff or a site name is
-             * entitled to know that at the moment they do it.
+             * Said where the microphone is, not in a settings page nobody opens, and composed
+             * from what is observed rather than from what was asked for. Somebody dictating a
+             * tariff out of a document under an NDA is entitled to know where it goes at the
+             * moment they say it, and entitled to not be told the comforting version.
              */
             <p className="convMicNote">
-              Your browser sends microphone audio to its speech service to transcribe it.
+              {audioNotice({ listening: true, onDevice })}
               {duplex === 'full' ? ' You can interrupt it by speaking.' : ''}
             </p>
+          ) : null}
+
+          {/*
+            * Asked for but not in force. Said plainly, because the gap between the two is the
+            * only thing a reader could be misled by here.
+            */}
+          {handsFree && wantLocal && !onDevice && !installing ? (
+            <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
           ) : null}
         </div>
       ) : null}

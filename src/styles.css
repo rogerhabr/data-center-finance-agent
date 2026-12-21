@@ -7746,6 +7746,36 @@ p.convMicNote {
   font-size: 12px;
 }
 
+/*
+ * The on-device switch. Violet when in force, because that is this stylesheet's colour for
+ * the microphone being open on the reader's own terms rather than recording to a service.
+ */
+.convLocal {
+  padding: 6px 10px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted-2);
+  font-family: var(--sans);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.convLocal:hover:not(:disabled) {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.convLocal[aria-pressed='true'] {
+  border-color: var(--voice-armed);
+  color: var(--voice-armed);
+}
+
+.convLocal:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .reqAlsoStated {
   margin: -4px 0 8px;
   padding-left: 12px;

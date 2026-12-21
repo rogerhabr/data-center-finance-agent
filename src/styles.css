@@ -7729,11 +7729,15 @@ textarea::placeholder {
 }
 
 .convMicNote {
-  flex: 1 1 100%;
   margin: 0;
   color: var(--muted-2);
   font-size: 11px;
   line-height: 1.5;
+}
+
+/* The disclosure takes its own line; the inline hint beside Stop speaking does not. */
+p.convMicNote {
+  flex: 1 1 100%;
 }
 
 .convMicTrouble {

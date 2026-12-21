@@ -26,6 +26,7 @@
  * the sizing rule that put the spare there rather than testing anything.
  */
 import { execFileSync } from 'node:child_process';
+import { CWD, runTs } from './run-ts.mjs';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -138,12 +139,12 @@ const cwd = process.cwd();
 
 writeFileSync(
   entry,
-  `import { defaultInputs } from '${cwd}/src/engine/defaults';
-   import { runModel } from '${cwd}/src/engine/model';
-   import { runChecks } from '${cwd}/src/engine/checks';
-   import { generateCase } from '${cwd}/src/engine/fuzz/generate';
-   import { REGIONS } from '${cwd}/src/engine/reference';
-   import { BOQ_TEMPLATE } from '${cwd}/src/boq/taxonomy';
+  `import { defaultInputs } from '${CWD}/src/engine/defaults';
+   import { runModel } from '${CWD}/src/engine/model';
+   import { runChecks } from '${CWD}/src/engine/checks';
+   import { generateCase } from '${CWD}/src/engine/fuzz/generate';
+   import { REGIONS } from '${CWD}/src/engine/reference';
+   import { BOQ_TEMPLATE } from '${CWD}/src/boq/taxonomy';
 
    const reached = new Map<string, Set<string>>();
    const sweep = (inputs: any) => {
@@ -314,11 +315,7 @@ writeFileSync(
 );
 
 const sweepNow = () => {
-  const raw = execFileSync('npx', ['tsx', entry], {
-    encoding: 'utf8',
-    cwd,
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const raw = runTs(entry, { cwd, maxBuffer: 64 * 1024 * 1024 });
   return new Map(JSON.parse(raw.trim().split('\n').pop()));
 };
 const reached = sweepNow();

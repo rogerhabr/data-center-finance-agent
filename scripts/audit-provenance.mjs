@@ -17,6 +17,7 @@
  *   npm run audit:provenance -- --list      every entry, not just the summary
  */
 import { execFileSync } from 'node:child_process';
+import { CWD, runTs } from './run-ts.mjs';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,8 +26,8 @@ const dir = mkdtempSync(join(tmpdir(), 'prov-'));
 const entry = join(dir, 'run.ts');
 writeFileSync(
   entry,
-  `import { COOLING, ELECTRICAL_REDUNDANCY, REGIONS } from '${process.cwd()}/src/engine/reference';
-   import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, ELECTRICAL_REDUNDANCY_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '${process.cwd()}/src/engine/provenance';
+  `import { COOLING, ELECTRICAL_REDUNDANCY, REGIONS } from '${CWD}/src/engine/reference';
+   import { allProvenance, tally, COOLING_PROVENANCE_FIELDS, ELECTRICAL_REDUNDANCY_PROVENANCE_FIELDS, REGION_PROVENANCE_FIELDS } from '${CWD}/src/engine/provenance';
    const entries = allProvenance(Object.keys(REGIONS));
    // Every id the tables say must exist. The audit used to tally only what it was
    // handed, so a table with no entries at all passed it — reference.COOLING did, for
@@ -39,7 +40,7 @@ writeFileSync(
    console.log(JSON.stringify({ entries, expected, tally: tally(entries) }));`,
 );
 
-const raw = execFileSync('npx', ['tsx', entry], { encoding: 'utf8', cwd: process.cwd() });
+const raw = runTs(entry);
 const parsed = JSON.parse(raw.trim().split('\n').pop());
 const { expected, tally: t } = parsed;
 let { entries } = parsed;

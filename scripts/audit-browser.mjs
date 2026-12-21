@@ -18,6 +18,10 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { binOf, npmArgv } from './run-ts.mjs';
+
+/** Vite's own command line, run under this node so no shell or .cmd is involved. */
+const VITE_CLI = binOf('vite');
 
 const PORT = Number(process.env.PORT ?? 4299);
 const SKIP_BUILD = process.argv.includes('--no-build');
@@ -52,7 +56,7 @@ const run = async (command, args, env = {}, timeoutMs = 360_000) => {
 
 if (!SKIP_BUILD) {
   console.log('\n=== build ===\n');
-  const built = await run('npm', ['run', 'build']);
+  const built = await run(process.execPath, npmArgv('run', 'build'));
   if (built !== 0) {
     console.error('\naudit:browser failed — the build did not succeed, so there is nothing to audit.\n');
     process.exit(built);
@@ -70,13 +74,15 @@ console.log(`\n=== serving the build on ${PORT} ===\n`);
  * run sat in this step until the job timeout. Ignoring the output removes the failure
  * mode rather than making the buffer bigger.
  */
-const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], {
+const server = spawn(process.execPath, [VITE_CLI, 'preview', '--port', String(PORT), '--strictPort'], {
   stdio: 'ignore',
   env: process.env,
   /*
    * Its own process group, so it can actually be killed.
    *
-   * `npx vite preview` is npx wrapping vite, and a SIGTERM to npx does not reach the
+   * Vite is run as its own CLI under this node rather than through `npx`, which does not
+   * resolve on Windows since Node stopped spawning .cmd files. That also removes the npx
+   * wrapper this group once existed for — a SIGTERM to npx did not reach the
    * child it spawned: the audits would finish, this process would exit, and the server
    * would still be answering on the port. Locally that leaks a process and breaks the
    * next run's --strictPort. On a runner it is worse, because the step is not finished

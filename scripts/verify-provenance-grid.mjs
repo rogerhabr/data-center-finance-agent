@@ -1,3 +1,4 @@
+import { tsxArgv } from './run-ts.mjs';
 import { execFileSync } from 'node:child_process';
 import { launchChromium } from './lib/browser.mjs';
 
@@ -58,10 +59,9 @@ if ((await overlay.count()) === 0) {
 const expected = (() => {
   try {
     const out = execFileSync(
-      'npx',
+      process.execPath,
       [
-        'tsx',
-        '-e',
+        ...tsxArgv('-e'),
         [
           "import { allProvenance, REGION_PROVENANCE_FIELDS } from './src/engine/provenance';",
           "import { REGIONS } from './src/engine/reference';",

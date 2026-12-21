@@ -32,6 +32,7 @@
  *   SELFTEST=1 npm run audit:climate     break it deliberately, require each break caught
  */
 import { execFileSync } from 'node:child_process';
+import { CWD, runTs } from './run-ts.mjs';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,8 +65,8 @@ function load(mutate = '') {
   const entry = join(dir, 'run.ts');
   writeFileSync(
     entry,
-    `import { REGIONS } from '${process.cwd()}/src/engine/reference';
-     import { allProvenance } from '${process.cwd()}/src/engine/provenance';
+    `import { REGIONS } from '${CWD}/src/engine/reference';
+     import { allProvenance } from '${CWD}/src/engine/provenance';
      const regions = Object.values(REGIONS).map((r) => ({
        key: r.key, label: r.label, country: r.country,
        station: r.station, climate: r.climate,
@@ -83,7 +84,7 @@ function load(mutate = '') {
      ${mutate}
      console.log(JSON.stringify(out));`,
   );
-  const stdout = execFileSync('npx', ['tsx', entry], { encoding: 'utf8', cwd: process.cwd() });
+  const stdout = runTs(entry);
   return JSON.parse(stdout.trim().split('\n').pop());
 }
 

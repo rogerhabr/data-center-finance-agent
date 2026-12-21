@@ -24,6 +24,7 @@
  *     it, so it would sit at `unassessable` for a reason nobody could see.
  */
 import { execFileSync } from 'node:child_process';
+import { CWD, runTs } from './run-ts.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,9 +33,9 @@ const dir = mkdtempSync(join(tmpdir(), 'nvidia-'));
 const entry = join(dir, 'run.ts');
 writeFileSync(
   entry,
-  `import { NVIDIA_REQUIREMENTS, requirementTally } from '${process.cwd()}/src/engine/nvidia/requirements';
-   import { analyseNvidiaRequirements } from '${process.cwd()}/src/engine/nvidia/analyse';
-   import { defaultInputs } from '${process.cwd()}/src/engine/defaults';
+  `import { NVIDIA_REQUIREMENTS, requirementTally } from '${CWD}/src/engine/nvidia/requirements';
+   import { analyseNvidiaRequirements } from '${CWD}/src/engine/nvidia/analyse';
+   import { defaultInputs } from '${CWD}/src/engine/defaults';
 
    const inputs = defaultInputs('dubai');
    /** Does every \`binds\` path actually resolve to a number on a real case? */
@@ -65,7 +66,7 @@ writeFileSync(
    }));`,
 );
 
-const raw = execFileSync('npx', ['tsx', entry], { encoding: 'utf8', cwd: process.cwd() });
+const raw = runTs(entry);
 const { requirements, tally, analysis } = JSON.parse(raw.trim().split('\n').pop());
 
 const pct = (n) => (tally.total === 0 ? '0%' : `${((n / tally.total) * 100).toFixed(0)}%`);

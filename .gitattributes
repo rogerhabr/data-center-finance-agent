@@ -1,0 +1,32 @@
+# Line endings are normalised here, because several audits read source as text and CI
+# never sees a CRLF checkout.
+#
+# CI is ubuntu-latest and has always checked out LF. A Windows checkout with
+# core.autocrlf=true gets CRLF, so the two disagreed byte-for-byte on identical content —
+# and two audits were broken by that, each reporting the fault as belonging to the code it
+# audits rather than to itself:
+#
+#   scripts/audit-landing.mjs        searched for a literal "`;\n" terminator, found none,
+#                                    and slice(open, -1) then returned the rest of the file
+#                                    instead of the literal it was extracting
+#   scripts/audit-dead-branches.mjs  matched its mutation anchor byte-exactly, missed on the
+#                                    terminators alone, and called a correct anchor stale
+#
+# Both now tolerate either terminator, which is right for a tool that reads source and is
+# kept. This file removes the thing they are tolerating, so the next audit to read source
+# does not have to learn the lesson a third time.
+#
+# eol=lf rather than bare text=auto: text=auto alone normalises the index and leaves
+# core.autocrlf to hand this working tree CRLF again, which is the state being fixed.
+#
+# One consequence worth knowing before resuming a fuzz campaign across this commit:
+# scripts/fuzz.mjs fingerprints the raw bytes of src/engine/**, so renormalising changes it
+# (bc280a284e08a149 -> c5c66964c9c3debd at the commit that introduced this file) and
+# invalidates any chunk in flight. The engine behaves identically; the guard hashes bytes on
+# purpose and cannot be asked to tell the difference. The new value is the one a Linux
+# checkout was already computing, so local and CI now agree instead of differing silently.
+* text=auto eol=lf
+
+# Binary, declared rather than left to content detection.
+*.png binary
+*.gz  binary

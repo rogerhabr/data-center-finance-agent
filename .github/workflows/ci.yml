@@ -39,6 +39,26 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Where these jobs run is a repository variable, not a literal.
+  #
+  # On 2026-12-17 every run on this repository began dying in seconds with no runner and no
+  # log: "The job was not started because recent account payments have failed or your
+  # spending limit needs to be increased". It is a failed payment rather than exhausted
+  # minutes — a workflow_dispatch raised four days later, across a billing-period boundary,
+  # was refused identically, and exhaustion clears on a reset while a failed charge does not.
+  # This repository is private, so GitHub-hosted minutes are billed; a self-hosted runner is
+  # free and unmetered.
+  #
+  # So `runs-on` reads CI_RUNNER and falls back to ubuntu-latest when it is unset. Set the
+  # variable to a self-hosted label to move the matrix onto a runner of our own; delete it
+  # to go straight back to GitHub-hosted, with no change to this file and nothing to revert.
+  # `gh variable list` says which is in force.
+  #
+  # The runner this was built for is an Ubuntu 24.04 WSL2 distro on the delivery laptop,
+  # labelled `wsl-dcfa`, running as an unprivileged `ghrunner` account under systemd. It is
+  # the same distribution ubuntu-latest resolves to, which is why the jobs below need no
+  # conditionals: the only hosted-only assumption they ever made was the runner itself.
+  #
   # Is the fourteen-minute parity check worth paying for on this push?
   #
   # Read the measurement before trusting the saving: it is smaller than it looks.
@@ -66,7 +86,7 @@ jobs:
   # push, a first push, a base commit missing from the clone, an event with no diff at all —
   # runs the check. Only a successful diff that matched nothing skips it.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     outputs:
       parity: ${{ steps.filter.outputs.parity }}
       ui: ${{ steps.filter.outputs.ui }}
@@ -128,7 +148,7 @@ jobs:
           flag ui '^(src/|index\.html$|vite\.config|public/|scripts/audit-|scripts/verify-|scripts/lib/|package-lock\.json$|\.github/workflows/ci\.yml$)' browser
 
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -204,7 +224,7 @@ jobs:
   fuzz:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Was 25, for a 100,000-case sweep. The sweep is 2,000 cases and finishes in about
     # twenty seconds; five minutes is room for the mutation probe and a slow runner.
     timeout-minutes: 5
@@ -251,7 +271,7 @@ jobs:
   browser:
     needs: changes
     if: needs.changes.outputs.ui == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Four audits total about 70s locally and the suite now bounds each one at 360s, so a
     # hang is reported as a named failure rather than cancelled by this limit. The limit
     # is the backstop, not the mechanism: the first run of this job was cancelled here
@@ -398,7 +418,7 @@ jobs:
   flex-parity:
     needs: changes
     if: needs.changes.outputs.parity == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

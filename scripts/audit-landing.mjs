@@ -32,7 +32,17 @@ const WIDTHS = [1500, 1280, 1024, 820, 600, 390];
 
 const src = readFileSync(new URL('./audit-layout.mjs', import.meta.url), 'utf8');
 const open = src.indexOf('const AUDIT = `') + 'const AUDIT = `'.length;
-const raw = src.slice(open, src.indexOf('`;\n', open));
+/*
+ * The terminator is matched without assuming the line ending. Searching for a literal "`;\n"
+ * returns -1 on a CRLF checkout — which this repository gets on Windows, having no .gitattributes
+ * — and `slice(open, -1)` then quietly returns the whole rest of the file instead of the literal.
+ * The guard below caught that as unknown escape sequences; it is the terminator that was wrong,
+ * not the source it was reading.
+ */
+const rest = src.slice(open);
+const close = rest.search(/`;\r?\n/);
+if (close < 0) throw new Error('audit-landing cannot find the end of AUDIT in audit-layout.mjs');
+const raw = rest.slice(0, close);
 
 /*
  * A text copy of a template literal is not the string that literal evaluates to, and the

@@ -83,15 +83,16 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync, m
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { tsxArgv } from './run-ts.mjs';
 
 const run = promisify(execFile);
 
 /** One block, as its own `tsx` process. Returns what it found. */
 async function block(from, to, mutate, sizing) {
-  const args = ['tsx', 'scripts/fuzz-worker.ts', '--from', String(from), '--to', String(to)];
+  const args = tsxArgv('scripts/fuzz-worker.ts', '--from', String(from), '--to', String(to));
   if (mutate) args.push('--mutate');
   if (sizing) args.push('--sizing');
-  const { stdout } = await run('npx', args, { maxBuffer: 256 * 1024 * 1024 });
+  const { stdout } = await run(process.execPath, args, { maxBuffer: 256 * 1024 * 1024 });
   return JSON.parse(stdout.trim().split('\n').pop());
 }
 

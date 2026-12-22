@@ -20,6 +20,7 @@
  * otherwise be invisible.
  */
 import { execFileSync } from 'node:child_process';
+import { CWD, runTs } from './run-ts.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,14 +40,14 @@ const dir = mkdtempSync(join(tmpdir(), 'resolutions-'));
 const entry = join(dir, 'run.ts');
 writeFileSync(
   entry,
-  `import { defaultInputs } from '${process.cwd()}/src/engine/defaults';
-   import { runModel } from '${process.cwd()}/src/engine/model';
-   import { runChecks } from '${process.cwd()}/src/engine/checks';
-   import { runPanel } from '${process.cwd()}/src/agents/panel';
-   import { generateCase } from '${process.cwd()}/src/engine/fuzz/generate';
-   import { adviseInputs } from '${process.cwd()}/src/engine/advice';
-   import { resolveIssue } from '${process.cwd()}/src/help/resolutions';
-   import { REGIONS } from '${process.cwd()}/src/engine/reference';
+  `import { defaultInputs } from '${CWD}/src/engine/defaults';
+   import { runModel } from '${CWD}/src/engine/model';
+   import { runChecks } from '${CWD}/src/engine/checks';
+   import { runPanel } from '${CWD}/src/agents/panel';
+   import { generateCase } from '${CWD}/src/engine/fuzz/generate';
+   import { adviseInputs } from '${CWD}/src/engine/advice';
+   import { resolveIssue } from '${CWD}/src/help/resolutions';
+   import { REGIONS } from '${CWD}/src/engine/reference';
 
    type Row = { id: string; label: string; where: string; everFails: boolean; steps: number; applies: number };
    const rows = new Map<string, Row>();
@@ -73,7 +74,7 @@ writeFileSync(
    console.log(JSON.stringify({ rows: [...rows.values()], cases: cases.length }));`,
 );
 
-const raw = execFileSync('npx', ['tsx', entry], { encoding: 'utf8', cwd: process.cwd(), maxBuffer: 64 * 1024 * 1024 });
+const raw = runTs(entry, { maxBuffer: 64 * 1024 * 1024 });
 const { rows, cases } = JSON.parse(raw.trim().split('\n').pop());
 
 const failing = rows.filter((r) => r.everFails);

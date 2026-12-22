@@ -205,6 +205,31 @@ jobs:
         # saboteurs must fail the one check it targets on all of them. The live score needs
         # a key and is not run here.
         run: npm run harness:eval:selftest
+      - name: Prove every declared verdict can be reached
+        # Until now this ran nowhere: not here, not in browser, not on a schedule. It only
+        # ever ran when somebody remembered to, and on 2026-12-22 it was the thing that
+        # caught a problem twice on one afternoon — both times only because it was run by
+        # hand. A gate nobody runs is not a gate.
+        #
+        # It sweeps every check in src/engine/checks.ts through ~50 deliberate pushes and
+        # reports any verdict a check declares in its source but never reaches. A verdict
+        # that cannot be reached is either a tautology — a check comparing one copy of a
+        # value with another, which cannot fail even when the engine is wrong — or an
+        # invariant, which cannot fail while the engine is right and is the most valuable
+        # check there is. They are indistinguishable from outside, so the audit proves the
+        # difference: each verdict registered as an invariant carries a source mutation,
+        # and the audit applies it, re-runs, and requires the verdict to fire. One that
+        # does not fire is a tautology wearing an invariant's clothes, and the audit says
+        # so rather than letting the entry assert it is tested.
+        #
+        # It edits src/engine/architecture.ts in place to do that and restores it in a
+        # finally block. Safe on a self-hosted runner, where the workspace persists between
+        # runs, because actions/checkout resets and cleans an existing clone before every
+        # job — so even a run killed mid-mutation cannot carry a broken engine into the next
+        # one. Worth knowing before moving this step anywhere that checkout does not front.
+        #
+        # About 90s. It was hard to justify on billed minutes and trivial to justify now.
+        run: npm run audit:dead-branches
 
   # Does the engine's arithmetic still hold on cases nobody wrote?
   #

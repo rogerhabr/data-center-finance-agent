@@ -27,7 +27,13 @@ concurrency:
 
 jobs:
   cleanup:
-    runs-on: ubuntu-latest
+    # Same CI_RUNNER variable as ci.yml, for the same reason. This file was missed when
+    # that change was made, and the cost was invisible: GitHub-hosted jobs are refused on
+    # billing, so every PR close since 2026-12-17 left its Neon preview branch behind —
+    # four of them — while the only symptom was a red tick on an already-merged PR that
+    # nobody reads. The branch cap this job exists to defend is reached silently, and the
+    # first real symptom would have been new previews failing to provision.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       # Not a secret: the Neon project behind the Vercel store neon-citron-ribbon.

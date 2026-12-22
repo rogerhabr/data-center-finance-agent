@@ -88,6 +88,13 @@ const INVARIANTS = new Map([
       // zero. Both times the audit caught its own stale anchor and refused to call the
       // invariant proven, which is the behaviour it was built for — a mutation that no
       // longer applies would otherwise report a passing invariant it never tested.
+      //
+      // Reported stale a third time, and that one was the audit's own fault rather
+      // than this anchor's: the comparison was byte-exact against a CRLF checkout, so
+      // the terminators missed and the text below never matched. It is correct as
+      // written and was never re-pointed. If this is ever reported stale again, diff
+      // the anchor against the file before touching it — the field may well still be
+      // exactly where this entry says it is.
       from:
         '    coolingLoadTons:\n' +
         '      airCooling.centralRejectionKw === null ? null : airCooling.centralRejectionKw / KW_PER_TON,',
@@ -356,12 +363,23 @@ for (const [key, spec] of INVARIANTS) {
   const [id, verdict] = key.split(':');
   const file = join(cwd, spec.file);
   const original = readFileSync(file, 'utf8');
-  if (!original.includes(spec.from)) {
+  /*
+   * The anchors are written with \n, and a checkout can hold \r\n — this repository has no
+   * .gitattributes, so on Windows every source file does. A raw includes() then misses an
+   * anchor that is byte-for-byte correct apart from its terminators, and the audit reports
+   * a stale mutation for a check still anchored exactly where its entry says. That is a
+   * false negative in the one pass whose whole job is to tell a real invariant from a
+   * tautology, so the comparison is made on a copy with the terminators normalised. The
+   * mutated file is written normalised too; the finally block restores the original bytes,
+   * terminators included, whichever way the mutation went.
+   */
+  const normalised = original.replace(/\r\n/g, '\n');
+  if (!normalised.includes(spec.from)) {
     invariantProven.set(key, `anchor not found in ${spec.file} — the mutation is stale`);
     continue;
   }
   try {
-    writeFileSync(file, original.replace(spec.from, spec.to));
+    writeFileSync(file, normalised.replace(spec.from, spec.to));
     const mutated = sweepNow();
     const got = new Set(mutated.get(id) ?? []);
     invariantProven.set(

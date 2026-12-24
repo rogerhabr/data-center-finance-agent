@@ -43,6 +43,17 @@ jobs:
       HEAD_REF: ${{ github.head_ref }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # Hosted runners ship Node, so this job never needed to ask for it and the
+      # omission was invisible for as long as it only ever ran on one. The first
+      # time it reached our own runner it died on `npx: command not found` before
+      # touching Neon — a red tick on a merged PR, which is precisely the signal
+      # this workflow's own header says nobody reads. Pinned to the same major as
+      # the five jobs in ci.yml so neonctl runs on one Node here, not two.
+      - uses: actions/setup-node@v4
+        if: env.NEON_API_KEY != ''
+        with:
+          node-version: 22
+
       - name: Skip without a key
         if: env.NEON_API_KEY == ''
         run: echo "::notice::NEON_API_KEY is not set, so no Neon preview branch was deleted. Vercel's retention policy will remove it eventually."

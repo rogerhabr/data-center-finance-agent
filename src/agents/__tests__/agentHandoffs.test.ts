@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { generateCase } from '../../engine/fuzz/generate.js';
 import { checkPanelInvariants } from '../fuzz/agentInvariants.js';
 import { checkInvariants } from '../../engine/fuzz/invariants.js';
@@ -19,6 +20,31 @@ import { DISCIPLINES } from '../types.js';
 
 const CORPUS = 300;
 
+/*
+ * Why these loops yield.
+ *
+ * A corpus this size is ~35s of solid arithmetic on CI, and a synchronous test body
+ * holds the worker's event loop for every millisecond of it. Nothing can be read off
+ * the IPC channel while it runs — including the reply to the `onTaskUpdate` the worker
+ * sent the moment this test started. Vitest passes no `timeout` to birpc, so that call
+ * has to be answered inside birpc's default 60s (DEFAULT_TIMEOUT = 6e4), and when the
+ * block pushes it past that, the run dies with `[vitest-worker]: Timeout calling
+ * "onTaskUpdate"` while reporting every test passed. Vitest exits 1 on the unhandled
+ * error, so `verify` went red on a green suite.
+ *
+ * Measured, locally and unloaded: the synchronous loop blocked for 13,265ms, during
+ * which a 10ms heartbeat interval fired exactly once. Yielding a macrotask every
+ * eighth case took the worst block to 435ms with 38 ticks, at no measurable cost to
+ * the run. setImmediate is the right yield: its callback runs in the check phase,
+ * which the loop reaches only after the poll phase, and the poll phase is where IPC
+ * messages are delivered. So one yield guarantees the channel has been drained.
+ *
+ * Capping workers was tried first and is not a fix: VITEST_MAX_FORKS 12 gave two
+ * errors a run, 8 gave two then none then one, 4 still gave one. Fewer workers make
+ * the block shorter, never interruptible, so the gate stayed a coin toss.
+ */
+const YIELD_EVERY = 8;
+
 function scoredCases(n: number) {
   const out: Array<ReturnType<typeof generateCase>> = [];
   for (let s = 1; out.length < n && s < n * 3; s += 1) {
@@ -30,8 +56,9 @@ function scoredCases(n: number) {
 }
 
 describe('the panel holds together across a generated corpus', () => {
-  it('violates no panel invariant', { timeout: 300_000 }, () => {
+  it('violates no panel invariant', { timeout: 300_000 }, async () => {
     const failures: string[] = [];
+    let scored = 0;
     for (const { seed, inputs } of scoredCases(CORPUS)) {
       const results = runModel(inputs);
       const panel = runPanel(inputs, results);
@@ -42,6 +69,7 @@ describe('the panel holds together across a generated corpus', () => {
         failures.push(`${seed} [${v.id}] ${v.detail}`);
       }
       if (failures.length > 4) break;
+      if ((scored += 1) % YIELD_EVERY === 0) await yieldToEventLoop();
     }
     expect(failures).toEqual([]);
   });
@@ -50,12 +78,14 @@ describe('the panel holds together across a generated corpus', () => {
    * The panel must be a pure function of its inputs. If it is not, a finding
    * might not reproduce, and nothing downstream of it can be reasoned about.
    */
-  it('is deterministic', { timeout: 120_000 }, () => {
+  it('is deterministic', { timeout: 120_000 }, async () => {
+    let scored = 0;
     for (const { inputs } of scoredCases(40)) {
       const results = runModel(inputs);
       expect(JSON.stringify(runPanel(inputs, results))).toBe(
         JSON.stringify(runPanel(inputs, results)),
       );
+      if ((scored += 1) % YIELD_EVERY === 0) await yieldToEventLoop();
     }
   });
 

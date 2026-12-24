@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { defaultInputs } from '../defaults.js';
 import { runModel } from '../model.js';
 import {
@@ -387,11 +388,15 @@ describe('sizing the debt to the cover ratio', () => {
    */
   // Sizing costs about nineteen model runs a case and each case here costs one more, so
   // the range is set by the time budget rather than by ambition.
-  it('verifies the gearing it reports, on every case it binds to the covenant', { timeout: 120_000 }, () => {
+  it('verifies the gearing it reports, on every case it binds to the covenant', { timeout: 120_000 }, async () => {
     let covenantBound = 0;
     // 160 rather than 120 since generator v11: half the cases now sell, and fewer of
     // the rest bind to the covenant, so the same floor needs a wider range to clear.
     for (let seed = 1n; seed <= 160n; seed += 1n) {
+      // See agentHandoffs.test.ts for why: a synchronous corpus loop holds the worker's
+      // event loop, and Vitest's reporter RPC has to be answered inside birpc's 60s.
+      // Keyed off the seed rather than a counter because the body below continues often.
+      if (seed % 8n === 0n) await yieldToEventLoop();
       let generated;
       try {
         generated = generateCase(seed).inputs;
@@ -437,12 +442,13 @@ describe('sizing the debt to the cover ratio', () => {
     expect(covenantBound).toBeGreaterThan(40);
   });
 
-  it('returns a gearing measured to clear on every case it binds to the covenant', { timeout: 120_000 }, () => {
+  it('returns a gearing measured to clear on every case it binds to the covenant', { timeout: 120_000 }, async () => {
     let covenantBound = 0;
     let flooredWouldBreach = 0;
     const breaches: string[] = [];
 
     for (let seed = 1n; seed <= 250n; seed += 1n) {
+      if (seed % 8n === 0n) await yieldToEventLoop();
       let inputs;
       try {
         inputs = generateCase(seed).inputs;

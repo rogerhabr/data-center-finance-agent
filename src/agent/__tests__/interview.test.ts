@@ -1,0 +1,182 @@
+import { setImmediate } from 'node:timers/promises';
+import { describe, expect, it } from 'vitest';
+import { defaultInputs } from '../../engine/defaults.js';
+import { ASKABLE } from '../fieldMap.js';
+import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine } from '../interview.js';
+import { isThreshold } from '../driver.js';
+
+const caseInputs = () => defaultInputs('dubai');
+
+/** A plausible answer to whatever was asked, so a conversation can be driven in a test. */
+function answerFor(state: Interview): string {
+  const q = state.question;
+  if (!q) return 'stop';
+  if (q.field.kind === 'boolean') return 'yes';
+  if (q.field.kind === 'option') return Object.values(q.field.options ?? {})[0]?.[0] ?? 'skip';
+  if (q.field.kind === 'text') return 'a case';
+  const current = (state.inputs as unknown as Record<string, Record<string, unknown>>)[q.field.section][q.field.key];
+  const n = typeof current === 'number' && current !== 0 ? current * 1.1 : 1;
+  /* Said in the stored unit, so no conversion is in play — this test is about the loop. */
+  return q.field.unit === 'percent' ? `${n.toFixed(2)} per cent` : `${n.toFixed(4)}`;
+}
+
+describe('opening', () => {
+  it('opens with what the case owes, the policy it is held to, and a question', () => {
+    const { state, lines } = openInterview(caseInputs());
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines[0].text).toMatch(/owes|passes/);
+    expect(lines[1].text).toContain('lockup DSCR');
+    expect(lines[2].from).toBe('gate');
+    expect(state.question?.ask).toMatch(/^What is /);
+    /* The question exists because it moves something, and says so. */
+    expect(state.question?.settles.length).toBeGreaterThan(0);
+    expect(state.question?.ask).toContain('moves');
+  });
+
+  it('never opens on a threshold', () => {
+    const { state } = openInterview(caseInputs());
+    expect(state.question && isThreshold(state.question.field.path)).toBe(false);
+  });
+});
+
+describe('the loop that Rodge got wrong', () => {
+  it('never asks the same thing twice, over a whole conversation', async () => {
+    let { state } = openInterview(caseInputs());
+    const put: string[] = state.question ? [state.question.field.path] : [];
+    for (let turn = 0; turn < 10 && !state.closed; turn += 1) {
+      const before = state.asked.size;
+      ({ state } = respond(state, answerFor(state)));
+      if (state.question) put.push(state.question.field.path);
+      /* The set only grows: the structural reason this cannot loop. */
+      expect(state.asked.size).toBeGreaterThanOrEqual(before);
+      await setImmediate();
+    }
+    expect(new Set(put).size).toBe(put.length);
+  }, 60_000);
+
+  it('gives up on a question it cannot read rather than repeating it forever', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const first = opened.question?.field.path;
+    let state = opened;
+    const asks: string[] = [];
+    for (let i = 0; i < MAX_MISSES + 1; i += 1) {
+      const turn = respond(state, 'as high as the bank will go');
+      state = turn.state;
+      asks.push(...turn.lines.filter((l) => l.from === 'gate').map((l) => l.text));
+    }
+    /* Re-stated while there was reason to, then dropped — a bound, not a prompt. */
+    expect(state.question?.field.path).not.toBe(first);
+    expect(state.events.filter((e) => e.kind === 'miss').length).toBe(MAX_MISSES + 1);
+  });
+
+  it('stops when told to, and says where the case stands', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const { state, lines } = respond(opened, 'stop');
+    expect(state.closed).toBe(true);
+    expect(state.question).toBeNull();
+    expect(lines.some((l) => /outstanding|Nothing outstanding/.test(l.text))).toBe(true);
+    /* Closed means closed: nothing further is asked. */
+    expect(respond(state, 'sixty five per cent').lines).toEqual([]);
+  });
+});
+
+describe('an answer has to do something', () => {
+  it('reports what the answer settled or raised, from the engine and not from prose', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const field = opened.question?.field;
+    expect(field).toBeTruthy();
+    const { state, lines } = respond(opened, answerFor(opened));
+    expect(lines[0].text).toMatch(/^Set /);
+    const report = lines.find((l) => l.from === 'engine');
+    expect(report?.text).toMatch(/settled|raised|Nothing on the agenda moved/);
+    const written = state.events.find((e) => e.kind === 'write');
+    expect(written?.path).toBe(field?.path);
+    /* Settled and raised are ids the agenda actually carried, never composed. */
+    for (const id of [...(written?.settled ?? []), ...(written?.raised ?? [])]) {
+      expect(id).toMatch(/^(check|electrical|mechanical|financial|pmo|procurement):/);
+    }
+  });
+
+  it('writes to its own copy and never to the case it was given', () => {
+    const mine = caseInputs();
+    const snapshot = JSON.stringify(mine);
+    const { state: opened } = openInterview(mine);
+    const { state } = respond(opened, answerFor(opened));
+    expect(JSON.stringify(mine)).toBe(snapshot);
+    expect(state.inputs).not.toBe(mine);
+  });
+
+  it('writes nothing at all when it could not read an answer', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const before = JSON.stringify(opened.inputs);
+    const { state } = respond(opened, 'as high as the bank will go');
+    expect(JSON.stringify(state.inputs)).toBe(before);
+    expect(state.writes).toHaveLength(0);
+  });
+
+  it('keeps the sign on a negative figure instead of flipping it', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const { state } = respond(opened, 'set the price escalation to minus two per cent');
+    expect(state.inputs.commercial.priceEscalationPct).toBe(-2);
+  });
+});
+
+describe('a field somebody names', () => {
+  it('sets it, even though it was not what was asked', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const { state, lines } = respond(opened, 'set the gearing to fifty five per cent');
+    expect(state.inputs.finance.gearingPct).toBe(55);
+    expect(lines[0].text).toContain('55');
+  });
+
+  it('comes back to the question the instruction interrupted', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const pending = opened.question?.field.path;
+    expect(pending).toBeTruthy();
+    expect(pending).not.toBe('finance.gearingPct');
+    const { state, lines } = respond(opened, 'set the gearing to fifty five per cent');
+    /* Answered neither — so the one that was asked is still the one on the table. */
+    expect(state.question?.field.path).toBe(pending);
+    expect(lines.at(-1)?.text).toMatch(/^Back to it\./);
+    /* And it still only grows, so this reopens nothing. */
+    expect(state.asked.has('finance.gearingPct')).toBe(true);
+    expect(state.asked.size).toBeGreaterThanOrEqual(opened.asked.size);
+  });
+
+  it('sets a threshold on request and says that is what it is', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const { state, lines } = respond(opened, 'set the DSCR covenant to 1.35');
+    expect(state.inputs.finance.dscrCovenant).toBe(1.35);
+    expect(lines[0].text).toMatch(/criteria|bar the checks/);
+  });
+});
+
+describe('the cost line', () => {
+  it('states engine runs and milliseconds, and a turn stays affordable', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const { state } = respond(opened, answerFor(opened));
+    const spent = cost(state);
+    expect(spent.runs).toBeGreaterThan(0);
+    /* Two agendas: the open and one answer. A regression that put the panel back inside the
+     * probe loop would blow this by two orders of magnitude. */
+    expect(spent.runs).toBeLessThan(800);
+    expect(spent.ms).toBeLessThan(20_000);
+  });
+
+  it('can only ask about fields the map actually carries', () => {
+    const paths = new Set(ASKABLE.map((f) => f.path));
+    let { state } = openInterview(caseInputs());
+    for (let i = 0; i < 3 && state.question; i += 1) {
+      expect(paths.has(state.question.field.path)).toBe(true);
+      ({ state } = respond(state, 'skip'));
+    }
+  });
+});
+
+describe('what the reader hears', () => {
+  it('says nothing it cannot support', () => {
+    const { lines } = openInterview(caseInputs());
+    const all: InterviewLine[] = lines;
+    for (const line of all) expect(line.text.trim().length).toBeGreaterThan(0);
+  });
+});

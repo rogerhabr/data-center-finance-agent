@@ -230,6 +230,13 @@ jobs:
         #
         # About 90s. It was hard to justify on billed minutes and trivial to justify now.
         run: npm run audit:dead-branches
+      - name: Prove the interview still cannot loop
+        # AGENT_BRIEF.md's done condition, as a command. The unit suite covers the pieces;
+        # this covers the five claims the brief actually makes — the map reaches every
+        # engine input, no threshold is ever offered, the conversation terminates on every
+        # region including an empty case, the caller's case is byte-identical afterwards,
+        # and the golden set passes three times out of three. About 40s.
+        run: npm run verify:rodge2
 
   # Does the engine's arithmetic still hold on cases nobody wrote?
   #

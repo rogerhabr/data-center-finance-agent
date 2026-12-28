@@ -40,7 +40,8 @@
     "audit:eval": "npx tsx scripts/audit-eval/run.ts",
     "audit:eval:selftest": "npx tsx scripts/audit-eval/run.ts --selftest",
     "harness:eval": "npx tsx scripts/harness-eval/run.ts",
-    "harness:eval:selftest": "npx tsx scripts/harness-eval/run.ts --selftest"
+    "harness:eval:selftest": "npx tsx scripts/harness-eval/run.ts --selftest",
+    "verify:rodge2": "npx tsx scripts/verify-rodge2.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

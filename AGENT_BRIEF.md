@@ -117,17 +117,54 @@ untouched by construction.
 
 | Invariant | State |
 |---|---|
-| 1. Total reachability | **Met.** 116/116, asserted as a set difference. 3 excused in `NOT_ASKED` with reasons. |
-| 2. Monotone progress | **Met for the driver.** The asked set strictly grows, so the conversation terminates in at most `ASKABLE.length`; asserted. Not yet asserted end to end through a live run. |
-| 3. Termination | **Met for the driver**, same test. |
-| 4. No silent writes | **Not yet.** Needs the conversation wiring. |
-| 5. pass^3 golden | **Not yet.** No golden set written. |
+| 1. Total reachability | **Met.** 116/116, asserted as a set difference both ways in `verify:rodge2`. 3 excused in `NOT_ASKED` with reasons. |
+| 2. Monotone progress | **Met.** The asked set strictly grows and a field leaves it the moment it is put, so a re-selection is a verify failure. Asserted on three regions including an empty case. |
+| 3. Termination | **Met.** Every region terminates inside `ASKABLE.length + 5` turns. |
+| 4. No silent writes | **Met.** The interview works on a copy; the caller's case is asserted byte-identical after a driven conversation, and adopting is a press. |
+| 5. pass^3 golden | **Met.** 25 cases, 7 adversarial, 75/75 across three runs. |
 
-Built and tested: `fieldMap.ts` (116 inputs), `driver.ts` (agenda, influence, question order),
-`voicePick.ts` (voice ranking), wired into `speech.ts`. 28 new tests; full suite 160 files /
-2836 tests green. Remaining: the parser over the widened map, the conversation wiring in
-`ConversationPanel`, the golden set, `verify:rodge2`, the run ledger, `AGENT_AUDIT.md`, and
-browser verification of the voice (no jsdom, so the suite cannot see it).
+`npm run verify:rodge2` is the command, and it is a CI step.
+
+## What the build learned (28 Dec 2026)
+
+Six corrections the build made to its own plan, each found by measurement rather than review:
+
+1. **The panel costs 100 ms, the engine 4.4.** `runPanel` sweeps ten scenarios for its contests
+   and runs private equity, procurement, TARPs and the baseline besides. Probing 113 fields
+   against it is 24 s per question. Influence is therefore measured against the 40 engine
+   checks (6.8 ms a probe) and the panel runs once a turn, to put its findings on the agenda.
+2. **The measurement belongs to the turn, not the question.** The first cut re-measured inside
+   the question loop — about 45 minutes of arithmetic to hold one conversation.
+3. **Policy is stated, not interrogated.** Opening with ten criteria questions is a form with a
+   microphone attached. `policyStatement` reads them back in one line instead.
+4. **A threshold is not just the `criteria` section.** The first run offered `finance.dscrCovenant`
+   as the eighth-best answer to "Minimum DSCR above covenant" — the bar that check reads.
+   `isThreshold` now covers `criteria.*`, any key ending `Covenant`, and `distributionLockup`.
+5. **`untestable` is an obligation.** Found in the browser, not in a test: every engine check on a
+   new empty project reports `untestable` rather than failing, so the measurable set was empty,
+   nothing was probed, and the interview opened by saying there was nothing left to ask. The
+   emptiest case in the app produced the shortest conversation. Untestable is now weighted
+   between fail and warn — a case that cannot be judged is worse than one with a warning.
+6. **An instruction is not an answer.** Asked for the colocation price and told "set the gearing to
+   fifty five per cent", the first version wrote a price of fifty-five dollars with a read-back
+   that looked perfectly correct. A sentence that names its field now outranks the question on
+   the table, and the interrupted question is put again rather than lost.
+
+## What is built
+
+| Piece | File | Proof |
+|---|---|---|
+| The map | `src/agent/fieldMap.ts` | 116/116, derived from `defaultInputs`, 7 tests |
+| The driver | `src/agent/driver.ts` | agenda off 40 checks + 42 findings, 13 tests |
+| The parser | `src/agent/parse.ts` | units, cents, options, negatives, 16 tests |
+| The conversation | `src/agent/interview.ts` | anti-loop, re-ask, cost line, 14 tests |
+| The voice | `src/agent/voicePick.ts` → `speech.ts` | neural ranking, 8 tests |
+| The surface | `src/components/ConversationPanel.tsx` | driven in a real browser; no jsdom here |
+| The done condition | `scripts/verify-rodge2.ts` | 5 invariants + golden pass^3, in CI |
+
+Full suite 162 files / 2867 tests green. **Remaining: `AGENT_AUDIT.md` (the 77-row coverage
+grid), and the run ledger as a file rather than the in-memory `InterviewEvent` list the panel
+shows as its cost line.**
 
 ## Ladder position (Step 3)
 

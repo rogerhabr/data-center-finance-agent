@@ -1,0 +1,384 @@
+/**
+ * The conversation: a question, an answer, and what the answer actually did.
+ *
+ * The three pieces underneath this each do one thing — `fieldMap` says what can be addressed,
+ * `driver` says what is worth asking, `parse` reads the reply. This is the loop that holds
+ * them, and the loop is where Rodge went wrong, so the shape of it is the point.
+ *
+ * **Why answering changes something visible.** Rodge read as a Q&A engine because an answer
+ * went into a field and nothing happened. Here every answer is followed by a fresh agenda off
+ * the real engine, and the next line says what moved: which obligations the answer settled,
+ * and which it raised. That is not narration — it is the difference between two `runChecks`
+ * results, so it cannot flatter the case.
+ *
+ * **Why it cannot loop.** Three separate bounds, each one a test:
+ *
+ *  1. A field leaves the askable set the moment it is PUT, whatever came back, so the set
+ *     strictly shrinks and the conversation ends in at most `ASKABLE.length` questions.
+ *  2. An unreadable reply re-states the question at most `MAX_MISSES` times, then gives up on
+ *     that field and moves to the next. The old help path had no such bound, which is exactly
+ *     why it could say the same thing forever.
+ *  3. The terminal state is real and reported: when no remaining input is measured to move
+ *     anything outstanding, the interview says so and stops asking, rather than falling back
+ *     to a script.
+ *
+ * **What it will not do.** It works on a copy. The case on screen is never written to, and
+ * adopting the interview's case back is a button somebody presses — the same rule the agent
+ * run follows, for the same reason.
+ */
+import type { ModelInputs } from '../engine/types.js';
+import { FIELD_BY_PATH, type Field } from './fieldMap.js';
+import {
+  isThreshold,
+  nextQuestion,
+  openAgenda,
+  questionFor,
+  policyStatement,
+  type Agenda,
+  type Obligation,
+  type Question,
+} from './driver.js';
+import { parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, type Parsed } from './parse.js';
+
+/** How many times one question is re-stated before the interview moves on. */
+export const MAX_MISSES = 2;
+
+export type Who = 'agent' | 'engine' | 'gate';
+
+export interface InterviewLine {
+  from: Who;
+  text: string;
+  /** The supporting detail, kept apart so the claim and its evidence are separable. */
+  because?: string;
+}
+
+/** One thing that happened, for the run ledger and the cost line. */
+export interface InterviewEvent {
+  /** Milliseconds since the interview opened: a relative clock, so no wall time is stored. */
+  at: number;
+  kind: 'open' | 'write' | 'skip' | 'miss' | 'close';
+  path?: string;
+  value?: Parsed['value'];
+  /** Obligation ids that stopped being outstanding because of this write. */
+  settled?: readonly string[];
+  /** Obligation ids this write brought onto the agenda. */
+  raised?: readonly string[];
+  /** Engine runs and milliseconds this step cost. */
+  runs: number;
+  ms: number;
+}
+
+export interface Interview {
+  /** The working copy. Never the case on screen. */
+  inputs: ModelInputs;
+  agenda: Agenda;
+  asked: ReadonlySet<string>;
+  question: Question | null;
+  /** Consecutive unreadable replies to the current question. */
+  misses: number;
+  /** Writes made, in order, so the panel can show what the interview changed. */
+  writes: readonly { path: string; value: Parsed['value']; spoken: string }[];
+  events: readonly InterviewEvent[];
+  closed: boolean;
+  /** Set once the interview opened, for the relative clock on each event. */
+  started: number;
+}
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** What the case owes, said once, with the worst of it named. */
+function owedLine(agenda: Agenda): InterviewLine {
+  if (agenda.obligations.length === 0) {
+    return { from: 'engine', text: 'Every check and every discipline finding passes on this case as it stands.' };
+  }
+  const tally = (status: string) => agenda.obligations.filter((o) => o.status === status).length;
+  /* All three named, because an empty case is all untestable and reporting it as "no
+   * failures" would read as a clean case rather than one nothing can be judged on. */
+  const parts = [
+    [tally('fail'), 'do not pass'],
+    [tally('untestable'), 'cannot be tested yet'],
+    [tally('warn'), 'stand as warnings'],
+  ] as const;
+  const said = parts.filter(([n]) => n > 0).map(([n, how]) => `${n} ${how}`);
+  const worst = agenda.obligations.slice(0, 3).map((o) => o.label);
+  return {
+    from: 'engine',
+    text: `This case owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}.`,
+    because: `Starting with ${worst.join('; ')}.`,
+  };
+}
+
+/** The cost of a turn, stated rather than hidden: this is somebody's machine doing arithmetic. */
+const costLine = (agenda: Agenda): InterviewLine => ({
+  from: 'engine',
+  text: `Measured against ${count(agenda.influence.size, 'input', 'inputs')} that move something — `
+    + `${agenda.runs} engine runs, ${Math.round(agenda.ms)} ms.`,
+});
+
+/** Nothing left to ask: say which it is, because the two are different answers. */
+function verdict(agenda: Agenda): InterviewLine {
+  if (agenda.obligations.length === 0) {
+    return { from: 'agent', text: 'Nothing outstanding. Every check and finding passes on this case.' };
+  }
+  const named = agenda.obligations.map((o) => `${o.label} (${o.status})`);
+  return {
+    from: 'agent',
+    text: `No input left that I measured to move any of this. ${count(agenda.obligations.length, 'thing stays', 'things stay')} outstanding.`,
+    because: named.join('; '),
+  };
+}
+
+const askLine = (question: Question, again = false): InterviewLine => ({
+  from: 'gate',
+  text: again ? `Back to it. ${question.ask}` : question.ask,
+});
+
+function event(state: Pick<Interview, 'started'>, fields: Omit<InterviewEvent, 'at'>): InterviewEvent {
+  return { at: Math.round(performance.now() - state.started), ...fields };
+}
+
+/**
+ * Open the conversation on a copy of the case.
+ *
+ * One agenda is paid for here, which is also what makes the opening worth hearing: the first
+ * thing said is what this case actually owes, read off the engine, not a greeting.
+ */
+export function openInterview(inputs: ModelInputs): { state: Interview; lines: InterviewLine[] } {
+  const started = performance.now();
+  const agenda = openAgenda(inputs);
+  const question = nextQuestion(agenda, { asked: new Set() });
+  const base: Interview = {
+    inputs,
+    agenda,
+    asked: new Set(question ? [question.field.path] : []),
+    question,
+    misses: 0,
+    writes: [],
+    events: [],
+    closed: question === null,
+    started,
+  };
+  const state: Interview = {
+    ...base,
+    events: [event(base, { kind: 'open', runs: agenda.runs, ms: agenda.ms })],
+  };
+  const lines: InterviewLine[] = [owedLine(agenda), { from: 'engine', text: policyStatement(inputs) }];
+  lines.push(question ? askLine(question) : verdict(agenda));
+  return { state, lines };
+}
+
+function write(inputs: ModelInputs, field: Field, value: Parsed['value']): ModelInputs {
+  const section = (inputs as unknown as Record<string, Record<string, unknown>>)[field.section];
+  return { ...inputs, [field.section]: { ...section, [field.key]: value } } as ModelInputs;
+}
+
+const ids = (obligations: readonly Obligation[]): Set<string> => new Set(obligations.map((o) => o.id));
+
+/** What a write did to the agenda, in the engine's own terms. */
+function moved(before: Agenda, after: Agenda): { settled: string[]; raised: string[] } {
+  const was = ids(before.obligations);
+  const now = ids(after.obligations);
+  return {
+    settled: [...was].filter((id) => !now.has(id)),
+    raised: [...now].filter((id) => !was.has(id)),
+  };
+}
+
+function label(agenda: Agenda, id: string): string {
+  return agenda.obligations.find((o) => o.id === id)?.label ?? id;
+}
+
+/**
+ * Apply one answer and report what it did.
+ *
+ * The expensive half: a fresh agenda off the changed case. Paid once per answer, which is the
+ * only moment the case can have changed.
+ */
+function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: Interview; lines: InterviewLine[] } {
+  const inputs = write(state.inputs, field, parsed.value);
+  let agenda: Agenda;
+  try {
+    agenda = openAgenda(inputs);
+  } catch (error) {
+    /* A value the engine will not accept is a bad answer, not a broken conversation: the
+     * write is dropped, the case is untouched, and the question stands. */
+    return {
+      state: { ...state, misses: state.misses + 1 },
+      lines: [
+        { from: 'agent', text: `That figure will not run: ${error instanceof Error ? error.message : 'the engine rejected it'}.` },
+        ...(state.question ? [askLine(state.question)] : []),
+      ],
+    };
+  }
+
+  const { settled, raised } = moved(state.agenda, agenda);
+  const asked = new Set(state.asked);
+  asked.add(field.path);
+
+  /*
+   * A question interrupted is not a question answered.
+   *
+   * Somebody asked for the shell cost who says "set the gearing to fifty five" has answered
+   * neither — and the first version took the gearing, marked the shell asked, and moved on,
+   * so the heaviest question in the conversation was lost to a side remark and could never
+   * come back. It is put again, re-worded against the agenda as it now stands, where it
+   * still moves something. The field was already in `asked`, so this reopens nothing: the
+   * set still only grows and the conversation still terminates.
+   */
+  const interrupted = state.question && state.question.field.path !== field.path
+    ? questionFor(agenda, state.question.field)
+    : null;
+
+  let question = interrupted;
+  if (!question) {
+    question = nextQuestion(agenda, { asked });
+    if (question) asked.add(question.field.path);
+  }
+
+  const next: Interview = {
+    ...state,
+    inputs,
+    agenda,
+    asked,
+    question,
+    misses: 0,
+    writes: [...state.writes, { path: field.path, value: parsed.value, spoken: parsed.spoken }],
+    events: [
+      ...state.events,
+      event(state, {
+        kind: 'write',
+        path: field.path,
+        value: parsed.value,
+        settled,
+        raised,
+        runs: agenda.runs,
+        ms: agenda.ms,
+      }),
+    ],
+    closed: question === null,
+  };
+
+  const lines: InterviewLine[] = [{ from: 'agent', text: `Set ${parsed.spoken}.` }];
+  /*
+   * The whole reason answering is worth doing, stated in the engine's terms. "Nothing moved"
+   * is said as plainly as a clearance: a reader who cannot tell the two apart is being
+   * managed rather than informed.
+   */
+  if (settled.length > 0 || raised.length > 0) {
+    const parts: string[] = [];
+    if (settled.length > 0) parts.push(`That settled ${settled.map((id) => `"${label(state.agenda, id)}"`).join(', ')}.`);
+    if (raised.length > 0) parts.push(`It raised ${raised.map((id) => `"${label(agenda, id)}"`).join(', ')}.`);
+    lines.push({ from: 'engine', text: parts.join(' ') });
+  } else {
+    lines.push({ from: 'engine', text: 'Nothing on the agenda moved — the case owes exactly what it owed.' });
+  }
+  lines.push(question ? askLine(question, Boolean(interrupted)) : verdict(agenda));
+  return { state: next, lines };
+}
+
+/** Give up on the current question and take the next one. */
+function moveOn(state: Interview, kind: 'skip' | 'miss', text: string): { state: Interview; lines: InterviewLine[] } {
+  const asked = new Set(state.asked);
+  if (state.question) asked.add(state.question.field.path);
+  const question = nextQuestion(state.agenda, { asked });
+  if (question) asked.add(question.field.path);
+  const next: Interview = {
+    ...state,
+    asked,
+    question,
+    misses: 0,
+    events: [...state.events, event(state, { kind, path: state.question?.field.path, runs: 0, ms: 0 })],
+    closed: question === null,
+  };
+  return {
+    state: next,
+    lines: [{ from: 'agent', text }, question ? askLine(question) : verdict(state.agenda)],
+  };
+}
+
+/**
+ * One turn of the conversation.
+ *
+ * Order matters and is the whole of the routing rule: a halt, then a skip, then a field named
+ * in the utterance itself, then the answer to the question that was asked, then a miss.
+ *
+ * **Why a named field outranks the question asked.** The first version had it the other way,
+ * on the reasoning that "sixty five" should answer what was asked rather than hunt for
+ * something to attach itself to. It does — but "set the gearing to fifty five per cent",
+ * asked about the colocation price, was read as a price of fifty-five dollars and written as
+ * one. A sentence that names its field is an instruction, not an answer, and reading it as an
+ * answer writes a figure into the wrong input with a read-back that looks perfectly correct.
+ * A bare figure names nothing, so it still answers the question on the table.
+ */
+export function respond(state: Interview, utterance: string): { state: Interview; lines: InterviewLine[] } {
+  const said = utterance.trim();
+  if (!said || state.closed) return { state, lines: [] };
+
+  if (wantsStopped(said)) {
+    return {
+      state: {
+        ...state,
+        closed: true,
+        question: null,
+        events: [...state.events, event(state, { kind: 'close', runs: 0, ms: 0 })],
+      },
+      lines: [{ from: 'agent', text: 'Stopping there.' }, verdict(state.agenda)],
+    };
+  }
+
+  if (state.question && wantsSkipped(said)) {
+    return moveOn(state, 'skip', `Left ${state.question.field.name} as it is.`);
+  }
+
+  /* A field the utterance names itself, where that is not the one being asked about. Where
+   * it IS, the answer path below handles it and says the same thing. */
+  const named = parseNamedWrite(said);
+  if (named && named.field.path !== state.question?.field.path) {
+    /*
+     * A threshold somebody names is theirs to set, and the ledger line says who set it. The
+     * driver still never proposes one — the rule is about whose idea it was.
+     */
+    const note = isThreshold(named.field.path)
+      ? { from: 'agent' as const, text: 'That is one of your criteria, not an assumption — setting it moves the bar the checks are judged against.' }
+      : null;
+    const applied = applyWrite(state, named.field, named.parsed);
+    return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
+  }
+
+  if (state.question) {
+    const answer = parseAnswer(state.question.field, said);
+    if (answer) return applyWrite(state, state.question.field, answer);
+  }
+
+  if (state.misses + 1 > MAX_MISSES && state.question) {
+    return moveOn(state, 'miss', `I did not get that, so I will leave ${state.question.field.name} and come back to it.`);
+  }
+
+  return {
+    state: {
+      ...state,
+      misses: state.misses + 1,
+      events: [...state.events, event(state, { kind: 'miss', path: state.question?.field.path, runs: 0, ms: 0 })],
+    },
+    lines: [
+      { from: 'agent', text: 'I did not catch a figure in that.' },
+      ...(state.question ? [askLine(state.question)] : []),
+    ],
+  };
+}
+
+/** What the interview changed, for the adopt line and the handover. */
+export function changesMade(state: Interview): readonly string[] {
+  return state.writes.map((w) => `${FIELD_BY_PATH.get(w.path)?.name ?? w.path} = ${String(w.value)}`);
+}
+
+/** The cost of the whole conversation, for the ledger's cost line. */
+export function cost(state: Interview): { runs: number; ms: number; turns: number } {
+  return {
+    runs: state.events.reduce((t, e) => t + e.runs, 0),
+    ms: Math.round(state.events.reduce((t, e) => t + e.ms, 0)),
+    turns: state.events.filter((e) => e.kind === 'write' || e.kind === 'skip' || e.kind === 'miss').length,
+  };
+}
+
+export { costLine, owedLine };

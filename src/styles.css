@@ -7632,6 +7632,25 @@ textarea::placeholder {
 }
 
 /*
+ * The other door, and what the conversation cost.
+ *
+ * Both sit under the composer rather than in the thread: they are properties of the
+ * conversation rather than things said in it, and a running total that scrolls away with the
+ * transcript is a total nobody can read.
+ */
+.convHandOver,
+.convCost {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.convCost {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
  * The voice bar.
  *
  * Every colour here is one of the --voice-* tokens, which were measured for this exact job

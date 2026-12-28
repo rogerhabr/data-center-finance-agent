@@ -64,10 +64,26 @@ export interface Obligation {
   /** A real check or finding id. Never composed here. */
   id: string;
   label: string;
-  status: 'fail' | 'warn';
+  status: Owed;
   owner: Discipline | 'engine';
   detail: string;
 }
+
+/**
+ * The three ways a case can owe something.
+ *
+ * `untestable` was missing from the first version and it cost the whole opening. A new
+ * project starts empty, every engine check on an empty case reports `untestable` rather than
+ * failing, and the driver measured influence only against checks that were failing or
+ * warning — so on the one case every reader starts from, the measurable set was empty, no
+ * field was probed, and the interview opened by saying there was nothing left to ask. The
+ * emptiest case in the app produced the shortest conversation.
+ *
+ * It is weighted between the two for a reason: a failing check is a case that does not
+ * stand, and an untestable one is a case that cannot be judged at all. The second is worse
+ * than a warning and is not yet a verdict.
+ */
+export type Owed = 'fail' | 'warn' | 'untestable';
 
 export interface Question {
   field: Field;
@@ -102,7 +118,10 @@ export function policyStatement(inputs: ModelInputs): string {
 }
 
 /** A failure is worth three warnings: a warn is a view, a fail is a case that does not stand. */
-const WEIGHT: Record<'fail' | 'warn', number> = { fail: 3, warn: 1 };
+const WEIGHT: Record<Owed, number> = { fail: 3, untestable: 2, warn: 1 };
+
+const owed = (status: FindingStatus): status is Owed =>
+  status === 'fail' || status === 'warn' || status === 'untestable';
 
 /**
  * Where every engine check stands. The cheap measurement: 6.8ms, so it can run in a loop.
@@ -125,7 +144,7 @@ export function obligations(inputs: ModelInputs): Obligation[] {
   const results = runModel(inputs);
   const out: Obligation[] = [];
   for (const c of runChecks(inputs, results)) {
-    if (c.status === 'fail' || c.status === 'warn') {
+    if (owed(c.status)) {
       out.push({ id: `check:${c.id}`, label: c.label, status: c.status, owner: 'engine', detail: c.detail });
     }
   }
@@ -138,7 +157,7 @@ export function obligations(inputs: ModelInputs): Obligation[] {
   const already = new Set(out.map((o) => o.label));
   for (const a of runPanel(inputs, results).agents) {
     for (const f of a.findings) {
-      if ((f.status === 'fail' || f.status === 'warn') && !already.has(f.label)) {
+      if (owed(f.status) && !already.has(f.label)) {
         already.add(f.label);
         out.push({ id: `${a.discipline}:${f.id}`, label: f.label, status: f.status, owner: a.discipline, detail: f.detail });
       }
@@ -255,24 +274,33 @@ export function openAgenda(inputs: ModelInputs): Agenda {
  */
 export function nextQuestion(agenda: Agenda, state: DriverState): Question | null {
   if (agenda.obligations.length === 0) return null;
-  const byId = new Map(agenda.obligations.map((o) => [o.id, o]));
-
   let best: Question | null = null;
   for (const field of ASKABLE) {
     if (state.asked.has(field.path)) continue;
-    /* A threshold is not an answer to a failing check. See the header. */
-    if (isThreshold(field.path)) continue;
-    const ids = agenda.influence.get(field.path);
-    if (!ids || ids.length === 0) continue;
-    const settles = ids.map((id) => byId.get(id)).filter((o): o is Obligation => Boolean(o)).sort(bySeverity);
-    if (settles.length === 0) continue;
-    const weight = settles.reduce((t, o) => t + WEIGHT[o.status], 0)
-      /* A phrase somebody actually says beats one derived from the field name, where the two
-       * would settle the same amount. A tie-break, not a thumb on the scale. */
-      + (field.curated ? 0.5 : 0);
-    if (!best || weight > best.weight) {
-      best = { field, ask: sentence(field, settles), settles: settles.map((o) => o.id), weight, kind: 'case' };
-    }
+    const candidate = questionFor(agenda, field);
+    if (candidate && (!best || candidate.weight > best.weight)) best = candidate;
   }
   return best;
+}
+
+/**
+ * The question for one named field against this agenda, or null where it would move nothing.
+ *
+ * Separated from the search because a question that was asked and then interrupted has to be
+ * put again, and putting the old sentence back would quote an agenda that no longer holds.
+ * Asked once, the field stays in `asked` either way, so this cannot reopen the search.
+ */
+export function questionFor(agenda: Agenda, field: Field): Question | null {
+  /* A threshold is not an answer to a failing check. See the header. */
+  if (isThreshold(field.path)) return null;
+  const ids = agenda.influence.get(field.path);
+  if (!ids || ids.length === 0) return null;
+  const byId = new Map(agenda.obligations.map((o) => [o.id, o]));
+  const settles = ids.map((id) => byId.get(id)).filter((o): o is Obligation => Boolean(o)).sort(bySeverity);
+  if (settles.length === 0) return null;
+  const weight = settles.reduce((t, o) => t + WEIGHT[o.status], 0)
+    /* A phrase somebody actually says beats one derived from the field name, where the two
+     * would settle the same amount. A tie-break, not a thumb on the scale. */
+    + (field.curated ? 0.5 : 0);
+  return { field, ask: sentence(field, settles), settles: settles.map((o) => o.id), weight, kind: 'case' };
 }

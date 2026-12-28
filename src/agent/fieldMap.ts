@@ -333,7 +333,41 @@ function build(): Field[] {
   return out;
 }
 
-export const FIELDS: readonly Field[] = Object.freeze(build());
+/**
+ * Nouns that say what KIND of input something is rather than what it is about.
+ *
+ * `technical.coolingType` derives the phrase "cooling type", and nobody says that — they say
+ * "set the cooling to direct to chip", which matched nothing and was reported as an answer
+ * nobody could read. So the head of the phrase is registered too, and only where exactly one
+ * field would claim it: a shortened phrase two fields could answer to is worse than none,
+ * because it writes to one of them silently.
+ */
+const GENERIC_TAIL: ReadonlySet<string> = new Set([
+  'type', 'mode', 'basis', 'band', 'curve', 'level', 'denominator', 'key',
+]);
+
+function withHeads(fields: readonly Field[]): Field[] {
+  const taken = new Map<string, number>();
+  for (const f of fields) for (const p of f.phrases) taken.set(p, (taken.get(p) ?? 0) + 1);
+
+  const wanted = new Map<string, number>();
+  const headOf = new Map<string, string>();
+  for (const f of fields) {
+    const longest = [...f.phrases].sort((a, b) => b.length - a.length)[0] ?? '';
+    const parts = longest.split(' ');
+    if (parts.length < 2 || !GENERIC_TAIL.has(parts[parts.length - 1])) continue;
+    const head = parts.slice(0, -1).join(' ');
+    if (!head || taken.has(head)) continue;
+    wanted.set(head, (wanted.get(head) ?? 0) + 1);
+    headOf.set(f.path, head);
+  }
+  return fields.map((f) => {
+    const head = headOf.get(f.path);
+    return head && wanted.get(head) === 1 ? { ...f, phrases: [...f.phrases, head] } : f;
+  });
+}
+
+export const FIELDS: readonly Field[] = Object.freeze(withHeads(build()));
 
 export const FIELD_BY_PATH: ReadonlyMap<string, Field> = new Map(FIELDS.map((f) => [f.path, f]));
 

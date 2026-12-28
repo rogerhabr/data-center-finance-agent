@@ -22,6 +22,31 @@ its own intent, and nothing conversational reads it:
 
 That is the logical driver the owner is asking for. It is not to be invented.
 
+## What the build learned (amendments, 28 Dec 2026)
+
+Three things in the plan above were wrong and are corrected here rather than quietly:
+
+1. **Influence cannot be measured against the panel.** Measured: `runModel` 4.4ms, `runChecks`
+   2.4ms, `runPanel` **100.1ms** — the panel sweeps ten scenarios for its contests and also runs
+   private equity, procurement, TARPs and the baseline. Probing 113 fields against it is 24
+   seconds *per question*. So influence is measured against the 40 engine checks (6.8ms a probe,
+   **1.3s for a whole turn**) and the panel runs once a turn to put its findings on the agenda.
+   A panel finding no engine check shadows is reported but not driven — marked `S` in the audit,
+   to be paid for if a golden case shows a question going missing because of it.
+2. **The measurement belongs to the turn, not the question.** The first cut re-probed every
+   field for every question — about 45 minutes of arithmetic for one conversation, which is how
+   it was found. Split into `openAgenda` (expensive, once) and `nextQuestion` (a lookup).
+3. **A threshold is not just the `criteria` section.** The first run offered
+   `finance.dscrCovenant` as the eighth-best answer to "Minimum DSCR above covenant" — the bar
+   that check reads on `checks.ts:691`, filed under `finance` and so passing a section test.
+   `finance.distributionLockup` is excluded for a related reason: switching the trap off does not
+   make the lockup test pass, it makes it vacuous. `isThreshold` covers all three and is asserted
+   by test. Thresholds stay fully **nameable** — that was the whole fix for the 86 unreachable
+   inputs — they are simply never the agent's own idea.
+4. **Policy is stated, not interrogated.** An earlier version opened by asking all ten criteria
+   one at a time, which is a form with a microphone attached. `policyStatement` reads them back
+   in one line; they change only if somebody says so.
+
 ## Goal
 
 A spoken conversation that moves a case from nothing to a verdict against the owner's own
@@ -87,6 +112,22 @@ untouched by construction.
 ## Golden set owner
 
 `evals/golden/rodge2/*.json`, runner `evals/run_golden.mjs`, k=3.
+
+## Progress against the done condition
+
+| Invariant | State |
+|---|---|
+| 1. Total reachability | **Met.** 116/116, asserted as a set difference. 3 excused in `NOT_ASKED` with reasons. |
+| 2. Monotone progress | **Met for the driver.** The asked set strictly grows, so the conversation terminates in at most `ASKABLE.length`; asserted. Not yet asserted end to end through a live run. |
+| 3. Termination | **Met for the driver**, same test. |
+| 4. No silent writes | **Not yet.** Needs the conversation wiring. |
+| 5. pass^3 golden | **Not yet.** No golden set written. |
+
+Built and tested: `fieldMap.ts` (116 inputs), `driver.ts` (agenda, influence, question order),
+`voicePick.ts` (voice ranking), wired into `speech.ts`. 28 new tests; full suite 160 files /
+2836 tests green. Remaining: the parser over the widened map, the conversation wiring in
+`ConversationPanel`, the golden set, `verify:rodge2`, the run ledger, `AGENT_AUDIT.md`, and
+browser verification of the voice (no jsdom, so the suite cannot see it).
 
 ## Ladder position (Step 3)
 

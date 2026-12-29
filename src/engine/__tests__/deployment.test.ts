@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveDeployment, sqmPerRack } from '../deployment.js';
-import { AI_PLATFORMS, findPlatform, platformDataAgeDays, sizeFromPlatform } from '../platforms.js';
+import { AI_PLATFORMS, PLATFORMS_CHECKED_ON, findPlatform, platformDataAgeDays, sizeFromPlatform } from '../platforms.js';
 import { COOLING } from '../reference.js';
 import { runChecks } from '../checks.js';
 import { defaultInputs } from '../defaults.js';
@@ -139,27 +139,58 @@ describe('AI platform reference', () => {
   it('has the Vera Rubin power profiles the vendor actually quotes', () => {
     const maxQ = findPlatform('nvidia-vr200-nvl72-maxq');
     const maxP = findPlatform('nvidia-vr200-nvl72-maxp');
+    /* 227, from NVIDIA's own reference architecture and DSX docs, replacing the 230 that came
+     * from the CES keynote and supply-chain checks. This test's name is the claim - the figure
+     * the VENDOR quotes - so it moved when a vendor figure finally existed. */
+    expect(maxP?.rackKw).toBe(227);
+    /* Max Q stays the keynote estimate. Secondary sources widely quote 187 beside the 227, and
+     * a Dec 2026 search of NVIDIA's own material found no such figure, so this row does not
+     * borrow the authority of the number next to it. */
     expect(maxQ?.rackKw).toBe(190);
-    expect(maxP?.rackKw).toBe(230);
     expect(maxP?.rackKw).toBeGreaterThan(maxQ?.rackKw as number);
+  });
+
+  /*
+   * The trap in this row, pinned so nobody walks into it.
+   *
+   * The press reports 156 kW as a third Vera Rubin mode beside 227 and 187. It is not a mode:
+   * it is the average per enabled rack when MaxLPS spreads one 908 kW allocation (4 x 227 kW)
+   * over five racks - a statement about oversubscribing a power budget, not about what a rack
+   * draws. A 156 kW platform row would size halls against a number no rack is rated at.
+   */
+  it('has no MaxLPS row, because 156 kW is an average and not a rating', () => {
+    for (const p of AI_PLATFORMS) {
+      expect(p.label).not.toMatch(/MaxLPS/i);
+      if (p.id.startsWith('nvidia-vr200')) expect(p.rackKw).not.toBe(156);
+    }
   });
 
   it('sizes a hall from a platform, splitting compute and support load', () => {
     const platform = findPlatform('nvidia-vr200-nvl72-maxp');
     expect(platform).toBeDefined();
     const sized = sizeFromPlatform(platform!, 1840);
-    expect(sized.computeRacks).toBe(8);
-    expect(sized.dlcRackKw).toBe(230);
+    expect(sized.computeRacks).toBe(9);
+    expect(sized.dlcRackKw).toBe(227);
     // LOADS, not heats: the compute racks' full draw on the liquid side, the support
     // racks on the air side. The capture rate splits the heat later, where it is needed.
-    expect(sized.dlcLoadKw).toBeCloseTo(8 * 230, 6);
-    expect(sized.airLoadKw).toBeCloseTo(8 * 15, 6);
-    expect(sized.dlcLoadKw + sized.airLoadKw).toBeGreaterThan(8 * 230);
+    expect(sized.dlcLoadKw).toBeCloseTo(9 * 227, 6);
+    expect(sized.airLoadKw).toBeCloseTo(9 * 15, 6);
+    expect(sized.dlcLoadKw + sized.airLoadKw).toBeGreaterThan(1840);
+    /*
+     * WHY THESE MOVED FROM 8 RACKS TO 9, which is the case for keeping this table fresh.
+     * 1,840 kW divided by the old 230 is exactly 8 racks; divided by NVIDIA's own 227 it is
+     * 8.1, so 9. A three-kilowatt correction to a published figure is a whole extra rack, its
+     * support load, its floor area and its share of the shell - and at 20 MW it is more. That
+     * is what "a stale rack power figure misprices a whole hall" means in this file's header.
+     */
   });
 
   it('knows how stale it is', () => {
-    expect(platformDataAgeDays(new Date('2026-08-04T00:00:00Z'))).toBe(0);
-    expect(platformDataAgeDays(new Date('2026-09-03T00:00:00Z'))).toBe(30);
+    const checked = new Date(`${PLATFORMS_CHECKED_ON}T00:00:00Z`);
+    expect(platformDataAgeDays(checked)).toBe(0);
+    expect(platformDataAgeDays(new Date(checked.getTime() + 30 * 86_400_000))).toBe(30);
+    /* Read from the constant rather than a copy of it: the dates were written out twice here,
+     * so a refresh failed this test for no reason other than having happened. */
   });
 });
 

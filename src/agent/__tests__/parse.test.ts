@@ -186,3 +186,62 @@ describe('what to say when a reply could not be read', () => {
     }
   });
 });
+
+describe('a figure only half read is refused, not written', () => {
+  const at = (path: string): Field => {
+    const f = FIELD_BY_PATH.get(path);
+    if (!f) throw new Error(`no field at ${path}`);
+    return f;
+  };
+  const value = (path: string, said: string): number | null => {
+    const r = parseAnswer(at(path), said);
+    return r === null ? null : (r as { value: number }).value;
+  };
+
+  /*
+   * Each of these WROTE A WRONG NUMBER before, silently. They were found by handing the
+   * ledger's recorded misses back to the parser, which is the whole argument for doing that:
+   * a refusal is visible and says what would work, a wrong figure in a finance case is not
+   * visible at all.
+   */
+  it('refuses a range joined by "and" instead of adding its ends', () => {
+    // Read 18,000 for a load somebody put at about nine: it summed 8 and 10, then scaled.
+    expect(value('technical.dlcLoadKw', 'between eight and ten thousand')).toBeNull();
+  });
+
+  it('refuses a range joined by "to" or "or" instead of taking one end', () => {
+    expect(value('finance.gearingPct', 'sixty five to seventy')).toBeNull();
+    expect(value('technical.dlcLoadKw', 'eight or ten thousand')).toBeNull();
+  });
+
+  it('refuses when a multiplier was left behind, rather than dropping three orders of magnitude', () => {
+    // Read 9 kW for nine and a half thousand: it stopped at "a" and never saw "thousand".
+    expect(value('technical.dlcLoadKw', 'nine and a half thousand')).toBeNull();
+  });
+
+  it('refuses a fraction it cannot carry', () => {
+    expect(value('finance.gearingPct', 'two thirds')).toBeNull();
+  });
+
+  /* The other half of the bargain: the check must cost nothing on ordinary speech. */
+  it('still reads the ways people actually answer', () => {
+    expect(value('finance.gearingPct', 'sixty five')).toBe(65);
+    expect(value('finance.gearingPct', 'sixty five percent')).toBe(65);
+    expect(value('technical.dlcLoadKw', 'nine thousand')).toBe(9000);
+    expect(value('technical.dlcLoadKw', '9k')).toBe(9000);
+    expect(value('technical.dlcLoadKw', 'ten megawatts')).toBe(10000);
+    expect(value('technical.dlcLoadKw', 'one point two five megawatts')).toBe(1250);
+  });
+
+  it('keeps "and" where it really is one figure', () => {
+    expect(value('finance.gearingPct', 'a hundred and fifty')).toBe(150);
+    expect(value('finance.debtTenorYears', 'two thousand and fifty')).toBe(2050);
+  });
+
+  it('treats a smaller leftover as the hedge it is', () => {
+    // "give or take a few hundred" does not change that the answer is nine thousand.
+    expect(value('technical.dlcLoadKw', 'nine thousand give or take a few hundred')).toBe(9000);
+    expect(value('technical.dlcLoadKw', 'nine thousand or so')).toBe(9000);
+    expect(value('technical.dlcLoadKw', 'ten megawatts for phase one')).toBe(10000);
+  });
+});

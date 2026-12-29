@@ -76,15 +76,38 @@ function startsAFigure(tokens: readonly string[], i: number): boolean {
  * per cent" is how people answer, and a parser that gave up on "set" read nothing at all —
  * which it then reported as "I did not catch that" on a perfectly clear sentence.
  */
+/**
+ * Words that make the figure a fraction of what was read.
+ *
+ * "nine and a half thousand" read as 9 is not a near miss, it is off by a thousand - the
+ * exact class of error the unit suffixes exist to prevent, arriving through the number
+ * parser instead. Left unconsumed, any of these means the figure is wrong.
+ */
+const FRACTION = new Set(['half', 'halves', 'third', 'thirds', 'quarter', 'quarters', 'fifth', 'fifths']);
+
 function fromWords(tokens: readonly string[]): number | null {
   let total = 0;
   let current = 0;
   let seen = false;
+  /** The largest multiplier actually applied, so a bigger one left behind can be spotted. */
+  let scaled = 0;
   let i = 0;
   while (i < tokens.length && !startsAFigure(tokens, i)) i += 1;
   for (; i < tokens.length; i += 1) {
     const t = tokens[i];
-    if (t === 'and' && seen) continue;
+    if (t === 'and' && seen) {
+      /*
+       * "one hundred and fifty" is ONE figure; "between eight and ten thousand" is TWO, and
+       * reading it as one gave 18,000 for a load somebody described as about nine. Adding
+       * across "and" is only ever right when a hundred or larger has already scaled what we
+       * hold - that is the only shape where the words after "and" are the remainder of the
+       * same number rather than a second number. Anything else is a range or a list, and a
+       * range has no single answer, so it is refused and asked again rather than guessed.
+       */
+      const next = tokens[i + 1];
+      if (next !== undefined && next in SMALL && current % 100 !== 0) return null;
+      continue;
+    }
     if (t === 'a' || t === 'an') {
       if (seen) break;
       current = 1;
@@ -98,11 +121,13 @@ function fromWords(tokens: readonly string[]): number | null {
     }
     if (t === 'hundred') {
       current = (current === 0 ? 1 : current) * 100;
+      scaled = Math.max(scaled, 100);
       seen = true;
       continue;
     }
     if (t in SCALE) {
       total += (current === 0 ? 1 : current) * SCALE[t];
+      scaled = Math.max(scaled, SCALE[t]);
       current = 0;
       seen = true;
       continue;
@@ -111,6 +136,7 @@ function fromWords(tokens: readonly string[]): number | null {
   }
   if (!seen) return null;
   let value = total + current;
+  let end = i;
   if (tokens[i] === 'point' || tokens[i] === 'decimal') {
     const digits: string[] = [];
     for (let j = i + 1; j < tokens.length; j += 1) {
@@ -118,9 +144,41 @@ function fromWords(tokens: readonly string[]): number | null {
       if (t in SMALL && SMALL[t] < 10) digits.push(String(SMALL[t]));
       else if (/^\d+$/.test(t)) digits.push(t);
       else break;
+      end = j + 1;
     }
     if (digits.length > 0) value += Number(`0.${digits.join('')}`);
   }
+
+  /*
+   * WHAT WAS LEFT BEHIND DECIDES WHETHER WHAT WAS READ IS TRUE.
+   *
+   * The loop stops at the first token it cannot use and returns what it has, which is right
+   * for "ten megawatts of it" and wrong for "nine and a half thousand": there it stopped at
+   * "a", returned 9, and dropped the thousand - a figure off by three orders of magnitude,
+   * written into the case with no sign anything had gone wrong. A silently wrong number is
+   * worse than a refusal, because a refusal is visible and now says what would work.
+   *
+   * So a leftover fraction word, or a multiplier BIGGER than any already applied, means the
+   * figure is not what was said. Smaller leftovers are hedges - "nine thousand give or take
+   * a few hundred" still means nine thousand - and are left alone, so the check costs
+   * nothing on the way people actually talk.
+   */
+  const tail = tokens.slice(end);
+  if (tail.some((t) => FRACTION.has(t))) return null;
+  if (tail.some((t) => t in SCALE && SCALE[t] > scaled)) return null;
+  /*
+   * A range said the other way round. "sixty five to seventy" stopped at "to" and returned
+   * 65, which is one end of a band the speaker deliberately did not narrow - the same guess
+   * as the "and" case, reached down a different path. It is the MARKER FOLLOWED BY A NUMBER
+   * that makes it a range: "ten megawatts for phase one" also leaves a number word behind
+   * and means exactly what it says, so refusing on a stray number alone would reject the way
+   * people really talk to buy nothing.
+   */
+  const RANGE = new Set(['to', 'or', 'through', 'til', 'till', 'until', 'between']);
+  if (tail.some((t, k) => {
+    const next = tail[k + 1];
+    return RANGE.has(t) && next !== undefined && (next in SMALL || next in SCALE || /^\d/.test(next));
+  })) return null;
   return value;
 }
 

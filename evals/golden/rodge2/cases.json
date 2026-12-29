@@ -378,6 +378,24 @@
       "expect": {
         "callerUntouched": true
       }
+    },
+    {
+      "id": "recorded-whatever-the-hall-can-take",
+      "tags": [
+        "recorded",
+        "refusal"
+      ],
+      "region": "dubai",
+      "say": [
+        "whatever the hall can take"
+      ],
+      "expect": {
+        "noWrites": true,
+        "saysAny": [
+          "skip",
+          "name another input"
+        ]
+      }
     }
   ]
 }

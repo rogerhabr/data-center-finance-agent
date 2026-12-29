@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultInputs, withDerivedInputs } from '../../engine/defaults.js';
 import { ASKABLE } from '../fieldMap.js';
-import { isThreshold, nextQuestion, obligations, openAgenda, policyStatement, statuses, type DriverState } from '../driver.js';
+import { isThreshold, nextQuestion, obligations, openAgenda, policyStatement, questionFor, statuses, type DriverState } from '../driver.js';
 
 const caseOf = () => withDerivedInputs(defaultInputs('dubai'));
 
@@ -159,6 +159,42 @@ describe('the question driver', () => {
     const q = nextQuestion(agenda, settled());
     expect(q!.ask).toMatch(/^What is /);
     expect(q!.ask).toContain('moves');
-    expect(q!.ask.length).toBeLessThan(220);
+    expect(q!.ask.length).toBeLessThan(260);
   }, 60_000);
+
+  /*
+   * Measured on 29 Dec 2026: answering the questions this driver asked made three of four
+   * real cases owe SIX MORE things than they started with. The driver probed each field both
+   * ways, knew which way cleared the check, and then asked a bare "what is X?" - so an honest
+   * answer had even odds of going the wrong way. These two pin the fix.
+   */
+  it('names the direction it already measured, rather than asking blind', () => {
+    const agenda = openAgenda(caseOf());
+    const asks = ASKABLE.map((f) => questionFor(agenda, f)).filter((q): q is NonNullable<typeof q> => Boolean(q));
+    expect(asks.length).toBeGreaterThan(0);
+    const told = asks.filter((q) => / is what clears it\./.test(q.ask));
+    expect(told.length).toBeGreaterThan(0);
+    for (const q of told) {
+      const hint = agenda.hints.get(q.field.path);
+      expect(hint).toBeDefined();
+      expect(q.ask).toContain(`${hint!.way} is what clears it.`);
+      /* The figure quoted is the one the probe measured from, never a figure re-read later. */
+      expect(q.ask).toContain(hint!.from!.toLocaleString('en-US'));
+    }
+  }, 120_000);
+
+  it('offers no field whose best answer would still leave the case worse off', () => {
+    const agenda = openAgenda(caseOf());
+    /*
+     * A hint exists exactly when some probe came out net positive, so every field on the
+     * agenda has one. Before harm was counted, a field that cleared three obligations while
+     * turning five passing checks into new ones was offered as the answer to the three -
+     * and breaking a passing check was invisible, because a passing check is not an
+     * obligation and so was never in the probed set at all.
+     */
+    for (const path of agenda.influence.keys()) {
+      expect({ path, hint: agenda.hints.get(path) }).toSatisfy(() => agenda.hints.has(path));
+    }
+    expect(agenda.hints.size).toBe(agenda.influence.size);
+  }, 120_000);
 });

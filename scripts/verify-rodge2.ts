@@ -14,7 +14,8 @@ import { ASKABLE, FIELDS, NOT_ASKED } from '../src/agent/fieldMap.js';
 import { isThreshold } from '../src/agent/driver.js';
 import { openInterview, respond, type Interview } from '../src/agent/interview.js';
 import { parseAnswer } from '../src/agent/parse.js';
-import type { ModelInputs, RegionKey } from '../src/engine/types.js';
+import type { ModelInputs } from '../src/engine/types.js';
+import { answerFor, inputsFor, read } from './rodge2-corpus.js';
 
 interface Case {
   id: string;
@@ -32,32 +33,6 @@ const spec = JSON.parse(readFileSync(new URL('../evals/golden/rodge2/cases.json'
 const failures: string[] = [];
 const fail = (where: string, what: string) => failures.push(`${where}: ${what}`);
 
-/** An empty case is what a new project gives, and it is the one every reader starts from. */
-function inputsFor(region: string): ModelInputs {
-  if (region !== 'empty') return defaultInputs(region as RegionKey);
-  const empty = defaultInputs('dubai');
-  return {
-    ...empty,
-    technical: { ...empty.technical, itLoadMw: 0, dlcLoadKw: 0, airLoadKw: 0, horizonYears: 0, constructionMonths: 0, itUtilisationPct: 0 },
-  };
-}
-
-const read = (inputs: ModelInputs, path: string): unknown => {
-  const [section, key] = path.split('.');
-  return (inputs as unknown as Record<string, Record<string, unknown>>)[section][key];
-};
-
-/** A plausible answer to whatever is on the table, so a conversation can be driven. */
-function answerFor(state: Interview): string {
-  const q = state.question;
-  if (!q) return 'stop';
-  if (q.field.kind === 'boolean') return 'yes';
-  if (q.field.kind === 'option') return Object.values(q.field.options ?? {})[0]?.[0] ?? 'skip';
-  if (q.field.kind === 'text') return 'a case';
-  const current = read(state.inputs, q.field.path);
-  const n = typeof current === 'number' && current !== 0 ? current * 1.1 : 1;
-  return q.field.unit === 'percent' ? `${n.toFixed(2)} per cent` : `${n.toFixed(4)}`;
-}
 
 /* ── 1. Every input the engine reads is addressable ─────────────────────────────────── */
 function mapCoversTheEngine(): void {

@@ -212,20 +212,51 @@ function write(inputs: ModelInputs, field: Field, value: unknown): ModelInputs {
   } as ModelInputs;
 }
 
-/*
- * Any status change counts, in either direction. A field that can turn a failing check into a
- * passing one can also do the reverse, and both make it worth asking about — the point is that
- * the answer matters, not that it flatters the case.
+/** Which way the probe that helped most went, relative to what the case holds now. */
+export type Direction = 'lower' | 'higher' | 'different';
+
+/**
+ * What the agenda learned about how to answer a field, not just which field to ask.
+ *
+ * `from` is carried rather than re-read off the inputs, because the question is composed from
+ * the agenda and the agenda is a measurement of one case. Reading the value again later would
+ * let the sentence quote a figure the probe never saw.
  */
-/** How a question is put. Deterministic: no model writes the agenda's wording. */
-function sentence(field: Field, settles: readonly Obligation[]): string {
+export interface Hint {
+  way: Direction;
+  from: number | null;
+}
+
+/** The direction a probe represents. Anything not on a number line is simply `different`. */
+function directionOf(field: Field, current: unknown, probe: unknown): Direction {
+  if (field.kind !== 'number' || typeof current !== 'number' || typeof probe !== 'number') return 'different';
+  return probe < current ? 'lower' : 'higher';
+}
+
+/**
+ * How a question is put. Deterministic: no model writes the agenda's wording.
+ *
+ * The direction is in the sentence because the agent already measured it and withholding it
+ * made the conversation actively harmful. It probes each field both ways and knows which way
+ * clears the check; the first version then asked a bare "what is X?", so an honest answer had
+ * even odds of going the wrong way. Measured over four cases, that cost six net obligations
+ * each on three of them. Saying "lower is what clears it" is not proposing the figure — the
+ * reader still supplies it, and a threshold is still never offered at all.
+ */
+function sentence(field: Field, settles: readonly Obligation[], hint: Hint | undefined): string {
   const unit = field.kind === 'option'
     ? ` It can be ${Object.keys(field.options ?? {}).length} things.`
     : '';
   if (settles.length === 0) return `What is ${field.name}?${unit}`;
   const worst = settles[0];
   const also = settles.length > 1 ? `, and ${settles.length - 1} other${settles.length > 2 ? 's' : ''}` : '';
-  return `What is ${field.name}? It is what moves "${worst.label}"${also}.${unit}`;
+  /* Only where the case holds a figure to be relative to. On an empty case "lower than
+   * nothing" is nonsense, so the bare question stands. */
+  const told =
+    hint && (hint.way === 'lower' || hint.way === 'higher') && hint.from !== null && hint.from !== 0
+      ? ` It is ${hint.from.toLocaleString('en-US')} now, and ${hint.way} is what clears it.`
+      : '';
+  return `What is ${field.name}? It is what moves "${worst.label}"${also}.${told}${unit}`;
 }
 
 export interface DriverState {
@@ -247,6 +278,8 @@ export interface Agenda {
   obligations: readonly Obligation[];
   /** Field path -> the obligation ids it was measured to move. */
   influence: ReadonlyMap<string, readonly string[]>;
+  /** Field path -> how to answer it, where probing found a direction that clears. */
+  hints: ReadonlyMap<string, Hint>;
   /** Engine runs this agenda cost, for the run ledger's cost line. */
   runs: number;
   /** Milliseconds spent measuring. */
@@ -260,6 +293,7 @@ export function openAgenda(inputs: ModelInputs): Agenda {
   const base = statuses(inputs);
   let runs = 2;
   const influence = new Map<string, readonly string[]>();
+  const hints = new Map<string, Hint>();
   /* Only the engine's own checks can be measured cheaply, so only they are probed. A panel
    * finding stays on the agenda and out of the influence map; `nextQuestion` therefore never
    * claims a field settles one. */
@@ -269,6 +303,8 @@ export function openAgenda(inputs: ModelInputs): Agenda {
       if (isThreshold(field.path)) continue;
       const current = (inputs as unknown as Record<string, Record<string, unknown>>)[field.section]?.[field.key];
       const moved = new Set<string>();
+      let bestNet = 0;
+      let bestWay: Direction | null = null;
       for (const value of probes(field, current)) {
         runs += 1;
         let after: Map<string, FindingStatus>;
@@ -279,12 +315,32 @@ export function openAgenda(inputs: ModelInputs): Agenda {
            * not take the conversation down with it. Skip the probe, keep the field. */
           continue;
         }
-        for (const id of measurable) if (helps(base.get(id), after.get(id))) moved.add(id);
+        const cleared = [...measurable].filter((id) => helps(base.get(id), after.get(id)));
+        /* Harm is counted over EVERY check, not just the ones on the agenda. A check that
+         * passes today is not an obligation, so it was outside `measurable` and breaking it
+         * was invisible: the probe reported what it cleared and never what it cost. That is
+         * how a field could be offered as the answer to three failures while quietly turning
+         * five passing checks into new ones. */
+        const broken = [...base.keys()].filter((id) => helps(after.get(id), base.get(id)));
+        const net = cleared.length - broken.length;
+        for (const id of cleared) moved.add(id);
+        /* The direction worth telling the reader is the one that leaves the case best off on
+         * net, not the one that clears the most. A tie keeps the first, the downward probe. */
+        if (net > bestNet) {
+          bestNet = net;
+          bestWay = directionOf(field, current, value);
+        }
       }
-      if (moved.size > 0) influence.set(field.path, [...moved].sort());
+      /* A field only reaches the agenda if some probe left the case better off on net. One
+       * that clears three and breaks five is not an answer to anything, however much it
+       * moves. */
+      if (moved.size > 0 && bestWay) {
+        influence.set(field.path, [...moved].sort());
+        hints.set(field.path, { way: bestWay, from: typeof current === 'number' ? current : null });
+      }
     }
   }
-  return { obligations: list, influence, runs, ms: performance.now() - started };
+  return { obligations: list, influence, hints, runs, ms: performance.now() - started };
 }
 
 /**
@@ -324,5 +380,11 @@ export function questionFor(agenda: Agenda, field: Field): Question | null {
     /* A phrase somebody actually says beats one derived from the field name, where the two
      * would settle the same amount. A tie-break, not a thumb on the scale. */
     + (field.curated ? 0.5 : 0);
-  return { field, ask: sentence(field, settles), settles: settles.map((o) => o.id), weight, kind: 'case' };
+  return {
+    field,
+    ask: sentence(field, settles, agenda.hints.get(field.path)),
+    settles: settles.map((o) => o.id),
+    weight,
+    kind: 'case',
+  };
 }

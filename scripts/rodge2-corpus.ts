@@ -32,7 +32,21 @@ export const read = (inputs: ModelInputs, path: string): unknown => {
   return (inputs as unknown as Record<string, Record<string, unknown>>)[section][key];
 };
 
-/** A plausible answer to whatever is on the table, so a conversation can be driven. */
+/**
+ * A plausible answer to whatever is on the table, so a conversation can be driven.
+ *
+ * It moves the figure the way the question says clears the check, because that is what a
+ * reader who was told "lower is what clears it" would do. While the agent asked a bare "what
+ * is X?" this respondent nudged every figure up by a tenth, which was the only honest choice
+ * available: with no direction in the question there was nothing to follow.
+ *
+ * That makes the score a measurement of the agent AND a cooperative reader, which is the pair
+ * worth measuring — an agent that withholds what it knows and a reader who then guesses wrong
+ * is a failure of the agent, and the baseline at -0.5 is what that looked like. It is not a
+ * free pass: the direction comes from the agenda the agent published, so if the agent
+ * publishes the wrong direction this respondent faithfully makes the case worse and the
+ * meter reports it.
+ */
 export function answerFor(state: Interview): string {
   const q = state.question;
   if (!q) return 'stop';
@@ -40,7 +54,9 @@ export function answerFor(state: Interview): string {
   if (q.field.kind === 'option') return Object.values(q.field.options ?? {})[0]?.[0] ?? 'skip';
   if (q.field.kind === 'text') return 'a case';
   const current = read(state.inputs, q.field.path);
-  const n = typeof current === 'number' && current !== 0 ? current * 1.1 : 1;
+  const way = state.agenda.hints.get(q.field.path)?.way;
+  const factor = way === 'lower' ? 0.8 : way === 'higher' ? 1.25 : 1.1;
+  const n = typeof current === 'number' && current !== 0 ? current * factor : 1;
   return q.field.unit === 'percent' ? `${n.toFixed(2)} per cent` : `${n.toFixed(4)}`;
 }
 

@@ -437,3 +437,76 @@ describe('the lease-expiry warning', () => {
     expect(warning(0)).toBeUndefined();
   });
 });
+
+/*
+ * THE BANDS THE RATES NEVER HAD.
+ *
+ * Driving a real conversation on 30 Dec 2026 answered 999,999 dollars per kW-month to the
+ * contract price and 999,999 per MW to two cost rates, and this file said nothing - null and zero
+ * were guarded, above was open. Since the agent now voices any advice flag on a field it has just
+ * written, an unbanded rate is a figure the model accepts in silence and then reports progress on.
+ */
+describe('rates far from their reference', () => {
+  const dubai = () => defaultInputs('dubai');
+
+  it('stops a contract price an order of magnitude above the market', () => {
+    const i = dubai();
+    const a = adviceFor(
+      adviseInputs({ ...i, commercial: { ...i.commercial, pricingMode: 'price', priceUsdPerKwMonth: 999_999 } }),
+      'commercial',
+      'priceUsdPerKwMonth',
+    );
+    expect(a?.level).toBe('stop');
+    /* Named as the unit slip it is, and offering the regional figure, so the fix is one phrase. */
+    expect(a?.message).toMatch(/per kW per month/);
+    expect(a?.recommended).toBe(165);
+  });
+
+  it('asks about a price that is high but could be signed', () => {
+    const i = dubai();
+    const a = adviceFor(
+      adviseInputs({ ...i, commercial: { ...i.commercial, pricingMode: 'price', priceUsdPerKwMonth: 165 * 4 } }),
+      'commercial',
+      'priceUsdPerKwMonth',
+    );
+    expect(a?.level, 'four times the reference asks, it does not refuse').toBe('check');
+    expect(a?.message).toMatch(/term sheet/);
+  });
+
+  it('leaves a price inside the band alone', () => {
+    const i = dubai();
+    for (const price of [165, 165 * 2.5, 165 * 0.5]) {
+      const a = adviceFor(
+        adviseInputs({ ...i, commercial: { ...i.commercial, pricingMode: 'price', priceUsdPerKwMonth: price } }),
+        'commercial',
+        'priceUsdPerKwMonth',
+      );
+      expect(a, `${price} should pass unremarked`).toBeUndefined();
+    }
+  });
+
+  it('stops a per-kW figure typed into a per-MW cost field', () => {
+    const i = dubai();
+    const a = adviceFor(
+      adviseInputs({ ...i, cost: { ...i.cost, electricalUsdPerMw: 3_940_000 * 12 } }),
+      'cost',
+      'electricalUsdPerMw',
+    );
+    expect(a?.level).toBe('stop');
+    expect(a?.message).toMatch(/per megawatt/);
+  });
+
+  it('asks about a cost rate well off the reference without refusing it', () => {
+    const i = dubai();
+    const a = adviceFor(adviseInputs({ ...i, cost: { ...i.cost, shellUsdPerMw: 2_100_000 * 4 } }), 'cost', 'shellUsdPerMw');
+    expect(a?.level).toBe('check');
+    expect(a?.recommended).toBe(2_100_000);
+  });
+
+  it('leaves the reference rates themselves alone', () => {
+    const list = adviseInputs(dubai());
+    for (const key of ['shellUsdPerMw', 'electricalUsdPerMw', 'mechanicalUsdPerMw', 'fitOutUsdPerMw']) {
+      expect(adviceFor(list, 'cost', key), `${key} at its default must not be flagged`).toBeUndefined();
+    }
+  });
+});

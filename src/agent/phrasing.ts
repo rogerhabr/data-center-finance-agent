@@ -215,3 +215,38 @@ export function acknowledge(spoken: string, nth: number): string {
   if (what !== '' && nth % 3 === 2) return `${capitalise(what)}, ${value}.`;
   return pick([`Got it — ${value}.`, `Right, ${value}.`, `${capitalise(value)} it is.`], spoken, nth);
 }
+
+/**
+ * A line broken into the sentences it should be SPOKEN as.
+ *
+ * Written as an explicit scan rather than a regex because the obvious regex is wrong in a
+ * way that only shows up out loud. `text.match(/[^.!?]+[.!?]+|[^.!?]+$/g)` splits on every
+ * full stop, and this app says figures with decimal points in them constantly:
+ *
+ *   "It's sitting at 1.47"   ->  "It's sitting at 1."   "47"
+ *   "Got it — 1.3."          ->  "Got it — 1."          "3."
+ *
+ * Spoken, a design PUE of 1.47 becomes "one", a pause, "forty-seven" - which is not a worse
+ * reading of the number, it is a DIFFERENT NUMBER, said with a sentence break in the middle
+ * of it. That shipped in the first cut of the voice work and was caught by trying the lines
+ * this app actually produces rather than the ones in my head.
+ *
+ * A sentence ends at `.`, `!` or `?` only when what FOLLOWS is whitespace or nothing at all.
+ * A decimal point never has a space after it, so no rule about digits is needed. No
+ * lookbehind either, which keeps it off Safari's regex support entirely.
+ */
+export function sentences(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== '.' && text[i] !== '!' && text[i] !== '?') continue;
+    const next = text[i + 1];
+    if (next !== undefined && !/\s/.test(next)) continue;
+    const said = text.slice(start, i + 1).trim();
+    if (said !== '') out.push(said);
+    start = i + 1;
+  }
+  const tail = text.slice(start).trim();
+  if (tail !== '') out.push(tail);
+  return out.length > 0 ? out : [text];
+}

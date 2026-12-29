@@ -31,6 +31,7 @@
 
 import { createEchoGuard } from './echo.js';
 import { pickVoice, type VoiceTier } from './voicePick.js';
+import { sentences } from './phrasing.js';
 import type { LocalStatus } from './onDevice.js';
 
 /** The constructor is not in TypeScript's DOM lib, though the result types are. */
@@ -435,8 +436,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * pacing for nothing - and `done` already waits for the whole queue before handing the
      * microphone back, so barge-in is unaffected.
      */
-    const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map((t) => t.trim()).filter((t) => t !== '') ?? [text];
-    const utterance = new SpeechSynthesisUtterance(sentences[0]);
+    const said = sentences(text);
+    const utterance = new SpeechSynthesisUtterance(said[0]);
     utterance.lang = lang;
     /*
      * Which voice, decided in `voicePick` rather than here.
@@ -477,7 +478,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * comment on `done` always said "only the last sentence in the queue" - until now there
      * was only ever one.
      */
-    for (const rest of sentences.slice(1)) {
+    for (const rest of said.slice(1)) {
       const next = new SpeechSynthesisUtterance(rest);
       next.lang = lang;
       if (chosen.voice) next.voice = chosen.voice as SpeechSynthesisVoice;

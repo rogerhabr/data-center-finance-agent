@@ -50,6 +50,31 @@ export function adviceFor(
   return list.find((a) => a.section === section && a.key === key);
 }
 
+/*
+ * PLAUSIBILITY BANDS FOR RATES, AND WHERE THE NUMBERS COME FROM.
+ *
+ * Driving a conversation on 30 Dec 2026 answered 999,999 dollars per kW-month to the contract
+ * price - roughly six thousand times the Dubai reference - and 999,999 per MW to two cost rates,
+ * and nothing in this file objected. The null and zero cases were guarded; above was open. Since
+ * the agent now voices any advice flag on a field it writes, an unbanded rate is a figure the
+ * model accepts silently and then reports progress on.
+ *
+ * The thresholds are RELATIVE to the reference each field already carries, never invented
+ * absolutes, and they mirror the two-tier shape `regionalCostIndex` has used all along: one band
+ * that asks, and one that says the figure is a decimal point rather than a position.
+ *
+ * They are a judgement, and the comment says so rather than implying measurement. 0.4x to 3x is
+ * wide on purpose - a dense liquid-cooled AI hall is not generic colocation and a base rate is
+ * entered before the regional index multiplies it, so a genuine case can sit well off the
+ * reference. What 3x will not survive is a per-kW figure in a per-MW field or a misplaced
+ * decimal, which is the class these catch. At ten times, no specification explains it.
+ *
+ * They ask; they do not refuse. A rate with a term sheet behind it is stated once and kept.
+ */
+const RATE_LOW = 0.4;
+const RATE_HIGH = 3;
+const DECIMAL_SLIP = 10;
+
 export function adviseInputs(inputs: ModelInputs): Advice[] {
   const { technical: t, cost: c, commercial: k, energy: e, opex: o, finance: f } = inputs;
   const region = REGIONS[t.region];
@@ -366,6 +391,26 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
         message: 'A direct cost of zero removes this discipline from the build entirely and understates the funded cost.',
         recommended: reference, basis: 'regional reference rate',
       });
+    } else if (value > reference * DECIMAL_SLIP) {
+      /*
+       * Nothing above ten times the reference is a specification premium; it is a decimal
+       * point, or a per-kW rate typed into a per-MW field, which is the same slip a thousand
+       * times over. Said as a stop because a build priced an order of magnitude above the
+       * market does not produce a case anybody can read - the capex, the debt sized against
+       * it and every return are wrong together, and consistently so, which is what makes it
+       * hard to spot downstream.
+       */
+      add({
+        section: 'cost', key, label, level: 'stop',
+        message: `This rate is per megawatt. At ${value.toLocaleString()} it is ${Math.round(value / reference)} times the regional reference, which is a decimal point or a per-kW figure in a per-MW field rather than a premium.`,
+        recommended: reference, basis: 'regional reference rate',
+      });
+    } else if (value > reference * RATE_HIGH || value < reference * RATE_LOW) {
+      add({
+        section: 'cost', key, label, level: 'check',
+        message: `${value.toLocaleString()} is ${(value / reference).toFixed(1)}× the regional reference for this discipline. Base rates are entered before the regional index is applied, so a figure this far out is usually either an already-indexed rate or a different scope — confirm which before it leaves the room.`,
+        recommended: reference, basis: 'regional reference rate',
+      });
     }
   }
   if (c.regionalCostIndex <= 0) {
@@ -431,6 +476,26 @@ export function adviseInputs(inputs: ModelInputs): Advice[] {
     add({
       section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'stop',
       message: 'With no contract price there is no revenue, so every return and the whole sensitivity grid read n/a.',
+      recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
+    });
+   } else if (k.priceUsdPerKwMonth > region.priceUsdPerKwMonth * DECIMAL_SLIP) {
+    /*
+     * Revenue is the one input where being wrong high is more dangerous than being wrong low:
+     * it clears every covenant and every return at once, so nothing downstream objects. A rate
+     * ten times the market is a per-MW-month figure in a per-kW-month field, or a decimal point.
+     */
+    add({
+      section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'stop',
+      message: `This rate is per kW per month. At ${k.priceUsdPerKwMonth.toLocaleString()} it is ${Math.round(k.priceUsdPerKwMonth / region.priceUsdPerKwMonth)} times the ${region.label} market reference, which clears every covenant and every return at once rather than failing visibly.`,
+      recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
+    });
+   } else if (
+     k.priceUsdPerKwMonth > region.priceUsdPerKwMonth * RATE_HIGH
+     || k.priceUsdPerKwMonth < region.priceUsdPerKwMonth * RATE_LOW
+   ) {
+    add({
+      section: 'commercial', key: 'priceUsdPerKwMonth', label: 'Contract price', level: 'check',
+      message: `${k.priceUsdPerKwMonth.toLocaleString()} is ${(k.priceUsdPerKwMonth / region.priceUsdPerKwMonth).toFixed(1)}× the ${region.label} market reference. A signed rate can sit there — a dense AI hall is not generic colocation — but it carries the whole case, so it needs a term sheet behind it and not an assumption.`,
       recommended: region.priceUsdPerKwMonth, basis: `${region.label} market reference`,
     });
    }

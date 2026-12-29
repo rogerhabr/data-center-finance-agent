@@ -16,6 +16,16 @@ export function db(): Pool {
       max: 3,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 8_000,
+      /*
+       * LOAD-BEARING, NOT BOILERPLATE. TLS is configured here and deliberately NOT left to
+       * `sslmode` in the URL. Production logs this 24 times since Sep 2026: today
+       * `sslmode=require` is an alias for verify-full, but in pg v9 / pg-connection-string v3 it
+       * takes libpq semantics, where `require` encrypts and verifies nothing - any host that
+       * answers, with any certificate. An explicit option is not reinterpreted by a parser
+       * upgrade, so a dependency bump cannot silently downgrade the connection that carries the
+       * append-only audit log. Pinned by api/_lib/__tests__/dbTls.test.ts; do not "simplify" this
+       * to rely on the connection string.
+       */
       ssl: connectionString.includes('localhost') ? undefined : { rejectUnauthorized: true },
     });
   }

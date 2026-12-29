@@ -38,7 +38,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, type Parsed } from './parse.js';
+import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -399,7 +399,10 @@ export function respond(state: Interview, utterance: string): { state: Interview
       ],
     },
     lines: [
-      { from: 'agent', text: 'I did not catch a figure in that.' },
+      {
+        from: 'agent',
+        text: state.question ? missLine(state.question.field) : 'I could not read a value in that.',
+      },
       ...(state.question ? [askLine(state.question)] : []),
     ],
   };

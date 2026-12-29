@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FIELD_BY_PATH, type Field } from '../fieldMap.js';
-import { parseAnswer, parseNamedWrite, readBack, spokenNumber, wantsDerived, wantsSkipped, wantsStopped } from '../parse.js';
+import { FIELD_BY_PATH, FIELDS, type Field } from '../fieldMap.js';
+import { missLine, parseAnswer, parseNamedWrite, readBack, spokenNumber, wantsDerived, wantsSkipped, wantsStopped } from '../parse.js';
 
 const field = (path: string): Field => {
   const f = FIELD_BY_PATH.get(path);
@@ -129,5 +129,60 @@ describe('the read-back', () => {
     expect(readBack(field('energy.tariffUsdPerKwh'), 0.08)).toContain('0.08 dollars per kWh');
     expect(readBack(field('energy.tariffUsdPerKwh'), null)).toContain('derive');
     expect(readBack(field('technical.coolingType'), 'liquid-dlc')).toMatch(/direct to chip|liquid/i);
+  });
+});
+
+describe('what to say when a reply could not be read', () => {
+  const byPath = (path: string): Field => {
+    const f = FIELD_BY_PATH.get(path);
+    if (!f) throw new Error(`no field at ${path}`);
+    return f;
+  };
+
+  /*
+   * The ledger's first real find, as a test. "as high as the bank will go" is a sensible
+   * answer to a gearing question and unreadable here, and the old line - "I did not catch a
+   * figure in that" - left a reader with the right answer in the wrong shape no way to find
+   * the right shape.
+   */
+  it('names the shape and an example in the field\'s own unit', () => {
+    const said = missLine(byPath('finance.gearingPct'));
+    expect(said).toContain('percentage');
+    expect(said).toMatch(/65/);
+  });
+
+  it('gives a load in either unit, which is where a hundredfold slip comes from', () => {
+    const said = missLine(byPath('technical.dlcLoadKw'));
+    expect(said).toMatch(/kilowatt/i);
+  });
+
+  it('offers derivation only where the engine actually accepts null', () => {
+    const nullable = FIELDS.find((f) => f.nullable);
+    const fixed = FIELDS.find((f) => !f.nullable && f.kind === 'number');
+    expect(nullable && missLine(nullable)).toMatch(/work it out/);
+    expect(fixed && missLine(fixed)).not.toMatch(/work it out/);
+  });
+
+  it('names the ways out, because a reader who does not know the figure is otherwise stuck', () => {
+    const said = missLine(byPath('finance.debtTenorYears'));
+    expect(said).toContain('skip');
+    expect(said).toContain('name another input');
+  });
+
+  it('lists the options for an option field rather than asking for a number', () => {
+    const option = FIELDS.find((f) => f.kind === 'option' && f.options);
+    const said = option ? missLine(option) : '';
+    expect(said).toMatch(/one of/);
+    expect(said).not.toMatch(/a number$/);
+  });
+
+  /* Every field must produce a line a reader can act on - no field may fall through to
+   * something that tells them nothing, which is what the whole row was marked F for. */
+  it('says something useful for every askable field', () => {
+    for (const field of FIELDS) {
+      const said = missLine(field);
+      expect(said.length).toBeGreaterThan(40);
+      expect(said).toContain(field.name);
+    }
   });
 });

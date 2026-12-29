@@ -352,3 +352,72 @@ export function parseNamedWrite(utterance: string): { field: Field; parsed: Pars
   }
   return null;
 }
+
+/**
+ * What an answer to this field would have to look like.
+ *
+ * The rubric this agent is built to calls tool and error text the highest-leverage prompt
+ * surface there is, and the coverage audit marked this row F for a reason: an unreadable
+ * reply got "I did not catch a figure in that" and nothing else, so a reader with the right
+ * answer in the wrong shape had no way to find the right shape, and repeated themselves
+ * until the agent moved on. The ledger's first real find was exactly that - "as high as the
+ * bank will go", which is a sensible answer to a gearing question and unreadable here.
+ *
+ * It names the shape and gives one example in the field's OWN stored unit, because the unit
+ * is where the reader is most likely to be wrong and it is the error that costs most: a
+ * ten-megawatt hall entered as 10 rather than 10,000 is the hundredfold class of mistake
+ * `UNIT_SUFFIX` already exists to prevent on the way in.
+ */
+export function whatWouldWork(field: Field): string {
+  if (field.kind === 'option' && field.options) {
+    const labels = Object.keys(field.options).map((v) => field.optionLabel?.[v] ?? v);
+    return labels.length > 0 ? `one of ${labels.slice(0, 5).join(', ')}` : 'one of the options';
+  }
+  if (field.kind === 'boolean') return 'yes or no';
+  if (field.kind === 'text') return 'a few words';
+
+  switch (field.unit) {
+    case 'mw-or-kw':
+      return 'a load, in either unit — "forty megawatts" or "nine thousand kilowatts"';
+    case 'mw':
+      return 'a load in megawatts, like "forty"';
+    case 'kw':
+      return 'a load in kilowatts, like "nine thousand"';
+    case 'percent':
+      return 'a percentage, like "sixty five" or "65%"';
+    case 'years':
+      return 'a number of years, like "twenty"';
+    case 'months':
+      return 'a number of months, like "twenty four"';
+    case 'usd':
+    case 'usd-per-mw':
+    case 'usd-per-mw-year':
+    case 'usd-per-year':
+    case 'usd-per-ton':
+      return 'a figure in dollars, like "four and a half million"';
+    case 'usd-per-kwh':
+      return 'a price per kilowatt-hour, like "eight and a half cents"';
+    case 'usd-per-kw-month':
+      return 'a figure per kilowatt per month, like "nine dollars fifty"';
+    case 'kg-per-kwh':
+      return 'a figure in kilograms per kilowatt-hour, like "nought point four seven"';
+    case 'kpa':
+      return 'a pressure in kilopascals, like "one hundred and fifty"';
+    case 'celsius':
+      return 'a temperature in Celsius, like "forty three point six"';
+    default:
+      return 'a number';
+  }
+}
+
+/**
+ * The whole line said when a reply could not be read.
+ *
+ * The escape hatches are named here rather than left to be discovered. They already exist -
+ * "skip" moves on, naming another field writes that one instead - and a reader who does not
+ * know a figure is otherwise stuck repeating themselves at a question they cannot answer.
+ */
+export function missLine(field: Field): string {
+  const derive = field.nullable ? ', or "work it out" to let the model derive it' : '';
+  return `I could not read a value in that. For ${field.name} I need ${whatWouldWork(field)}${derive}. Say "skip" to leave it, or name another input to set that one instead.`;
+}

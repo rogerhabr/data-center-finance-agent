@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../../autosave.js';
-import { LEDGER_CAP, LEDGER_KEY, readLedger, summary, toJsonl, writeRun, type LedgerRun } from '../ledger.js';
+import { LEDGER_CAP, LEDGER_KEY, RETENTION_DAYS, forget, readLedger, summary, toJsonl, type LedgerRun, writeRun } from '../ledger.js';
 
 /**
  * A store whose quota can be made to fail, which a real localStorage cannot.
@@ -122,5 +122,86 @@ describe('the run ledger', () => {
     const lines = toJsonl([run('a'), run('b')]).trimEnd().split('\n');
     expect(lines).toHaveLength(2);
     expect(JSON.parse(lines[0]!).id).toBe('a');
+  });
+});
+
+describe('what is kept, and for how long', () => {
+  const runAt = (id: string, at: string): LedgerRun => ({
+    id,
+    at,
+    region: 'dubai',
+    owedAtOpen: 4,
+    owedAtClose: 2,
+    asked: [],
+    events: [{ kind: 'miss', said: 'as high as the bank will go' } as never],
+  });
+
+  it('hides a conversation older than the retention period', () => {
+    const now = Date.parse('2027-03-01T00:00:00.000Z');
+    const old = new Date(now - (RETENTION_DAYS + 1) * 86_400_000).toISOString();
+    const recent = new Date(now - 2 * 86_400_000).toISOString();
+    const store = fakeStore();
+    store.setItem(LEDGER_KEY, JSON.stringify([runAt('old', old), runAt('recent', recent)]));
+    expect(readLedger(store, now).map((r) => r.id)).toEqual(['recent']);
+  });
+
+  /* The boundary belongs to the reader, so it is stated and not approximate. */
+  it('keeps one exactly at the boundary and drops one past it', () => {
+    const now = Date.parse('2027-03-01T00:00:00.000Z');
+    const store = fakeStore();
+    store.setItem(LEDGER_KEY, JSON.stringify([
+      runAt('on', new Date(now - RETENTION_DAYS * 86_400_000).toISOString()),
+      runAt('past', new Date(now - RETENTION_DAYS * 86_400_000 - 1).toISOString()),
+    ]));
+    expect(readLedger(store, now).map((r) => r.id)).toEqual(['on']);
+  });
+
+  /* Deleting somebody's record because a field is malformed is worse than keeping it. */
+  it('keeps a run whose date will not parse, rather than silently deleting it', () => {
+    const store = fakeStore();
+    store.setItem(LEDGER_KEY, JSON.stringify([runAt('odd', 'not a date')]));
+    expect(readLedger(store, Date.now()).map((r) => r.id)).toEqual(['odd']);
+  });
+
+  /* Reading is not a side effect: a page that only reads must not rewrite the reader's storage. */
+  it('does not rewrite storage just because something expired', () => {
+    const now = Date.parse('2027-03-01T00:00:00.000Z');
+    const store = fakeStore();
+    const raw = JSON.stringify([runAt('old', new Date(now - 90 * 86_400_000).toISOString())]);
+    store.setItem(LEDGER_KEY, raw);
+    readLedger(store, now);
+    expect(store.getItem(LEDGER_KEY)).toBe(raw);
+  });
+
+  it('drops what expired on the next write', () => {
+    const now = Date.now();
+    const store = fakeStore();
+    store.setItem(LEDGER_KEY, JSON.stringify([runAt('old', new Date(now - 90 * 86_400_000).toISOString())]));
+    writeRun(store, runAt('new', new Date(now).toISOString()));
+    expect(readLedger(store, now).map((r) => r.id)).toEqual(['new']);
+  });
+});
+
+describe('forgetting it', () => {
+  it('removes every conversation', () => {
+    const store = fakeStore();
+    writeRun(store, {
+      id: 'a', at: new Date().toISOString(), region: 'dubai',
+      owedAtOpen: 1, owedAtClose: 1, asked: [], events: [],
+    });
+    expect(readLedger(store).length).toBe(1);
+    expect(forget(store)).toBe(true);
+    expect(readLedger(store).length).toBe(0);
+  });
+
+  /* A browser that refuses the removal must not be reported as success. */
+  it('says so when the browser will not remove it', () => {
+    const stubborn = {
+      getItem: () => '[]',
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    };
+    expect(forget(stubborn)).toBe(false);
+    expect(forget(null)).toBe(false);
   });
 });

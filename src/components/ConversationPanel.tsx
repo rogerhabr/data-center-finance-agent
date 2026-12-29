@@ -130,7 +130,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
    * stacking up as separate ones, and `owedAtOpen` captured at the open because that is the
    * only moment it can be read - by the second turn the agenda has already moved.
    */
-  const ledger = useRef<{ id: string; owedAtOpen: number } | null>(null);
+  const ledger = useRef<{ id: string; owedAtOpen: number; trailed: number } | null>(null);
   /* Read once, at the open. Every past conversation, not this one. */
   const [past, setPast] = useState(() => summary(readLedger(browserStore())));
   const [sureForget, setSureForget] = useState(false);
@@ -163,12 +163,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const forgetLedger = useCallback(() => {
     if (!forget(browserStore())) return;
     ledger.current = null;
-    trailed.current = 0;
     setPast(summary([]));
     setSureForget(false);
   }, []);
-  /* How many writes the server has been told about, so a turn reports only what is new. */
-  const trailed = useRef(0);
   const record = useCallback((state: Interview) => {
     const line = ledger.current;
     if (!line) return;
@@ -183,9 +180,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
      * this deployment: none of them may interrupt somebody mid-sentence, and there is nothing
      * the reader could do about any of them.
      */
-    const actions = actionsOf(line.id, state, trailed.current, line.owedAtOpen);
+    const actions = actionsOf(line.id, state, line.trailed, line.owedAtOpen);
     if (actions.length === 0) return;
-    trailed.current += actions.length;
+    line.trailed += actions.length;
     void silentApiToken()
       .then((token) => sendTrail(actions, token))
       .catch(() => false);
@@ -307,6 +304,20 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       ledger.current = {
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
         owedAtOpen: opened.state.agenda.obligations.length,
+        /*
+         * HOW MANY WRITES THE SERVER HAS BEEN TOLD ABOUT, AND WHY IT LIVES IN HERE.
+         *
+         * It was a ref of its own beside this one, which was correct today and only by
+         * accident: both are per-mount and this effect runs once, so a new conversation id
+         * always came with a fresh count. Add a "start another conversation" button - an
+         * entirely reasonable thing to add - and whoever adds it sets the id and forgets the
+         * counter, so the new conversation reports only the writes past the old one's total
+         * and its opening writes never reach the audit log at all. Silently.
+         *
+         * An audit log quietly missing records is the failure this whole thread of work
+         * exists to end, so the two cannot be settable apart: one object, one assignment.
+         */
+        trailed: 0,
       };
       record(opened.state);
       showLines(opened.lines);

@@ -68,10 +68,11 @@ function missesOf(runs: readonly LedgerRun[]): Miss[] {
  * NOW, the recording is stale - the fix already landed - and there is nothing to promote.
  * If it does not, the question is whether a figure is in there at all.
  */
-function verdict(m: Miss): 'parser-gap' | 'stale' | 'floor' | 'no-field' {
-  if (!m.path) return 'no-field';
+function verdict(m: Miss): 'parser-gap' | 'stale' | 'floor' | 'no-path' | 'unknown-field' {
+  /* Split, because the two causes call for different things from whoever reads this. */
+  if (!m.path) return 'no-path';
   const field = FIELD_BY_PATH.get(m.path);
-  if (!field) return 'no-field';
+  if (!field) return 'unknown-field';
   if (parseAnswer(field, m.said) !== null) return 'stale';
   const numeric = field.kind === 'number';
   /* A digit, or a number word that is not part of an ordinary sentence. Deliberately narrow:
@@ -109,8 +110,36 @@ function main(): void {
   const gaps = misses.filter((m) => verdict(m) === 'parser-gap');
   const floors = misses.filter((m) => verdict(m) === 'floor');
   const stale = misses.filter((m) => verdict(m) === 'stale');
+  const noPath = misses.filter((m) => verdict(m) === 'no-path');
+  const unknown = misses.filter((m) => verdict(m) === 'unknown-field');
 
   console.log(`${misses.length} unreadable ${misses.length === 1 ? 'reply' : 'replies'} in ${file}\n`);
+
+  /*
+   * A MISS THIS TOOL CANNOT CLASSIFY IS REPORTED, NOT DROPPED.
+   *
+   * These two were counted in the header above and then silently discarded - the header said
+   * two replies and every section said zero, which is the exact shape of failure the ledger
+   * was built to end. Found by exporting a real ledger from the browser and running this on
+   * it, which is also the first time the export existed to make that possible.
+   *
+   * Neither is a parser problem, and both are worth a line:
+   *  - no path: recorded before the miss event carried the field, so it cannot be judged.
+   *  - unknown field: the path was recorded and the field map no longer has it, which means a
+   *    field was renamed or removed and anything else keyed to that path is stale too.
+   */
+  if (noPath.length > 0) {
+    console.log(`NOT JUDGEABLE - ${noPath.length}. No field was recorded with ${noPath.length === 1 ? 'this' : 'these'},`);
+    console.log('so there is nothing to hand the parser. Older recording, or a truncated write.');
+    for (const m of noPath) console.log(`  ?  "${m.said}"`);
+    console.log('');
+  }
+  if (unknown.length > 0) {
+    console.log(`FIELD IS GONE - ${unknown.length}. The path was recorded and the map has no such field,`);
+    console.log('so it was renamed or removed. Check whatever else is keyed to it.');
+    for (const m of unknown) console.log(`  ${m.path ?? '?'}  "${m.said}"`);
+    console.log('');
+  }
 
   if (gaps.length > 0) {
     console.log(`PARSER GAPS - ${gaps.length}. A figure was said and not read. Fix parse.ts;`);

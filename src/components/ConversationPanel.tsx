@@ -3,7 +3,7 @@ import { ExtractUnavailable, httpClient, type AgentRunView, type RunClient, type
 import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
 import { cost, openInterview, respond, type Interview, type InterviewLine } from '../agent/interview.js';
-import { readLedger, runOf, summary, writeRun } from '../agent/ledger.js';
+import { RETENTION_DAYS, forget, readLedger, runOf, summary, toJsonl, writeRun } from '../agent/ledger.js';
 import { browserStore } from '../autosave.js';
 import {
   VOICE_LANG,
@@ -130,7 +130,40 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
    */
   const ledger = useRef<{ id: string; owedAtOpen: number } | null>(null);
   /* Read once, at the open. Every past conversation, not this one. */
-  const [past] = useState(() => summary(readLedger(browserStore())));
+  const [past, setPast] = useState(() => summary(readLedger(browserStore())));
+  const [sureForget, setSureForget] = useState(false);
+
+  /*
+   * THE EXPORT IS WHAT CLOSES THE IMPROVEMENT LOOP.
+   *
+   * `scripts/promote-misses.ts` turns recorded misses into golden cases, and until now it read
+   * a file that nothing could produce: the ledger lives in localStorage, so running the
+   * detector on real conversations meant opening devtools and copying a key out by hand. A
+   * feedback loop with a manual step in the middle is a feedback loop that does not run.
+   *
+   * JSONL because that is what the detector, the scorer and every log tool already read - the
+   * ledger's own `toJsonl`, not a second shape invented at the button.
+   */
+  const exportLedger = useCallback(() => {
+    const runs = readLedger(browserStore());
+    if (runs.length === 0) return;
+    const url = URL.createObjectURL(new Blob([toJsonl(runs)], { type: 'application/x-ndjson' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `rodge-ledger-${new Date().toISOString().slice(0, 10)}.jsonl`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, []);
+
+  /* Asked twice, because it cannot be undone and the first click may have been the wrong one. */
+  const forgetLedger = useCallback(() => {
+    if (!forget(browserStore())) return;
+    ledger.current = null;
+    setPast(summary([]));
+    setSureForget(false);
+  }, []);
   const record = useCallback((state: Interview) => {
     const line = ledger.current;
     if (!line) return;
@@ -700,6 +733,40 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             </span>
           ))}
           {past.missed.length > 3 ? `, and ${past.missed.length - 3} more.` : '.'}
+        </p>
+      ) : null}
+
+      {/*
+        * What is kept, for how long, and the two things the reader can do about it.
+        *
+        * Shown whenever anything is recorded, not only when something was missed: a reader who
+        * is told their sentences are kept must be able to remove them, and a reader who was
+        * told nothing cannot. Saying the retention period beside the buttons is the point -
+        * "it is kept" and "it is kept for a month" are different promises, and the second one
+        * is the one the code actually makes.
+        */}
+      {past.runs > 0 ? (
+        <p className="convCost">
+          {`Kept on this machine for ${RETENTION_DAYS} days, then dropped.`}{' '}
+          <button type="button" className="linkButton" onClick={exportLedger}>
+            Download the record
+          </button>
+          {' · '}
+          {sureForget ? (
+            <>
+              <button type="button" className="linkButton" onClick={forgetLedger}>
+                Yes, forget it
+              </button>
+              {' · '}
+              <button type="button" className="linkButton" onClick={() => setSureForget(false)}>
+                Keep it
+              </button>
+            </>
+          ) : (
+            <button type="button" className="linkButton" onClick={() => setSureForget(true)}>
+              Forget it
+            </button>
+          )}
         </p>
       ) : null}
 

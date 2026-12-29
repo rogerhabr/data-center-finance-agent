@@ -61,12 +61,64 @@ const asRuns = (raw: string | null): LedgerRun[] => {
   }
 };
 
-export function readLedger(store: Store | null): LedgerRun[] {
+/**
+ * How long a conversation is kept.
+ *
+ * The cap above bounds the ledger by COUNT, which is a storage limit and not a promise to
+ * anybody. This bounds it by TIME, which is the one a reader would actually want: a miss keeps
+ * what was said out loud, so this file holds the reader's own sentences, and "we keep them
+ * until forty more conversations push them out" is not a retention rule - on a machine used
+ * twice a month it means years.
+ *
+ * Thirty days is set by what the improvement loop needs, which is the only reason the record
+ * exists: a miss is promoted into a golden case within days of being recorded, and a phrase
+ * nobody has promoted in a month is not waiting to be useful. Keeping it longer would be
+ * keeping it for no stated purpose.
+ */
+export const RETENTION_DAYS = 30;
+
+const fresh = (run: LedgerRun, now: number): boolean => {
+  const at = Date.parse(run.at);
+  /* A run whose date will not parse is kept. It is either from an older shape or from a
+   * truncated write, and silently deleting somebody's record because a field is malformed is
+   * worse than keeping one line too long. */
+  if (Number.isNaN(at)) return true;
+  return now - at <= RETENTION_DAYS * 86_400_000;
+};
+
+/**
+ * Reading applies the retention rule, so no caller can see past it and none has to remember to.
+ *
+ * Expired runs leave storage on the next write, because `writeRun` builds from this. That is a
+ * deliberate ordering: reading is not a side effect, and a page that only reads should not
+ * rewrite the reader's storage underneath them.
+ */
+export function readLedger(store: Store | null, now: number = Date.now()): LedgerRun[] {
   if (!store) return [];
   try {
-    return asRuns(store.getItem(LEDGER_KEY));
+    return asRuns(store.getItem(LEDGER_KEY)).filter((r) => fresh(r, now));
   } catch {
     return [];
+  }
+}
+
+/**
+ * Forget every conversation on this machine.
+ *
+ * The counterpart to the record existing at all. A reader who can see that their sentences were
+ * kept must be able to remove them, and `localStorage.clear()` in a console is not an answer -
+ * it is a different person's answer, and it takes the saved case with it.
+ *
+ * Returns whether storage is now empty of it. A browser that refuses the removal must not be
+ * reported as success.
+ */
+export function forget(store: Store | null): boolean {
+  if (!store) return false;
+  try {
+    store.removeItem(LEDGER_KEY);
+    return store.getItem(LEDGER_KEY) === null;
+  } catch {
+    return false;
   }
 }
 

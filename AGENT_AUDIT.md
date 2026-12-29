@@ -19,8 +19,13 @@ Framing, Evals or Guardrails** is A without an S reason. One is:
 > **Guardrails / audit logs — A.** The ledger lives in the same `localStorage` the agent
 > itself writes. The rubric's definition requires append-only and *outside the agent's own
 > write scope*, and a purely client-side agent has no such store. Closing it means moving
-> the ledger behind an action on `api/agent/[action].ts`, which is also the only way the
-> improvement loop could read real use without the reader exporting it by hand.
+> the ledger behind an action on `api/agent/[action].ts`. Still A, and still the blocker.
+>
+> Amended 29 Dec 2026: this said the server was "the only way the improvement loop could read
+> real use without the reader exporting it by hand". That was wrong about which problem the
+> server solves. The export is now a button, so the loop reads real use today - what the
+> server would add is a record the agent cannot rewrite, which is the rubric's actual
+> requirement and is untouched by any of this.
 
 Everything else in those three areas is P or a reasoned S. This one is real and is the
 blocker.
@@ -187,7 +192,7 @@ not carry.
 | Structured output contracts | P | TypeScript strict; no model output to validate or repair |
 | Determinism and drift | P | No model, so no provider drift. The engine is pinned by the fuzz fingerprint over `src/engine/**` |
 | Unit economics | P | Engine runs and ms per conversation, on screen for the reader |
-| Data boundaries | F | Reader utterances are kept on misses in `localStorage`, with the 40-cap as the only retention rule and no control to clear them |
+| Data boundaries | **P** | `RETENTION_DAYS = 30`, applied on read so no caller can see past it; the panel states the period and offers Download the record / Forget it. Verified in the browser: 3 runs seeded, one 40 days old, 2 reported |
 | ACI quality | F | Same finding as Tool Design / error messages: one generic line where the rubric says the highest leverage is |
 
 ## What this audit says to do next, in order
@@ -197,11 +202,15 @@ not carry.
    means a new action, never a new function file.
 2. **Error messages / ACI quality (F, F).** One generic miss line is the single
    highest-leverage surface the rubric identifies and the cheapest of these to fix.
-3. **Feedback loops (F).** The missed phrases are recorded; nothing promotes them into the
-   golden set. Closing this is what would make the improvement loop actually recursive
-   rather than merely repeated.
-4. **Data boundaries (F).** Decide a retention rule for recorded utterances and give the
-   reader a way to clear them.
+3. **Feedback loops (F -> P, 29 Dec 2026).** `scripts/promote-misses.ts` classifies each
+   recorded miss by handing the phrase back to the real parser, and writes a golden case for
+   the floor cases only - a case for a parser gap would cement the bug. The export button
+   closes the last manual step: the detector reads the file the panel produces. Proven on a
+   ledger exported from the browser, which is also how the detector's own silent-drop bug was
+   found - two misses counted in its header and reported in no section.
+4. **Data boundaries (F -> P, 29 Dec 2026).** Thirty days, stated beside the buttons, set by
+   what the loop needs rather than by what storage allows. Forgetting is two clicks and
+   reports failure rather than claiming success.
 5. **Replays (A), durable execution (F).** Both need the full utterance stream, which is
    deliberately not kept. Worth doing only if 1 lands first.
 

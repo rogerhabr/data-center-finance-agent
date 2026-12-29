@@ -362,10 +362,16 @@ export async function step(
   try {
     outcome = await stepper({ run, steers: texts });
   } catch (error) {
+    /* The message goes in the ENTRY as well as on the run. The first version kept it only on
+     * the run record, and the reader is shown the ledger — so every thrown step reached the
+     * screen as "The run stopped on an error." with the reason sitting in a column nobody
+     * reads. A production agent that fails without saying why cannot be maintained, and this
+     * is the same silence that let APEX reject orders for three months. */
+    const why = error instanceof Error ? error.message : 'The step threw.';
     outcome = {
       kind: 'failed',
-      error: error instanceof Error ? error.message : 'The step threw.',
-      entries: [{ kind: 'error', payload: { thrown: true } }],
+      error: why,
+      entries: [{ kind: 'error', payload: { thrown: true, error: why } }],
     };
   }
 

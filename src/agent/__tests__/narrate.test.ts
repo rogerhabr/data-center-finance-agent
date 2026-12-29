@@ -157,6 +157,30 @@ describe('no figure reaches a line that was not in the record', () => {
     entry('error', { error: 'Step budget of 40 exhausted.' }),
   ];
 
+  /*
+   * Reported live on 29 Dec 2026: the voice bot answered a described case with "The run
+   * stopped from an error" and nothing else. The reason existed in all four of these shapes
+   * and the narration read none of them, so every distinct failure in the agent reached the
+   * reader as the same sentence. A generic line is a last resort, and these assert it is only
+   * reached when the payload truly carries nothing.
+   */
+  it('says why a run stopped, in each shape an error is actually written in', () => {
+    const said = (payload: unknown) => narrate([entry('error', payload)])[0]?.text;
+    expect(said({ thrown: true, error: 'Anthropic API returned 429: rate limit.' })).toBe(
+      'Anthropic API returned 429: rate limit.',
+    );
+    expect(said({ refused: 'set_inputs', why: 'Not named by the goal.' })).toBe('Not named by the goal.');
+    expect(said({ rejected: 'finish', why: ['Rejected: a bare numeral.', 'A ref did not resolve.'] })).toBe(
+      'Rejected: a bare numeral. A ref did not resolve.',
+    );
+    expect(said({ rejected: 'finish' })).toBe('finish was refused.');
+    expect(said({ reason: 'budget_exhausted' })).toBe('budget_exhausted');
+  });
+
+  it('falls back to the generic line only when the payload says nothing at all', () => {
+    expect(narrate([entry('error', { thrown: true })])[0]?.text).toBe('The run stopped on an error.');
+  });
+
   it('holds for every entry kind the narration speaks for', () => {
     for (const e of cases) {
       const allowed = renderings(e.payload);

@@ -57,6 +57,17 @@ export interface Line {
 const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const asText = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
+/** `why` is written as a sentence by some callers and as a list of them by others. */
+const asWhy = (v: unknown): string =>
+  Array.isArray(v) ? v.map(asText).filter(Boolean).join(' ') : asText(v);
+
+/** A refusal names what was refused, which is the useful half when `why` is absent. */
+function refusalText(payload: Record<string, unknown>): string {
+  const what = asText(payload.rejected) || asText(payload.refused);
+  if (!what) return asText(payload.checkGate) ? 'The checks could not be run on the final scenario.' : '';
+  return `${what} was refused.`;
+}
+
 /**
  * A field as a person says it: `itLoadMw` → `it load mw` is wrong, so the camel hump is split
  * and the unit left attached to the number instead of the name.
@@ -230,7 +241,17 @@ export function narrate(entries: readonly RunEntryView[]): Line[] {
         break;
       }
       case 'error': {
-        const text = asText(payload.error) || asText(payload.reason) || 'The run stopped on an error.';
+        /* Every shape an error entry is actually written in, in the order it carries detail.
+         * `why` is the one the stepper uses for a refusal and a failed gate, and it was the
+         * one missing: a rejected conclusion listing four lint failures reached the reader as
+         * "The run stopped on an error." The generic sentence is a last resort, not a default,
+         * so it is reached only when the payload genuinely says nothing. */
+        const text =
+          asText(payload.error) ||
+          asText(payload.reason) ||
+          asWhy(payload.why) ||
+          refusalText(payload) ||
+          'The run stopped on an error.';
         lines.push({ seq: entry.seq, from: 'engine', text });
         break;
       }

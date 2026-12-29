@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../../engine/defaults.js';
 import { ASKABLE } from '../fieldMap.js';
 import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine } from '../interview.js';
+import { adviceFor, adviseInputs } from '../../engine/advice.js';
 import { isThreshold } from '../driver.js';
 import { question } from '../phrasing.js';
 
@@ -202,5 +203,89 @@ describe('what the reader hears', () => {
     const { lines } = openInterview(caseInputs());
     const all: InterviewLine[] = lines;
     for (const line of all) expect(line.text.trim().length).toBeGreaterThan(0);
+  });
+});
+
+/*
+ * THE FIGURE THE MODEL DISBELIEVES.
+ *
+ * Driving a real conversation on 30 Dec 2026, "twenty years" answered to "how many months is the
+ * construction?" wrote 240 months - a faithful unit conversion of a figure that is nonsense for
+ * one phase - and the agent replied "Got it - 240 months. That cleared 2 things." advice.ts has
+ * held the band all along (9 to 48 months) and `adviseInputs` flags 240 whenever it is asked.
+ * Nobody asked.
+ */
+describe('a value the model itself flags', () => {
+  /*
+   * Drive the real interview until it asks for this field by name, so the Question is the one
+   * the agent built - the first attempt at this test swapped a Field in where a Question goes
+   * and every assertion died on `nullable`, which is its own small lesson about pinning
+   * behaviour through the front door.
+   */
+  /*
+   * The question is built here rather than driven to, because what is under test is `respond`
+   * and not the agenda's ranking. Two earlier attempts failed instructively and are worth not
+   * repeating: passing a Field where a Question goes dies on `nullable`, and driving sixty turns
+   * from `defaultInputs` never reaches this field, since the agenda ranks by weight and a
+   * complete case has plenty ahead of it - in the app a FRESH project is asked it second, which
+   * is the state the bug was found in. `questionFor` also returns null here, because on a
+   * complete case the field influences no outstanding obligation.
+   */
+  const sayTo = (path: string, said: string) => {
+    const base = caseInputs();
+    const inputs = { ...base, technical: { ...base.technical, constructionMonths: 0 } };
+    const { state } = openInterview(inputs);
+    const field = ASKABLE.find((f) => f.path === path);
+    expect(field, `${path} is not askable`).toBeTruthy();
+    const question = { field: field!, ask: 'How many months is the construction?', settles: [], weight: 1, kind: 'case' as const };
+    return respond({ ...state, question }, said);
+  };
+
+  it('raises a doubt about an out-of-band figure instead of reporting progress on it', () => {
+    const said = sayTo('technical.constructionMonths', '240').lines.map((l) => l.text).join(' ');
+    expect(said).toMatch(/240/);
+    expect(
+      /long way out|well outside|unusual figure|second look/.test(said),
+      `a figure advice.ts flags must be doubted aloud, got: ${said}`,
+    ).toBe(true);
+  });
+
+  /*
+   * The first version of the doubt opened with the read-back phrase and said "The construction,
+   * months to 240 months is a long way out...". The assertion above matched /long way out/ and
+   * passed. This is the one that would have failed: the acknowledgement carries the figure, so
+   * the doubt must not say it again.
+   */
+  it('does not repeat the read-back phrase the acknowledgement already said', () => {
+    const { lines } = sayTo('technical.constructionMonths', '240');
+    const doubted = lines.find((l) => /long way out|well outside|unusual figure|second look/.test(l.text));
+    expect(doubted, 'no doubt line').toBeTruthy();
+    expect(doubted!.text).not.toMatch(/months to /);
+    expect(doubted!.text.split('240').length - 1, 'the figure belongs in the acknowledgement, once').toBeLessThanOrEqual(1);
+  });
+
+  it('offers the figure the model would expect, so the doubt is actionable', () => {
+    expect(sayTo('technical.constructionMonths', '240').lines.map((l) => l.text).join(' ')).toMatch(/use 24/i);
+  });
+
+  /*
+   * The point of the voice work: the doubt is derived from the label, the figure and the basis -
+   * never read out of `a.message`, which is written for the screen and sounds like a manual.
+   */
+  it('does not read the advice message aloud', () => {
+    const said = sayTo('technical.constructionMonths', '240').lines.map((l) => l.text).join(' ');
+    const base = caseInputs();
+    const message = adviceFor(
+      adviseInputs({ ...base, technical: { ...base.technical, constructionMonths: 240 } }),
+      'technical',
+      'constructionMonths',
+    )?.message;
+    expect(message).toBeDefined();
+    expect(said).not.toContain(message);
+  });
+
+  it('says nothing extra about a figure the model is content with', () => {
+    const said = sayTo('technical.constructionMonths', '24').lines.map((l) => l.text).join(' ');
+    expect(/long way out|well outside|unusual figure|second look/.test(said), said).toBe(false);
   });
 });

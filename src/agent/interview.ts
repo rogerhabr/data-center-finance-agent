@@ -26,9 +26,10 @@
  * adopting the interview's case back is a button somebody presses — the same rule the agent
  * run follows, for the same reason.
  */
+import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
-import { acknowledge, theme } from './phrasing.js';
+import { acknowledge, doubt, theme } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -299,6 +300,28 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
   };
 
   const lines: InterviewLine[] = [{ from: 'agent', text: acknowledge(parsed.spoken, state.writes.length) }];
+
+  /*
+   * A DOUBT ABOUT THE FIGURE JUST WRITTEN, FROM THE MODEL'S OWN ADVICE.
+   *
+   * "Twenty years" answered to "how many months is the construction?" wrote 240 months and the
+   * reply was "Got it - 240 months. That cleared 2 things." The band is in advice.ts and always
+   * was - 9 to 48 months for a phase - and `adviseInputs` flags 240 every time it is asked.
+   * Nobody asked. Taking dictation and reporting progress on a figure the model already
+   * disbelieves is exactly the Q&A-engine behaviour this agent was rebuilt to stop being.
+   *
+   * It is said AFTER the acknowledgement and BEFORE the settled/raised line, which is the order
+   * a person would use: hear the number back, hear the doubt, then hear what it moved.
+   *
+   * `adviseInputs` is pure - no clock, no randomness - so this costs the run nothing it was not
+   * already paying and cannot make a deterministic agent non-deterministic. Only the field just
+   * written is looked up: a conversation that reported every flagged input on every turn would
+   * be the help-manual loop again.
+   */
+  const flagged = adviceFor(adviseInputs(inputs), field.section, field.key);
+  if (flagged !== undefined) {
+    lines.push({ from: 'agent', text: doubt(flagged, parsed.spoken, state.asked.size) });
+  }
   /*
    * The whole reason answering is worth doing, stated in the engine's terms. "Nothing moved"
    * is said as plainly as a clearance: a reader who cannot tell the two apart is being

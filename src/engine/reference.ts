@@ -84,9 +84,33 @@ export interface RegionProfile {
  *
  * - Tax rates are headline statutory corporate rates and are the most reliable
  *   column here.
- * - Tariffs are all-in delivered large-industrial rates converted to USD. Gulf
- *   tariffs are regulated and well published; the Saudi figure is anchored to
- *   the roughly SAR 0.20/kWh industrial rate reported in late 2025.
+ * - Tariffs are all-in delivered large-industrial rates converted to USD. The
+ *   Saudi figure is anchored to the roughly SAR 0.20/kWh industrial rate reported
+ *   in late 2025.
+ *
+ *   THIS COLUMN SAID "REGULATED AND WELL PUBLISHED", AND THAT WAS TOO CONFIDENT.
+ *   Checked for Dubai on 29 Dec 2026 and what is published is not one delivered
+ *   rate. DEWA publishes a SLAB - about 23 fils/kWh to 10,000 kWh a month and
+ *   about 38 fils above it - plus a FUEL SURCHARGE reset monthly, 6 fils/kWh for
+ *   November and December 2026. Taken together that is roughly 44 fils, about
+ *   USD 0.12/kWh, against the 0.085 in this table; a data-centre guide puts an
+ *   all-in 5-20 MW Dubai cost at AED 0.33-0.45/kWh including demand charges,
+ *   which brackets both. Abu Dhabi's regulator was reported in January 2026 to be
+ *   developing a cost-reflective data-centre tariff, still only proposed.
+ *
+ *   The figures here are NOT moved on that, deliberately. Every source found was
+ *   secondary and they disagree about what a large industrial user pays above the
+ *   slab, a delivered rate at 10-50 MW is a contracted number rather than a
+ *   published one, and energy is the largest operating line in this model - a
+ *   20 MW hall at 80% utilisation is about 140 GWh a year, so 0.085 against 0.105
+ *   is roughly USD 2.8M a year and can turn a verdict on its own. A figure with
+ *   that much leverage does not move on blog arithmetic.
+ *
+ *   So: treat this column as an ORDER-OF-MAGNITUDE PLANNING FIGURE, not a
+ *   delivered rate, and put a utility quote or a real invoice behind any case
+ *   that turns on energy cost. The gap is recorded here rather than closed
+ *   because somebody with a GDH bill in front of them can settle it in a minute
+ *   and nothing on the open web can.
  * - Grid intensity is the only column in this table read directly off a published
  *   dataset. Every figure is `carbon_intensity_elec` for the region's country at
  *   its latest year in the Our World in Data energy dataset, which carries Ember's

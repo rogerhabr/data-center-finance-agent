@@ -324,3 +324,39 @@ export function doubt(
   );
   return `${sure} ${offer}`;
 }
+
+/**
+ * The sentence for a figure the engine threw on.
+ *
+ * WHY THIS EXISTS. The refusal used to read `That figure won't run — ${error.message}.`, so
+ * whatever any exception anywhere in the engine happened to say was printed to the panel AND
+ * SPOKEN ALOUD. Driving a conversation on 30 Dec, a mistyped load produced:
+ *
+ *   That figure won't run — 3027-01-01 is more than 200,000 working days after 2027-01-01.
+ *
+ * thrown four layers down in src/pmo/calendar.ts. Two dates the person never typed, a year
+ * neither of us mentioned, and no hint of what to say instead. An exception message is written
+ * for whoever is reading a stack trace; it is the one kind of text that should never reach a
+ * voice interface, and interpolating it was the most complete form of the transcription problem
+ * this file exists to end.
+ *
+ * The refusal itself was right - the write is dropped and the case untouched - so what changes
+ * is only the words. The diagnosis is not lost: the caller logs the error with the path and the
+ * value, where a diagnosis belongs.
+ *
+ * `works` is passed in rather than derived here because `whatWouldWork` lives in parse.ts, which
+ * already imports this module.
+ */
+export function refusal(field: Field, works: string, seed: number): string {
+  const key = `${field.path}|${works}`;
+  const no = pick(
+    [
+      `That one the model won't take for ${noun(field)}.`,
+      `The engine turned that down for ${noun(field)}.`,
+      `That figure won't run for ${noun(field)}.`,
+    ],
+    key,
+    seed,
+  );
+  return `${no} I need ${works} — nothing has changed, so try it again whenever you like.`;
+}

@@ -1,5 +1,5 @@
 import { setImmediate } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultInputs } from '../../engine/defaults.js';
 import { ASKABLE } from '../fieldMap.js';
 import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine } from '../interview.js';
@@ -287,5 +287,51 @@ describe('a value the model itself flags', () => {
   it('says nothing extra about a figure the model is content with', () => {
     const said = sayTo('technical.constructionMonths', '24').lines.map((l) => l.text).join(' ');
     expect(/long way out|well outside|unusual figure|second look/.test(said), said).toBe(false);
+  });
+});
+
+/*
+ * A FIGURE THE ENGINE THROWS ON.
+ *
+ * The refusal used to interpolate `error.message`, so any exception anywhere in the engine was
+ * printed to the panel and spoken aloud. Driving a conversation on 30 Dec 2026, "twelve thousand"
+ * answered to the construction question pushed COD a thousand years out and produced "That figure
+ * won't run - 3027-01-01 is more than 200,000 working days after 2027-01-01", thrown four layers
+ * down in src/pmo/calendar.ts. Two dates nobody typed and no hint of what to say instead.
+ */
+describe('a figure the engine will not take', () => {
+  const throwIt = () => {
+    const base = caseInputs();
+    const inputs = { ...base, technical: { ...base.technical, constructionMonths: 0 } };
+    const { state } = openInterview(inputs);
+    const field = ASKABLE.find((f) => f.path === 'technical.constructionMonths');
+    const question = { field: field!, ask: 'How many months is the construction?', settles: [], weight: 1, kind: 'case' as const };
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      return { turn: respond({ ...state, question }, '12000'), logged: quiet.mock.calls };
+    } finally {
+      quiet.mockRestore();
+    }
+  };
+
+  it('refuses it without the case moving', () => {
+    const { turn } = throwIt();
+    expect(turn.state.inputs.technical.constructionMonths, 'the write is dropped').toBe(0);
+    expect(turn.state.misses).toBe(1);
+  });
+
+  /* The whole point: no exception text, no date nobody typed, and what WOULD work. */
+  it('says nothing an exception wrote', () => {
+    const { turn } = throwIt();
+    const said = turn.lines.map((l) => l.text).join(' ');
+    expect(said).not.toMatch(/working days/);
+    expect(said, 'a year nobody mentioned has no business in a spoken reply').not.toMatch(/30\d\d-/);
+    expect(said).toMatch(/months/);
+  });
+
+  it('logs the diagnosis instead, with the field the old line never knew', () => {
+    const { logged } = throwIt();
+    expect(logged.length, 'the exception must still be recoverable').toBeGreaterThan(0);
+    expect(JSON.stringify(logged[0])).toMatch(/technical\.constructionMonths/);
   });
 });

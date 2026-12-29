@@ -1,5 +1,5 @@
 {
-  "sha": "3c66caa",
+  "sha": "dca94e0",
   "score": {
     "retiredPerTurn": 0.55,
     "addressable": 0.566,
@@ -7,6 +7,7 @@
     "walked": 0.2576,
     "retired": 11,
     "worstMissStreak": 1,
-    "msPerTurn": 1064.7
+    "runsPerTurn": 212.85,
+    "msPerTurn": 1049.8
   }
 }

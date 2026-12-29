@@ -11,7 +11,7 @@
  */
 
 /** The date this table was last verified against published vendor material. */
-export const PLATFORMS_CHECKED_ON = '2026-08-04';
+export const PLATFORMS_CHECKED_ON = '2026-12-29';
 
 export type PlatformVendor = 'NVIDIA' | 'AMD' | 'Google' | 'Generic';
 
@@ -89,21 +89,34 @@ export const AI_PLATFORMS: AiPlatform[] = [
     heatToLiquidPct: 90,
     liquidRequired: true,
     supportKwPerRack: 15,
-    source: 'CES 2026 keynote; Kuo supply-chain checks',
-    note: 'Announced as NVL144 counting dies, renamed NVL72 counting 72 two-die packages. Volume 2H 2026.',
+    source: 'CES 2026 keynote; Kuo supply-chain checks. Re-checked Dec 2026: still no vendor figure',
+    note:
+      'Announced as NVL144 counting dies, renamed NVL72 counting 72 two-die packages. Volume 2H 2026. ' +
+      'Secondary sources widely quote 187 kW for Max Q beside the 227 kW Max P. Searched for it in ' +
+      'NVIDIA\'s own material in Dec 2026 and found none - the 227 figure is in the reference ' +
+      'architecture and the DSX docs, 187 is in neither - so this stays the keynote estimate rather ' +
+      'than borrowing the authority of the number next to it. NVOnline\'s "Vera Rubin NVL72 Rack ' +
+      'System Specification" is where a vendor figure would be.',
   },
   {
     id: 'nvidia-vr200-nvl72-maxp',
     vendor: 'NVIDIA',
     label: 'Vera Rubin VR200 NVL72 (Max P)',
     status: 'announced',
-    rackKw: 230,
+    rackKw: 227,
     acceleratorsPerRack: 72,
     heatToLiquidPct: 92,
     liquidRequired: true,
     supportKwPerRack: 15,
-    source: 'CES 2026 keynote; Kuo supply-chain checks',
-    note: 'Same hardware as Max Q on a higher power profile.',
+    source: 'NVIDIA Vera Rubin NVL72 reference architecture (docs.nvidia.com), Dec 2026',
+    note:
+      'Was 230 from the CES keynote and supply-chain checks; NVIDIA\'s own reference architecture ' +
+      'states up to 227 kW rack thermal design power, and the DSX docs use 227 kW as the MaxP TDP ' +
+      'per rack. Four 110 kW power shelves. Same hardware as Max Q on a higher power profile. ' +
+      'DO NOT ADD A 156 kW "MaxLPS" ROW: 156 is not a mode rating. It is the average per enabled ' +
+      'rack when MaxLPS spreads one 908 kW allocation (4 x 227) across five racks, so it is a ' +
+      'statement about oversubscribing a power budget, not about what a rack draws. The press ' +
+      'reports it as a third mode beside 227 and 187, which is where that reading comes from.',
   },
   {
     id: 'nvidia-rubin-ultra',
@@ -115,8 +128,14 @@ export const AI_PLATFORMS: AiPlatform[] = [
     heatToLiquidPct: 95,
     liquidRequired: true,
     supportKwPerRack: 20,
-    source: 'NVIDIA roadmap, GTC 2025',
-    note: 'Roadmap figure. Plan power and heat rejection against it, not procurement.',
+    source: 'NVIDIA roadmap, GTC 2025; re-checked Dec 2026, still 600 kW',
+    note:
+      'Roadmap figure. Plan power and heat rejection against it, not procurement. The 144 here is ' +
+      'per RACK and is deliberate: the product is named NVL576 and most coverage reads that as 576 ' +
+      'accelerators in one rack, but NVIDIA\'s later material describes the standalone Kyber rack as ' +
+      'NVL144 with NVL576 spanning four of them. Counting 576 in a rack would under-count racks by ' +
+      'four. Teardowns also quote 850 kW to 1 MW bursts; that is a secondary figure and belongs in ' +
+      'distribution sizing, not here.',
   },
   {
     id: 'amd-helios-mi455x',
@@ -154,8 +173,16 @@ export const AI_PLATFORMS: AiPlatform[] = [
     heatToLiquidPct: 90,
     liquidRequired: true,
     supportKwPerRack: 12,
-    source: 'Google Cloud TPU material',
-    note: 'Google does not publish rack power. This is an estimate from pod-level figures and should be replaced before it is relied on.',
+    source: 'Google Cloud TPU material; re-checked Dec 2026, Google still publishes no rack figure',
+    note:
+      'THE LEAST SOUND ROW IN THIS TABLE, and the only one whose number is nobody\'s published ' +
+      'figure. Re-checked Dec 2026 and the spread is wide and does not converge: about 90 kW from ' +
+      'the arithmetic that holds together (64 chips at roughly 600 W plus host and leaf), about ' +
+      '100 kW from trade coverage, and over 200 kW from supply-chain notes reading the OCP +/-400 ' +
+      'VDC envelope - which is what the rack COULD carry, not what Ironwood draws, and is hard to ' +
+      'reconcile with 64 chips at 600 W. The 130 here is between them and is not moved on that ' +
+      'evidence: swapping one estimate for another would change rack counts by a third and buy no ' +
+      'accuracy. Treat a case that turns on this row as unpriced until Google publishes.',
   },
   {
     id: 'generic-air-enterprise',

@@ -372,15 +372,32 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     unit: 'kw',
     name: 'the electrical room CRAH duty',
   },
+  /*
+   * "LIQUID SIDE" AND "AIR SIDE" ARE HERE BECAUSE THE APP ITSELF SAYS THEM.
+   *
+   * The guard under this very field reads "Loads are in kW: a 10 MW hall is 9,000 here and 1,000
+   * on the air side", and the opening line of a conversation offers the same split the same way.
+   * Driving a conversation on 30 Dec, "no wait, make that twelve thousand on the liquid side" put
+   * the figure against the field being ASKED rather than the one NAMED - while the miss line
+   * promises "just name another input and I'll set that instead". Teaching somebody a phrase and
+   * then not understanding it is worse than never using the phrase: they have no way to know
+   * which of the two is wrong.
+   *
+   * The named-write path was never broken - "set the liquid load to twelve thousand" has always
+   * worked. The table simply did not carry the words the interface puts in front of people.
+   */
   {
-    phrases: ['liquid cooled load', 'liquid load', 'dlc load', 'direct liquid load'],
+    phrases: [
+      'liquid cooled load', 'liquid load', 'dlc load', 'direct liquid load',
+      'liquid side', 'liquid cooled side', 'dlc side', 'liquid cooling side',
+    ],
     section: 'technical',
     key: 'dlcLoadKw',
     unit: 'mw-or-kw',
     name: 'the direct liquid cooled load',
   },
   {
-    phrases: ['air cooled load', 'air load'],
+    phrases: ['air cooled load', 'air load', 'air side', 'air cooled side', 'air cooling side'],
     section: 'technical',
     key: 'airLoadKw',
     unit: 'mw-or-kw',

@@ -425,7 +425,18 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     if (duplex === 'half') recognition?.stop();
     announce('speaking');
 
-    const utterance = new SpeechSynthesisUtterance(text);
+    /*
+     * Spoken a sentence at a time, not all at once.
+     *
+     * One utterance for the whole line is read as one breath: the question, the reason and
+     * the figure all run together at a constant rate, which is most of what makes a synth
+     * sound like a synth rather than somebody talking. The browser queues utterances and
+     * leaves a small natural gap between them, so splitting on sentence ends buys real
+     * pacing for nothing - and `done` already waits for the whole queue before handing the
+     * microphone back, so barge-in is unaffected.
+     */
+    const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map((t) => t.trim()).filter((t) => t !== '') ?? [text];
+    const utterance = new SpeechSynthesisUtterance(sentences[0]);
     utterance.lang = lang;
     /*
      * Which voice, decided in `voicePick` rather than here.
@@ -460,6 +471,22 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     utterance.onerror = done;
 
     window.speechSynthesis.speak(utterance);
+    /*
+     * The rest of the sentences, each with the same voice and the same `done`, which already
+     * refuses to hand the microphone back while anything is still speaking or pending. The
+     * comment on `done` always said "only the last sentence in the queue" - until now there
+     * was only ever one.
+     */
+    for (const rest of sentences.slice(1)) {
+      const next = new SpeechSynthesisUtterance(rest);
+      next.lang = lang;
+      if (chosen.voice) next.voice = chosen.voice as SpeechSynthesisVoice;
+      next.rate = chosen.rate;
+      next.pitch = chosen.pitch;
+      next.onend = done;
+      next.onerror = done;
+      window.speechSynthesis.speak(next);
+    }
   };
 
   return {

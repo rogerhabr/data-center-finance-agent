@@ -1,0 +1,204 @@
+/**
+ * How the agent SOUNDS.
+ *
+ * Every question used to come out of one template - `What is ${field.name}? It is what moves
+ * "${label}".` - and it showed. The field name was read out verbatim, so a key meant for a
+ * grid ("the electrical, dollars per MW") was spoken aloud as a key; the check title was
+ * quoted word for word, quotation marks and all; and after a dozen turns the shape never
+ * varied, which is what makes a voice sound like a form being read rather than somebody
+ * asking.
+ *
+ * This layer derives the sentence instead. It keeps what is TRUE - the field, the direction,
+ * the figure, what it would settle - and chooses the words itself: a frame that suits the
+ * unit, a reason in plain language rather than a quoted label, contractions, and a shape
+ * that moves around so consecutive turns do not land the same way.
+ *
+ * Every choice is seeded on the field path and the turn, so a conversation reads differently
+ * from one question to the next and IDENTICALLY on a replay. The golden set runs each case
+ * three times and compares; a voice that varied at random could never be held to that.
+ */
+import type { Field } from './fieldMap.js';
+
+/** Deterministic pick: same field and same turn, same words, every run. */
+function pick<T>(xs: readonly T[], seed: string, nth: number): T {
+  let h = nth * 2654435761;
+  for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return xs[h % xs.length];
+}
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * The thing being asked about, as a person would name it.
+ *
+ * Field names carry their unit for the grid - "the electrical, dollars per MW" - because a
+ * column header has no room to say it any other way. Spoken, the unit belongs in the frame,
+ * so everything from the comma on is dropped and the frame puts it back where it sounds
+ * natural: "What are you budgeting for the electrical, per megawatt?"
+ */
+export function noun(field: Field): string {
+  const comma = field.name.indexOf(',');
+  const base = comma === -1 ? field.name : field.name.slice(0, comma);
+  return base.replace(/\s+in (kw|mw|usd|years|months|%)$/i, '').trim();
+}
+
+/** Where the unit sits in a money question, said the way a person says it. */
+function per(field: Field): string {
+  switch (field.unit) {
+    case 'usd-per-mw': return ', per megawatt';
+    case 'usd-per-mw-year': return ', per megawatt a year';
+    case 'usd-per-kw-month': return ', per kilowatt a month';
+    case 'usd-per-kwh': return ', a kilowatt-hour';
+    case 'usd-per-ton': return ', a ton';
+    case 'usd-per-year': return ' a year';
+    default: return '';
+  }
+}
+
+/**
+ * The question itself, shaped by what KIND of thing is being asked for.
+ *
+ * "How much load are we building?" and "Where are you pitching the gearing?" are the same
+ * move in a conversation and nothing alike as sentences. One frame for all of them is what
+ * made every turn sound identical.
+ */
+export function question(field: Field, seed: number): string {
+  const n = noun(field);
+  /*
+   * Without the article. Field names carry one because a grid wants "the design PUE", and
+   * half the frames below want the bare noun: "How much THE direct liquid cooled load are
+   * we building" is what you get for forgetting, which is worse than the template it
+   * replaced. Each frame uses whichever form its own grammar needs.
+   */
+  const b = n.replace(/^(the|a|an)\s+/i, '');
+
+  if (field.kind === 'option' && field.options) {
+    const labels = Object.keys(field.options).map((v) => field.optionLabel?.[v] ?? v);
+    /* Naming two of them invites an answer. "It can be 3 things" invites nothing. */
+    const two = labels.slice(0, 2).join(' or ');
+    return pick([
+      `Which way are you going on ${n} — ${two}?`,
+      `What's ${n} — ${two}?`,
+      `And ${n}: ${two}?`,
+    ], field.path, seed);
+  }
+  if (field.kind === 'boolean') {
+    return pick([`Is ${n} in or out?`, `${capitalise(n)} — yes or no?`, `Are we doing ${n}?`], field.path, seed);
+  }
+  if (field.kind === 'text') {
+    return pick([`What's ${n}?`, `How would you put ${n}?`], field.path, seed);
+  }
+
+  switch (field.unit) {
+    case 'mw-or-kw':
+    case 'mw':
+    case 'kw':
+      return pick([
+        `How much ${b} are we building?`,
+        `What's ${n} going to be?`,
+        `How big is ${n}?`,
+      ], field.path, seed);
+    case 'percent':
+      return pick([
+        `Where are you pitching ${n}?`,
+        `What are you assuming for ${n}?`,
+        `What's ${n} running at?`,
+      ], field.path, seed);
+    case 'years':
+      return pick([`How long is ${n}?`, `How many years is ${n}?`, `What are you working to on ${n}?`], field.path, seed);
+    case 'months':
+      return pick([`How many months is ${n}?`, `How long is ${n}?`], field.path, seed);
+    case 'celsius':
+      return pick([`What are you designing ${n} to?`, `Where does ${n} sit?`], field.path, seed);
+    case 'kpa':
+      return pick([`What pressure are you holding ${n} at?`, `Where does ${n} sit?`], field.path, seed);
+    case 'usd':
+    case 'usd-per-mw':
+    case 'usd-per-mw-year':
+    case 'usd-per-kw-month':
+    case 'usd-per-kwh':
+    case 'usd-per-ton':
+    case 'usd-per-year': {
+      /*
+       * A name that already says "price", "cost" or "tariff" cannot take a frame that says
+       * it again: "What's the colocation price costing, per kilowatt a month" is the sort of
+       * sentence no person has ever said. Those get asked about directly.
+       */
+      const names_money = /price|cost|tariff|rate|fee|charge/i.test(b);
+      return names_money
+        ? pick([
+            `Where are you putting ${n}${per(field)}?`,
+            `What's ${n}${per(field)}?`,
+            `What are you assuming for ${n}${per(field)}?`,
+          ], field.path, seed)
+        : pick([
+            `What are you budgeting for ${n}${per(field)}?`,
+            `What's ${b} costing${per(field)}?`,
+            `Where does ${n} land${per(field)}?`,
+          ], field.path, seed);
+    }
+    default:
+      return pick([`What's ${n}?`, `Where does ${n} sit?`, `What are you using for ${n}?`], field.path, seed);
+  }
+}
+
+/**
+ * What the check is ABOUT, in the words somebody would use for it.
+ *
+ * The old line quoted the title: `It is what moves "Minimum DSCR above covenant"`. That is
+ * precise and it is not speech - nobody says a check's title out loud, quotation marks and
+ * all. The theme is read off the title instead, so the sentence can say what the thing is
+ * for. It is deliberately coarse: a handful of themes a person would recognise, and
+ * "what's still open" when none of them fits, which is honest about knowing less.
+ */
+export function theme(label: string): string {
+  const t = label.toLowerCase();
+  if (/dscr|cover|covenant|icr|llcr|lockup/.test(t)) return 'the debt cover';
+  if (/irr|return|yield|npv|payback|equity/.test(t)) return 'the return';
+  if (/cool|heat|chiller|loop|water|liquid|air|temperat|pue/.test(t)) return 'the cooling';
+  if (/capex|cost|price|budget|benchmark|spend/.test(t)) return 'the cost side';
+  if (/phase|cod|schedule|duration|horizon|float|programme|commission/.test(t)) return 'the programme';
+  if (/power|electric|grid|tariff|energy|utilit|load/.test(t)) return 'the power side';
+  if (/debt|gearing|tenor|lender|financ|drawdown/.test(t)) return 'the financing';
+  if (/rack|density|hall|space|envelope|footprint/.test(t)) return 'how the halls lay out';
+  return 'the wider case';
+}
+
+/** Why this question, said as a reason rather than a citation. */
+export function because(status: string, label: string, others: number): string {
+  const what = theme(label);
+  const head =
+    status === 'fail' ? `That's the one standing between you and ${what}.`
+    : status === 'untestable' ? `Nothing about ${what} can be judged until that's in.`
+    : `It's what settles ${what}.`;
+  const more = others === 0 ? '' : others === 1 ? ' It touches one other thing too.' : ` It touches ${others} others too.`;
+  return head + more;
+}
+
+/** The figure already in the case, and which way it wants to move. */
+export function nudge(from: number, way: 'lower' | 'higher', seed: number, path: string): string {
+  const n = from.toLocaleString('en-US');
+  const dir = way === 'higher' ? 'up' : 'down';
+  return pick([
+    `You've got ${n} in there, and it wants to come ${dir}.`,
+    `It's sitting at ${n}; ${dir} is what helps.`,
+    `${n} at the moment — ${dir} is the way out.`,
+  ], path, seed);
+}
+
+/**
+ * Saying a figure back.
+ *
+ * "Set the share of the cost funded by debt to 65%." is a log line. Somebody who has just
+ * been asked where they are pitching the gearing hears "Got it — 65%" and knows they were
+ * understood; the long form every single time is what made the agent sound like it was
+ * filling in a form while you waited. The noun comes back every third turn, so a run of
+ * answers does not lose track of what was being answered.
+ */
+export function acknowledge(spoken: string, nth: number): string {
+  const at = spoken.lastIndexOf(' to ');
+  const what = at === -1 ? '' : spoken.slice(0, at);
+  const value = at === -1 ? spoken : spoken.slice(at + 4);
+  if (what !== '' && nth % 3 === 2) return `${capitalise(what)}, ${value}.`;
+  return pick([`Got it — ${value}.`, `Right, ${value}.`, `${capitalise(value)} it is.`], spoken, nth);
+}

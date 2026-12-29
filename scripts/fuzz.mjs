@@ -169,6 +169,23 @@ async function block(from, to, mutate, sizing) {
    * same code produce the same fingerprint. Tests are excluded because they are not loaded
    * by the worker and adding one must not invalidate a campaign. The git commit is still
    * recorded, for a reviewer who wants to find the code, but it is not what is gated on.
+   *
+   * DO NOT TEACH THIS TO IGNORE COMMENTS. It hashes raw bytes, so editing a comment in
+   * src/engine/** invalidates a campaign that is in fact still valid, and the paragraph above
+   * says this hash "ignores what cannot matter" - so the obvious next step is to strip comments
+   * before hashing. That was considered on 29 Dec 2026 and deliberately rejected.
+   *
+   * This guard has exactly one job: never aggregate two different engines into one denominator.
+   * Its failure modes are not symmetric. Over-sensitive costs a re-run - 2,000 cases in about
+   * sixteen seconds. Under-sensitive silently reports a clean rate for code that was never
+   * measured, which is the defect the guard exists to prevent. A comment stripper has to be
+   * right about `//` inside a string, about block comments inside regex literals and template
+   * literals, and about every future syntax; get any of it wrong and two genuinely different
+   * engines hash the same. Trading a sixteen-second annoyance for that risk is a bad trade, and
+   * the TypeScript compiler API would be correct but puts a parser inside the integrity check.
+   *
+   * If the re-runs ever become the reason someone skips re-measuring, fix that by making the
+   * re-run cheaper or automatic, not by making the hash cleverer.
    */
   const engineFingerprint = (() => {
     const files = [];

@@ -248,6 +248,17 @@ jobs:
         # stands at +0.4762 now.
         run: npm run score:rodge2 -- --check --no-record
 
+      - name: Prove the model-driven agent still keeps its promises
+        # The OTHER agent in this product: the one behind "Ask the model to work on this
+        # instead". It had 225 unit tests and no eval - every one proving a property of the
+        # stepper in isolation, none asking whether a whole run comes back with an answer a
+        # reader could act on. The model is scripted, so this needs no key and no network
+        # and does not depend on what the model said today; the cases are a model that
+        # deliberately invents a figure, writes a number in prose, claims the wrong side of
+        # a covenant, cites a tool that never ran, reaches past what the goal authorises,
+        # and dies on a refused key. See AGENT_BRIEF_RUN.md.
+        run: npm run verify:run
+
   # Does the engine's arithmetic still hold on cases nobody wrote?
   #
   # 38 invariants — accounting identities and physical bounds — over 100,000 randomised

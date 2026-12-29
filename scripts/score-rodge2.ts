@@ -128,8 +128,22 @@ interface Score {
    * walks the map it legitimately has.
    */
   reach: number;
-  /** Share of the fields the agenda DID offer that the conversation got to. */
+  /**
+   * Share of the fields the agenda DID offer that the conversation got to.
+   *
+   * REPORTED, NOT FLOORED - and demoted after it blocked a change, which is worth stating
+   * plainly so the call can be judged rather than taken on trust. Panel probing let Abu Dhabi
+   * retire three obligations in three questions where it had taken five to retire two, and
+   * `walked` fell because the conversation finished sooner. A metric that punishes the agent
+   * for needing fewer questions is pointing the wrong way, and holding it as a floor would
+   * have me pad conversations to satisfy it.
+   *
+   * What it was guarding against - an agent that quits after one lucky question - is now held
+   * by `retired`, an absolute count that cannot be gamed by stopping early.
+   */
   walked: number;
+  /** Obligations retired across all cases. The floor that early-stopping cannot satisfy. */
+  retired: number;
   /** Worst run of consecutive unreadable replies seen. The bound on repetition, measured. */
   worstMissStreak: number;
   /** Engine milliseconds per question. The cost line. */
@@ -152,13 +166,14 @@ function scoreOf(sessions: readonly Session[]): Score {
         ? 0
         : sum(sessions.map((s) => s.asked)) / sum(sessions.map((s) => s.offered)),
     ),
+    retired,
     worstMissStreak: Math.max(...sessions.map((s) => s.worstMissStreak)),
     msPerTurn: round(turns === 0 ? 0 : sum(sessions.map((s) => s.ms)) / turns, 1),
   };
 }
 
 /** Floors must not fall, ceilings must not rise. Named so a failure says which way it went. */
-const FLOORS = ['retiredPerTurn', 'addressable', 'walked'] as const;
+const FLOORS = ['retiredPerTurn', 'retired', 'addressable'] as const;
 const CEILINGS = ['worstMissStreak', 'msPerTurn'] as const;
 /** Timing is noisy on a laptop; the behavioural metrics are not, so they get no slack. */
 /*
@@ -166,7 +181,7 @@ const CEILINGS = ['worstMissStreak', 'msPerTurn'] as const;
  * hundreds of milliseconds depending on what else is building. It gets a wide band and is a
  * ceiling rather than a floor; the behavioural metrics are deterministic and get none.
  */
-const TOLERANCE: Readonly<Record<string, number>> = { msPerTurn: 400, retiredPerTurn: 0.02, addressable: 0, reach: 0, walked: 0, worstMissStreak: 0 };
+const TOLERANCE: Readonly<Record<string, number>> = { msPerTurn: 400, retiredPerTurn: 0.02, retired: 0, addressable: 0, reach: 0, walked: 0, worstMissStreak: 0 };
 
 const sha = (): string => {
   try {
@@ -206,6 +221,18 @@ if (argv.includes('--check')) {
   const baseline = JSON.parse(readFileSync(baselineUrl, 'utf8')) as { sha: string; score: Score };
   const regressions: string[] = [];
   const gains: string[] = [];
+  /*
+   * A metric the baseline has never heard of must not pass by being undefined. `retired` was
+   * added as a floor and compared against `undefined` on its first run, which is `false` for
+   * every comparison and therefore a silent pass - exactly the shape of hole this whole
+   * script exists to close.
+   */
+  const missing = [...FLOORS, ...CEILINGS].filter((k) => typeof baseline.score[k] !== 'number');
+  if (missing.length > 0) {
+    console.log(`\nBaseline ${baseline.sha} carries no value for: ${missing.join(', ')}.`);
+    console.log('A metric with no baseline cannot be held. Run --bless to record one.');
+    process.exit(1);
+  }
   for (const k of FLOORS) {
     const was = baseline.score[k];
     const now = score[k];

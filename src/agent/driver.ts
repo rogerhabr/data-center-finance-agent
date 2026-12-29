@@ -57,7 +57,7 @@ import { runModel } from '../engine/model.js';
 import { runPanel } from '../agents/panel.js';
 import type { Discipline, FindingStatus } from '../agents/types.js';
 import type { ModelInputs } from '../engine/types.js';
-import { ASKABLE, type Field } from './fieldMap.js';
+import { ASKABLE, FIELD_BY_PATH, type Field } from './fieldMap.js';
 
 /** One thing the case still owes, as the platform itself reports it. */
 export interface Obligation {
@@ -162,6 +162,32 @@ const bySeverity = (x: Obligation, y: Obligation) =>
   WEIGHT[y.status] - WEIGHT[x.status] || x.id.localeCompare(y.id);
 
 /** What the case owes: every check and finding standing at fail or warn. One panel run. */
+/**
+ * Where every panel finding stands. 100ms a call against `statuses`' 3.4ms, because it runs
+ * the whole model, the private-equity view and every contest between the disciplines.
+ *
+ * That 30x is the entire reason panel findings were left out of the influence measurement, and
+ * why they are measured here for a shortlist rather than for all 113 askable fields: probing
+ * the full set would be about half a minute of arithmetic per turn.
+ */
+function panelStatuses(inputs: ModelInputs): Map<string, FindingStatus> {
+  const out = new Map<string, FindingStatus>();
+  for (const a of runPanel(inputs, runModel(inputs)).agents) {
+    for (const f of a.findings) out.set(`${a.discipline}:${f.id}`, f.status);
+  }
+  return out;
+}
+
+/**
+ * How many fields get their panel influence measured, at ~0.2s each.
+ *
+ * The conversation asks about five fields on a typical case, and this is the shortlist it
+ * draws from, so the fields it will actually put are covered. It is an approximation and
+ * stated as one: a field outside the shortlist may move a panel finding and not be credited.
+ * The alternative is honest about nothing and costs thirty seconds.
+ */
+const PANEL_SHORTLIST = 6;
+
 export function obligations(inputs: ModelInputs): Obligation[] {
   const results = runModel(inputs);
   const out: Obligation[] = [];
@@ -280,13 +306,33 @@ export interface Agenda {
   influence: ReadonlyMap<string, readonly string[]>;
   /** Field path -> how to answer it, where probing found a direction that clears. */
   hints: ReadonlyMap<string, Hint>;
+  /**
+   * Obligation ids no input on the map was measured to move.
+   *
+   * Reported rather than left silent. Four of the seven panel obligations on a real Dubai
+   * case cannot be moved by ANY of the 113 inputs, because they are not about the model at
+   * all: an empty procurement list, no baseline programme, a basis nobody has quoted, a fund
+   * with no cashflow history. A conversation about model inputs cannot settle those, and
+   * finishing without saying so leaves the reader to assume the silence means they passed.
+   */
+  unreachable: readonly string[];
+  /**
+   * The panel half of the influence map, kept separately so it can be carried.
+   *
+   * It costs 2.5s to measure and the checks cost 40ms, so it is measured once per
+   * CONVERSATION rather than once per turn. The same reasoning that moved the check
+   * measurement out of the question loop and into the turn moves this one out of the turn and
+   * into the conversation: 30x the price, and panel findings that turn on cost and price
+   * move far more slowly than the question being asked.
+   */
+  panel: ReadonlyMap<string, readonly string[]>;
   /** Engine runs this agenda cost, for the run ledger's cost line. */
   runs: number;
   /** Milliseconds spent measuring. */
   ms: number;
 }
 
-export function openAgenda(inputs: ModelInputs): Agenda {
+export function openAgenda(inputs: ModelInputs, carry?: ReadonlyMap<string, readonly string[]>): Agenda {
   const started = performance.now();
   const list = obligations(inputs);
   const agendaIds = new Set(list.map((o) => o.id));
@@ -294,6 +340,7 @@ export function openAgenda(inputs: ModelInputs): Agenda {
   let runs = 2;
   const influence = new Map<string, readonly string[]>();
   const hints = new Map<string, Hint>();
+  const panel = new Map<string, readonly string[]>();
   /* Only the engine's own checks can be measured cheaply, so only they are probed. A panel
    * finding stays on the agenda and out of the influence map; `nextQuestion` therefore never
    * claims a field settles one. */
@@ -339,8 +386,71 @@ export function openAgenda(inputs: ModelInputs): Agenda {
         hints.set(field.path, { way: bestWay, from: typeof current === 'number' ? current : null });
       }
     }
+
+    /*
+     * The panel, for the shortlist only.
+     *
+     * A panel obligation used to be unreachable by construction: `measurable` admitted only
+     * `check:` ids, so a case whose remaining failures were a thin covenant cushion and a
+     * development spread had nothing the driver could offer, however many inputs moved them.
+     * Measured on Dubai, three of the seven outstanding panel findings move under ordinary
+     * cost and price inputs. They are reachable now; the other four are not reachable by
+     * anything, and `unreachable` says so rather than leaving them silent.
+     */
+    const panelOwed = [...agendaIds].filter((id) => !id.startsWith('check:'));
+    if (carry) {
+      /* Already measured for this conversation. Only ids still outstanding are carried, so a
+       * panel finding that has since been settled cannot go on being offered as a reason. */
+      for (const [path, ids] of carry) {
+        const live = ids.filter((id) => agendaIds.has(id));
+        if (live.length > 0) {
+          panel.set(path, live);
+          influence.set(path, [...new Set([...(influence.get(path) ?? []), ...live])].sort());
+        }
+      }
+    } else if (panelOwed.length > 0) {
+      const shortlist = [...influence.keys()]
+        .map((path) => ({
+          path,
+          weight:
+            questionFor({ obligations: list, influence, hints, unreachable: [], panel, runs, ms: 0 }, FIELD_BY_PATH.get(path)!)
+              ?.weight ?? 0,
+        }))
+        .sort((a, b) => b.weight - a.weight)
+        .slice(0, PANEL_SHORTLIST);
+      const basePanel = panelStatuses(inputs);
+      runs += 1;
+      for (const { path } of shortlist) {
+        const field = FIELD_BY_PATH.get(path);
+        if (!field) continue;
+        const current = (inputs as unknown as Record<string, Record<string, unknown>>)[field.section]?.[field.key];
+        const gained = new Set<string>();
+        for (const value of probes(field, current)) {
+          runs += 1;
+          let after: Map<string, FindingStatus>;
+          try {
+            after = panelStatuses(write(inputs, field, value));
+          } catch {
+            continue;
+          }
+          const cleared = panelOwed.filter((id) => helps(basePanel.get(id), after.get(id)));
+          const broken = [...basePanel.keys()].filter((id) => helps(after.get(id), basePanel.get(id)));
+          /* Same net rule as the checks: clearing two panel findings while breaking three is
+           * not an answer. */
+          if (cleared.length - broken.length > 0) for (const id of cleared) gained.add(id);
+        }
+        if (gained.size > 0) {
+          panel.set(path, [...gained].sort());
+          influence.set(path, [...new Set([...(influence.get(path) ?? []), ...gained])].sort());
+        }
+      }
+    }
   }
-  return { obligations: list, influence, hints, runs, ms: performance.now() - started };
+
+  const reached = new Set<string>();
+  for (const ids of influence.values()) for (const id of ids) reached.add(id);
+  const unreachable = list.map((o) => o.id).filter((id) => !reached.has(id));
+  return { obligations: list, influence, hints, unreachable, panel, runs, ms: performance.now() - started };
 }
 
 /**

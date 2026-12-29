@@ -100,11 +100,33 @@ function owedLine(agenda: Agenda): InterviewLine {
     [tally('warn'), 'stand as warnings'],
   ] as const;
   const said = parts.filter(([n]) => n > 0).map(([n, how]) => `${n} ${how}`);
-  const worst = agenda.obligations.slice(0, 3).map((o) => o.label);
+  /* Named from what it can ACTUALLY work on. Listing the worst obligation outright and then
+   * reporting, two clauses later, that nothing can move it reads as a contradiction - the
+   * empty case opened with "Starting with Heat rejection duty" above a remainder whose first
+   * entry was Heat rejection duty. */
+  const stuckIds = new Set(agenda.unreachable);
+  const workable = agenda.obligations.filter((o) => !stuckIds.has(o.id));
+  const worst = (workable.length > 0 ? workable : agenda.obligations).slice(0, 3).map((o) => o.label);
+  /*
+   * The remainder nothing here can reach, named rather than left silent.
+   *
+   * Four of the seven panel obligations on a real Dubai case move under no input on the map:
+   * an empty procurement list, no baseline programme, a basis nobody has quoted, a fund with
+   * no cashflow history. A conversation about model inputs cannot settle those. Finishing
+   * without saying so leaves the reader to read the silence as a pass, which is the Q&A
+   * failure wearing a different coat. The claim is kept to exactly what was measured - that
+   * no input was measured to move it - and not widened into a diagnosis of why.
+   */
+  const byId = new Map(agenda.obligations.map((o) => [o.id, o.label]));
+  const stuck = agenda.unreachable.map((id) => byId.get(id)).filter((l): l is string => Boolean(l));
+  const opener = workable.length > 0 ? 'Starting with' : 'Outstanding:';
+  const beyond = stuck.length > 0
+    ? ` ${stuck.length === 1 ? 'One of them is something' : `${stuck.length} of them are things`} no input on this map was measured to move: ${stuck.slice(0, 4).join('; ')}${stuck.length > 4 ? `, and ${stuck.length - 4} more` : ''}.`
+    : '';
   return {
     from: 'engine',
     text: `This case owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}.`,
-    because: `Starting with ${worst.join('; ')}.`,
+    because: `${opener} ${worst.join('; ')}.${beyond}`,
   };
 }
 
@@ -198,7 +220,11 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
   const inputs = write(state.inputs, field, parsed.value);
   let agenda: Agenda;
   try {
-    agenda = openAgenda(inputs);
+    /* The panel measurement from the opening is carried rather than redone. It costs 2.5s
+     * against the checks' 40ms, and a panel finding that turns on cost and price does not
+     * move between one question and the next. Ids already settled are dropped on the way in,
+     * so nothing stale is offered as a reason. */
+    agenda = openAgenda(inputs, state.agenda.panel);
   } catch (error) {
     /* A value the engine will not accept is a bad answer, not a broken conversation: the
      * write is dropped, the case is untouched, and the question stands. */

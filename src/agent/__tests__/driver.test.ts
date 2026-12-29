@@ -22,17 +22,48 @@ describe('the question driver', () => {
     if (firstWarn >= 0 && lastFail >= 0) expect(lastFail).toBeLessThan(firstWarn);
   });
 
-  it('only claims to move checks it actually measured', () => {
+  it('only claims to move obligations it actually measured', () => {
+    /*
+     * This asserted that influence could only ever hold `check:` ids, which was true while
+     * the panel was unprobed and is deliberately no longer: three of the seven panel
+     * obligations on this case move under ordinary cost and price inputs, and leaving them
+     * unreachable meant the driver had nothing to offer against them. The claim being
+     * guarded is the one that matters - that the driver never names an obligation it did not
+     * measure - so it is asserted against the agenda itself rather than against a prefix.
+     */
     const inputs = caseOf();
     const agenda = openAgenda(inputs);
+    const onAgenda = new Set(agenda.obligations.map((o) => o.id));
     const real = statuses(inputs);
-    for (const ids of agenda.influence.values()) {
+    for (const [path, ids] of agenda.influence) {
       for (const id of ids) {
-        expect(id.startsWith('check:'), `${id} was never measurable`).toBe(true);
-        expect(real.has(id)).toBe(true);
+        expect(onAgenda.has(id), `${id} is not on the agenda`).toBe(true);
+        if (id.startsWith('check:')) expect(real.has(id)).toBe(true);
+        /* A panel id may only appear for a field whose panel probe actually ran. */
+        else expect(agenda.panel.get(path)?.includes(id), `${id} claimed for ${path} unprobed`).toBe(true);
       }
     }
   });
+
+  it('names the obligations nothing on the map can reach, rather than leaving them silent', () => {
+    /*
+     * Four of the seven panel obligations on a real Dubai case move under NO input: an empty
+     * procurement list, no baseline programme, a basis nobody has quoted, a fund with no
+     * cashflow history. Finishing a conversation without saying so leaves the reader to read
+     * the silence as a pass.
+     */
+    const agenda = openAgenda(caseOf());
+    const onAgenda = new Set(agenda.obligations.map((o) => o.id));
+    const reached = new Set([...agenda.influence.values()].flat());
+    for (const id of agenda.unreachable) {
+      expect(onAgenda.has(id), `${id} is not on the agenda`).toBe(true);
+      expect(reached.has(id), `${id} is reachable and should not be listed`).toBe(false);
+    }
+    /* Every outstanding obligation is either reachable or declared unreachable. No silence. */
+    for (const o of agenda.obligations) {
+      expect(reached.has(o.id) || agenda.unreachable.includes(o.id), `${o.id} is neither`).toBe(true);
+    }
+  }, 120_000);
 
   /*
    * The measurement belongs to the turn, not the question.

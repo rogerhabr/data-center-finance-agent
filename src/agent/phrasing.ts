@@ -29,6 +29,19 @@ function pick<T>(xs: readonly T[], seed: string, nth: number): T {
 const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
+ * An option said aloud.
+ *
+ * Stored values are keys - `abu-dhabi`, `n-plus-one` - and a list of keys read out is a list
+ * of keys, hyphens and all. Where the field carries a written label that is used; otherwise
+ * the key is unpicked into words, which is what somebody would have said in the first place.
+ */
+export function optionWord(field: Field, value: string): string {
+  const written = field.optionLabel?.[value];
+  if (written) return written;
+  return value.split('-').map((w) => (w.length <= 2 ? w : capitalise(w))).join(' ');
+}
+
+/**
  * The thing being asked about, as a person would name it.
  *
  * Field names carry their unit for the grid - "the electrical, dollars per MW" - because a
@@ -73,7 +86,7 @@ export function question(field: Field, seed: number): string {
   const b = n.replace(/^(the|a|an)\s+/i, '');
 
   if (field.kind === 'option' && field.options) {
-    const labels = Object.keys(field.options).map((v) => field.optionLabel?.[v] ?? v);
+    const labels = Object.keys(field.options).map((v) => optionWord(field, v));
     /* Naming two of them invites an answer. "It can be 3 things" invites nothing. */
     const two = labels.slice(0, 2).join(' or ');
     return pick([

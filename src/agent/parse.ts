@@ -19,6 +19,7 @@
  * question rather than writing a number nobody said.
  */
 import { FIELDS, type Field, type Unit } from './fieldMap.js';
+import { optionWord } from './phrasing.js';
 
 export interface Parsed {
   /** The value to write, in the field's stored unit. */
@@ -428,7 +429,7 @@ export function parseNamedWrite(utterance: string): { field: Field; parsed: Pars
  */
 export function whatWouldWork(field: Field): string {
   if (field.kind === 'option' && field.options) {
-    const labels = Object.keys(field.options).map((v) => field.optionLabel?.[v] ?? v);
+    const labels = Object.keys(field.options).map((v) => optionWord(field, v));
     return labels.length > 0 ? `one of ${labels.slice(0, 5).join(', ')}` : 'one of the options';
   }
   if (field.kind === 'boolean') return 'yes or no';
@@ -476,6 +477,16 @@ export function whatWouldWork(field: Field): string {
  * know a figure is otherwise stuck repeating themselves at a question they cannot answer.
  */
 export function missLine(field: Field): string {
-  const derive = field.nullable ? ', or "work it out" to let the model derive it' : '';
-  return `I could not read a value in that. For ${field.name} I need ${whatWouldWork(field)}${derive}. Say "skip" to leave it, or name another input to set that one instead.`;
+  const derive = field.nullable ? `, or say "work it out" and I'll let the model derive it` : '';
+  /*
+   * What was missed, said for the KIND of thing it was. "I didn't catch a number in that" is
+   * wrong when the question was which cooling topology to use, and a reader who is told the
+   * wrong thing about their own answer stops trusting the next sentence too.
+   */
+  const missed =
+    field.kind === 'option' ? "I'm not sure which of those you mean."
+    : field.kind === 'boolean' ? "I couldn't tell if that's a yes or a no."
+    : field.kind === 'text' ? "I didn't quite catch that."
+    : "I didn't catch a number in that.";
+  return `${missed} For ${field.name} I need ${whatWouldWork(field)}${derive}. Say "skip" if you'd rather leave it, or just name another input and I'll set that instead.`;
 }

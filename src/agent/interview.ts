@@ -245,7 +245,7 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
     return {
       state: { ...state, misses: state.misses + 1 },
       lines: [
-        { from: 'agent', text: `That figure will not run: ${error instanceof Error ? error.message : 'the engine rejected it'}.` },
+        { from: 'agent', text: `That figure won't run — ${error instanceof Error ? error.message : 'the engine turned it down'}.` },
         ...(state.question ? [askLine(state.question)] : []),
       ],
     };
@@ -412,7 +412,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
      * driver still never proposes one — the rule is about whose idea it was.
      */
     const note = isThreshold(named.field.path)
-      ? { from: 'agent' as const, text: 'That is one of your criteria, not an assumption — setting it moves the bar the checks are judged against.' }
+      ? { from: 'agent' as const, text: `That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.` }
       : null;
     const applied = applyWrite(state, named.field, named.parsed);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
@@ -424,7 +424,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
   }
 
   if (state.misses + 1 > MAX_MISSES && state.question) {
-    return moveOn(state, 'miss', `I did not get that, so I will leave ${state.question.field.name} and come back to it.`);
+    return moveOn(state, 'miss', `Let's come back to ${state.question.field.name} — I'll move on for now.`);
   }
 
   return {

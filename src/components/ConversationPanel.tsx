@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExtractUnavailable, httpClient, type AgentRunView, type RunClient, type RunEntryView } from '../agent/client.js';
 import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
+import { cost, openInterview, respond, type Interview, type InterviewLine } from '../agent/interview.js';
 import {
   VOICE_LANG,
   canProcessLocally,
@@ -37,6 +38,14 @@ import type { ModelInputs } from '../engine/types.js';
  * same reason a typed one is, and anything carrying more than assent is steering. Nothing about
  * voice decides anything — which is the whole reason this was safe to add, and the reason it is
  * not the assistant that was removed from this app, which had a model and a grammar of its own.
+ *
+ * **Two doors, one box.** The panel opens on the INTERVIEW: a deterministic driver that reads
+ * the case, says what it owes, and asks the question whose answer would settle the most of it.
+ * That costs nothing but arithmetic, so it starts by itself and answers land in about a
+ * second. The agent RUN — a model, a plan, a budget — is the other door, taken only when
+ * somebody asks for an outcome in words. Which one an utterance goes to is never guessed: a
+ * figure or a named field is an answer to the interview, and handing something to the model
+ * is a control you press.
  *
  * **What it will not do.** It does not touch the case on screen. The run carries its own copy
  * of the scenario, starting from this one, and changes it freely; adopting that back is a
@@ -107,6 +116,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [said, setSaid] = useState<Said[]>([]);
   const [draft, setDraft] = useState('');
   const [run, setRun] = useState<AgentRunView | null>(null);
+  /* The local interview. Null only until the opening agenda has been measured. */
+  const [interview, setInterview] = useState<Interview | null>(null);
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState<string | null>(null);
   const [handsFree, setHandsFree] = useState(false);
@@ -187,6 +198,50 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     }
   }, []);
 
+  /** The interview's own lines, rendered and spoken through the same path the run uses. */
+  const showLines = useCallback((lines: readonly InterviewLine[]) => {
+    if (lines.length === 0) return;
+    const mapped: Said[] = lines.map((line) => ({
+      id: `iv-${(saidCount += 1)}`,
+      seq: -1,
+      from: line.from,
+      text: line.text,
+      ...(line.because ? { because: line.because } : {}),
+    }));
+    setSaid((before) => [...before, ...mapped]);
+    if (!speakingOn.current) return;
+    for (const line of mapped) {
+      const sentence = lineToSpeech(line);
+      if (sentence) voice.current?.say(sentence);
+    }
+  }, []);
+
+  /*
+   * The opening agenda, measured once when the panel opens.
+   *
+   * Deferred by a tick on purpose: `openInterview` is about two hundred engine runs and
+   * blocks this thread while it works, so the "reading the case" line has to be painted
+   * before it starts or the panel appears to hang on open. Keyed on nothing — the interview
+   * belongs to the panel being open, not to the case changing underneath it.
+   */
+  useEffect(() => {
+    let live = true;
+    setThinking('Reading the case…');
+    const timer = window.setTimeout(() => {
+      if (!live) return;
+      const opened = openInterview(inputs);
+      if (!live) return;
+      setInterview(opened.state);
+      showLines(opened.lines);
+      setThinking(null);
+    }, 0);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    /* eslint-disable-next-line react-hooks/exhaustive-deps -- opened once, deliberately. */
+  }, []);
+
   /**
    * Advance the run until it settles, stops to ask, or runs out of turns.
    *
@@ -217,7 +272,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     [client, show],
   );
 
-  const send = useCallback(
+  /** Hand something to the agent run: a model, a plan and a budget, started on purpose. */
+  const askTheModel = useCallback(
     async (utterance: string) => {
       const turn = turnFor(utterance, run?.status ?? null);
       if (turn.kind === 'nothing') return;
@@ -230,7 +286,13 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       try {
         if (turn.kind === 'start') {
           cursor.current = 0;
-          const { run: started } = await client.createRun({ goal: turn.goal, mode: 'supervised', scenario: inputs });
+          /*
+           * Started from whatever the interview has answered, where it answered anything.
+           * Anyone who has just given ten figures means the case with those figures in it,
+           * and starting from the untouched one would quietly throw them away.
+           */
+          const scenario = interview && interview.writes.length > 0 ? interview.inputs : inputs;
+          const { run: started } = await client.createRun({ goal: turn.goal, mode: 'supervised', scenario });
           setRun(started);
           await drive(started.runId);
         } else if (!run) {
@@ -260,7 +322,59 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         setThinking(null);
       }
     },
-    [client, drive, inputs, run],
+    [client, drive, inputs, interview, run],
+  );
+
+  /**
+   * One turn of the interview: parse, write to the copy, re-measure, report.
+   *
+   * Yielded to the browser before the engine work for the same reason the opening is: a
+   * second of synchronous arithmetic with no painted "working" line reads as a freeze.
+   */
+  const answerInterview = useCallback(
+    async (utterance: string) => {
+      if (!interview || interview.closed) return;
+      voice.current?.silence();
+      setDraft('');
+      setBusy(true);
+      setSaid((before) => [...before, aside(utterance, 'you')]);
+      setThinking('Working out what that moves…');
+      await new Promise((settle) => {
+        window.setTimeout(settle, 0);
+      });
+      try {
+        const turn = respond(interview, utterance);
+        setInterview(turn.state);
+        showLines(turn.lines);
+      } catch (error) {
+        setSaid((before) => [
+          ...before,
+          aside(`That could not be worked out: ${error instanceof Error ? error.message : 'the engine refused it'}.`),
+        ]);
+      } finally {
+        setBusy(false);
+        setThinking(null);
+      }
+    },
+    [interview, showLines],
+  );
+
+  /** Which door an utterance goes to. Positional, never inferred from its wording. */
+  const send = useCallback(
+    async (utterance: string) => {
+      if (interview && !interview.closed) return answerInterview(utterance);
+      return askTheModel(utterance);
+    },
+    [answerInterview, askTheModel, interview],
+  );
+
+  /** Stop asking and hand the words to the model, when that is what somebody wants. */
+  const handOver = useCallback(
+    async (utterance: string) => {
+      setInterview((before) => (before ? { ...before, closed: true, question: null } : before));
+      await askTheModel(utterance);
+    },
+    [askTheModel],
   );
 
   sendNow.current = (utterance: string) => void send(utterance);
@@ -355,9 +469,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
 
       {said.length === 0 ? (
         <p className="convEmpty">
-          Ask for an outcome, not a field — “size a 50 MW hall at 140 kW a rack and tell me whether it clears the
-          covenant”, or “what price do I need to hold a twelve per cent equity return”. It works on a copy of this
-          case, shows every change before it makes one it was not asked for, and ends with figures it can point at.
+          Reading what this case still owes, so the first question is the one worth asking. Answer in whatever
+          units you say them in — “forty megawatts”, “eight cents”, “sixty five per cent” — and each answer is
+          measured against the engine before the next question. Everything happens on a copy of this case.
         </p>
       ) : null}
 
@@ -406,10 +520,10 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
 
       {atAGate ? (
         <div className="convGateActions">
-          <button type="button" className="primaryButton" disabled={busy} onClick={() => void send('yes')}>
+          <button type="button" className="primaryButton" disabled={busy} onClick={() => void askTheModel('yes')}>
             Approve it
           </button>
-          <button type="button" className="outlineButton" disabled={busy} onClick={() => void send('no')}>
+          <button type="button" className="outlineButton" disabled={busy} onClick={() => void askTheModel('no')}>
             Decline
           </button>
         </div>
@@ -502,9 +616,44 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
           onChange={(event) => setDraft(event.target.value)}
         />
         <button type="submit" className="primaryButton" disabled={busy || !draft.trim()}>
-          Ask
+          {interview && !interview.closed ? 'Answer' : 'Ask'}
         </button>
       </form>
+
+      {/*
+        * The other door, pressed rather than guessed.
+        *
+        * An outcome — "what price holds a twelve per cent equity return" — is a job for the
+        * agent run, which plans, spends a budget and takes minutes. Routing to it on the
+        * shape of a sentence would start that run on a misheard answer, so it is a control.
+        */}
+      {interview && !interview.closed ? (
+        <p className="convHandOver">
+          <button
+            type="button"
+            className="linkButton"
+            disabled={busy || !draft.trim()}
+            onClick={() => void handOver(draft)}
+          >
+            Ask the model to work on this instead
+          </button>
+          <span className="convMicNote"> — it plans, spends a budget and takes minutes.</span>
+        </p>
+      ) : null}
+
+      {/*
+        * The cost line. This is somebody's machine doing real arithmetic and the figure is
+        * theirs to see — an agent whose cost is invisible is one nobody can hold to a budget.
+        */}
+      {interview && interview.events.length > 0 ? (
+        <p className="convCost">
+          {(() => {
+            const spent = cost(interview);
+            const turns = spent.turns === 1 ? '1 turn' : `${spent.turns} turns`;
+            return `${interview.writes.length} answered · ${turns} · ${spent.runs} engine runs · ${spent.ms} ms`;
+          })()}
+        </p>
+      ) : null}
 
       {/*
         * Adopting is explicit, and only once the run has settled.
@@ -514,6 +663,16 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         * call at a time and a scenario between two of them is not a case anybody meant. It
         * goes through `hydrate` because it arrived as unknown, like any stored case.
         */}
+      {interview && interview.writes.length > 0 && onAdopt && !run ? (
+        <p className="convAdopt">
+          {interview.writes.length === 1 ? 'One answer is' : `${interview.writes.length} answers are`} on a copy of
+          your case.{' '}
+          <button type="button" className="linkButton" disabled={busy} onClick={() => onAdopt(interview.inputs)}>
+            Use its case as mine
+          </button>
+        </p>
+      ) : null}
+
       {run?.status === 'done' && onAdopt && run.scenario ? (
         <p className="convAdopt">
           This ran on a copy of your case.{' '}

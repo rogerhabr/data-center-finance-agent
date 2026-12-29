@@ -1,0 +1,11 @@
+{
+  "sha": "c70819f",
+  "score": {
+    "retiredPerTurn": 0.4762,
+    "addressable": 0.4528,
+    "reach": 0.0398,
+    "walked": 0.2727,
+    "worstMissStreak": 1,
+    "msPerTurn": 760.3
+  }
+}

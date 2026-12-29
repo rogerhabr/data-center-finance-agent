@@ -1,0 +1,354 @@
+/**
+ * An utterance to a value, in the unit the engine stores.
+ *
+ * The map says what can be addressed and the driver says what to ask; this is the half that
+ * reads the answer. It is deliberately not a model: a figure that reaches `ModelInputs`
+ * through a guess nobody can audit is worse than one that was not understood, because the
+ * second says so and the first does not.
+ *
+ * **What it is defending against.** Speech recognition returns "forty megawatts", "40 MW" and
+ * "40mw" for the same sentence, and the stored field is kilowatts. The unit is therefore read
+ * from the whole utterance and converted into the field's own unit, never assumed — the
+ * tariff taught this repo the hundredfold class of error once already, and a per-MW-year opex
+ * line read as a one-off dollar figure is the same mistake with a different sign.
+ *
+ * **Cents.** A tariff is said in cents by everybody who works with one. `0.08` and `8 cents`
+ * are the same number and `8` is not, so the word is read and divided by a hundred.
+ *
+ * **What it refuses.** Anything it cannot read returns null, and the caller re-states the
+ * question rather than writing a number nobody said.
+ */
+import { FIELDS, type Field, type Unit } from './fieldMap.js';
+
+export interface Parsed {
+  /** The value to write, in the field's stored unit. */
+  value: number | string | boolean | null;
+  /** How it is read back, so a misheard figure is audible before it is believed. */
+  spoken: string;
+}
+
+/** Normalised for matching: case, punctuation and hyphens carry no meaning in a spoken figure. */
+export function plain(text: string): string {
+  return text
+    .toLowerCase()
+    /* Dropped, not spaced: "that's" has to stay one word, or every contraction below needs
+     * a second spelling. */
+    .replace(/['\u2018\u2019]/g, '')
+    .replace(/[\u2010-\u2015]/g, ' ')
+    .replace(/[-/_]/g, ' ')
+    .replace(/[^a-z0-9.,$%\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const SMALL: Readonly<Record<string, number>> = {
+  zero: 0, oh: 0, nought: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
+  eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14,
+  fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+
+const SCALE: Readonly<Record<string, number>> = {
+  hundred: 100, thousand: 1_000, million: 1_000_000, billion: 1_000_000_000,
+};
+
+/** A trailing magnitude on a numeral: `250k`, `1.2m`, `3bn`. Never `kw`, which is a unit. */
+const SUFFIX: Readonly<Record<string, number>> = { k: 1_000, m: 1_000_000, bn: 1_000_000_000 };
+
+/** Whether a figure begins at this token. "A" counts only where it means one of something. */
+function startsAFigure(tokens: readonly string[], i: number): boolean {
+  const t = tokens[i];
+  if (t in SMALL || t === 'hundred' || t in SCALE) return true;
+  if (/^\d/.test(t)) return true;
+  /* "A hundred" is a hundred; "a case" is not a number, and reading it as one would put a 1
+   * into whichever field was named. */
+  const next = tokens[i + 1];
+  return (t === 'a' || t === 'an') && next !== undefined && (next === 'hundred' || next in SCALE);
+}
+
+/**
+ * A figure said in words.
+ *
+ * The usual accumulator, with "point" switching to digit-by-digit because that is how a
+ * decimal is said: "one point two five" is three tokens after the point, not twenty-five.
+ *
+ * It finds where the figure starts rather than requiring it first. "Set the gearing to sixty
+ * per cent" is how people answer, and a parser that gave up on "set" read nothing at all —
+ * which it then reported as "I did not catch that" on a perfectly clear sentence.
+ */
+function fromWords(tokens: readonly string[]): number | null {
+  let total = 0;
+  let current = 0;
+  let seen = false;
+  let i = 0;
+  while (i < tokens.length && !startsAFigure(tokens, i)) i += 1;
+  for (; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t === 'and' && seen) continue;
+    if (t === 'a' || t === 'an') {
+      if (seen) break;
+      current = 1;
+      seen = true;
+      continue;
+    }
+    if (t in SMALL) {
+      current += SMALL[t];
+      seen = true;
+      continue;
+    }
+    if (t === 'hundred') {
+      current = (current === 0 ? 1 : current) * 100;
+      seen = true;
+      continue;
+    }
+    if (t in SCALE) {
+      total += (current === 0 ? 1 : current) * SCALE[t];
+      current = 0;
+      seen = true;
+      continue;
+    }
+    break;
+  }
+  if (!seen) return null;
+  let value = total + current;
+  if (tokens[i] === 'point' || tokens[i] === 'decimal') {
+    const digits: string[] = [];
+    for (let j = i + 1; j < tokens.length; j += 1) {
+      const t = tokens[j];
+      if (t in SMALL && SMALL[t] < 10) digits.push(String(SMALL[t]));
+      else if (/^\d+$/.test(t)) digits.push(t);
+      else break;
+    }
+    if (digits.length > 0) value += Number(`0.${digits.join('')}`);
+  }
+  return value;
+}
+
+/** A figure said as a numeral, with its magnitude suffix where it carried one. */
+function fromNumeral(text: string): number | null {
+  const m = /(?:^|\s)\$?\s*(\d[\d,]*(?:\.\d+)?)\s*([a-z]*)/.exec(text);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(n)) return null;
+  /* `k` is a thousand; `kw` is a unit. Only an exact match multiplies. */
+  return m[2] in SUFFIX ? n * SUFFIX[m[2]] : n;
+}
+
+/**
+ * A figure said as a negative.
+ *
+ * Read from the raw text, because `plain` drops the minus sign along with the rest of the
+ * punctuation. Without this "minus one million" read as a positive million and was written
+ * as one, which is a sign error nobody would see until the model ran.
+ */
+const NEGATED = /(^|[^a-z0-9])(minus|negative)([^a-z0-9]|$)|(^|\s)-\s*[\d.]/;
+
+/** The figure in an utterance, however it was said. */
+export function spokenNumber(utterance: string): number | null {
+  const text = plain(utterance);
+  if (!text) return null;
+  const sign = NEGATED.test(utterance.toLowerCase()) ? -1 : 1;
+  const numeral = fromNumeral(text);
+  if (numeral !== null) return sign * numeral;
+  const words = fromWords(text.split(' '));
+  return words === null ? null : sign * words;
+}
+
+const SAID_MW = /(^|[^a-z])(mw|megawatts?)([^a-z]|$)/;
+const SAID_KW = /(^|[^a-z])(kw|kilowatts?)([^a-z]|$)/;
+const SAID_PCT = /%|(^|[^a-z])(per ?cents?|percentage)([^a-z]|$)/;
+const SAID_YEARS = /(^|[^a-z])(years?|yrs?)([^a-z]|$)/;
+const SAID_MONTHS = /(^|[^a-z])(months?|mos?)([^a-z]|$)/;
+const SAID_CENTS = /(^|[^a-z])cents?([^a-z]|$)/;
+
+/**
+ * The spoken figure in the field's own unit.
+ *
+ * **The one inference.** A percentage field given a bare figure between nought and one is
+ * read as a fraction: "point six five" is sixty-five per cent, because nobody runs a case at
+ * two-thirds of one per cent gearing and everybody says it both ways. Stated here because it
+ * is the only place this module guesses, and the read-back makes the guess audible.
+ */
+function toStored(unit: Unit, n: number, text: string): number {
+  switch (unit) {
+    case 'kw':
+      return SAID_MW.test(text) ? n * 1_000 : n;
+    case 'mw':
+    case 'mw-or-kw':
+      return SAID_KW.test(text) ? n / 1_000 : n;
+    case 'percent':
+      if (SAID_PCT.test(text)) return n;
+      return n > 0 && n < 1 ? n * 100 : n;
+    case 'years':
+      return SAID_MONTHS.test(text) ? n / 12 : n;
+    case 'months':
+      return SAID_YEARS.test(text) ? n * 12 : n;
+    case 'usd-per-kwh':
+      return SAID_CENTS.test(text) ? n / 100 : n;
+    default:
+      return n;
+  }
+}
+
+/** How a stored figure is read back, with the unit it is stored in. */
+const UNIT_SAID: Readonly<Record<Unit, string>> = {
+  kw: ' kW',
+  mw: ' MW',
+  'mw-or-kw': ' MW',
+  percent: '%',
+  years: ' years',
+  months: ' months',
+  usd: ' dollars',
+  'usd-per-kwh': ' dollars per kWh',
+  'usd-per-kw-month': ' dollars per kW-month',
+  'usd-per-mw': ' dollars per MW',
+  'usd-per-mw-year': ' dollars per MW-year',
+  'usd-per-year': ' dollars a year',
+  'usd-per-ton': ' dollars a tonne',
+  'kg-per-kwh': ' kg per kWh',
+  kpa: ' kPa',
+  celsius: ' degrees',
+  plain: '',
+  option: '',
+  boolean: '',
+  text: '',
+};
+
+const figure = (n: number): string =>
+  Number.isInteger(n) ? n.toLocaleString('en-US') : String(Number(n.toFixed(4)));
+
+export function readBack(field: Field, value: Parsed['value']): string {
+  if (value === null) return `${field.name}, left for the model to derive`;
+  if (typeof value === 'boolean') return `${field.name}, ${value ? 'yes' : 'no'}`;
+  if (typeof value === 'string') {
+    const said = field.optionLabel?.[value] ?? field.options?.[value]?.[0] ?? value;
+    return `${field.name}, ${said}`;
+  }
+  return `${field.name} to ${figure(value)}${UNIT_SAID[field.unit]}`;
+}
+
+/** Let the engine work it out: only honoured where the field is actually nullable. */
+const DERIVE = /\b(you decide|your call|work it out|derive it|derived|the model decides|whatever the model|use the (default|benchmark)|i dont mind)\b/;
+
+/** Not now. Bounded by the caller: a field skipped is a field asked. */
+const PASS = /^(skip|pass|next|move on|dunno|dont know|do not know|no idea|not sure|later)\b/;
+
+/** Done asking. */
+const HALT = /^(stop|thats enough|enough|quit|finish|were done|that is enough|no more questions)\b/;
+
+export const wantsDerived = (utterance: string): boolean => DERIVE.test(plain(utterance));
+export const wantsSkipped = (utterance: string): boolean => PASS.test(plain(utterance));
+export const wantsStopped = (utterance: string): boolean => HALT.test(plain(utterance));
+
+const AFFIRM = /^(yes|yep|yeah|true|on|include|included|do|please do|correct)\b/;
+const DENY = /^(no|nope|nah|false|off|exclude|excluded|leave it out|dont|do not)\b/;
+
+/**
+ * The answer to one question, or null where nothing in it could be read as one.
+ *
+ * Null is a real answer and the caller must treat it as one: re-state the question, do not
+ * write a figure.
+ */
+export function parseAnswer(field: Field, utterance: string): Parsed | null {
+  const text = plain(utterance);
+  if (!text) return null;
+
+  if (field.nullable && wantsDerived(utterance)) {
+    return { value: null, spoken: readBack(field, null) };
+  }
+
+  if (field.kind === 'boolean') {
+    if (AFFIRM.test(text)) return { value: true, spoken: readBack(field, true) };
+    if (DENY.test(text)) return { value: false, spoken: readBack(field, false) };
+    return null;
+  }
+
+  if (field.kind === 'option') {
+    /* Longest phrase first: "all air" must not lose to a bare "air" on another option. */
+    const candidates = Object.entries(field.options ?? {})
+      .flatMap(([value, says]) => says.map((say) => ({ value, say: plain(say) })))
+      .sort((a, b) => b.say.length - a.say.length);
+    for (const { value, say } of candidates) {
+      if (say && said(say).test(text)) return { value, spoken: readBack(field, value) };
+    }
+    return null;
+  }
+
+  if (field.kind === 'text') {
+    const words = utterance.trim();
+    return words ? { value: words, spoken: `${field.name}, ${words}` } : null;
+  }
+
+  const n = spokenNumber(utterance);
+  if (n === null) return null;
+  const stored = toStored(field.unit, n, text);
+  if (!Number.isFinite(stored)) return null;
+  return { value: stored, spoken: readBack(field, stored) };
+}
+
+/** A phrase as a whole word, with every regex character in it spelt out. */
+const said = (phrase: string): RegExp =>
+  new RegExp(`(^|[^a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`);
+
+/**
+ * A field named in the utterance itself: "set the gearing to sixty per cent".
+ *
+ * Searched over every field, thresholds included. The driver never PROPOSES moving a bar the
+ * checks are judged against, but somebody who says "hold it to a 1.25 covenant" means it and
+ * is entitled to be understood — the rule is about whose idea it was, not about what can be
+ * said.
+ *
+ * Longest phrase wins, because "liquid cooled load" contains "load" and the shorter match
+ * would set the wrong field with no sign that it had.
+ */
+/**
+ * Option values that belong to exactly one field, so saying the value names the field.
+ *
+ * "Set the cooling to direct to chip" and a bare "immersion" both mean one thing, because
+ * only the cooling field has those values. "High", "typical" and "custom" belong to three
+ * pressure bands apiece and therefore name nothing — the uniqueness test is what makes this
+ * safe, and it is measured over the map rather than asserted.
+ */
+const UNIQUE_VALUE: ReadonlyMap<string, { path: string; value: string }> = (() => {
+  const seen = new Map<string, { path: string; value: string } | null>();
+  for (const field of FIELDS) {
+    for (const [value, says] of Object.entries(field.options ?? {})) {
+      for (const say of says) {
+        const key = plain(say);
+        if (key.length < 3) continue;
+        const already = seen.get(key);
+        if (already === undefined) seen.set(key, { path: field.path, value });
+        else if (already && already.path !== field.path) seen.set(key, null);
+      }
+    }
+  }
+  const out = new Map<string, { path: string; value: string }>();
+  for (const [key, hit] of seen) if (hit) out.set(key, hit);
+  return out;
+})();
+
+export function parseNamedWrite(utterance: string): { field: Field; parsed: Parsed } | null {
+  const text = plain(utterance);
+  if (!text) return null;
+  const hits = FIELDS
+    .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
+    .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
+    .sort((a, b) => b.phrase.length - a.phrase.length);
+  for (const { field, phrase } of hits) {
+    /* Read the value from what follows the name where anything does, so "the tenor is twelve
+     * years" is not read as a figure the phrase itself carried. */
+    const after = text.slice(text.indexOf(phrase) + phrase.length);
+    const parsed = parseAnswer(field, after) ?? parseAnswer(field, text);
+    if (parsed) return { field, parsed };
+  }
+
+  /* Nothing named a field, so try the values: longest first, same reason. */
+  for (const key of [...UNIQUE_VALUE.keys()].sort((a, b) => b.length - a.length)) {
+    if (!said(key).test(text)) continue;
+    const hit = UNIQUE_VALUE.get(key);
+    const field = hit && FIELDS.find((f) => f.path === hit.path);
+    if (!field || !hit) continue;
+    return { field, parsed: { value: hit.value, spoken: readBack(field, hit.value) } };
+  }
+  return null;
+}

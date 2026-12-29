@@ -30,6 +30,7 @@
  */
 
 import { createEchoGuard } from './echo.js';
+import { pickVoice, type VoiceTier } from './voicePick.js';
 import type { LocalStatus } from './onDevice.js';
 
 /** The constructor is not in TypeScript's DOM lib, though the result types are. */
@@ -144,6 +145,14 @@ export interface VoiceHandlers {
   onState?: (state: VoiceState) => void;
   /** Said to the reader, so a dead microphone is never silent failure. */
   onTrouble?: (message: string) => void;
+  /**
+   * Which voice was found, and whether it is any good.
+   *
+   * Reported rather than inferred: the failure this exists for is the machine that has only
+   * the old formant voices, where everything works and simply sounds wrong. Null means the
+   * voice is fine and there is nothing to say.
+   */
+  onVoiceNotice?: (notice: string | null, tier: VoiceTier) => void;
 }
 
 /**
@@ -196,6 +205,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   /* What the reader has asked for, as against what the API is doing this instant. */
   let wanted = false;
   let speaking = false;
+  /** The last voice notice given, so a per-sentence check is not a per-sentence message. */
+  let lastNotice: string | null | undefined;
   let hearing = false;
   let disposed = false;
   let recognition: Recognition | null = null;
@@ -416,19 +427,26 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = lang;
-    utterance.rate = 1.05;
     /*
-     * Region is a preference, language is the requirement.
+     * Which voice, decided in `voicePick` rather than here.
      *
-     * A Windows machine commonly ships en-US voices and nothing else, so matching the full
-     * tag finds nothing and silently leaves the browser to choose — which is the right
-     * outcome but reached by accident. Asked for properly: the exact region if it is here,
-     * otherwise any voice of the same language, otherwise the default.
+     * This took the first voice whose language matched. On Windows that is Microsoft David or
+     * Zira — the SAPI5 formant voices — because they are first in the list AND the browser's
+     * default, while the same machine usually carries Microsoft's neural voices unasked for.
+     * That one line is the whole of the owner's "it does not sound human". The ranking is pure
+     * and tested, which this file cannot be; the rate now follows the voice, since a neural
+     * voice carries its own prosody and is hurt by being driven at 1.05.
      */
-    const family = lang.split('-')[0];
-    const voices = window.speechSynthesis.getVoices();
-    const voice = voices.find((v) => v.lang === lang) ?? voices.find((v) => v.lang.startsWith(family));
-    if (voice) utterance.voice = voice;
+    const chosen = pickVoice(window.speechSynthesis.getVoices(), lang);
+    if (chosen.voice) utterance.voice = chosen.voice as SpeechSynthesisVoice;
+    utterance.rate = chosen.rate;
+    utterance.pitch = chosen.pitch;
+    if (chosen.notice !== lastNotice) {
+      lastNotice = chosen.notice;
+      /* Said once, on the surface, so a machine with only David on it is a visible fact
+       * rather than a silent disappointment. */
+      handlers.onVoiceNotice?.(chosen.notice, chosen.tier);
+    }
 
     const done = () => {
       /* Only the last sentence in the queue hands the microphone back. */

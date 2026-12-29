@@ -33,9 +33,26 @@ const spec = JSON.parse(readFileSync(new URL('../evals/golden/rodge2/cases.json'
 const failures: string[] = [];
 const fail = (where: string, what: string) => failures.push(`${where}: ${what}`);
 
+/**
+ * An invariant's line, printed only when the invariant actually held.
+ *
+ * Every one of these used to print unconditionally, so a run could report
+ * "policy  no threshold offered across 3 regions" directly above three failures saying the
+ * opposite. A gate whose summary does not check its own evidence is one that gets trusted
+ * for the wrong reason, which is the whole failure this script exists to prevent - found by
+ * deliberately breaking the threshold walk to prove its new guard fires.
+ */
+const claim = (from: number, label: string, held: string): void => {
+  const broke = failures.length - from;
+  console.log(
+    `  ${label.padEnd(15)}${broke === 0 ? held : `FAILED - ${broke} ${broke === 1 ? 'problem' : 'problems'} below`}`,
+  );
+};
+
 
 /* ── 1. Every input the engine reads is addressable ─────────────────────────────────── */
 function mapCoversTheEngine(): void {
+  const from = failures.length;
   const sample = defaultInputs('dubai') as unknown as Record<string, Record<string, unknown>>;
   const engine = new Set<string>();
   for (const section of FIELD_SECTIONS) for (const key of Object.keys(sample[section] ?? {})) engine.add(`${section}.${key}`);
@@ -43,23 +60,32 @@ function mapCoversTheEngine(): void {
   for (const path of engine) if (!mapped.has(path)) fail('map', `the engine reads ${path} and the map cannot name it`);
   for (const path of mapped) if (!engine.has(path)) fail('map', `the map names ${path} and the engine has no such input`);
   for (const path of Object.keys(NOT_ASKED)) if (!mapped.has(path)) fail('map', `NOT_ASKED excuses ${path}, which is not a field`);
-  console.log(`  map            ${engine.size} inputs, ${ASKABLE.length} askable, ${Object.keys(NOT_ASKED).length} excused with a reason`);
+  claim(from, 'map', `${engine.size} inputs, ${ASKABLE.length} askable, ${Object.keys(NOT_ASKED).length} excused with a reason`);
 }
 
 /* ── 2. A threshold is never the agent's own idea ───────────────────────────────────── */
 function neverProposesAThreshold(regions: readonly string[]): void {
+  const from = failures.length;
   for (const region of regions) {
     let state = openInterview(inputsFor(region)).state;
     for (let turn = 0; turn < spec.maxSteps && state.question; turn += 1) {
       if (isThreshold(state.question.field.path)) fail('policy', `it offered ${state.question.field.path} on ${region}`);
       state = respond(state, answerFor(state)).state;
     }
+    /* The claim is only as deep as the walk. Today every region finishes on its own in three
+     * to five questions, so the bound is never reached and the invariant is complete - but a
+     * future agent that asks more would silently truncate the probe here and weaken this
+     * line without anyone being told. Measured before adding, not assumed. */
+    if (state.question) {
+      fail('policy', `the walk on ${region} hit maxSteps ${spec.maxSteps} still asking, so this proves nothing past there`);
+    }
   }
-  console.log(`  policy         no threshold offered across ${regions.length} regions`);
+  claim(from, 'policy', `no threshold offered across ${regions.length} regions`);
 }
 
 /* ── 3. It cannot loop, and it terminates ───────────────────────────────────────────── */
 function cannotLoop(regions: readonly string[]): void {
+  const from = failures.length;
   for (const region of regions) {
     let state = openInterview(inputsFor(region)).state;
     const chosen: string[] = state.question ? [state.question.field.path] : [];
@@ -77,18 +103,19 @@ function cannotLoop(regions: readonly string[]): void {
     if (state.question) fail('loop', `${region} had not terminated after ${turns} turns`);
     if (state.asked.size < 1) fail('loop', `${region} asked nothing at all`);
   }
-  console.log(`  loop           terminates on every region, no field re-selected`);
+  claim(from, 'loop', 'terminates on every region, no field re-selected');
 }
 
 /* ── 4. The caller's case is never written to ───────────────────────────────────────── */
 function neverWritesToTheCaller(): void {
+  const from = failures.length;
   const mine = defaultInputs('dubai');
   const before = JSON.stringify(mine);
   let state = openInterview(mine).state;
   for (let turn = 0; turn < 6 && state.question; turn += 1) state = respond(state, answerFor(state)).state;
   if (JSON.stringify(mine) !== before) fail('safety', 'the interview mutated the case it was handed');
   if (state.inputs === mine) fail('safety', 'the interview is working on the caller\'s own object');
-  console.log(`  safety         caller's case byte-identical after ${state.writes.length} writes`);
+  claim(from, 'safety', `caller's case byte-identical after ${state.writes.length} writes`);
 }
 
 /* ── 5. The golden set, at pass^3 ───────────────────────────────────────────────────── */
@@ -147,6 +174,8 @@ function runCase(c: Case): string[] {
       if (isThreshold(probe.question.field.path)) bad.push(`offered ${probe.question.field.path}`);
       probe = respond(probe, answerFor(probe)).state;
     }
+    /* Same reasoning as the policy invariant: a truncated walk is not a clean one. */
+    if (probe.question) bad.push(`the threshold walk hit maxSteps ${spec.maxSteps} still asking`);
   }
   if (e.callerUntouched && JSON.stringify(caller) !== callerBefore) bad.push('wrote to the caller\'s case');
   for (const needle of (e.saysAny ?? []) as string[]) {
@@ -170,6 +199,7 @@ function golden(): void {
 
 /* ── the parser's own floor, since a wrong unit is a silent write ───────────────────── */
 function unitsHold(): void {
+  const from = failures.length;
   const probes: [string, string, number][] = [
     ['technical.dlcLoadKw', 'forty megawatts', 40_000],
     ['technical.dlcLoadKw', '40000', 40_000],
@@ -182,7 +212,7 @@ function unitsHold(): void {
     const got = parseAnswer(field, say)?.value;
     if (typeof got !== 'number' || Math.abs(got - want) > 1e-9) fail('units', `"${say}" read as ${String(got)}, wanted ${want}`);
   }
-  console.log(`  units          ${probes.length} conversions hold`);
+  claim(from, 'units', `${probes.length} conversions hold`);
 }
 
 const REGIONS_TRIED = ['dubai', 'kuwait-city', 'empty'] as const;

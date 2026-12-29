@@ -1,6 +1,6 @@
 import { DATABASE_ENGINE, freshPool } from '../../__tests__/support/testPool.js';
 import type { Pool } from 'pg';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   appendEntries,
   cancel,
@@ -260,6 +260,34 @@ describe('stepping', () => {
     expect(result.run.failure).toContain('the model fell over');
     const after = await getRun(pool, run.runId, 'oid-1');
     expect(after?.status).toBe('failed');
+  });
+
+  /*
+   * The reason must also reach somebody who can act on it.
+   *
+   * It went to the database and the reader's ledger and nowhere else, so seven days of this
+   * project's production runtime errors held one pg SSL warning and no trace of a failed run
+   * at all - which is why a live report of "the run stopped on an error" could not be
+   * investigated after the fact. The sibling model-reply paths have logged their unusable
+   * replies all along.
+   */
+  it('says on the server why a step threw, so a live failure can be investigated later', async () => {
+    const run = await seed();
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
+      said.push(parts.map(String).join(' '));
+    });
+    try {
+      const boom: Stepper = async () => {
+        throw new Error('the model fell over');
+      };
+      await step(pool, run.runId, 'oid-1', boom);
+    } finally {
+      spy.mockRestore();
+    }
+    /* The message, so the cause is readable, and the run id, so it can be correlated. */
+    expect(said.some((line) => line.includes('the model fell over'))).toBe(true);
+    expect(said.some((line) => line.includes(run.runId))).toBe(true);
   });
 });
 

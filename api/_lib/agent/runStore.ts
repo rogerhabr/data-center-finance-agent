@@ -368,6 +368,18 @@ export async function step(
      * reads. A production agent that fails without saying why cannot be maintained, and this
      * is the same silence that let APEX reject orders for three months. */
     const why = error instanceof Error ? error.message : 'The step threw.';
+    /*
+     * Said out loud on the server as well, because until now it was not said anywhere a
+     * maintainer looks. The reason reached the database and the reader's ledger and nothing
+     * else: seven days of runtime errors on this project contained one pg SSL warning and no
+     * trace of a failed run at all, so a report of "the run stopped on an error" could not be
+     * investigated after the fact. The other model-reply paths - extract, position,
+     * requirements - have logged their unusable replies all along; this one was the gap.
+     *
+     * The message and the run id only. The case itself is the reader's, some of it under
+     * NDA, and belongs in the database rather than in a log line.
+     */
+    console.error(`[run ${runId}] step ${run.stepCount + 1} threw: ${why}`);
     outcome = {
       kind: 'failed',
       error: why,

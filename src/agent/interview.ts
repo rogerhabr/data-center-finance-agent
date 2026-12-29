@@ -28,6 +28,7 @@
  */
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
+import { acknowledge, theme } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -98,15 +99,15 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 /** What the case owes, said once, with the worst of it named. */
 function owedLine(agenda: Agenda): InterviewLine {
   if (agenda.obligations.length === 0) {
-    return { from: 'engine', text: 'Every check and every discipline finding passes on this case as it stands.' };
+    return { from: 'engine', text: `That's it — every check and every discipline finding passes on this case as it stands.` };
   }
   const tally = (status: string) => agenda.obligations.filter((o) => o.status === status).length;
   /* All three named, because an empty case is all untestable and reporting it as "no
    * failures" would read as a clean case rather than one nothing can be judged on. */
   const parts = [
-    [tally('fail'), 'do not pass'],
-    [tally('untestable'), 'cannot be tested yet'],
-    [tally('warn'), 'stand as warnings'],
+    [tally('fail'), `don't pass`],
+    [tally('untestable'), `can't be tested yet`],
+    [tally('warn'), 'are warnings'],
   ] as const;
   const said = parts.filter(([n]) => n > 0).map(([n, how]) => `${n} ${how}`);
   /* Named from what it can ACTUALLY work on. Listing the worst obligation outright and then
@@ -134,7 +135,9 @@ function owedLine(agenda: Agenda): InterviewLine {
     : '';
   return {
     from: 'engine',
-    text: `This case owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}.`,
+    /* An opening somebody would say out loud, not a status line. The figures are exact
+     * either way; what changes is that it sounds like being told where you stand. */
+    text: `Right — here's where the case stands. It owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}.`,
     because: `${opener} ${worst.join('; ')}.${beyond}`,
   };
 }
@@ -149,15 +152,17 @@ const costLine = (agenda: Agenda): InterviewLine => ({
 /** Nothing left to ask: say which it is, because the two are different answers. */
 function verdict(agenda: Agenda): InterviewLine {
   if (agenda.obligations.length === 0) {
-    return { from: 'agent', text: 'Nothing outstanding. Every check and finding passes on this case.' };
+    return { from: 'agent', text: 'Nothing outstanding — every check and every finding passes on this case.' };
   }
   const named = agenda.obligations.map((o) => `${o.label} (${o.status})`);
   return {
     from: 'agent',
-    text: `No input left that I measured to move any of this. ${count(agenda.obligations.length, 'thing stays', 'things stay')} outstanding.`,
+    text: `That's as far as I can take it — nothing left on my map moves any of this. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding.`,
     because: named.join('; '),
   };
 }
+
+const capitalise = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
 const askLine = (question: Question, again = false): InterviewLine => ({
   from: 'gate',
@@ -240,7 +245,7 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
     return {
       state: { ...state, misses: state.misses + 1 },
       lines: [
-        { from: 'agent', text: `That figure will not run: ${error instanceof Error ? error.message : 'the engine rejected it'}.` },
+        { from: 'agent', text: `That figure won't run — ${error instanceof Error ? error.message : 'the engine turned it down'}.` },
         ...(state.question ? [askLine(state.question)] : []),
       ],
     };
@@ -261,7 +266,7 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
    * set still only grows and the conversation still terminates.
    */
   const interrupted = state.question && state.question.field.path !== field.path
-    ? questionFor(agenda, state.question.field)
+    ? questionFor(agenda, state.question.field, state.asked.size)
     : null;
 
   let question = interrupted;
@@ -293,19 +298,52 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
     closed: question === null,
   };
 
-  const lines: InterviewLine[] = [{ from: 'agent', text: `Set ${parsed.spoken}.` }];
+  const lines: InterviewLine[] = [{ from: 'agent', text: acknowledge(parsed.spoken, state.writes.length) }];
   /*
    * The whole reason answering is worth doing, stated in the engine's terms. "Nothing moved"
    * is said as plainly as a clearance: a reader who cannot tell the two apart is being
    * managed rather than informed.
    */
   if (settled.length > 0 || raised.length > 0) {
+    /*
+     * SAID SHORT, SHOWN IN FULL.
+     *
+     * This used to read every check title out loud, in quotation marks, one after another -
+     * a single answer could produce ten of them, which is unbearable spoken and barely
+     * better on screen. Nothing is hidden: the exact titles move to the `because` line the
+     * panel already renders underneath, which is where the opening line has always put its
+     * detail. The headline says how many and what they were ABOUT, which is what somebody
+     * wants to hear before deciding whether to look.
+     */
+    const cleared = settled.map((id) => label(state.agenda, id));
+    const opened = raised.map((id) => label(agenda, id));
+    /* Two get named. "the cooling and 1 other side of it" is a count standing in for a word
+     * it already had room to say, which is the machine voice creeping back in. */
+    const about = (ls: readonly string[]): string => {
+      const themes = [...new Set(ls.map(theme))];
+      if (themes.length === 1) return themes[0];
+      if (themes.length === 2) return `${themes[0]} and ${themes[1]}`;
+      return `${themes[0]}, ${themes[1]} and ${themes.length - 2} other${themes.length > 3 ? 's' : ''}`;
+    };
     const parts: string[] = [];
-    if (settled.length > 0) parts.push(`That settled ${settled.map((id) => `"${label(state.agenda, id)}"`).join(', ')}.`);
-    if (raised.length > 0) parts.push(`It raised ${raised.map((id) => `"${label(agenda, id)}"`).join(', ')}.`);
-    lines.push({ from: 'engine', text: parts.join(' ') });
+    if (cleared.length > 0) parts.push(`That cleared ${count(cleared.length, 'thing', 'things')} — ${about(cleared)}.`);
+    if (opened.length > 0) {
+      parts.push(cleared.length > 0
+        ? `It opened ${count(opened.length, 'more', 'more')}, though — ${about(opened)}.`
+        : `That opened ${count(opened.length, 'thing', 'things')} — ${about(opened)}.`);
+    }
+    lines.push({
+      from: 'engine',
+      text: parts.join(' '),
+      /* The precise titles, for the reader who wants them. Unquoted: a semicolon list reads
+       * as a list, where quotation marks round every item read as a transcript. */
+      because: [
+        cleared.length > 0 ? `Cleared: ${cleared.join('; ')}.` : '',
+        opened.length > 0 ? `Opened: ${opened.join('; ')}.` : '',
+      ].filter((t) => t !== '').join(' '),
+    });
   } else {
-    lines.push({ from: 'engine', text: 'Nothing on the agenda moved — the case owes exactly what it owed.' });
+    lines.push({ from: 'engine', text: `That didn't shift anything — the case owes exactly what it did before.` });
   }
   lines.push(question ? askLine(question, Boolean(interrupted)) : verdict(agenda));
   return { state: next, lines };
@@ -374,7 +412,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
      * driver still never proposes one — the rule is about whose idea it was.
      */
     const note = isThreshold(named.field.path)
-      ? { from: 'agent' as const, text: 'That is one of your criteria, not an assumption — setting it moves the bar the checks are judged against.' }
+      ? { from: 'agent' as const, text: `That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.` }
       : null;
     const applied = applyWrite(state, named.field, named.parsed);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
@@ -386,7 +424,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
   }
 
   if (state.misses + 1 > MAX_MISSES && state.question) {
-    return moveOn(state, 'miss', `I did not get that, so I will leave ${state.question.field.name} and come back to it.`);
+    return moveOn(state, 'miss', `Let's come back to ${state.question.field.name} — I'll move on for now.`);
   }
 
   return {

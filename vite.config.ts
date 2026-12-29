@@ -93,5 +93,8 @@ export default defineConfig({
     // The workbook suites build their fixture once in `beforeAll`, which is the slowest
     // single step in the run and had the tighter ten-second default.
     hookTimeout: 30_000,
+    /* One event-loop yield after every test, so the reporter's RPC is never starved by a
+     * file's accumulated synchronous time. The whole argument is in the file itself. */
+    setupFiles: ['./vitest.setup.ts'],
   },
 });

@@ -52,6 +52,7 @@
  * the owner's policy, so they are read back in one line by `policyStatement` and changed only
  * if somebody says so.
  */
+import { because, nudge, question } from './phrasing.js';
 import { runChecks } from '../engine/checks.js';
 import { runModel } from '../engine/model.js';
 import { runPanel } from '../agents/panel.js';
@@ -111,10 +112,12 @@ export function isThreshold(path: string): boolean {
 /** The thresholds, read back in one line so policy is stated rather than interrogated. */
 export function policyStatement(inputs: ModelInputs): string {
   const c = inputs.criteria;
-  return `Held to your criteria: ${c.lockupDscr.toFixed(2)}x lockup DSCR, ${c.minIcr.toFixed(2)}x ICR, `
+  /* Said as somebody telling you the rules they are working to, not as a header and a list.
+   * The figures are untouched - this is the bar the whole conversation is judged against. */
+  return `I'm holding it to your numbers — ${c.lockupDscr.toFixed(2)}x lockup DSCR, ${c.minIcr.toFixed(2)}x ICR, `
     + `${c.minLlcr.toFixed(2)}x LLCR, gearing capped at ${c.maxGearingPct}%, `
     + `equity return floored at ${c.minEquityIrrPct}% and development yield at ${c.minDevelopmentYieldPct}%. `
-    + `Say so if any of those should move.`;
+    + `Tell me if any of those should move.`;
 }
 
 /** A failure is worth three warnings: a warn is a view, a fail is a case that does not stand. */
@@ -269,20 +272,41 @@ function directionOf(field: Field, current: unknown, probe: unknown): Direction 
  * each on three of them. Saying "lower is what clears it" is not proposing the figure — the
  * reader still supplies it, and a threshold is still never offered at all.
  */
-function sentence(field: Field, settles: readonly Obligation[], hint: Hint | undefined): string {
-  const unit = field.kind === 'option'
-    ? ` It can be ${Object.keys(field.options ?? {}).length} things.`
-    : '';
-  if (settles.length === 0) return `What is ${field.name}?${unit}`;
+/**
+ * The sentence said out loud.
+ *
+ * It holds the same four facts the old one did - which field, what it would settle, how many
+ * other things it touches, and which way the figure wants to move - and lets `phrasing.ts`
+ * choose the words. The ORDER moves as well as the wording: sometimes the reason leads and
+ * the question lands after it, which is how somebody actually asks when they want an answer
+ * rather than a form filled in.
+ */
+function sentence(
+  field: Field,
+  settles: readonly Obligation[],
+  hint: Hint | undefined,
+  seed: number,
+): string {
+  const ask = question(field, seed);
+  if (settles.length === 0) return ask;
   const worst = settles[0];
-  const also = settles.length > 1 ? `, and ${settles.length - 1} other${settles.length > 2 ? 's' : ''}` : '';
+  const why = because(worst.status, worst.label, settles.length - 1);
   /* Only where the case holds a figure to be relative to. On an empty case "lower than
-   * nothing" is nonsense, so the bare question stands. */
+   * nothing" is nonsense, so the question stands on its own. */
   const told =
     hint && (hint.way === 'lower' || hint.way === 'higher') && hint.from !== null && hint.from !== 0
-      ? ` It is ${hint.from.toLocaleString('en-US')} now, and ${hint.way} is what clears it.`
+      ? ` ${nudge(hint.from, hint.way, seed, field.path)}`
       : '';
-  return `What is ${field.name}? It is what moves "${worst.label}"${also}.${told}${unit}`;
+  /*
+   * The question lands LAST when the reason leads, which is the whole point of leading with
+   * it: the listener's turn comes the moment the sentence stops, so whatever they are being
+   * asked for should be the last thing they heard. Putting the nudge after the question
+   * buries it - by the time the figure and the direction are said, the question is two
+   * clauses back.
+   *
+   * Reason first every third question. Any oftener and the inversion becomes its own tic.
+   */
+  return seed % 3 === 1 ? `${why}${told} ${ask}` : `${ask} ${why}${told}`;
 }
 
 export interface DriverState {
@@ -465,7 +489,7 @@ export function nextQuestion(agenda: Agenda, state: DriverState): Question | nul
   let best: Question | null = null;
   for (const field of ASKABLE) {
     if (state.asked.has(field.path)) continue;
-    const candidate = questionFor(agenda, field);
+    const candidate = questionFor(agenda, field, state.asked.size);
     if (candidate && (!best || candidate.weight > best.weight)) best = candidate;
   }
   return best;
@@ -478,7 +502,7 @@ export function nextQuestion(agenda: Agenda, state: DriverState): Question | nul
  * put again, and putting the old sentence back would quote an agenda that no longer holds.
  * Asked once, the field stays in `asked` either way, so this cannot reopen the search.
  */
-export function questionFor(agenda: Agenda, field: Field): Question | null {
+export function questionFor(agenda: Agenda, field: Field, seed = 0): Question | null {
   /* A threshold is not an answer to a failing check. See the header. */
   if (isThreshold(field.path)) return null;
   const ids = agenda.influence.get(field.path);
@@ -492,7 +516,7 @@ export function questionFor(agenda: Agenda, field: Field): Question | null {
     + (field.curated ? 0.5 : 0);
   return {
     field,
-    ask: sentence(field, settles, agenda.hints.get(field.path)),
+    ask: sentence(field, settles, agenda.hints.get(field.path), seed),
     settles: settles.map((o) => o.id),
     weight,
     kind: 'case',

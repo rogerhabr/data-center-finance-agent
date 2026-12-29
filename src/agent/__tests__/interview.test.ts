@@ -4,6 +4,7 @@ import { defaultInputs } from '../../engine/defaults.js';
 import { ASKABLE } from '../fieldMap.js';
 import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine } from '../interview.js';
 import { isThreshold } from '../driver.js';
+import { question } from '../phrasing.js';
 
 const caseInputs = () => defaultInputs('dubai');
 
@@ -27,10 +28,16 @@ describe('opening', () => {
     expect(lines[0].text).toMatch(/owes|passes/);
     expect(lines[1].text).toContain('lockup DSCR');
     expect(lines[2].from).toBe('gate');
-    expect(state.question?.ask).toMatch(/^What is /);
-    /* The question exists because it moves something, and says so. */
+    /* A question, not a template: the opening words belong to the phrasing layer. */
+    expect(state.question?.ask).toContain('?');
+    /*
+     * The question exists because it moves something, and says so. It no longer has to use
+     * the word "moves" - the reason is now phrased the way a person would give one - so what
+     * is held is that a reason is attached at all, beyond the bare question.
+     */
     expect(state.question?.settles.length).toBeGreaterThan(0);
-    expect(state.question?.ask).toContain('moves');
+    const bare = question(state.question!.field, 0);
+    expect(state.question!.ask.length).toBeGreaterThan(bare.length);
   });
 
   it('never opens on a threshold', () => {
@@ -86,9 +93,26 @@ describe('an answer has to do something', () => {
     const field = opened.question?.field;
     expect(field).toBeTruthy();
     const { state, lines } = respond(opened, answerFor(opened));
-    expect(lines[0].text).toMatch(/^Set /);
+    /*
+     * The answer is said back so the reader knows it landed. It used to have to begin "Set",
+     * which is a log line rather than a reply; what matters is that the VALUE comes back.
+     */
+    const value = state.writes[state.writes.length - 1];
+    expect(value).toBeDefined();
+    expect(lines[0].text).toContain(value.spoken.slice(value.spoken.lastIndexOf(' to ') + 4));
     const report = lines.find((l) => l.from === 'engine');
-    expect(report?.text).toMatch(/settled|raised|Nothing on the agenda moved/);
+    /*
+     * "from the engine and not from prose" is the point of this test, and the headline no
+     * longer carries the proof: it is said short, and the exact titles sit on the `because`
+     * line beneath it. So the detail is checked against the agenda itself - a label it
+     * reports must be a label the engine produced, never one the sentence invented.
+     */
+    expect(report?.text).toMatch(/cleared|opened|didn't shift anything/);
+    if (report?.because) {
+      const real = new Set(opened.agenda.obligations.map((o) => o.label));
+      const named = report.because.replace(/^(Cleared|Opened): /gm, '').split('; ').map((t) => t.replace(/\.$/, '').trim());
+      expect(named.some((t) => real.has(t))).toBe(true);
+    }
     const written = state.events.find((e) => e.kind === 'write');
     expect(written?.path).toBe(field?.path);
     /* Settled and raised are ids the agenda actually carried, never composed. */

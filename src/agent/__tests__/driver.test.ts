@@ -88,7 +88,9 @@ describe('the question driver', () => {
     const line = policyStatement(caseOf());
     expect(line).toContain('lockup DSCR');
     expect(line).toContain('ICR');
-    expect(line).toMatch(/Say so if any of those should move/);
+    /* The invitation has to be there; its wording belongs to the voice. What must not
+     * happen is the agent asking for a threshold, which `no threshold offered` holds. */
+    expect(line).toMatch(/should move/);
     expect(line.length).toBeLessThan(320);
   });
 
@@ -185,11 +187,19 @@ describe('the question driver', () => {
     expect(nextQuestion({ ...agenda, obligations: [] }, settled())).toBeNull();
   }, 60_000);
 
+  /*
+   * The WORDS are the phrasing layer's business and change with the turn; what must hold is
+   * that a question is asked, about something nameable, with a reason attached. Pinning the
+   * opening words is what made a more human sentence look like a regression.
+   */
   it('says what it is asking and why, in a sentence', () => {
     const agenda = openAgenda(caseOf());
     const q = nextQuestion(agenda, settled());
-    expect(q!.ask).toMatch(/^What is /);
-    expect(q!.ask).toContain('moves');
+    expect(q!.ask).toContain('?');
+    /* The thing being asked about is named, stripped of the article the frame may drop. */
+    expect(q!.ask.toLowerCase()).toContain(q!.field.name.replace(/^the /i, '').toLowerCase());
+    /* A reason, not a bare prompt: it says what the answer would do. */
+    expect(q!.ask.length).toBeGreaterThan(q!.field.name.length + 20);
     expect(q!.ask.length).toBeLessThan(260);
   }, 60_000);
 
@@ -203,14 +213,19 @@ describe('the question driver', () => {
     const agenda = openAgenda(caseOf());
     const asks = ASKABLE.map((f) => questionFor(agenda, f)).filter((q): q is NonNullable<typeof q> => Boolean(q));
     expect(asks.length).toBeGreaterThan(0);
-    const told = asks.filter((q) => / is what clears it\./.test(q.ask));
+    /* Asked by the hint, not by the wording: every field the probe found a direction for
+     * must carry that direction and that figure, however the sentence is phrased. */
+    const told = asks.filter((q) => {
+      const h = agenda.hints.get(q.field.path);
+      return h && (h.way === 'lower' || h.way === 'higher') && h.from !== null && h.from !== 0;
+    });
     expect(told.length).toBeGreaterThan(0);
     for (const q of told) {
-      const hint = agenda.hints.get(q.field.path);
-      expect(hint).toBeDefined();
-      expect(q.ask).toContain(`${hint!.way} is what clears it.`);
+      const hint = agenda.hints.get(q.field.path)!;
+      /* Up or down has to reach the reader; which word carries it is the voice's choice. */
+      expect(q.ask).toMatch(hint.way === 'higher' ? /\bup\b/ : /\bdown\b/);
       /* The figure quoted is the one the probe measured from, never a figure re-read later. */
-      expect(q.ask).toContain(hint!.from!.toLocaleString('en-US'));
+      expect(q.ask).toContain(hint.from!.toLocaleString('en-US'));
     }
   }, 120_000);
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sentences } from '../phrasing.js';
 import { lineToSpeech, speakable } from '../speechText.js';
 import type { Line } from '../narrate.js';
 import type { MetricDelta } from '../scenarioDiff.js';
@@ -174,6 +175,52 @@ describe('lineToSpeech', () => {
       for (const heard of figures(said)) {
         expect(present, `heard ${heard} in "${said}"`).toContain(heard);
       }
+    }
+  });
+});
+
+describe('breaking a line into what it should be spoken as', () => {
+  /*
+   * The regression this exists for. The first cut split on every full stop, and the figures
+   * this app says have decimal points in them, so "1.47" was read as "one", a pause, then
+   * "forty-seven" - a different number, with a sentence break inside it.
+   */
+  it('never breaks a decimal figure', () => {
+    expect(sentences("It's sitting at 1.47; down is what helps.")).toEqual([
+      "It's sitting at 1.47; down is what helps.",
+    ]);
+    expect(sentences('Got it — 1.3.')).toEqual(['Got it — 1.3.']);
+    expect(sentences('What are you designing the ambient to? 43.6 now.')).toEqual([
+      'What are you designing the ambient to?',
+      '43.6 now.',
+    ]);
+  });
+
+  it('breaks where a sentence really ends, so the voice can breathe', () => {
+    expect(sentences(
+      "How much direct liquid cooled load are we building? Nothing about the cooling can be judged until that's in. It touches 6 others too.",
+    )).toHaveLength(3);
+  });
+
+  it('keeps a thousands separator whole', () => {
+    expect(sentences("It's sitting at 4,500,000; down is what helps.")).toHaveLength(1);
+  });
+
+  it('says a line with no sentence end at all, rather than nothing', () => {
+    expect(sentences('Starting with Float against the committed COD')).toEqual([
+      'Starting with Float against the committed COD',
+    ]);
+    expect(sentences('')).toEqual(['']);
+  });
+
+  /* Whatever it does to the line, every word has to still be said. */
+  it('loses no words', () => {
+    for (const line of [
+      "What's the region — Abu Dhabi or Dubai? That's the one standing between you and the cost side.",
+      "I didn't catch a number in that. For the design PUE I need a number. Say \"skip\" if you'd rather leave it.",
+      'Got it — 65%.',
+    ]) {
+      expect(sentences(line).join(' ').replace(/\s+/g, ' ')).toBe(line.replace(/\s+/g, ' '));
     }
   });
 });

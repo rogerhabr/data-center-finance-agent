@@ -250,3 +250,77 @@ export function sentences(text: string): string[] {
   if (tail !== '') out.push(tail);
   return out.length > 0 ? out : [text];
 }
+
+/**
+ * The sentence for a value the model's own advice flags the moment it is written.
+ *
+ * WHY THIS EXISTS. Answering "twenty years" to "how many months is the construction?" wrote 240
+ * months - a faithful unit conversion of a figure that is nonsense for a phase - and the reply
+ * was "Got it - 240 months. That cleared 2 things." `adviseInputs` had flagged it on the way
+ * past, because the band has been in advice.ts all along: 9 to 48 months. Nobody read it. That
+ * is a Q&A engine taking dictation, not an analyst, and it is the third signal-with-no-consumer
+ * found in this codebase in one day.
+ *
+ * DERIVED, NOT TRANSCRIBED. `a.message` is written for the screen - "with zero construction
+ * duration no capex is drawn, so there is no debt, no equity and no return" - and reading it
+ * aloud is the machine voice this file exists to end. So the sentence is built from the FACTS
+ * either side of it instead: the label, what was said, the recommended figure and its basis.
+ *
+ * It raises a doubt, it does not refuse. The figure is already written and the reply already
+ * says so; a person who means 240 months says so again and is not argued with twice.
+ */
+export function doubt(
+  a: { label: string; level: string; recommended?: number | null; basis?: string },
+  spoken: string,
+  seed: number,
+): string {
+  /*
+   * THE FIGURE IS NOT REPEATED HERE, AND THAT IS NOT ONLY BREVITY.
+   *
+   * The first version opened with `spoken`, which read "The construction, months to 240 months is
+   * a long way out for construction duration per phase, though." `parsed.spoken` is a read-back
+   * phrase, not a bare figure - the acknowledgement one line above is what renders it as "Got it
+   * - 240 months." Putting it in the subject position says the number twice, the second time
+   * mangled. The unit test matched /long way out/ and passed straight over it; the browser found
+   * it in one turn, which is the standing lesson about this file - prose is verified by reading
+   * it, not by matching a fragment of it.
+   *
+   * So `spoken` seeds the wording and never appears in it.
+   */
+  const key = `${a.label}|${spoken}`;
+  const thing = a.label.toLowerCase();
+  const sure =
+    a.level === 'stop'
+      ? pick(
+          [
+            `That one won't model, though — it leaves the run with nothing to work from.`,
+            `I've taken it, but that figure stops the run rather than slowing it.`,
+            `That breaks the run outright, though — ${thing} can't carry it.`,
+          ],
+          key,
+          seed,
+        )
+      : pick(
+          [
+            `That's a long way out for ${thing}, though.`,
+            `I'll flag that one — it's well outside what this model expects for ${thing}.`,
+            `That's an unusual figure for ${thing}, though.`,
+            `Worth a second look — ${thing} doesn't normally run that far out.`,
+          ],
+          key,
+          seed,
+        );
+
+  if (a.recommended === undefined || a.recommended === null) return sure;
+  const because = a.basis !== undefined && a.basis !== '' ? ` — ${a.basis}` : '';
+  const offer = pick(
+    [
+      `Say "use ${a.recommended}" if you'd rather have the usual${because}.`,
+      `I'd normally see ${a.recommended} here${because}; say "use ${a.recommended}" and I'll put that in.`,
+      `${a.recommended} is the figure I'd expect${because} — say "use ${a.recommended}" to take it.`,
+    ],
+    key,
+    seed + 1,
+  );
+  return `${sure} ${offer}`;
+}

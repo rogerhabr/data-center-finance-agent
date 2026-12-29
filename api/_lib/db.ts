@@ -230,6 +230,64 @@ CREATE TABLE IF NOT EXISTS agent_run_entries (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS agent_entries_uuid_idx ON agent_run_entries (run_id, uuid);
+
+-- What the CONVERSATION agent did, where the conversation agent cannot reach it.
+--
+-- The rubric wants an audit log that is append-only and outside the agent's own write scope.
+-- Rodge's ledger is in the browser's localStorage, which the agent writes, rewrites and -
+-- since the retention work - can erase on request. That is the right home for what it holds,
+-- and it is not an audit log.
+--
+-- THE SPLIT, WHICH IS THE WHOLE DESIGN. Moving the ledger here wholesale was the stated plan
+-- and it was wrong, because it would have put the reader's own spoken sentences into an
+-- append-only store the moment after a Forget it button was shipped for them. The two records
+-- answer different questions:
+--
+--   localStorage  what was SAID and not understood   the parser's bug report, for the
+--                                                    improvement loop; kept 30 days; erasable
+--   here          what the agent DID about it        which input it set, to what, and when;
+--                                                    append-only; the agent cannot rewrite it
+--
+-- So no utterance is written here. Not as a column, not inside the payload. An audit log does
+-- not need to know what somebody said in order to prove what was done - and a log holding
+-- spoken sentences forever is a worse answer to privacy than no log at all.
+--
+-- Append-only by construction: the module over this table has INSERT and SELECT and no UPDATE
+-- or DELETE anywhere. The browser reaches it through one action that only appends, so the
+-- agent genuinely cannot rewrite its own history, which is the requirement. It is not enforced
+-- by a database role, because this deployment has a single connection string - stated here
+-- rather than implied, since a reader of the audit should know which of the two it is.
+CREATE TABLE IF NOT EXISTS conversation_audit (
+  seq          BIGSERIAL PRIMARY KEY,
+  owner_oid    TEXT NOT NULL,
+  owner_email  TEXT NOT NULL,
+  -- The browser's own conversation id, so one conversation's turns read as a sequence.
+  convo_id     TEXT NOT NULL,
+  -- The turn within that conversation, as the browser counted it.
+  turn         INTEGER NOT NULL,
+  -- 'write' | 'skip' | 'close' - what the agent did, never what prompted it.
+  kind         TEXT NOT NULL,
+  -- The input path it set, or '' where it set none. NOT NULL with a default rather than
+  -- nullable, so the dedup index below keys on plain columns: the first draft used
+  -- COALESCE(path, '') in the index AND in ON CONFLICT, which is valid Postgres probably -
+  -- and "probably", about a construct that only ever runs in production, is not a basis for
+  -- an audit log. The empty string carries the same meaning and needs no qualifier.
+  path         TEXT NOT NULL DEFAULT '',
+  -- The value it set, as the engine would hold it. The value IS the action.
+  value        JSONB,
+  -- The agenda either side of the turn, so a reader can see what the turn bought.
+  owed_before  INTEGER,
+  owed_after   INTEGER,
+  region       TEXT,
+  -- The build that did it, so a turn's behaviour ties to the code that produced it.
+  engine_rev   TEXT,
+  at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS convo_audit_owner_idx ON conversation_audit (owner_oid, at DESC);
+CREATE INDEX IF NOT EXISTS convo_audit_convo_idx ON conversation_audit (convo_id, turn);
+CREATE UNIQUE INDEX IF NOT EXISTS convo_audit_turn_idx ON conversation_audit (convo_id, turn, kind, path);
+
 CREATE INDEX IF NOT EXISTS agent_entries_run_idx ON agent_run_entries (run_id, seq);
 
 -- The model transcript, kept apart from the entries.

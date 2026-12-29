@@ -203,6 +203,46 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
   }
 
   /*
+   * The conversation agent's audit log. Appends only.
+   *
+   * It rides this function as an action rather than taking a thirteenth file, like the
+   * knowledge base above: Hobby allows twelve and this repo is at twelve.
+   *
+   * POST appends what the agent DID - which input it set, to what. It carries no utterance,
+   * by design: see the table comment in `api/_lib/db.ts` for why the ledger was not moved
+   * here wholesale. GET reads an owner's own log back, and only their own.
+   */
+  if (action === 'conversation') {
+    if (req.method === 'POST') {
+      const body = readJsonBody(req);
+      const actions = Array.isArray(body.actions) ? body.actions : null;
+      if (!actions) throw new AuthError(400, 'An actions array is required.');
+      const { appendActions, shapeActions } = await import('../_lib/agent/conversationAudit.js');
+      /*
+       * Shaped in the module, not here. The table promises it holds no spoken sentence, and
+       * that promise is only worth something if it is enforced where the writing happens -
+       * and only provable if it is a function a test can reach.
+       */
+      let clean;
+      try {
+        clean = shapeActions(actions);
+      } catch (error) {
+        throw new AuthError(400, error instanceof Error ? error.message : 'Malformed actions.');
+      }
+      json(res, 201, { written: await appendActions(pool, principal, clean) });
+      return;
+    }
+    if (req.method === 'GET') {
+      const { listActions } = await import('../_lib/agent/conversationAudit.js');
+      const asked = Number(req.query.limit);
+      json(res, 200, { actions: await listActions(pool, principal.oid, Number.isFinite(asked) ? asked : 200) });
+      return;
+    }
+    methodNotAllowed(res, ['GET', 'POST']);
+    return;
+  }
+
+  /*
    * Reading a provided document. The document arrives from the browser as base64 and is
    * forwarded to the model with the fields it should settle; nothing is stored here and
    * nothing is written to the case here — the browser shows each finding with its quote

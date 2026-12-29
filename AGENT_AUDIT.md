@@ -16,10 +16,18 @@ measurement taken while writing this, not by recollection.
 The method's own stopping rule is that an agent is not done while any item in **Task
 Framing, Evals or Guardrails** is A without an S reason. One is:
 
-> **Guardrails / audit logs — A.** The ledger lives in the same `localStorage` the agent
-> itself writes. The rubric's definition requires append-only and *outside the agent's own
-> write scope*, and a purely client-side agent has no such store. Closing it means moving
-> the ledger behind an action on `api/agent/[action].ts`. Still A, and still the blocker.
+> **Guardrails / audit logs — CLOSED 29 Dec 2026, and not the way this said.** The plan here
+> was to move the ledger behind an action on `api/agent/[action].ts`. Following it literally
+> would have put the reader's own spoken sentences into an append-only store the week after a
+> Forget it button was shipped for them — a worse answer to privacy than no log at all.
+>
+> Split instead, because the two records answer different questions. `localStorage` keeps what
+> was SAID and not understood: the parser's bug report, 30 days, erasable. `conversation_audit`
+> keeps what the agent DID about it: which input it set, to what, append-only, and the agent
+> cannot rewrite it. No utterance crosses — enforced in `shapeActions`, which rebuilds every
+> field rather than passing it through, and asserted by a test that throws five differently
+> named prose fields at it. An audit log does not need to know what somebody said in order to
+> prove what was done.
 >
 > Amended 29 Dec 2026: this said the server was "the only way the improvement loop could read
 > real use without the reader exporting it by hand". That was wrong about which problem the
@@ -156,7 +164,7 @@ not carry.
 | Input filters | P | The parser accepts only what it can read and refuses rather than guessing |
 | Output checks | P | Unit conversion, unique-value mapping, and the policy rule that it never offers to move a threshold |
 | Injection defense | P | No model in the loop, so an utterance cannot become an instruction — contained by construction, not filtered |
-| Audit logs | **A** | **The blocker.** The ledger is inside the agent's own write scope. See the verdict above |
+| Audit logs | **P** | `conversation_audit`, appended through one action; the module has INSERT and SELECT and no UPDATE or DELETE, asserted against its own source. Actions only, never utterances. Append-only by construction in code, NOT by a database role — this deployment has one connection string, stated rather than implied |
 
 ## 10. Cost & Latency — 2 P, 1 F, 4 S
 
@@ -197,7 +205,8 @@ not carry.
 
 ## What this audit says to do next, in order
 
-1. **Audit logs (A, blocker).** Move the ledger behind an action on `api/agent/[action].ts`
+1. **Audit logs (A -> P, 29 Dec 2026).** Done, by splitting rather than moving — see the
+   verdict above. Was: move the ledger behind an action on `api/agent/[action].ts`
    so it is append-only and outside the agent's write scope. The Hobby 12-function ceiling
    means a new action, never a new function file.
 2. **Error messages / ACI quality (F, F).** One generic miss line is the single

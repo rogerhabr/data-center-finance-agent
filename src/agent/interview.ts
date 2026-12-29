@@ -29,7 +29,7 @@
 import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
-import { acknowledge, doubt, theme } from './phrasing.js';
+import { acknowledge, refusal, doubt, theme } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -40,7 +40,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, type Parsed } from './parse.js';
+import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, whatWouldWork, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -241,12 +241,31 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
      * so nothing stale is offered as a reason. */
     agenda = openAgenda(inputs, state.agenda.panel);
   } catch (error) {
-    /* A value the engine will not accept is a bad answer, not a broken conversation: the
-     * write is dropped, the case is untouched, and the question stands. */
+    /*
+     * A value the engine will not accept is a bad answer, not a broken conversation: the write
+     * is dropped, the case is untouched, and the question stands.
+     *
+     * THE EXCEPTION'S OWN WORDS ARE LOGGED, NOT SAID. This line used to interpolate
+     * `error.message`, so whatever any throw anywhere in the engine happened to say was printed
+     * here and spoken aloud - a mistyped load on 30 Dec produced "3027-01-01 is more than
+     * 200,000 working days after 2027-01-01", from src/pmo/calendar.ts, naming two dates the
+     * person never typed. An exception message is written for somebody reading a stack trace.
+     * It is the one kind of text that must never reach a voice interface.
+     *
+     * The diagnosis is not thrown away - it goes to the console with the path and the value,
+     * which is more than the old line carried, because the old line had no idea which field it
+     * was talking about.
+     */
+    console.error('[agent] the engine refused a write', {
+      path: field.path,
+      value: parsed.value,
+      said: parsed.spoken,
+      error,
+    });
     return {
       state: { ...state, misses: state.misses + 1 },
       lines: [
-        { from: 'agent', text: `That figure won't run — ${error instanceof Error ? error.message : 'the engine turned it down'}.` },
+        { from: 'agent', text: refusal(field, whatWouldWork(field), state.asked.size) },
         ...(state.question ? [askLine(state.question)] : []),
       ],
     };

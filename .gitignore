@@ -65,3 +65,10 @@ audits/
 
 # Provided documents (tariff schedules, term sheets, BOQs) are read, never committed.
 docs/corpus/
+
+# The scorer's local run log. `score:rodge2` APPENDS a line on every run, which is why CI
+# passes `--no-record`: recording is a local act. Tracked, it would dirty the tree on every
+# local run and conflict at the end of the file on every branch, while adding nothing - the
+# ratchet compares against evals/rodge2-baseline.json, which IS committed.
+# Committed by accident in #124 via `git add -A`.
+evals/rodge2-scores.jsonl

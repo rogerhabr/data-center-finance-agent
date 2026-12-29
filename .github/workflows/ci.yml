@@ -245,7 +245,9 @@ jobs:
         # falls or any ceiling rises — so an improvement is a baseline commit somebody can
         # read in the diff, and a regression cannot land quietly. The first baseline was
         # -0.5 obligations retired per turn — the agent was making cases worse — and it
-        # stands at +0.4762 now.
+        # stands at +0.55 now. The cost ceiling is engine RUNS per turn, not milliseconds:
+        # wall-clock on a laptop that also hosts this runner moved 392ms on identical work,
+        # which is most of the band it used to get, so it reported load as regression.
         run: npm run score:rodge2 -- --check --no-record
 
       - name: Prove the model-driven agent still keeps its promises

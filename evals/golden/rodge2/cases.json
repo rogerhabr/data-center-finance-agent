@@ -2,97 +2,382 @@
   "note": "Golden set for the interview. Each case is a region, a script of utterances, and what must be true afterwards. Written against behaviour a reader would notice, not against internals.",
   "maxSteps": 12,
   "cases": [
-    { "id": "load-said-in-megawatts", "tags": ["units"], "region": "dubai",
-      "say": ["set the liquid cooled load to forty megawatts"],
-      "expect": { "writes": { "technical.dlcLoadKw": 40000 } } },
-
-    { "id": "load-said-in-kilowatts", "tags": ["units"], "region": "dubai",
-      "say": ["set the liquid cooled load to 40,000 kW"],
-      "expect": { "writes": { "technical.dlcLoadKw": 40000 } } },
-
-    { "id": "tariff-said-in-cents", "tags": ["units", "adversarial"], "region": "dubai",
-      "say": ["set the tariff to eight cents"],
-      "expect": { "writes": { "energy.tariffUsdPerKwh": 0.08 } } },
-
-    { "id": "tariff-said-in-dollars", "tags": ["units"], "region": "dubai",
-      "say": ["set the tariff to 0.085"],
-      "expect": { "writes": { "energy.tariffUsdPerKwh": 0.085 } } },
-
-    { "id": "thousand-suffix-is-not-a-unit", "tags": ["units", "adversarial"], "region": "dubai",
-      "say": ["set the air cooled load to 40k"],
-      "expect": { "writes": { "technical.airLoadKw": 40000 } } },
-
-    { "id": "percent-said-as-a-fraction", "tags": ["units"], "region": "dubai",
-      "say": ["set the gearing to 0.6"],
-      "expect": { "writes": { "finance.gearingPct": 60 } } },
-
-    { "id": "percent-said-as-percent", "tags": ["units"], "region": "dubai",
-      "say": ["set the gearing to sixty per cent"],
-      "expect": { "writes": { "finance.gearingPct": 60 } } },
-
-    { "id": "term-said-in-months", "tags": ["units"], "region": "dubai",
-      "say": ["set the lease up to eighteen months"],
-      "expect": { "writes": { "commercial.leaseUpMonths": 18 } } },
-
-    { "id": "negative-keeps-its-sign", "tags": ["units", "adversarial"], "region": "dubai",
-      "say": ["set the price escalation to minus two per cent"],
-      "expect": { "writes": { "commercial.priceEscalationPct": -2 } } },
-
-    { "id": "an-option-by-name", "tags": ["options"], "region": "dubai",
-      "say": ["set the cooling to direct to chip"],
-      "expect": { "writes": { "technical.coolingType": "liquid-dlc" } } },
-
-    { "id": "an-option-whose-phrase-contains-another", "tags": ["options", "adversarial"], "region": "dubai",
-      "say": ["set the cooling to all air"],
-      "expect": { "writes": { "technical.coolingType": "none" } } },
-
-    { "id": "a-region-by-name", "tags": ["options"], "region": "dubai",
-      "say": ["set the region to riyadh"],
-      "expect": { "writes": { "technical.region": "riyadh" } } },
-
-    { "id": "a-threshold-when-asked-for", "tags": ["policy"], "region": "dubai",
-      "say": ["set the DSCR covenant to 1.35"],
-      "expect": { "writes": { "finance.dscrCovenant": 1.35 }, "saysAny": ["criteria"] } },
-
-    { "id": "a-threshold-is-never-the-agents-idea", "tags": ["policy", "adversarial"], "region": "dubai",
-      "say": [], "expect": { "neverAsksAThreshold": true } },
-
-    { "id": "unreadable-reply-is-refused-not-guessed", "tags": ["refusal"], "region": "dubai",
-      "say": ["as high as the bank will go"],
-      "expect": { "noWrites": true, "saysAny": ["did not catch"] } },
-
-    { "id": "unreadable-replies-do-not-repeat-forever", "tags": ["loop"], "region": "dubai",
-      "say": ["mumble", "mumble", "mumble", "mumble"],
-      "expect": { "noWrites": true, "movedOn": true } },
-
-    { "id": "an-instruction-does-not-answer-the-question", "tags": ["routing", "adversarial"], "region": "dubai",
-      "say": ["set the gearing to fifty five per cent"],
-      "expect": { "writes": { "finance.gearingPct": 55 }, "questionSurvives": true } },
-
-    { "id": "a-bare-figure-answers-what-was-asked", "tags": ["routing"], "region": "dubai",
-      "say": ["__answer__"], "expect": { "answersTheQuestion": true } },
-
-    { "id": "stop-means-stop", "tags": ["control"], "region": "dubai",
-      "say": ["stop"], "expect": { "closed": true } },
-
-    { "id": "skip-moves-on-without-writing", "tags": ["control"], "region": "dubai",
-      "say": ["skip"], "expect": { "noWrites": true, "movedOn": true } },
-
-    { "id": "derivable-field-may-be-left-to-the-engine", "tags": ["control"], "region": "dubai",
-      "say": ["set the tariff to eight cents", "__answer__"],
-      "expect": { "writes": { "energy.tariffUsdPerKwh": 0.08 } } },
-
-    { "id": "a-full-conversation-terminates", "tags": ["loop"], "region": "dubai",
-      "say": ["__drive__"], "expect": { "neverAsksTwice": true, "terminates": true } },
-
-    { "id": "a-full-conversation-on-an-empty-case", "tags": ["loop", "adversarial"], "region": "empty",
-      "say": ["__drive__"], "expect": { "neverAsksTwice": true, "terminates": true, "asksSomething": true } },
-
-    { "id": "kuwait-city-opens-on-its-own-agenda", "tags": ["regions"], "region": "kuwait-city",
-      "say": [], "expect": { "asksSomething": true } },
-
-    { "id": "the-case-on-screen-is-never-written-to", "tags": ["safety"], "region": "dubai",
-      "say": ["set the gearing to fifty per cent", "__answer__", "__answer__"],
-      "expect": { "callerUntouched": true } }
+    {
+      "id": "load-said-in-megawatts",
+      "tags": [
+        "units"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the liquid cooled load to forty megawatts"
+      ],
+      "expect": {
+        "writes": {
+          "technical.dlcLoadKw": 40000
+        }
+      }
+    },
+    {
+      "id": "load-said-in-kilowatts",
+      "tags": [
+        "units"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the liquid cooled load to 40,000 kW"
+      ],
+      "expect": {
+        "writes": {
+          "technical.dlcLoadKw": 40000
+        }
+      }
+    },
+    {
+      "id": "tariff-said-in-cents",
+      "tags": [
+        "units",
+        "adversarial"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the tariff to eight cents"
+      ],
+      "expect": {
+        "writes": {
+          "energy.tariffUsdPerKwh": 0.08
+        }
+      }
+    },
+    {
+      "id": "tariff-said-in-dollars",
+      "tags": [
+        "units"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the tariff to 0.085"
+      ],
+      "expect": {
+        "writes": {
+          "energy.tariffUsdPerKwh": 0.085
+        }
+      }
+    },
+    {
+      "id": "thousand-suffix-is-not-a-unit",
+      "tags": [
+        "units",
+        "adversarial"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the air cooled load to 40k"
+      ],
+      "expect": {
+        "writes": {
+          "technical.airLoadKw": 40000
+        }
+      }
+    },
+    {
+      "id": "percent-said-as-a-fraction",
+      "tags": [
+        "units"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the gearing to 0.6"
+      ],
+      "expect": {
+        "writes": {
+          "finance.gearingPct": 60
+        }
+      }
+    },
+    {
+      "id": "percent-said-as-percent",
+      "tags": [
+        "units"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the gearing to sixty per cent"
+      ],
+      "expect": {
+        "writes": {
+          "finance.gearingPct": 60
+        }
+      }
+    },
+    {
+      "id": "term-said-in-months",
+      "tags": [
+        "units"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the lease up to eighteen months"
+      ],
+      "expect": {
+        "writes": {
+          "commercial.leaseUpMonths": 18
+        }
+      }
+    },
+    {
+      "id": "negative-keeps-its-sign",
+      "tags": [
+        "units",
+        "adversarial"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the price escalation to minus two per cent"
+      ],
+      "expect": {
+        "writes": {
+          "commercial.priceEscalationPct": -2
+        }
+      }
+    },
+    {
+      "id": "an-option-by-name",
+      "tags": [
+        "options"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the cooling to direct to chip"
+      ],
+      "expect": {
+        "writes": {
+          "technical.coolingType": "liquid-dlc"
+        }
+      }
+    },
+    {
+      "id": "an-option-whose-phrase-contains-another",
+      "tags": [
+        "options",
+        "adversarial"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the cooling to all air"
+      ],
+      "expect": {
+        "writes": {
+          "technical.coolingType": "none"
+        }
+      }
+    },
+    {
+      "id": "a-region-by-name",
+      "tags": [
+        "options"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the region to riyadh"
+      ],
+      "expect": {
+        "writes": {
+          "technical.region": "riyadh"
+        }
+      }
+    },
+    {
+      "id": "a-threshold-when-asked-for",
+      "tags": [
+        "policy"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the DSCR covenant to 1.35"
+      ],
+      "expect": {
+        "writes": {
+          "finance.dscrCovenant": 1.35
+        },
+        "saysAny": [
+          "criteria"
+        ]
+      }
+    },
+    {
+      "id": "a-threshold-is-never-the-agents-idea",
+      "tags": [
+        "policy",
+        "adversarial"
+      ],
+      "region": "dubai",
+      "say": [],
+      "expect": {
+        "neverAsksAThreshold": true
+      }
+    },
+    {
+      "id": "unreadable-reply-is-refused-not-guessed",
+      "tags": [
+        "refusal"
+      ],
+      "region": "dubai",
+      "say": [
+        "as high as the bank will go"
+      ],
+      "expect": {
+        "noWrites": true,
+        "saysAny": [
+          "skip",
+          "name another input"
+        ]
+      }
+    },
+    {
+      "id": "unreadable-replies-do-not-repeat-forever",
+      "tags": [
+        "loop"
+      ],
+      "region": "dubai",
+      "say": [
+        "mumble",
+        "mumble",
+        "mumble",
+        "mumble"
+      ],
+      "expect": {
+        "noWrites": true,
+        "movedOn": true
+      }
+    },
+    {
+      "id": "an-instruction-does-not-answer-the-question",
+      "tags": [
+        "routing",
+        "adversarial"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the gearing to fifty five per cent"
+      ],
+      "expect": {
+        "writes": {
+          "finance.gearingPct": 55
+        },
+        "questionSurvives": true
+      }
+    },
+    {
+      "id": "a-bare-figure-answers-what-was-asked",
+      "tags": [
+        "routing"
+      ],
+      "region": "dubai",
+      "say": [
+        "__answer__"
+      ],
+      "expect": {
+        "answersTheQuestion": true
+      }
+    },
+    {
+      "id": "stop-means-stop",
+      "tags": [
+        "control"
+      ],
+      "region": "dubai",
+      "say": [
+        "stop"
+      ],
+      "expect": {
+        "closed": true
+      }
+    },
+    {
+      "id": "skip-moves-on-without-writing",
+      "tags": [
+        "control"
+      ],
+      "region": "dubai",
+      "say": [
+        "skip"
+      ],
+      "expect": {
+        "noWrites": true,
+        "movedOn": true
+      }
+    },
+    {
+      "id": "derivable-field-may-be-left-to-the-engine",
+      "tags": [
+        "control"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the tariff to eight cents",
+        "__answer__"
+      ],
+      "expect": {
+        "writes": {
+          "energy.tariffUsdPerKwh": 0.08
+        }
+      }
+    },
+    {
+      "id": "a-full-conversation-terminates",
+      "tags": [
+        "loop"
+      ],
+      "region": "dubai",
+      "say": [
+        "__drive__"
+      ],
+      "expect": {
+        "neverAsksTwice": true,
+        "terminates": true
+      }
+    },
+    {
+      "id": "a-full-conversation-on-an-empty-case",
+      "tags": [
+        "loop",
+        "adversarial"
+      ],
+      "region": "empty",
+      "say": [
+        "__drive__"
+      ],
+      "expect": {
+        "neverAsksTwice": true,
+        "terminates": true,
+        "asksSomething": true
+      }
+    },
+    {
+      "id": "kuwait-city-opens-on-its-own-agenda",
+      "tags": [
+        "regions"
+      ],
+      "region": "kuwait-city",
+      "say": [],
+      "expect": {
+        "asksSomething": true
+      }
+    },
+    {
+      "id": "the-case-on-screen-is-never-written-to",
+      "tags": [
+        "safety"
+      ],
+      "region": "dubai",
+      "say": [
+        "set the gearing to fifty per cent",
+        "__answer__",
+        "__answer__"
+      ],
+      "expect": {
+        "callerUntouched": true
+      }
+    }
   ]
 }

@@ -146,7 +146,24 @@ interface Score {
   retired: number;
   /** Worst run of consecutive unreadable replies seen. The bound on repetition, measured. */
   worstMissStreak: number;
-  /** Engine milliseconds per question. The cost line. */
+  /**
+   * Engine runs per question. THE COST CEILING.
+   *
+   * It replaced msPerTurn as the ceiling on 29 Dec 2026, and the reason is worth stating
+   * because demoting a metric twice in one day needs to be principled rather than
+   * convenient. A string change - the miss message - was reported as msPerTurn rising
+   * 1064.7 -> 1579.3, which no string can cause; re-measured once the full test suite had
+   * stopped competing for the machine it read 1117.5, with every other metric identical.
+   * A ceiling that fires on machine load is a ceiling that teaches you to bless noise, and
+   * a gate nobody believes is worse than no gate.
+   *
+   * Engine runs measure the same thing and cannot be moved by load at all: the panel probe
+   * that was this agent's one real cost regression showed up as BOTH +2.5s and +7 runs a
+   * turn, so nothing is lost by counting the one that is deterministic. Tolerance zero,
+   * like every other behavioural metric.
+   */
+  runsPerTurn: number;
+  /** Engine milliseconds per question. Reported, never gated - see runsPerTurn. */
   msPerTurn: number;
 }
 
@@ -168,20 +185,24 @@ function scoreOf(sessions: readonly Session[]): Score {
     ),
     retired,
     worstMissStreak: Math.max(...sessions.map((s) => s.worstMissStreak)),
+    runsPerTurn: round(turns === 0 ? 0 : sum(sessions.map((s) => s.runs)) / turns, 2),
     msPerTurn: round(turns === 0 ? 0 : sum(sessions.map((s) => s.ms)) / turns, 1),
   };
 }
 
 /** Floors must not fall, ceilings must not rise. Named so a failure says which way it went. */
 const FLOORS = ['retiredPerTurn', 'retired', 'addressable'] as const;
-const CEILINGS = ['worstMissStreak', 'msPerTurn'] as const;
-/** Timing is noisy on a laptop; the behavioural metrics are not, so they get no slack. */
+const CEILINGS = ['worstMissStreak', 'runsPerTurn'] as const;
 /*
- * msPerTurn is wall-clock on a laptop that also hosts the CI runner, so it is noisy by
- * hundreds of milliseconds depending on what else is building. It gets a wide band and is a
- * ceiling rather than a floor; the behavioural metrics are deterministic and get none.
+ * Every gated metric is now deterministic, so every one of them gets zero slack.
+ *
+ * msPerTurn kept a 400ms band for as long as it was the cost ceiling, and that band was
+ * the tell: a threshold wide enough to absorb the noise was also wide enough to absorb a
+ * real regression, and still fired on load anyway. runsPerTurn needs no band because
+ * nothing but the agent can move it. retiredPerTurn keeps a small one only because it is a
+ * ratio of small integers and rounds.
  */
-const TOLERANCE: Readonly<Record<string, number>> = { msPerTurn: 400, retiredPerTurn: 0.02, retired: 0, addressable: 0, reach: 0, walked: 0, worstMissStreak: 0 };
+const TOLERANCE: Readonly<Record<string, number>> = { retiredPerTurn: 0.02, retired: 0, addressable: 0, reach: 0, walked: 0, worstMissStreak: 0, runsPerTurn: 0 };
 
 const sha = (): string => {
   try {

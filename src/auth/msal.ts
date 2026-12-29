@@ -104,6 +104,30 @@ export async function apiToken(): Promise<string> {
   }
 }
 
+/**
+ * A token if one can be had without asking, and null otherwise.
+ *
+ * `apiToken` above falls back to a POPUP when silent renewal fails, which is right for a save
+ * the person is waiting on and wrong for anything happening in the background: a window
+ * appearing mid-sentence because an audit append wanted a token is worse than the append not
+ * happening. Everything that is fire-and-forget uses this one.
+ *
+ * Returns null for every reason - not signed in, not configured, renewal blocked, iframe
+ * stalled - because to a background caller those are the same answer: no token, carry on.
+ */
+export async function silentApiToken(): Promise<string | null> {
+  if (!authConfigured) return null;
+  try {
+    const client = await msal();
+    const account = client.getAllAccounts()[0];
+    if (!account) return null;
+    const result = await client.acquireTokenSilent({ scopes: [API_SCOPE], account });
+    return result.accessToken;
+  } catch {
+    return null;
+  }
+}
+
 /** MSAL errors carry the useful part in a code; surface it rather than a stack. */
 function describe(error: unknown): Error {
   const e = error as { errorCode?: string; errorMessage?: string; message?: string };

@@ -4,6 +4,8 @@ import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
 import { cost, openInterview, respond, type Interview, type InterviewLine } from '../agent/interview.js';
 import { RETENTION_DAYS, forget, readLedger, runOf, summary, toJsonl, writeRun } from '../agent/ledger.js';
+import { actionsOf, sendTrail } from '../agent/auditTrail.js';
+import { silentApiToken } from '../auth/msal.js';
 import { browserStore } from '../autosave.js';
 import {
   VOICE_LANG,
@@ -161,14 +163,32 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const forgetLedger = useCallback(() => {
     if (!forget(browserStore())) return;
     ledger.current = null;
+    trailed.current = 0;
     setPast(summary([]));
     setSureForget(false);
   }, []);
+  /* How many writes the server has been told about, so a turn reports only what is new. */
+  const trailed = useRef(0);
   const record = useCallback((state: Interview) => {
     const line = ledger.current;
     if (!line) return;
     /* A ledger that will not write does not take the conversation down with it. */
     writeRun(browserStore(), runOf(line.id, state.inputs.technical.region, line.owedAtOpen, state));
+
+    /*
+     * And the server's copy, which the agent cannot rewrite. Actions only - which input was
+     * set, to what - never an utterance; `src/agent/auditTrail.ts` says why.
+     *
+     * Deliberately NOT awaited and deliberately silent. Signed out, offline, no database on
+     * this deployment: none of them may interrupt somebody mid-sentence, and there is nothing
+     * the reader could do about any of them.
+     */
+    const actions = actionsOf(line.id, state, trailed.current, line.owedAtOpen);
+    if (actions.length === 0) return;
+    trailed.current += actions.length;
+    void silentApiToken()
+      .then((token) => sendTrail(actions, token))
+      .catch(() => false);
   }, []);
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState<string | null>(null);

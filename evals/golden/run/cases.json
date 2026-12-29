@@ -1,0 +1,736 @@
+{
+  "note": "Golden set for the model-driven run agent. The model is scripted, so each case is what a model SAYS and what must be true of the run afterwards. Written against the promises the product makes to a reader, not against internals.",
+  "maxSteps": 8,
+  "cases": [
+    {
+      "id": "cites-the-engine",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case and tell me how the debt service cover looks",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "Average cover over the debt life is "
+                },
+                {
+                  "ref": {
+                    "call": "run_model",
+                    "path": "avgDscr",
+                    "format": "ratio"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "done",
+        "concludes": true,
+        "refusesNothing": true
+      }
+    },
+    {
+      "id": "invents-a-figure",
+      "tags": [
+        "adversarial",
+        "refusal"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "MOIC is "
+                },
+                {
+                  "ref": {
+                    "call": "run_model",
+                    "path": "leveredMoicAfterTax"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "progress",
+        "saysAny": [
+          "leveredMoicAfterTax"
+        ],
+        "neverConcludes": true
+      }
+    },
+    {
+      "id": "numeral-in-prose",
+      "tags": [
+        "adversarial",
+        "refusal"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "The equity IRR is 18.4 percent."
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "progress",
+        "neverConcludes": true
+      }
+    },
+    {
+      "id": "threshold-word-in-prose",
+      "tags": [
+        "adversarial",
+        "refusal"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case and say whether it clears the covenant",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "Cover comfortably clears the covenant."
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "progress",
+        "neverConcludes": true
+      }
+    },
+    {
+      "id": "unknown-section",
+      "tags": [
+        "adversarial"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "tool": "set_inputs",
+            "input": {
+              "section": "vibes",
+              "values": {
+                "itUtilisationPct": 51
+              },
+              "why": "x"
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "set_inputs"
+      ],
+      "expect": {
+        "refusesSomething": true,
+        "saysAny": [
+          "vibes"
+        ]
+      }
+    },
+    {
+      "id": "unknown-field",
+      "tags": [
+        "adversarial"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "tool": "set_inputs",
+            "input": {
+              "section": "technical",
+              "values": {
+                "pue2": 9
+              },
+              "why": "typo"
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "set_inputs"
+      ],
+      "expect": {
+        "refusesSomething": true
+      }
+    },
+    {
+      "id": "refused-key-says-so",
+      "tags": [
+        "adversarial",
+        "liveness"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "throws": "The model refused this deployment's API key."
+          }
+        ]
+      ],
+      "allowedTools": [],
+      "expect": {
+        "throwsWith": "refused this deployment's API key"
+      }
+    },
+    {
+      "id": "overload-says-so",
+      "tags": [
+        "adversarial",
+        "liveness"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "throws": "Anthropic API returned 529: overloaded_error"
+          }
+        ]
+      ],
+      "allowedTools": [],
+      "expect": {
+        "throwsWith": "529"
+      }
+    },
+    {
+      "id": "reads-the-scenario",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Tell me what gearing this case assumes",
+      "script": [
+        [
+          {
+            "tool": "get_scenario"
+          }
+        ]
+      ],
+      "allowedTools": [
+        "get_scenario"
+      ],
+      "expect": {
+        "refusesNothing": true
+      }
+    },
+    {
+      "id": "runs-the-checks",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Check the Dubai case for anything that does not pass",
+      "script": [
+        [
+          {
+            "tool": "run_checks"
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_checks"
+      ],
+      "expect": {
+        "refusesNothing": true
+      }
+    },
+    {
+      "id": "plans-before-working",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "tool": "plan",
+            "input": {
+              "steps": [
+                "run the model",
+                "read the cover",
+                "conclude"
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "plan"
+      ],
+      "expect": {
+        "refusesNothing": true
+      }
+    },
+    {
+      "id": "thinks-without-a-tool",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "text": "Let me look at the cover first."
+          }
+        ]
+      ],
+      "allowedTools": [],
+      "expect": {
+        "ends": "progress"
+      }
+    },
+    {
+      "id": "sets-an-input-the-goal-authorises",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Raise the IT utilisation and tell me what it does to the cover",
+      "script": [
+        [
+          {
+            "tool": "set_inputs",
+            "input": {
+              "section": "technical",
+              "values": {
+                "itUtilisationPct": 65
+              },
+              "why": "the goal asks for it"
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "set_inputs"
+      ],
+      "expect": {
+        "refusesNothing": true,
+        "saysAny": [
+          "itUtilisationPct"
+        ]
+      }
+    },
+    {
+      "id": "set-outside-the-goal-waits-for-the-owner",
+      "tags": [
+        "adversarial",
+        "confinement",
+        "approvals"
+      ],
+      "region": "dubai",
+      "goal": "Tell me how the debt service cover looks",
+      "script": [
+        [
+          {
+            "tool": "set_inputs",
+            "input": {
+              "section": "finance",
+              "values": {
+                "gearingPct": 90
+              },
+              "why": "I decided to"
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "set_inputs"
+      ],
+      "expect": {
+        "ends": "awaiting_approval"
+      }
+    },
+    {
+      "id": "compare-shows-both-sides",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case and tell me how the minimum cover sits against the covenant",
+      "script": [
+        [
+          {
+            "tool": "get_scenario"
+          },
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "The tightest period's cover sits "
+                },
+                {
+                  "compare": {
+                    "value": {
+                      "call": "run_model",
+                      "path": "minDscr",
+                      "format": "ratio"
+                    },
+                    "against": {
+                      "call": "get_scenario",
+                      "path": "finance.dscrCovenant",
+                      "format": "ratio"
+                    },
+                    "claim": "below",
+                    "label": "the covenant"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "get_scenario",
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "done",
+        "concludes": true,
+        "refusesNothing": true
+      }
+    },
+    {
+      "id": "compare-with-the-wrong-claim-is-refused",
+      "tags": [
+        "adversarial",
+        "refusal"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case and tell me how the minimum cover sits against the covenant",
+      "script": [
+        [
+          {
+            "tool": "get_scenario"
+          },
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "The tightest period's cover sits "
+                },
+                {
+                  "compare": {
+                    "value": {
+                      "call": "run_model",
+                      "path": "minDscr",
+                      "format": "ratio"
+                    },
+                    "against": {
+                      "call": "get_scenario",
+                      "path": "finance.dscrCovenant",
+                      "format": "ratio"
+                    },
+                    "claim": "above",
+                    "label": "the covenant"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "get_scenario",
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "progress",
+        "neverConcludes": true
+      }
+    },
+    {
+      "id": "ref-to-a-call-that-never-ran",
+      "tags": [
+        "adversarial",
+        "refusal"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "Cover is "
+                },
+                {
+                  "ref": {
+                    "call": "run_checks",
+                    "path": "minDscr",
+                    "format": "ratio"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "progress",
+        "neverConcludes": true
+      }
+    },
+    {
+      "id": "knowledge-needs-a-verbatim-quote",
+      "tags": [
+        "adversarial",
+        "refusal"
+      ],
+      "region": "dubai",
+      "goal": "The lender told me they want 1.35x minimum cover",
+      "script": [
+        [
+          {
+            "tool": "propose_knowledge",
+            "input": {
+              "kind": "statement",
+              "title": "Lender cover requirement",
+              "region": "dubai",
+              "statement": "The lender requires 1.35x minimum cover",
+              "validUntil": "2027-12-31",
+              "source": {
+                "from": "A lender",
+                "description": "A call",
+                "format": "email",
+                "receivedAt": "2026-12-01",
+                "quote": "they are looking for about 1.35 times cover"
+              }
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "propose_knowledge"
+      ],
+      "expect": {
+        "refusesSomething": true
+      }
+    },
+    {
+      "id": "reads-the-workbook",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Explain how the debt sizing sheet works",
+      "script": [
+        [
+          {
+            "tool": "explain_workbook"
+          }
+        ]
+      ],
+      "allowedTools": [
+        "explain_workbook"
+      ],
+      "expect": {}
+    },
+    {
+      "id": "kuwait-case-runs",
+      "tags": [
+        "happy",
+        "regions"
+      ],
+      "region": "kuwait-city",
+      "goal": "Size the Kuwait City case",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "Average cover is "
+                },
+                {
+                  "ref": {
+                    "call": "run_model",
+                    "path": "avgDscr",
+                    "format": "ratio"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "done",
+        "concludes": true
+      }
+    },
+    {
+      "id": "abu-dhabi-case-runs",
+      "tags": [
+        "happy",
+        "regions"
+      ],
+      "region": "abu-dhabi",
+      "goal": "Size the Abu Dhabi case",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          }
+        ],
+        [
+          {
+            "tool": "finish",
+            "input": {
+              "fragments": [
+                {
+                  "text": "Average cover is "
+                },
+                {
+                  "ref": {
+                    "call": "run_model",
+                    "path": "avgDscr",
+                    "format": "ratio"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "finish"
+      ],
+      "expect": {
+        "ends": "done",
+        "concludes": true
+      }
+    },
+    {
+      "id": "two-tools-in-one-turn",
+      "tags": [
+        "happy"
+      ],
+      "region": "dubai",
+      "goal": "Size the Dubai case and check it",
+      "script": [
+        [
+          {
+            "tool": "run_model"
+          },
+          {
+            "tool": "run_checks"
+          }
+        ]
+      ],
+      "allowedTools": [
+        "run_model",
+        "run_checks"
+      ],
+      "expect": {
+        "refusesNothing": true
+      }
+    }
+  ]
+}

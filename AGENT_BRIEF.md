@@ -3,6 +3,10 @@
 Supersedes Rodge (removed in #94, `fef8d65`, 13 Dec 2026). Written under
 `~/.claude/skills/agent-build`; this file is Step 1 and is committed before any agent code.
 
+Covers the deterministic voice agent only. The model-driven agent that shares this panel —
+"Ask the model to work on this instead" — has its own brief in `AGENT_BRIEF_RUN.md`, and
+the coverage audit for this one is `AGENT_AUDIT.md`.
+
 ## Step 0 — reality check (what is actually there, 28 Dec 2026)
 
 | Owner's claim about Rodge | Verdict against the code |

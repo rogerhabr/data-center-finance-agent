@@ -238,6 +238,16 @@ jobs:
         # and the golden set passes three times out of three. About 40s.
         run: npm run verify:rodge2
 
+      - name: Prove the agent did not get worse
+        # The ratchet. verify:rodge2 says whether the agent may ship and reads the same the
+        # day before a change and the day after; this says whether the change helped. It
+        # drives the same four cases and fails if any floor in evals/rodge2-baseline.json
+        # falls or any ceiling rises — so an improvement is a baseline commit somebody can
+        # read in the diff, and a regression cannot land quietly. The first baseline was
+        # -0.5 obligations retired per turn — the agent was making cases worse — and it
+        # stands at +0.4762 now.
+        run: npm run score:rodge2 -- --check --no-record
+
   # Does the engine's arithmetic still hold on cases nobody wrote?
   #
   # 38 invariants — accounting identities and physical bounds — over 100,000 randomised

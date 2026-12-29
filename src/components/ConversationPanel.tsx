@@ -3,6 +3,8 @@ import { ExtractUnavailable, httpClient, type AgentRunView, type RunClient, type
 import { queuedButWaiting, turnFor } from '../agent/conversation.js';
 import { metricText, narrate, type Line } from '../agent/narrate.js';
 import { cost, openInterview, respond, type Interview, type InterviewLine } from '../agent/interview.js';
+import { readLedger, runOf, summary, writeRun } from '../agent/ledger.js';
+import { browserStore } from '../autosave.js';
 import {
   VOICE_LANG,
   canProcessLocally,
@@ -118,6 +120,23 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [run, setRun] = useState<AgentRunView | null>(null);
   /* The local interview. Null only until the opening agenda has been measured. */
   const [interview, setInterview] = useState<Interview | null>(null);
+
+  /*
+   * This conversation's line in the ledger.
+   *
+   * One id for the whole conversation, so each turn rewrites the same run rather than
+   * stacking up as separate ones, and `owedAtOpen` captured at the open because that is the
+   * only moment it can be read - by the second turn the agenda has already moved.
+   */
+  const ledger = useRef<{ id: string; owedAtOpen: number } | null>(null);
+  /* Read once, at the open. Every past conversation, not this one. */
+  const [past] = useState(() => summary(readLedger(browserStore())));
+  const record = useCallback((state: Interview) => {
+    const line = ledger.current;
+    if (!line) return;
+    /* A ledger that will not write does not take the conversation down with it. */
+    writeRun(browserStore(), runOf(line.id, state.inputs.technical.region, line.owedAtOpen, state));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState<string | null>(null);
   const [handsFree, setHandsFree] = useState(false);
@@ -232,6 +251,11 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       const opened = openInterview(inputs);
       if (!live) return;
       setInterview(opened.state);
+      ledger.current = {
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        owedAtOpen: opened.state.agenda.obligations.length,
+      };
+      record(opened.state);
       showLines(opened.lines);
       setThinking(null);
     }, 0);
@@ -345,6 +369,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       try {
         const turn = respond(interview, utterance);
         setInterview(turn.state);
+        record(turn.state);
         showLines(turn.lines);
       } catch (error) {
         setSaid((before) => [
@@ -356,7 +381,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         setThinking(null);
       }
     },
-    [interview, showLines],
+    [interview, record, showLines],
   );
 
   /** Which door an utterance goes to. Positional, never inferred from its wording. */
@@ -652,6 +677,29 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             const turns = spent.turns === 1 ? '1 turn' : `${spent.turns} turns`;
             return `${interview.writes.length} answered · ${turns} · ${spent.runs} engine runs · ${spent.ms} ms`;
           })()}
+        </p>
+      ) : null}
+
+      {/*
+        * What it has failed to understand, across every conversation on this machine.
+        *
+        * The ledger exists so that "nobody asked it anything" and "it understood everything
+        * it was asked" stop reading the same, and a record nothing displays is the same
+        * silence in a different place. These are the phrases to teach it next, which is why
+        * they are shown to the reader rather than only counted.
+        */}
+      {past.missed.length > 0 ? (
+        <p className="convCost">
+          {`Across ${past.runs === 1 ? 'one conversation' : `${past.runs} conversations`} on this machine it has not read ${
+            past.misses === 1 ? 'one reply' : `${past.misses} replies`
+          }: `}
+          {past.missed.slice(0, 3).map((said, i) => (
+            <span key={said}>
+              {i > 0 ? ', ' : ''}
+              <q>{said}</q>
+            </span>
+          ))}
+          {past.missed.length > 3 ? `, and ${past.missed.length - 3} more.` : '.'}
         </p>
       ) : null}
 

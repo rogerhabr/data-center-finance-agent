@@ -63,6 +63,15 @@ export interface InterviewEvent {
   settled?: readonly string[];
   /** Obligation ids this write brought onto the agenda. */
   raised?: readonly string[];
+  /**
+   * What was said, on a miss and only on a miss.
+   *
+   * An unreadable reply is the parser's bug report: "as high as the bank will go" is a
+   * sentence the agent should learn to read, and the fact that a miss happened carries none
+   * of that. Every other event is structural - a path, a value, which obligations moved - so
+   * the reader's own words are not kept where the agent understood them.
+   */
+  said?: string;
   /** Engine runs and milliseconds this step cost. */
   runs: number;
   ms: number;
@@ -384,7 +393,10 @@ export function respond(state: Interview, utterance: string): { state: Interview
     state: {
       ...state,
       misses: state.misses + 1,
-      events: [...state.events, event(state, { kind: 'miss', path: state.question?.field.path, runs: 0, ms: 0 })],
+      events: [
+        ...state.events,
+        event(state, { kind: 'miss', path: state.question?.field.path, said: utterance, runs: 0, ms: 0 }),
+      ],
     },
     lines: [
       { from: 'agent', text: 'I did not catch a figure in that.' },

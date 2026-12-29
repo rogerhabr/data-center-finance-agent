@@ -124,6 +124,28 @@ const owed = (status: FindingStatus): status is Owed =>
   status === 'fail' || status === 'warn' || status === 'untestable';
 
 /**
+ * Progress, which is not the same ordering as urgency.
+ *
+ * `WEIGHT` above ranks how badly a case needs an obligation dealt with, and there a failure
+ * outranks an untestable check: a case that does not stand is more pressing than one nobody
+ * can judge. This ranks something different — whether a probe moved a check the right way —
+ * and there the order inverts at the bottom. A verdict you do not like is further along than
+ * no verdict at all, so `untestable -> fail` is progress and `fail -> untestable` is not.
+ *
+ * Keeping them apart matters because the first version had only one comparison, `after !==
+ * before`, which is direction-blind: a field that turned a passing check into a failing one
+ * measured as influence exactly like a field that fixed one. The agent then asked, in good
+ * faith, the question whose answer would break the case, and said it would settle the very
+ * obligation it was about to raise. Measured over four regions, answering its questions made
+ * three of them owe six more things than they started with.
+ */
+const TOWARD_A_VERDICT: Record<FindingStatus, number> = { pass: 0, note: 0, warn: 1, fail: 2, untestable: 3 };
+
+/** Whether a probe moved this check the right way. Absent either side says nothing. */
+const helps = (before: FindingStatus | undefined, after: FindingStatus | undefined): boolean =>
+  before !== undefined && after !== undefined && TOWARD_A_VERDICT[after] < TOWARD_A_VERDICT[before];
+
+/**
  * Where every engine check stands. The cheap measurement: 6.8ms, so it can run in a loop.
  *
  * Panel findings are deliberately not here — see the header. They reach the agenda through
@@ -257,7 +279,7 @@ export function openAgenda(inputs: ModelInputs): Agenda {
            * not take the conversation down with it. Skip the probe, keep the field. */
           continue;
         }
-        for (const id of measurable) if (after.get(id) !== base.get(id)) moved.add(id);
+        for (const id of measurable) if (helps(base.get(id), after.get(id))) moved.add(id);
       }
       if (moved.size > 0) influence.set(field.path, [...moved].sort());
     }

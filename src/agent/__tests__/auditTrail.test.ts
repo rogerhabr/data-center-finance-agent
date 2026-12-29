@@ -63,6 +63,22 @@ describe('what the trail sends', () => {
     expect(again.map((a) => a.turn)).toEqual(first.map((a) => a.turn));
   });
 
+  /*
+   * WHY THE COUNT HAS TO TRAVEL WITH THE CONVERSATION ID.
+   *
+   * `since` is per-conversation, and nothing in the signature says so. Hand a fresh
+   * conversation the previous one's total and its opening writes are not reported - no error,
+   * no gap in the sequence the server can see, just missing rows. In the panel the count lives
+   * inside the same object as the id so the two cannot be set apart; this is the behaviour that
+   * makes that necessary, pinned where it can be read.
+   */
+  it('loses the opening writes if a new conversation inherits an old count', () => {
+    const state = drive();
+    const carried = actionsOf('c2', state, state.writes.length, 21);
+    expect(carried).toHaveLength(0);
+    expect(actionsOf('c2', state, 0, 21)).toHaveLength(state.writes.length);
+  });
+
   it('never offers the server more than it will take', () => {
     const state = drive();
     expect(actionsOf('c1', state, 0, 21).length).toBeLessThanOrEqual(TRAIL_CAP);

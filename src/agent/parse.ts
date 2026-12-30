@@ -393,7 +393,25 @@ export function parseNamedWrite(utterance: string): { field: Field; parsed: Pars
     .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
     .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
     .sort((a, b) => b.phrase.length - a.phrase.length);
+  /*
+   * A NAME THAT FAILED TO READ MUST NOT HAND THE VALUE TO A SHORTER NAME INSIDE IT.
+   *
+   * The hits are longest-first, and each one that cannot read the value falls through to the
+   * next. That is right for genuinely different names and wrong for a name CONTAINED IN the one
+   * just tried, because the containing name is the one the person said. "set the electrical
+   * redundancy to 2" matched `electrical redundancy` first and correctly - 2 is simply not one of
+   * N, N+1, 2N - and then fell through to `electrical`, which belongs to the electrical cost rate,
+   * and wrote $2/MW against a $3.94M reference. Valid values were never affected: "n plus one",
+   * "2n" and "n+1" have always landed on the redundancy.
+   *
+   * A cost rate wrong LOW is the direction that does not announce itself - returns improve and
+   * nothing downstream objects - so a mis-write here is worth more than the fallthrough it costs.
+   * Only containment is blocked: a phrase that merely shares a word is still tried.
+   */
+  const tried: string[] = [];
   for (const { field, phrase } of hits) {
+    if (tried.some((t) => t.includes(phrase))) continue;
+    tried.push(phrase);
     /* Read the value from what follows the name where anything does, so "the tenor is twelve
      * years" is not read as a figure the phrase itself carried. */
     const after = text.slice(text.indexOf(phrase) + phrase.length);
@@ -508,4 +526,23 @@ export function inviteFor(field: Field): string {
   const phrase = field.phrases[0] ?? field.name;
   const bare = phrase.replace(/^the /, '');
   return `set the ${bare} to`;
+}
+
+/**
+ * The field an utterance NAMES, whether or not the value could be read.
+ *
+ * `parseNamedWrite` returns null both when nothing named a field and when something named one it
+ * could not read a value for, and those deserve different replies. Without this, "set the
+ * electrical redundancy to 2" fell through to being read as an answer to whatever question was
+ * standing - so a figure meant for one field was offered to another, which is the mis-write this
+ * module exists to refuse.
+ */
+export function namedFieldFor(utterance: string): Field | null {
+  const text = plain(utterance);
+  if (!text) return null;
+  const hits = FIELDS
+    .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
+    .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
+    .sort((a, b) => b.phrase.length - a.phrase.length);
+  return hits[0]?.field ?? null;
 }

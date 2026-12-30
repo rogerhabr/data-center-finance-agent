@@ -40,7 +40,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, type Parsed } from './parse.js';
+import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -458,6 +458,27 @@ export function respond(state: Interview, utterance: string): { state: Interview
       : null;
     const applied = applyWrite(state, named.field, named.parsed);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
+  }
+
+  /*
+   * A FIGURE OFFERED TO ONE FIELD IS NOT OFFERED TO ANOTHER - AND THIS HAS TO COME FIRST.
+   *
+   * Something named a field and the value did not read for it: "set the electrical redundancy to
+   * 2", where 2 is not one of N, N+1, 2N. My first attempt put this AFTER the answer path and the
+   * test caught it in one run - the standing question was the contract price, so the answer path
+   * took the 2 and said "Got it - 2 dollars per kW-month." The same mis-write by a longer route,
+   * and a worse one, because that reply sounds like success.
+   *
+   * Naming a field is a statement about WHICH field, so it settles the target before the standing
+   * question gets a say. Only when the named field is not the one being asked - where it is, the
+   * answer path below says this anyway.
+   */
+  const meant = namedFieldFor(said);
+  if (meant && state.question && meant.path !== state.question.field.path) {
+    return {
+      state: { ...state, misses: state.misses + 1 },
+      lines: [{ from: 'agent', text: missLine(meant) }, askLine(state.question)],
+    };
   }
 
   if (state.question) {

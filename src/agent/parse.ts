@@ -490,3 +490,22 @@ export function missLine(field: Field): string {
     : "I didn't catch a number in that.";
   return `${missed} For ${field.name} I need ${whatWouldWork(field)}${derive}. Say "skip" if you'd rather leave it, or just name another input and I'll set that instead.`;
 }
+
+/**
+ * The opening of a sentence that names this field, for an offer to invite.
+ *
+ * WHY THE PARSER OWNS THIS. The doubt's offer used to invite `say "use 24"`, and a bare "use 24"
+ * is read as an answer to whatever question is standing. By the time it can be said the agent has
+ * moved on, so the figure landed on the wrong field and was read back as though it were right.
+ *
+ * An offer must therefore name its field, and the only sentence worth inviting is one this module
+ * can read. Taking the words from the same phrase list `parseNamedWrite` matches against is what
+ * makes that true by construction rather than by diligence: the invited sentence is reparsed in a
+ * test for every askable field, and the curated phrases sort first here for the same reason they
+ * do there - they are what somebody actually says.
+ */
+export function inviteFor(field: Field): string {
+  const phrase = field.phrases[0] ?? field.name;
+  const bare = phrase.replace(/^the /, '');
+  return `set the ${bare} to`;
+}

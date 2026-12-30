@@ -273,6 +273,22 @@ export function doubt(
   a: { label: string; level: string; recommended?: number | null; basis?: string },
   spoken: string,
   seed: number,
+  /*
+   * THE OFFER IS BUILT FROM THE PHRASE TABLE THAT READS IT BACK.
+   *
+   * The offer used to invite `say "use 24"`, and a bare "use 24" is read as an answer to
+   * WHATEVER QUESTION IS STANDING. By the time it can be said the agent has already moved on, so
+   * driving the conversation on 30 Dec: the doubt offered 24 for the construction, the next
+   * question was the gearing, "use 24" wrote gearingPct = 24, and the agent said "Got it - 24%."
+   * A wrong input with a plausible read-back, which is the exact failure the half-read refusals
+   * exist to prevent - invited by the sentence meant to help.
+   *
+   * `invite` is "set the construction to", taken from the field's own phrase list, so the
+   * sentence offered names its field and routes through parseNamedWrite whatever is being asked.
+   * Built from the table that parses it, it cannot drift out of step with the parser - and a test
+   * reads every offer back through parseNamedWrite to keep it that way.
+   */
+  invite: string,
 ): string {
   /*
    * THE FIGURE IS NOT REPEATED HERE, AND THAT IS NOT ONLY BREVITY.
@@ -313,11 +329,12 @@ export function doubt(
 
   if (a.recommended === undefined || a.recommended === null) return sure;
   const because = a.basis !== undefined && a.basis !== '' ? ` — ${a.basis}` : '';
+  const say = `${invite} ${a.recommended}`;
   const offer = pick(
     [
-      `Say "use ${a.recommended}" if you'd rather have the usual${because}.`,
-      `I'd normally see ${a.recommended} here${because}; say "use ${a.recommended}" and I'll put that in.`,
-      `${a.recommended} is the figure I'd expect${because} — say "use ${a.recommended}" to take it.`,
+      `Say "${say}" if you'd rather have the usual${because}.`,
+      `I'd normally see ${a.recommended} here${because}; say "${say}" and I'll put that in.`,
+      `${a.recommended} is the figure I'd expect${because} — say "${say}" to take it.`,
     ],
     key,
     seed + 1,

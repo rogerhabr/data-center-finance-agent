@@ -4,6 +4,7 @@ import { defaultInputs } from '../../engine/defaults.js';
 import { ASKABLE } from '../fieldMap.js';
 import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine } from '../interview.js';
 import { adviceFor, adviseInputs } from '../../engine/advice.js';
+import { parseNamedWrite } from '../parse.js';
 import { isThreshold } from '../driver.js';
 import { question } from '../phrasing.js';
 
@@ -264,8 +265,19 @@ describe('a value the model itself flags', () => {
     expect(doubted!.text.split('240').length - 1, 'the figure belongs in the acknowledgement, once').toBeLessThanOrEqual(1);
   });
 
-  it('offers the figure the model would expect, so the doubt is actionable', () => {
-    expect(sayTo('technical.constructionMonths', '240').lines.map((l) => l.text).join(' ')).toMatch(/use 24/i);
+  /*
+   * This asserted /use 24/i until 30 Dec, when driving the conversation showed where a bare
+   * "use 24" actually lands: the agent has moved to the NEXT question by the time it can be said,
+   * so it was read as an answer to that one - gearingPct = 24, read back as "Got it - 24%."
+   * The offer now names its field, and what this checks is the property rather than the wording:
+   * the sentence offered must parse back to the field it was offered for.
+   */
+  it('offers a sentence that lands on the field it was offered for', () => {
+    const said = sayTo('technical.constructionMonths', '240').lines.map((l) => l.text).join(' ');
+    const quoted = /say "([^"]+)"/i.exec(said)?.[1];
+    expect(quoted, `no offer to act on in: ${said}`).toBeDefined();
+    expect(quoted).toMatch(/24/);
+    expect(parseNamedWrite(quoted!)?.field.path).toBe('technical.constructionMonths');
   });
 
   /*

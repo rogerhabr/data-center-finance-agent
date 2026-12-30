@@ -40,7 +40,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, whatWouldWork, type Parsed } from './parse.js';
+import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -339,7 +339,7 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
    */
   const flagged = adviceFor(adviseInputs(inputs), field.section, field.key);
   if (flagged !== undefined) {
-    lines.push({ from: 'agent', text: doubt(flagged, parsed.spoken, state.asked.size) });
+    lines.push({ from: 'agent', text: doubt(flagged, parsed.spoken, state.asked.size, inviteFor(field)) });
   }
   /*
    * The whole reason answering is worth doing, stated in the engine's terms. "Nothing moved"

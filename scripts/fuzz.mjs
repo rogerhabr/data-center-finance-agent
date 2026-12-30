@@ -203,7 +203,24 @@ async function block(from, to, mutate, sizing) {
     const h = createHash('sha256');
     for (const f of files.sort()) {
       h.update(f);
-      h.update(readFileSync(f));
+      /*
+       * LINE ENDINGS NORMALISED, AND ONLY LINE ENDINGS.
+       *
+       * This hashed raw bytes, so on a Windows checkout it keyed on CRLF as much as on the engine.
+       * Measured on 30 Dec: recomputing the fingerprint from git's own blobs gives 7546e2346ddf5d54
+       * at both the #134 merge and ten commits later, with no file under src/engine changed between
+       * them - while fuzz-latest.json had recorded dd048ac2134948da since #134. The recorded hash
+       * never matched the committed engine, because it was measured over working-tree bytes that
+       * differed from what git stores by nothing but \r. The guard's one job is to never aggregate
+       * two different engines into one denominator, and it was refusing resumes over the platform.
+       *
+       * THIS IS NOT THE OPTIMISATION THIS FILE WARNS AGAINST. The note above is about teaching the
+       * hash to ignore COMMENTS, which needs a parser inside an integrity check and is wrong about
+       * `//` in strings, block comments in regex literals, and every future syntax. Normalising
+       * \r\n is total, needs no parser, cannot be wrong about a token, and removes a difference
+       * that is not a difference in the engine. It still changes on any change to the code.
+       */
+      h.update(readFileSync(f, 'utf8').replace(/\r\n/g, '\n'));
     }
     return h.digest('hex').slice(0, 16);
   })();

@@ -517,4 +517,138 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     unit: 'usd-per-kwh',
     name: 'the power tariff',
   },
+  /*
+   * THE CRITERIA, IN THE WORDS LENDERS AND SPONSORS ACTUALLY USE.
+   *
+   * These ten are the reader's own pass/fail bar - the section comment in `types.ts` puts it
+   * exactly: the terms make the numbers, "these decide what the numbers have to be". The policy
+   * says the agent never proposes one and never offers to move one. It follows that the one thing
+   * it must do well is HEAR one, and on 30 Dec 2026 it could barely hear them at all.
+   *
+   * None of these fields carried a curated entry, so each had exactly one phrase, derived from its
+   * key: "min ICR", "max debt to EBITDA". Two consequences, measured:
+   *
+   *   MISSED. "minimum ICR 2", "interest cover of 2", "reserve tail of 3 years", "our equity
+   *   hurdle is fifteen per cent" - nothing. Note "minimum equity IRR of 15" missed too: the
+   *   derived phrase is "min equity IRR", and "minimum" is not "min".
+   *
+   *   WORSE - SILENTLY WRONG. "gearing cap of 60" and "maximum gearing 60" both wrote
+   *   finance.gearingPct = 60, because "gearing cap" contains "gearing" and the ceiling's own
+   *   phrase, "max gearing", matched neither. Somebody stating the LIMIT had the actual gearing
+   *   overwritten with it. "leverage cap of 6 times" wrote gearingPct = 6.
+   *
+   * The containment rule in `parseNamedWrite` does the work once the phrase exists: "gearing cap"
+   * is longer than "gearing", wins the sort, and takes the span, after which "gearing" is skipped
+   * as contained. Nothing here changes that machinery - it just gives the ceiling a name to win by.
+   *
+   * Curating these also widens `fieldsNamedBy`, which decides what an agent run is authorised to
+   * write from a document. That is the intended effect, not a loosening: a requirement sheet that
+   * says "gearing cap of 60%" should be able to authorise the gearing cap. A document that says
+   * nothing about it still authorises nothing.
+   */
+  {
+    phrases: ['lockup DSCR', 'lock-up DSCR', 'lockup level', 'lock-up level', 'distribution lock-up', 'lock-up'],
+    section: 'criteria',
+    key: 'lockupDscr',
+    unit: 'plain',
+    name: 'the lock-up DSCR',
+  },
+  {
+    phrases: ['min ICR', 'minimum ICR', 'ICR floor', 'interest cover', 'interest coverage'],
+    section: 'criteria',
+    key: 'minIcr',
+    unit: 'plain',
+    name: 'the minimum interest cover',
+  },
+  {
+    phrases: ['min LLCR', 'minimum LLCR', 'LLCR floor', 'loan life cover'],
+    section: 'criteria',
+    key: 'minLlcr',
+    unit: 'plain',
+    name: 'the minimum loan life cover',
+  },
+  {
+    phrases: ['min PLCR', 'minimum PLCR', 'PLCR floor', 'project life cover'],
+    section: 'criteria',
+    key: 'minPlcr',
+    unit: 'plain',
+    name: 'the minimum project life cover',
+  },
+  {
+    /* "gearing cap" must beat "gearing", which is what the length sort is for. */
+    phrases: ['max gearing', 'maximum gearing', 'gearing cap', 'gearing ceiling', 'gearing limit'],
+    section: 'criteria',
+    key: 'maxGearingPct',
+    unit: 'percent',
+    name: 'the gearing cap',
+  },
+  {
+    phrases: ['max debt to EBITDA', 'maximum debt to EBITDA', 'debt to EBITDA cap', 'leverage cap', 'leverage ceiling'],
+    section: 'criteria',
+    key: 'maxDebtToEbitda',
+    unit: 'plain',
+    name: 'the leverage cap',
+  },
+  {
+    phrases: ['min reserve tail', 'minimum reserve tail', 'reserve tail'],
+    section: 'criteria',
+    key: 'minReserveTailYears',
+    unit: 'years',
+    name: 'the minimum reserve tail',
+  },
+  {
+    phrases: ['max weighted average life', 'maximum weighted average life', 'max WAL', 'WAL cap'],
+    section: 'criteria',
+    key: 'maxWeightedAverageLifeYears',
+    unit: 'years',
+    name: 'the weighted average life cap',
+  },
+  {
+    /*
+     * "hurdle rate" goes here rather than to the discount rate, which carries only "discount
+     * rate" and is a different thing: the rate cash is valued at, not the return equity must
+     * clear. A sponsor saying "our hurdle is fifteen" means the latter.
+     */
+    phrases: ['min equity IRR', 'minimum equity IRR', 'equity IRR hurdle', 'equity hurdle', 'return hurdle', 'hurdle rate'],
+    section: 'criteria',
+    key: 'minEquityIrrPct',
+    unit: 'percent',
+    name: 'the equity return hurdle',
+  },
+  {
+    /*
+     * NOT given "yield on cost". That phrase is ambiguous between this floor and
+     * `commercial.targetYieldOnCostPct`, the yield a case is PRICED to, and bare it means the
+     * target far more often. The target takes it below; this one needs the floor said out loud.
+     */
+    phrases: ['min development yield', 'minimum development yield', 'development yield hurdle', 'development yield floor'],
+    section: 'criteria',
+    key: 'minDevelopmentYieldPct',
+    unit: 'percent',
+    name: 'the minimum development yield',
+  },
+  {
+    /*
+     * The DSCR covenant is a term of the facility, not a view about it, which is why it lives in
+     * `finance` and not above. It carried only its derived phrase, so "minimum DSCR of 1.45" -
+     * the most ordinary way anybody states it - parsed to nothing at all.
+     */
+    phrases: ['DSCR covenant', 'minimum DSCR', 'min DSCR', 'DSCR floor', 'covenant DSCR'],
+    section: 'finance',
+    key: 'dscrCovenant',
+    unit: 'plain',
+    name: 'the DSCR covenant',
+  },
+  {
+    /*
+     * "yield on cost of 9" used to write `commercial.pricingMode = yield` and drop the 9: the
+     * derived phrase was "target yield on cost", which did not match, so "yield" fell through to
+     * the unique-option-value match and set the MODE from a sentence that was setting a FIGURE.
+     */
+    phrases: ['target yield on cost', 'yield on cost'],
+    section: 'commercial',
+    key: 'targetYieldOnCostPct',
+    unit: 'percent',
+    name: 'the target yield on cost',
+  },
 ]);

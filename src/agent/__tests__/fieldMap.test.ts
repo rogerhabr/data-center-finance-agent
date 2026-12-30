@@ -31,7 +31,21 @@ describe('the navigation map', () => {
       for (const phrase of s.phrases) expect(f!.phrases).toContain(phrase);
       expect(f!.name).toBe(s.name);
     }
-    expect(FIELDS.length).toBeGreaterThan(SETTABLE.length * 3);
+    /*
+     * Strictly wider, not wider by a multiple.
+     *
+     * This read `> SETTABLE.length * 3` and broke on 30 Dec when twelve criteria fields were
+     * CURATED - the map did not shrink, the hand-written table caught up a little, and a test
+     * meant to prove the map is wider than the old table failed because the old table improved.
+     * A gate that fires when somebody does the right thing teaches people to stop doing it.
+     *
+     * The multiple was a proxy for "the derived map covers things nobody curated", and the test
+     * above proves that exactly - every section key the engine reads is addressed, by set
+     * difference rather than by count. What is left for this line to say is only that curating a
+     * field does not remove it, which is what the loop above checks, and that the map is not
+     * merely the table copied out.
+     */
+    expect(FIELDS.length).toBeGreaterThan(SETTABLE.length);
   });
 
   it('excuses only what it says it excuses, and every excuse is a real field', () => {

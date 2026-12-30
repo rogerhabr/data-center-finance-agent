@@ -596,3 +596,51 @@ export function namedFieldFor(utterance: string): Field | null {
     .sort((a, b) => b.phrase.length - a.phrase.length);
   return hits[0]?.field ?? null;
 }
+
+/**
+ * Every field one utterance names, where the value sits in that field's own clause.
+ *
+ * WHY IT IS SEPARATE FROM `parseNamedWrite`, AND STRICTER.
+ *
+ * One sentence can name several fields - "seventy per cent gearing, eight year tenor", or the
+ * split the guard itself teaches, "nine thousand on the liquid side and a thousand on the air
+ * side" - and taking one of them was the behaviour that made somebody describe a whole case and
+ * hear "That didn't shift anything".
+ *
+ * The restraint that makes it safe is the missing fallback. `parseNamedWrite` ends with
+ * `parseAnswer(field, text)` over the WHOLE utterance, which is right when one field is named and
+ * catastrophic when several are: every field in the sentence would read the first number in it.
+ * Here a value counts only if it is in the phrase's own clause, so a field whose figure is not
+ * beside its name is left for the question to ask rather than guessed at.
+ *
+ * Overlapping names resolve by length - `liquid cooled load` takes its span and `load` inside it
+ * never runs - which is the same containment rule `parseNamedWrite` applies for the same reason.
+ *
+ * The caller uses this only when it finds TWO OR MORE. One field goes back through
+ * `parseNamedWrite` with its whole-utterance fallback intact, so "the gearing, as discussed,
+ * fifty" keeps reading as it did.
+ */
+export function parseNamedWrites(utterance: string): Array<{ field: Field; parsed: Parsed }> {
+  const text = plain(utterance);
+  if (!text) return [];
+  const hits = FIELDS
+    .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
+    .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
+    .map((h) => ({ ...h, at: text.indexOf(h.phrase) }))
+    .sort((a, b) => b.phrase.length - a.phrase.length);
+
+  const spans: Array<[number, number]> = [];
+  const out: Array<{ field: Field; parsed: Parsed }> = [];
+  for (const { field, phrase, at } of hits) {
+    const span: [number, number] = [at, at + phrase.length];
+    if (spans.some(([from, to]) => span[0] < to && from < span[1])) continue;
+    if (out.some((o) => o.field.path === field.path)) continue;
+    const { before, after } = clauseAround(text, at, phrase.length);
+    const parsed = parseAnswer(field, before) ?? parseAnswer(field, after);
+    if (!parsed) continue;
+    spans.push(span);
+    out.push({ field, parsed });
+  }
+  /* In the order they were said, not the order their names happened to sort in. */
+  return out.sort((a, b) => text.indexOf(plain(a.field.phrases[0] ?? '')) - text.indexOf(plain(b.field.phrases[0] ?? '')));
+}

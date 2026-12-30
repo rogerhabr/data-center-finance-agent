@@ -4,39 +4,52 @@ The 77-item QAMap grid plus the 8 gap items from section 4 of the rubric note, m
 **P** (present, verified), **F** (framework offers it, unconfigured or partial),
 **A** (absent), **S** (skipped on purpose, with the reason).
 
-Audited at `5c98023`, 29 December 2026. Every P below is backed by a file, a command or a
+Audited at `e97798c`, 30 December 2026. Every P below is backed by a file, a command or a
 measurement taken while writing this, not by recollection.
+
+Re-run after fifteen changes landed (#127-#141). Three marks moved and the arithmetic was wrong:
+the previous totals row said 49 P / 8 F / 7 A where its own tables held 51 / 7 / 6, and two
+section headers disagreed with the rows beneath them. Counted from the tables this time, not
+carried forward - a tally nobody recomputes is how a closed blocker went on reading as open for a
+day.
 
 | | P | F | A | S | total |
 |---|---|---|---|---|---|
-| **85 items** | **49** | **8** | **7** | **21** | 85 |
+| **85 items** | **53** | **5** | **6** | **21** | 85 |
 
-## Verdict: not done
+## Verdict: done, on the method's own stopping rule
 
-The method's own stopping rule is that an agent is not done while any item in **Task
-Framing, Evals or Guardrails** is A without an S reason. One is:
+The rule is that an agent is not done while any item in **Task Framing, Evals or Guardrails** is
+A without an S reason. Counted from the tables:
 
-> **Guardrails / audit logs — CLOSED 29 Dec 2026, and not the way this said.** The plan here
-> was to move the ledger behind an action on `api/agent/[action].ts`. Following it literally
-> would have put the reader's own spoken sentences into an append-only store the week after a
-> Forget it button was shipped for them — a worse answer to privacy than no log at all.
+| Gating area | P | F | A | S |
+|---|---|---|---|---|
+| Task Framing | 7 | 0 | **0** | 0 |
+| Evals & Testing | 6 | 0 | **0** | 1 |
+| Guardrails | 6 | 0 | **0** | 1 |
+
+No A in any of the three. The last one closed on 29 December and this document went on saying
+"not done" for a day afterwards, because the verdict was prose and the tally was never recomputed.
+That is the failure this re-run exists to catch, and it is the same shape as the defect the
+platform itself keeps producing: a measure that no longer measures what it says.
+
+> **Guardrails / audit logs - CLOSED 29 Dec 2026, and not the way the plan said.** The plan was to
+> move the ledger behind an action on `api/agent/[action].ts`. Following it literally would have
+> put the reader's own spoken sentences into an append-only store the week after a Forget it
+> button was shipped for them - a worse answer to privacy than no log at all.
 >
-> Split instead, because the two records answer different questions. `localStorage` keeps what
-> was SAID and not understood: the parser's bug report, 30 days, erasable. `conversation_audit`
-> keeps what the agent DID about it: which input it set, to what, append-only, and the agent
-> cannot rewrite it. No utterance crosses — enforced in `shapeActions`, which rebuilds every
-> field rather than passing it through, and asserted by a test that throws five differently
-> named prose fields at it. An audit log does not need to know what somebody said in order to
-> prove what was done.
+> Split instead, because the two records answer different questions. `localStorage` keeps what was
+> SAID and not understood: the parser's bug report, 30 days, erasable. `conversation_audit` keeps
+> what the agent DID about it: which input it set, to what, append-only, and the agent cannot
+> rewrite it. No utterance crosses - enforced in `shapeActions`, which rebuilds every field rather
+> than passing it through, and asserted by a test that throws five differently named prose fields
+> at it. An audit log does not need to know what somebody said in order to prove what was done.
 >
-> Amended 29 Dec 2026: this said the server was "the only way the improvement loop could read
-> real use without the reader exporting it by hand". That was wrong about which problem the
-> server solves. The export is now a button, so the loop reads real use today - what the
-> server would add is a record the agent cannot rewrite, which is the rubric's actual
-> requirement and is untouched by any of this.
+> Re-verified 30 Dec at `e97798c`: the module still carries INSERT and SELECT and no UPDATE or
+> DELETE.
 
-Everything else in those three areas is P or a reasoned S. This one is real and is the
-blocker.
+**Done is not finished.** Six items remain A and five F. None sits in a gating area, and each is
+judged below on its merits rather than waved through - see the ordered list at the end.
 
 ## Scope, stated because it changes how the grid reads
 
@@ -79,7 +92,7 @@ audited agent is not the one that broke.
 | Step budgets | F | `MAX_MISSES = 2` bounds repetition and the driver provably terminates (no field re-selected, 113 askable). There is no per-conversation turn cap in the production path; `MAX_TURNS` exists only in the scorer |
 | Stop rules | P | Halt on "stop", `closed` state, skip |
 
-## 3. Tool Design — 3 P, 1 F, 3 S
+## 3. Tool Design — 4 P, 3 S
 
 Rodge 2 calls no tools. It calls pure functions, so several rows are about a risk it does
 not carry.
@@ -88,7 +101,7 @@ not carry.
 |---|---|---|
 | Clear schemas | P | TypeScript strict throughout; `Field`, `Parsed`, `Agenda` typed |
 | Idempotent tools | P | Every engine call is a pure function of its inputs — proven by the byte-identical invariant |
-| Error messages | F | A miss produces one generic line, "I did not catch a figure in that". The rubric calls error text the highest-leverage prompt surface; this one is not structured and not actionable |
+| Error messages | **P** | Closed 30 Dec (#135, #136, #137). `missLine` says what was missed for the KIND it was - a topology question does not get "I didn't catch a number" - then `whatWouldWork(field)` states what would be accepted for that exact field ("one of N, N+1, N+2, Block, 6N/5", or "a load, in either unit"), and offers three ways on: skip, name another input, or derive it where the field is nullable. A value the ENGINE refuses says the same rather than reading the exception aloud (#135: a reader was told "3027-01-01 is more than 200,000 working days after 2027-01-01"). The old generic line survives only in the comment recording why it went |
 | Timeouts | S | Synchronous local arithmetic, no I/O. Measured: `runModel` 4.8 ms, `runChecks` 3.4 ms, `runPanel` 100 ms |
 | Retries | S | A deterministic pure function cannot flake |
 | Tool choice | P | Which field to ask is the choice, and it is measured rather than guessed |
@@ -149,12 +162,12 @@ not carry.
 | Traces | P | One ledger run per conversation |
 | Spans | P | `InterviewEvent` carries `at` ms, `runs`, `ms` per step |
 | Token usage | S | No tokens; engine runs is the analogue and is counted |
-| Latency | P | Per event, plus an `msPerTurn` ceiling enforced in CI |
+| Latency | P | Per event. The CI ceiling is `runsPerTurn`, not `msPerTurn` - engine runs are what the agent controls, and a string change was once reported as latency rising because the box was busy. ms is still measured and shown, never gated (`CEILINGS` in `scripts/score-rodge2.ts`) |
 | Tool logs | P | Events name the path and the value |
 | Replays | A | Utterances are kept only on misses, so a run cannot be re-driven end to end |
 | Dashboards | F | The cost line and the missed-phrase line are the whole view; no aggregate |
 
-## 9. Guardrails — 5 P, 1 A, 1 S
+## 9. Guardrails — 6 P, 1 S
 
 | Item | | Evidence |
 |---|---|---|
@@ -190,7 +203,7 @@ not carry.
 | Review queues | S | One reader, no queue |
 | Handover notes | P | Memory note, brief, and a verify command that runs from the note alone |
 
-## Gaps from section 4 — 4 P, 3 F, 1 S
+## Gaps from section 4 — 6 P, 1 F, 1 S
 
 | Item | | Evidence |
 |---|---|---|
@@ -201,28 +214,42 @@ not carry.
 | Determinism and drift | P | No model, so no provider drift. The engine is pinned by the fuzz fingerprint over `src/engine/**` |
 | Unit economics | P | Engine runs and ms per conversation, on screen for the reader |
 | Data boundaries | **P** | `RETENTION_DAYS = 30`, applied on read so no caller can see past it; the panel states the period and offers Download the record / Forget it. Verified in the browser: 3 runs seeded, one 40 days old, 2 reported |
-| ACI quality | F | Same finding as Tool Design / error messages: one generic line where the rubric says the highest leverage is |
+| ACI quality | **P** | Closed 30 Dec with the error messages, and then one further step: the sentences the agent INVITES are built from the parser's own phrase table (`inviteFor`, #137), so it cannot offer wording it is unable to read back - a test round-trips `${inviteFor(f)} 24` through `parseNamedWrite` for every numeric askable field. #136 did the same for the phrases the app's own guard teaches ("on the air side"), which it was not able to parse. #138 stops a figure landing on a field the person did not name |
 
 ## What this audit says to do next, in order
 
-1. **Audit logs (A -> P, 29 Dec 2026).** Done, by splitting rather than moving — see the
-   verdict above. Was: move the ledger behind an action on `api/agent/[action].ts`
-   so it is append-only and outside the agent's write scope. The Hobby 12-function ceiling
-   means a new action, never a new function file.
-2. **Error messages / ACI quality (F, F).** One generic miss line is the single
-   highest-leverage surface the rubric identifies and the cheapest of these to fix.
-3. **Feedback loops (F -> P, 29 Dec 2026).** `scripts/promote-misses.ts` classifies each
-   recorded miss by handing the phrase back to the real parser, and writes a golden case for
-   the floor cases only - a case for a parser gap would cement the bug. The export button
-   closes the last manual step: the detector reads the file the panel produces. Proven on a
-   ledger exported from the browser, which is also how the detector's own silent-drop bug was
-   found - two misses counted in its header and reported in no section.
-4. **Data boundaries (F -> P, 29 Dec 2026).** Thirty days, stated beside the buttons, set by
-   what the loop needs rather than by what storage allows. Forgetting is two clicks and
-   reports failure rather than claiming success.
+1. **Audit logs (A -> P, 29 Dec 2026).** Done, by splitting rather than moving - see the verdict.
+2. **Error messages and ACI quality (F, F -> P, P, 30 Dec 2026).** Was the cheapest and
+   highest-leverage pair on this list, and it took four changes rather than the one expected.
+   Saying what would work per field was the easy half (#135). The half that was not on this list:
+   an agent must not INVITE wording it cannot read. It was teaching "9,000 here and 1,000 on the
+   air side" in its own guard text and then failing to parse it (#136), and offering `use 24` for
+   fields where only a named-field sentence parses (#137). The generalising rule, now a test, is
+   that invited prose is BUILT FROM THE PARSER'S TABLE and round-tripped through the parser.
+3. **Feedback loops (F -> P, 29 Dec 2026).** `scripts/promote-misses.ts` classifies each recorded
+   miss by handing the phrase back to the real parser, and writes a golden case for the floor cases
+   only - a case for a parser gap would cement the bug.
+4. **Data boundaries (F -> P, 29 Dec 2026).** Thirty days, stated beside the buttons, set by what
+   the loop needs rather than by what storage allows.
 5. **Replays (A), durable execution (F).** Both need the full utterance stream, which is
-   deliberately not kept. Worth doing only if 1 lands first.
+   deliberately not kept. The split in 1 is what makes a bounded version of this thinkable: the
+   audit record can prove the WRITES of a run were reproduced without holding what was said. Not
+   attempted.
+6. **Dashboards (F).** The cost line and the missed-phrase line are still the whole view. Worth
+   saying plainly that this one is a judgement about an audience of one, not a gap in the method.
 
-Backtracking, long-term and semantic memory, user profiles, confidence thresholds and
-dashboards are all A and all judged not worth building for this agent today. None of them
-sits in a blocking area.
+Backtracking, long-term and semantic memory, user profiles and confidence thresholds are A and all
+judged not worth building for this agent today. None sits in a gating area.
+
+## What this re-run changed, and what it says about the method
+
+Three marks moved and none of them moved because somebody set out to move it. Error messages and
+ACI quality closed as a side effect of driving the conversation out loud and listening to what
+came back; the arithmetic error surfaced only because the tables were recounted rather than
+carried forward.
+
+The standing lesson from the 30 December session holds here too. Five defects were found that
+night by DRIVING THE PANEL and none by the 2,968-test suite that was green throughout. A grid like
+this one has the same weakness as that suite: it records what was checked, in the words of whoever
+checked it, and both go stale silently. Recount the tables on every re-run. Do not trust a header,
+including these.

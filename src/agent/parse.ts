@@ -386,6 +386,54 @@ const UNIQUE_VALUE: ReadonlyMap<string, { path: string; value: string }> = (() =
   return out;
 })();
 
+/**
+ * The clause a phrase sits in, split either side of it.
+ *
+ * ENGLISH PUTS THE VALUE BEFORE THE NAME, AND THE OLD RULE READ ONLY AFTER IT.
+ *
+ * Reading from what follows the name is right for "the tenor is twelve years" and wrong for
+ * "seventy per cent gearing", where what follows is the NEXT clause. Driving the most natural
+ * opening sentence there is on 30 Dec -
+ *
+ *   "I need a twenty megawatt liquid cooled hall in Dubai, seventy per cent gearing, eight year
+ *    tenor, and I want to see if it clears a fifteen per cent equity return"
+ *
+ * - the gearing read 8 and the tenor read 15: each field took the NEXT clause's number, one
+ * clause out all the way down the sentence. Both are plausible figures for their field, so both
+ * would have been read back as though they were right. A single-clause "sixty five per cent
+ * gearing" survived only because nothing followed it, and the whole-utterance fallback caught it.
+ *
+ * So a value is looked for in the phrase's OWN clause, before the name first. Measured against
+ * the five phrasings in the tests: gearing 8 -> 70 and tenor 15 -> 8 on the sentence above, tenor
+ * 70 -> 10 on "gearing of seventy per cent and a ten year tenor", and the three that were already
+ * right are untouched. The whole-utterance fallback stays last, so nothing that used to read now
+ * fails to.
+ *
+ * "and" is a boundary as much as a comma, because "gearing of seventy per cent and a ten year
+ * tenor" is two clauses with no punctuation - and that is the phrasing a person speaking, rather
+ * than typing, is most likely to use.
+ *
+ * A COMMA BETWEEN DIGITS IS NOT A BOUNDARY, and the golden set is what said so. The first version
+ * split on any comma, so "set the liquid cooled load to 40,000 kW" ended its clause inside the
+ * number and read 40 kW instead of 40,000 - a thousandfold error, in the exact units case the set
+ * carries for the purpose. All 2,972 unit tests passed; golden/load-said-in-kilowatts failed. That
+ * is the division of labour between them, and the reason the set is not optional.
+ */
+function clauseAround(text: string, at: number, len: number): { before: string; after: string } {
+  let start = 0;
+  let end = text.length;
+  for (const m of text.matchAll(/(?<!\d),(?!\d)|;|\band\b/g)) {
+    const i = m.index ?? 0;
+    const to = i + (m[0]?.length ?? 0);
+    if (to <= at) start = to;
+    else if (i >= at + len) {
+      end = i;
+      break;
+    }
+  }
+  return { before: text.slice(start, at), after: text.slice(at + len, end) };
+}
+
 export function parseNamedWrite(utterance: string): { field: Field; parsed: Parsed } | null {
   const text = plain(utterance);
   if (!text) return null;
@@ -414,8 +462,10 @@ export function parseNamedWrite(utterance: string): { field: Field; parsed: Pars
     tried.push(phrase);
     /* Read the value from what follows the name where anything does, so "the tenor is twelve
      * years" is not read as a figure the phrase itself carried. */
-    const after = text.slice(text.indexOf(phrase) + phrase.length);
-    const parsed = parseAnswer(field, after) ?? parseAnswer(field, text);
+    const at = text.indexOf(phrase);
+    const { before, after } = clauseAround(text, at, phrase.length);
+    /* Before the name, then after it, then the whole utterance. Reasoning on `clauseAround`. */
+    const parsed = parseAnswer(field, before) ?? parseAnswer(field, after) ?? parseAnswer(field, text);
     if (parsed) return { field, parsed };
   }
 

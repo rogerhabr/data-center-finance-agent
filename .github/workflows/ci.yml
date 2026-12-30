@@ -10,15 +10,24 @@ on:
   # could not request, and a push, which needs a change. A workflow with no manual
   # trigger cannot be restarted by anyone without inventing a commit.
   #
-  # "Or the API" was the other half of that sentence and it was wrong, measured on
-  # the morning Actions billing lapsed and a run was blocked before any step
-  # started. A session token gets 403 "Resource not accessible by integration" on
-  # all three Actions write routes — `runs/{id}/rerun`, `runs/{id}/rerun-failed-jobs`
-  # and `workflows/ci.yml/dispatches` — because it carries no `actions: write`
-  # scope. So this trigger is reachable from the Actions page by a person, and not
-  # from a session at all: an agent asked to restart CI has a push and nothing else,
-  # and an empty commit to fake one is not an honest push. Say so and let a person
-  # click it.
+  # "Or the API" was the other half of that sentence, and what it says about tokens
+  # has since been measured both ways. On the morning Actions billing lapsed, a
+  # session token got 403 "Resource not accessible by integration" on all three
+  # Actions write routes — `runs/{id}/rerun`, `runs/{id}/rerun-failed-jobs` and
+  # `workflows/ci.yml/dispatches` — and this comment concluded from that single
+  # occasion that an agent "has a push and nothing else".
+  #
+  # That conclusion was too broad. On 2026-12-30, after this runner dropped its
+  # connection mid-job and the browser job on main was cancelled, a POST to
+  # `runs/{id}/rerun-failed-jobs` from a session was ACCEPTED and the job re-ran to
+  # success. The 403 was about the state of the account that morning, not a
+  # permanent property of session tokens — a billing block refuses Actions writes
+  # along with everything else.
+  #
+  # So: try the rerun route before telling anybody to click. If it 403s, this
+  # trigger is still here and a person can start it from the Actions page. What
+  # remains true either way is that an empty commit to fake a push is not an honest
+  # push.
   workflow_dispatch:
   schedule:
 

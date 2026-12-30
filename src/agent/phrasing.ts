@@ -390,3 +390,40 @@ export function refusal(field: Field, works: string, seed: number): string {
  */
 export const CRITERION_NOTE =
   "That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.";
+
+/**
+ * Said when a correction arrived with nothing to correct it to.
+ *
+ * "actually..." and then nothing, or a figure the field will not take. The two readings - replace
+ * it, or drop it - are genuinely different, and guessing between them would either write a number
+ * nobody said or quietly undo one they meant to keep. So it asks, and says what the field holds now
+ * so the question can be answered without scrolling back.
+ */
+export function putRight(spoken: string, seed: number): string {
+  const frames = [
+    `Happy to change that — ${spoken} is what I have.`,
+    `I can put that right — it currently reads ${spoken}.`,
+    `Right — ${spoken} at the moment.`,
+  ];
+  return `${pick(frames, spoken, seed)} What should it be, or say "scratch that" and I'll drop it.`;
+}
+
+/**
+ * Said when the last figure given is taken back out.
+ *
+ * It names WHAT IT WENT BACK TO, not just that it went. "Dropped that" alone leaves somebody
+ * wondering whether the field is now empty, zero, or whatever it was before - and it is the last of
+ * those, so saying the figure is the whole point. The case keeps no history, so the undo is itself a
+ * write; this sentence is what stops that honest mechanism sounding like a fresh dictation.
+ */
+export function undone(field: Field, back: string, seed: number): string {
+  return pick(
+    [
+      `Taken back out — ${field.name} is ${back} again.`,
+      `Dropped that. ${capitalise(field.name)} is back to ${back}.`,
+      `Gone — ${field.name} reads ${back} as before.`,
+    ],
+    back,
+    seed,
+  );
+}

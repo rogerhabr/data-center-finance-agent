@@ -360,6 +360,38 @@ export const correctsLastWrite = (utterance: string, questionKind?: FieldKind): 
 /** Whether that correction is a removal - put the field back - rather than a new value. */
 export const undoesLastWrite = (utterance: string): boolean => UNDO.test(plain(utterance));
 
+/*
+ * A QUESTION, WHICH MUST NEVER BE WRITTEN INTO THE CASE.
+ *
+ * Measured on 30 Dec 2026, with the colocation price standing: "does it clear fifteen per cent?"
+ * wrote `commercial.priceUsdPerKwMonth = 15`. Somebody ASKING had a figure put into their case and
+ * read back as though they had dictated it - the worst instance of the wrong-figure class yet,
+ * because the other instances at least came from a sentence that was setting something.
+ *
+ * Keyed on how the utterance OPENS, not on the question mark. "65?" - a tentative answer - opens
+ * with its value and is still an answer, which is the kindest reading and is self-correcting via
+ * the read-back. "does it clear fifteen per cent?" opens with an auxiliary and is not an answer
+ * under any reading. Speech-to-text also drops question marks, so a rule that needed one would
+ * work on the keyboard and fail in the voice path it matters most for.
+ */
+const ASKS = /^(what|whats|what is|why|how|does|do|did|is|are|was|were|can|could|should|would|will|which|who|whose|where|when|have|has|am i|tell me|show me|remind me|explain|summarise|summarize)\b/;
+
+export const asksAQuestion = (utterance: string): boolean => ASKS.test(plain(utterance));
+
+/** Asking what the case still owes - answerable from the agenda, which already says it. */
+const ASKS_OWED = /\b(whats left|what is left|what remains|whats outstanding|what else|whats owed|what is owed|how much is left|wheres it at|where are we|how are we doing|whats the state)\b/;
+
+/** Asking what has been set so far - answerable from the writes already recorded. */
+const ASKS_SET = /\b(what (do you )?have( so far)?|what have i (set|said|given|told you)|what did i (set|say|give)|show me the inputs|what are the inputs|recap|what have we got)\b/;
+
+/** Asking why the standing question is being asked - answerable from what it was measured to move. */
+const ASKS_WHY = /^(why|why does|why is|whats that for|what for|what is that for|how come|does that matter|why do you)\b/;
+
+export const asksWhy = (utterance: string): boolean => ASKS_WHY.test(plain(utterance));
+
+export const asksWhatIsOwed = (utterance: string): boolean => ASKS_OWED.test(plain(utterance));
+export const asksWhatIsSet = (utterance: string): boolean => ASKS_SET.test(plain(utterance));
+
 export const wantsDerived = (utterance: string): boolean => DERIVE.test(plain(utterance));
 export const wantsSkipped = (utterance: string): boolean => PASS.test(plain(utterance));
 export const wantsStopped = (utterance: string): boolean => HALT.test(plain(utterance));

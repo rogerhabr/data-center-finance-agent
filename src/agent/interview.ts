@@ -29,7 +29,7 @@
 import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
-import { acknowledge, CRITERION_NOTE, putRight, refusal, doubt, theme, undone } from './phrasing.js';
+import { acknowledge, cannotAnswer, CRITERION_NOTE, putRight, refusal, doubt, theme, undone, whatIsSet, whyAsking } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -40,7 +40,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { correctsLastWrite, undoesLastWrite, valueSaid, missLine, parseAnswer, parseNamedWrite, parseNamedWrites, readBack, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
+import { asksAQuestion, asksWhatIsOwed, asksWhatIsSet, asksWhy, correctsLastWrite, undoesLastWrite, valueSaid, missLine, parseAnswer, parseNamedWrite, parseNamedWrites, readBack, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -505,6 +505,38 @@ export function respond(state: Interview, utterance: string): { state: Interview
 
   if (state.question && wantsSkipped(said)) {
     return moveOn(state, 'skip', `Left ${state.question.field.name} as it is.`);
+  }
+
+  /*
+   * A QUESTION IS NOT AN ANSWER.
+   *
+   * "does it clear fifteen per cent?" used to write `commercial.priceUsdPerKwMonth = 15` and read
+   * it back as though it had been dictated. Somebody asking about their case had a figure put into
+   * it - the wrong-figure class once more, and the worst of them, because every other instance at
+   * least came from a sentence that was setting something.
+   *
+   * Placed before the correction branch on purpose: "actually, what's the IRR?" is a question, and
+   * the marker in front of it does not make it a correction.
+   *
+   * Two of these can be answered from what the agenda and the writes already hold, so they are. The
+   * rest get an honest refusal that says what it CAN do - "I didn't catch a number in that" was not
+   * merely unhelpful here, it was false: nothing numeric was missing, and the person was not
+   * answering.
+   */
+  if (asksAQuestion(said)) {
+    if (asksWhatIsOwed(said)) {
+      return { state, lines: [owedLine(state.agenda), ...(state.question ? [askLine(state.question)] : [])] };
+    }
+    if (asksWhy(said) && state.question) {
+      return { state, lines: [{ from: 'agent', text: whyAsking(state.question, (id) => label(state.agenda, id)) }, askLine(state.question)] };
+    }
+    if (asksWhatIsSet(said)) {
+      return { state, lines: [{ from: 'agent', text: whatIsSet(state.writes) }, ...(state.question ? [askLine(state.question)] : [])] };
+    }
+    return {
+      state,
+      lines: [{ from: 'agent', text: cannotAnswer(state.asked.size) }, ...(state.question ? [askLine(state.question)] : [])],
+    };
   }
 
   /*

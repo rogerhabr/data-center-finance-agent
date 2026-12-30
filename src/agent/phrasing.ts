@@ -377,3 +377,16 @@ export function refusal(field: Field, works: string, seed: number): string {
   );
   return `${no} I need ${works} — nothing has changed, so try it again whenever you like.`;
 }
+
+/**
+ * Said when somebody sets one of their own pass/fail criteria rather than an assumption.
+ *
+ * ONE COPY, BECAUSE TWO COPIES OF A SENTENCE DRIFT. #141 added a second write path - several
+ * fields from one utterance - and with it a second literal of this exact line. Both shipped: the
+ * live bundle on 30 Dec held the sentence twice, the minifier having kept them apart. Nothing was
+ * broken, and nothing would have been until somebody reworded one of them, at which point the
+ * reader would have heard a different sentence depending on whether they had named one field or
+ * two, with no test able to tell. Prose this agent says out loud is defined once.
+ */
+export const CRITERION_NOTE =
+  "That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.";

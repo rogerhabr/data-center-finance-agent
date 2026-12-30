@@ -29,7 +29,7 @@
 import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
-import { acknowledge, refusal, doubt, theme } from './phrasing.js';
+import { acknowledge, CRITERION_NOTE, refusal, doubt, theme } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -497,7 +497,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
   if (several.length >= 2) {
     const anyThreshold = several.some((w) => isThreshold(w.field.path));
     const note = anyThreshold
-      ? { from: 'agent' as const, text: `That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.` }
+      ? { from: 'agent' as const, text: CRITERION_NOTE }
       : null;
     const applied = applyWrite(state, several);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
@@ -512,7 +512,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
      * driver still never proposes one — the rule is about whose idea it was.
      */
     const note = isThreshold(named.field.path)
-      ? { from: 'agent' as const, text: `That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.` }
+      ? { from: 'agent' as const, text: CRITERION_NOTE }
       : null;
     const applied = applyWrite(state, [named]);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };

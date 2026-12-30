@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defaultInputs } from '../../engine/defaults.js';
 import { cost, openInterview, respond } from '../interview.js';
+import { CRITERION_NOTE } from '../phrasing.js';
 import { parseNamedWrite, parseNamedWrites } from '../parse.js';
 
 /*
@@ -101,5 +104,28 @@ describe('one sentence that names several fields', () => {
     const said = respond(state, 'seventy per cent gearing, eight year tenor').lines.map((l) => l.text).join(' ');
     expect(said).toMatch(/70/);
     expect(said).toMatch(/8/);
+  });
+});
+
+/*
+ * ONE COPY OF A SENTENCE THE AGENT SAYS OUT LOUD.
+ *
+ * #141's batch path brought a second literal of the criterion note, and both shipped - the live
+ * bundle held the sentence twice on 30 Dec. Harmless until somebody reworded one, at which point
+ * the line would differ by how many fields the person happened to name.
+ */
+describe('prose said on more than one path', () => {
+  it('says the criterion line identically whether one field was named or two', () => {
+    const one = respond(openInterview(defaultInputs('dubai')).state, 'set the max gearing to 60');
+    const two = respond(openInterview(defaultInputs('dubai')).state, 'max gearing of 60, gearing seventy per cent');
+    const noteOf = (ls: readonly { text: string }[]): string | undefined =>
+      ls.map((l) => l.text).find((t) => t.includes('your own criteria'));
+    expect(noteOf(one.lines), 'the single-field path says it').toBe(CRITERION_NOTE);
+    expect(noteOf(two.lines), 'the batch path says the same thing').toBe(CRITERION_NOTE);
+  });
+
+  it('defines it in exactly one place', () => {
+    const src = readFileSync(join(__dirname, '..', 'interview.ts'), 'utf8');
+    expect(src).not.toMatch(/your own criteria rather than an assumption/);
   });
 });

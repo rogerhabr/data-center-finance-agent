@@ -64,7 +64,11 @@ function startsAFigure(tokens: readonly string[], i: number): boolean {
   /* "A hundred" is a hundred; "a case" is not a number, and reading it as one would put a 1
    * into whichever field was named. */
   const next = tokens[i + 1];
-  return (t === 'a' || t === 'an') && next !== undefined && (next === 'hundred' || next in SCALE);
+  if (next === undefined) return false;
+  /* "A quarter of a million" opens with an article too. */
+  if (t === 'a' || t === 'an') return next === 'hundred' || next in SCALE || next in FRACTION;
+  /* "Half a million" is a figure, and used to read as a whole one. */
+  return t in FRACTION && (next === 'a' || next === 'an' || next === 'of' || next === 'hundred' || next in SCALE);
 }
 
 /**
@@ -78,13 +82,28 @@ function startsAFigure(tokens: readonly string[], i: number): boolean {
  * which it then reported as "I did not catch that" on a perfectly clear sentence.
  */
 /**
- * Words that make the figure a fraction of what was read.
+ * Words that make the figure a fraction of what was read, and the fraction each one is.
  *
  * "nine and a half thousand" read as 9 is not a near miss, it is off by a thousand - the
  * exact class of error the unit suffixes exist to prevent, arriving through the number
- * parser instead. Left unconsumed, any of these means the figure is wrong.
+ * parser instead. These used to be refused outright, which was honest, except that the
+ * agent ITSELF invites "four and a half million" and "eight and a half cents" as the way to
+ * answer the two biggest drivers in the model - so the refusal landed on exactly the
+ * sentences it had asked for. A fraction of a figure in hand ("nine and a half") or of a
+ * stated scale ("a quarter of a million") is now carried. A bare count fraction ("two
+ * thirds") is still refused: of what?
  */
-const FRACTION = new Set(['half', 'halves', 'third', 'thirds', 'quarter', 'quarters', 'fifth', 'fifths']);
+const FRACTION: Readonly<Record<string, number>> = {
+  half: 1 / 2, halves: 1 / 2, third: 1 / 3, thirds: 1 / 3,
+  quarter: 1 / 4, quarters: 1 / 4, fifth: 1 / 5, fifths: 1 / 5,
+};
+
+/**
+ * Words that say the amount is vague. "A few thousand" read as a thousand and "several
+ * hundred" as a hundred: a hedge dropped and the scale word kept, a guess presented as a
+ * figure. A figure these qualify is refused, so the agent asks again instead.
+ */
+const VAGUE = new Set(['few', 'several', 'some', 'couple', 'many', 'multiple', 'numerous', 'various']);
 
 function fromWords(tokens: readonly string[]): number | null {
   let total = 0;
@@ -94,9 +113,21 @@ function fromWords(tokens: readonly string[]): number | null {
   let scaled = 0;
   let i = 0;
   while (i < tokens.length && !startsAFigure(tokens, i)) i += 1;
+  /* "A few thousand" starts at "thousand"; the word just before says it is not a figure. */
+  const before = tokens[i - 1] === 'of' ? tokens[i - 2] : tokens[i - 1];
+  if (before !== undefined && VAGUE.has(before)) return null;
   for (; i < tokens.length; i += 1) {
     const t = tokens[i];
     if (t === 'and' && seen) {
+      const next = tokens[i + 1];
+      /* "Nine and a half thousand": the fraction belongs to the figure in hand. */
+      const fraction = tokens[i + 2];
+      if ((next === 'a' || next === 'an') && fraction !== undefined && fraction in FRACTION) {
+        if (current === 0) return null;
+        current += FRACTION[fraction];
+        i += 2;
+        continue;
+      }
       /*
        * "one hundred and fifty" is ONE figure; "between eight and ten thousand" is TWO, and
        * reading it as one gave 18,000 for a load somebody described as about nine. Adding
@@ -105,7 +136,6 @@ function fromWords(tokens: readonly string[]): number | null {
        * same number rather than a second number. Anything else is a range or a list, and a
        * range has no single answer, so it is refused and asked again rather than guessed.
        */
-      const next = tokens[i + 1];
       if (next !== undefined && next in SMALL && current % 100 !== 0) return null;
       continue;
     }
@@ -115,7 +145,25 @@ function fromWords(tokens: readonly string[]): number | null {
       seen = true;
       continue;
     }
+    if (t in FRACTION) {
+      /*
+       * "Half a million", "a quarter of a million", "three quarters of a million": a fraction
+       * of the scale that follows. Of anything else - "half of it", "two thirds" - there is
+       * nothing to count, and it is refused rather than written as half of one kilowatt.
+       */
+      let j = i + 1;
+      if (tokens[j] === 'of') j += 1;
+      if (tokens[j] === 'a' || tokens[j] === 'an') j += 1;
+      const scale = tokens[j];
+      if (scale === undefined || !(scale === 'hundred' || scale in SCALE)) return null;
+      current = (current === 0 ? 1 : current) * FRACTION[t];
+      seen = true;
+      i = j - 1;
+      continue;
+    }
     if (t in SMALL) {
+      /* "Nine fifty" is 950 to one listener and 9.50 to another; it read as 59 to this one. */
+      if (SMALL[t] >= 20 && current > 0 && current < 20) return null;
       current += SMALL[t];
       seen = true;
       continue;
@@ -133,6 +181,25 @@ function fromWords(tokens: readonly string[]): number | null {
       seen = true;
       continue;
     }
+    if ((t === 'dollar' || t === 'dollars') && seen) {
+      /*
+       * "Nine dollars fifty" - the cents said after the unit, as the hint for the colocation
+       * price invites. It read as 9, the fifty dropped without a word. The cents are the small
+       * words that follow, under a hundred, with "and" and "cents" allowed around them.
+       */
+      let j = i + 1;
+      if (tokens[j] === 'and') j += 1;
+      let cents = 0;
+      let k = j;
+      for (; k < tokens.length && tokens[k] in SMALL; k += 1) cents += SMALL[tokens[k]];
+      if (k === j) break;
+      if (cents >= 100) return null;
+      const rest = tokens[k];
+      if (rest !== undefined && (rest === 'hundred' || rest in SCALE)) return null;
+      current += cents / 100;
+      i = rest === 'cents' || rest === 'cent' ? k + 1 : k;
+      break;
+    }
     break;
   }
   if (!seen) return null;
@@ -148,16 +215,28 @@ function fromWords(tokens: readonly string[]): number | null {
       end = j + 1;
     }
     if (digits.length > 0) value += Number(`0.${digits.join('')}`);
+    /*
+     * "Ten point five thousand" is "nine and a half thousand" in other words, and was refused
+     * for the same leftover: the decimal carries its multiplier too. Only where nothing has
+     * been scaled yet - "two thousand point five million" is not a figure.
+     */
+    const after = tokens[end];
+    if (after !== undefined && after in SCALE && total === 0) {
+      value *= SCALE[after];
+      scaled = SCALE[after];
+      end += 1;
+    }
   }
 
   /*
    * WHAT WAS LEFT BEHIND DECIDES WHETHER WHAT WAS READ IS TRUE.
    *
    * The loop stops at the first token it cannot use and returns what it has, which is right
-   * for "ten megawatts of it" and wrong for "nine and a half thousand": there it stopped at
-   * "a", returned 9, and dropped the thousand - a figure off by three orders of magnitude,
-   * written into the case with no sign anything had gone wrong. A silently wrong number is
-   * worse than a refusal, because a refusal is visible and now says what would work.
+   * for "ten megawatts of it" and was wrong for "nine and a half thousand": there it stopped
+   * at "a", returned 9, and dropped the thousand - a figure off by three orders of magnitude,
+   * written into the case with no sign anything had gone wrong. That phrase is read now; the
+   * check stays for what still cannot be - "nine and two thirds thousand" - because a
+   * silently wrong number is worse than a refusal, which is visible and says what would work.
    *
    * So a leftover fraction word, or a multiplier BIGGER than any already applied, means the
    * figure is not what was said. Smaller leftovers are hedges - "nine thousand give or take
@@ -165,7 +244,7 @@ function fromWords(tokens: readonly string[]): number | null {
    * nothing on the way people actually talk.
    */
   const tail = tokens.slice(end);
-  if (tail.some((t) => FRACTION.has(t))) return null;
+  if (tail.some((t) => t in FRACTION)) return null;
   if (tail.some((t) => t in SCALE && SCALE[t] > scaled)) return null;
   /*
    * A range said the other way round. "sixty five to seventy" stopped at "to" and returned
@@ -190,7 +269,10 @@ function fromNumeral(text: string): number | null {
   const n = Number(m[1].replace(/,/g, ''));
   if (!Number.isFinite(n)) return null;
   /* `k` is a thousand; `kw` is a unit. Only an exact match multiplies. */
-  return m[2] in SUFFIX ? n * SUFFIX[m[2]] : n;
+  if (m[2] in SUFFIX) return n * SUFFIX[m[2]];
+  /* "4.5 million" is how recognition writes "four and a half million"; it read as 4.5. */
+  if (m[2] in SCALE) return n * SCALE[m[2]];
+  return n;
 }
 
 /**

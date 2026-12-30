@@ -28,6 +28,7 @@
  * `setItem` throws on a full quota, and a real localStorage cannot be made to throw on demand.
  */
 import type { Store } from '../autosave.js';
+import { isTurnStart } from './interview.js';
 import type { Interview, InterviewEvent } from './interview.js';
 
 export const LEDGER_KEY = 'dcfa.rodge.ledger.v1';
@@ -183,7 +184,10 @@ export function summary(runs: readonly LedgerRun[]): {
   const misses = events.filter((e) => e.kind === 'miss');
   return {
     runs: runs.length,
-    turns: events.filter((e) => e.kind !== 'open' && e.kind !== 'close').length,
+    /* One sentence can settle several inputs, and each is its own write event for the audit's
+     * sake - so counting events over-states turns. See `isTurnStart`: within a batch only the
+     * last write carries the recompute, and the ones before it continue the same utterance. */
+    turns: events.filter((e) => e.kind !== 'open' && e.kind !== 'close' && isTurnStart(e)).length,
     misses: misses.length,
     /* The phrases to teach it next, most recent first and de-duplicated. */
     missed: [...new Set(misses.map((e) => e.said).filter((s): s is string => Boolean(s)))].reverse(),

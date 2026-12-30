@@ -40,7 +40,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { missLine, parseAnswer, parseNamedWrite, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
+import { missLine, parseAnswer, parseNamedWrite, parseNamedWrites, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -231,8 +231,25 @@ function label(agenda: Agenda, id: string): string {
  * The expensive half: a fresh agenda off the changed case. Paid once per answer, which is the
  * only moment the case can have changed.
  */
-function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: Interview; lines: InterviewLine[] } {
-  const inputs = write(state.inputs, field, parsed.value);
+function applyWrite(
+  state: Interview,
+  /*
+   * SEVERAL FIELDS, ONE RECOMPUTE.
+   *
+   * One sentence can settle more than one input, and running this once per field would cost an
+   * agenda apiece and narrate each as its own turn. The writes are folded, the agenda is measured
+   * once after all of them, and what the person hears is each figure read back, then ONE account
+   * of what the lot of them moved - which is also the honest account, because settled and raised
+   * are a property of the case before and after, not of any single write within.
+   *
+   * A one-field list behaves exactly as this did when it took one field, which is the property
+   * every existing test and both golden sets check.
+   */
+  writes: ReadonlyArray<{ field: Field; parsed: Parsed }>,
+): { state: Interview; lines: InterviewLine[] } {
+  const first = writes[0];
+  if (first === undefined) return { state, lines: [] };
+  const inputs = writes.reduce((acc, w) => write(acc, w.field, w.parsed.value), state.inputs);
   let agenda: Agenda;
   try {
     /* The panel measurement from the opening is carried rather than redone. It costs 2.5s
@@ -257,15 +274,18 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
      * was talking about.
      */
     console.error('[agent] the engine refused a write', {
-      path: field.path,
-      value: parsed.value,
-      said: parsed.spoken,
+      paths: writes.map((w) => w.field.path),
+      values: writes.map((w) => w.parsed.value),
+      said: writes.map((w) => w.parsed.spoken),
       error,
     });
+    /* The whole batch is dropped together: a case half-written from one sentence is worse than
+     * one not written at all, and the person said it as one thing. The refusal names the first
+     * field, which is the one they said first. */
     return {
       state: { ...state, misses: state.misses + 1 },
       lines: [
-        { from: 'agent', text: refusal(field, whatWouldWork(field), state.asked.size) },
+        { from: 'agent', text: refusal(first.field, whatWouldWork(first.field), state.asked.size) },
         ...(state.question ? [askLine(state.question)] : []),
       ],
     };
@@ -273,7 +293,7 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
 
   const { settled, raised } = moved(state.agenda, agenda);
   const asked = new Set(state.asked);
-  asked.add(field.path);
+  for (const w of writes) asked.add(w.field.path);
 
   /*
    * A question interrupted is not a question answered.
@@ -285,7 +305,8 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
    * still moves something. The field was already in `asked`, so this reopens nothing: the
    * set still only grows and the conversation still terminates.
    */
-  const interrupted = state.question && state.question.field.path !== field.path
+  const answeredHere = new Set(writes.map((w) => w.field.path));
+  const interrupted = state.question && !answeredHere.has(state.question.field.path)
     ? questionFor(agenda, state.question.field, state.asked.size)
     : null;
 
@@ -302,23 +323,34 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
     asked,
     question,
     misses: 0,
-    writes: [...state.writes, { path: field.path, value: parsed.value, spoken: parsed.spoken }],
+    writes: [...state.writes, ...writes.map((w) => ({ path: w.field.path, value: w.parsed.value, spoken: w.parsed.spoken }))],
+    /*
+     * One event per field, because the audit is a record of what was WRITTEN and each of these is
+     * a write. The move is recorded on the last of them only: settled and raised describe the one
+     * recompute that covers the batch, and repeating them per field would count the same
+     * clearance two or three times in anything that sums them.
+     */
     events: [
       ...state.events,
-      event(state, {
-        kind: 'write',
-        path: field.path,
-        value: parsed.value,
-        settled,
-        raised,
-        runs: agenda.runs,
-        ms: agenda.ms,
-      }),
+      ...writes.map((w, i) =>
+        event(state, {
+          kind: 'write',
+          path: w.field.path,
+          value: w.parsed.value,
+          settled: i === writes.length - 1 ? settled : [],
+          raised: i === writes.length - 1 ? raised : [],
+          runs: i === writes.length - 1 ? agenda.runs : 0,
+          ms: i === writes.length - 1 ? agenda.ms : 0,
+        }),
+      ),
     ],
     closed: question === null,
   };
 
-  const lines: InterviewLine[] = [{ from: 'agent', text: acknowledge(parsed.spoken, state.writes.length) }];
+  const lines: InterviewLine[] = writes.map((w, i) => ({
+    from: 'agent' as const,
+    text: acknowledge(w.parsed.spoken, state.writes.length + i),
+  }));
 
   /*
    * A DOUBT ABOUT THE FIGURE JUST WRITTEN, FROM THE MODEL'S OWN ADVICE.
@@ -337,9 +369,12 @@ function applyWrite(state: Interview, field: Field, parsed: Parsed): { state: In
    * written is looked up: a conversation that reported every flagged input on every turn would
    * be the help-manual loop again.
    */
-  const flagged = adviceFor(adviseInputs(inputs), field.section, field.key);
-  if (flagged !== undefined) {
-    lines.push({ from: 'agent', text: doubt(flagged, parsed.spoken, state.asked.size, inviteFor(field)) });
+  const advice = adviseInputs(inputs);
+  for (const w of writes) {
+    const flagged = adviceFor(advice, w.field.section, w.field.key);
+    if (flagged !== undefined) {
+      lines.push({ from: 'agent', text: doubt(flagged, w.parsed.spoken, state.asked.size, inviteFor(w.field)) });
+    }
   }
   /*
    * The whole reason answering is worth doing, stated in the engine's terms. "Nothing moved"
@@ -445,6 +480,29 @@ export function respond(state: Interview, utterance: string): { state: Interview
     return moveOn(state, 'skip', `Left ${state.question.field.name} as it is.`);
   }
 
+  /*
+   * SEVERAL FIELDS IN ONE SENTENCE.
+   *
+   * Describing a case is how a person opens, and taking one field out of it was the behaviour
+   * behind "That didn't shift anything - the case owes exactly what it did before" in answer to
+   * "I need a twenty megawatt liquid cooled hall in Dubai, seventy per cent gearing, eight year
+   * tenor...". The app's own guard teaches a two-field sentence - "9,000 here and 1,000 on the air
+   * side" - so this is not an exotic phrasing, it is the one being invited.
+   *
+   * Only at TWO OR MORE, and only where each value sits in its own clause: `parseNamedWrites` has
+   * no whole-utterance fallback for exactly that reason. One field keeps going through
+   * `parseNamedWrite` below, fallback and all, so nothing that read before reads differently.
+   */
+  const several = parseNamedWrites(said);
+  if (several.length >= 2) {
+    const anyThreshold = several.some((w) => isThreshold(w.field.path));
+    const note = anyThreshold
+      ? { from: 'agent' as const, text: `That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.` }
+      : null;
+    const applied = applyWrite(state, several);
+    return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
+  }
+
   /* A field the utterance names itself, where that is not the one being asked about. Where
    * it IS, the answer path below handles it and says the same thing. */
   const named = parseNamedWrite(said);
@@ -456,7 +514,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
     const note = isThreshold(named.field.path)
       ? { from: 'agent' as const, text: `That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.` }
       : null;
-    const applied = applyWrite(state, named.field, named.parsed);
+    const applied = applyWrite(state, [named]);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
   }
 
@@ -483,7 +541,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
 
   if (state.question) {
     const answer = parseAnswer(state.question.field, said);
-    if (answer) return applyWrite(state, state.question.field, answer);
+    if (answer) return applyWrite(state, [{ field: state.question.field, parsed: answer }]);
   }
 
   if (state.misses + 1 > MAX_MISSES && state.question) {
@@ -514,12 +572,39 @@ export function changesMade(state: Interview): readonly string[] {
   return state.writes.map((w) => `${FIELD_BY_PATH.get(w.path)?.name ?? w.path} = ${String(w.value)}`);
 }
 
-/** The cost of the whole conversation, for the ledger's cost line. */
+/**
+ * Whether an event begins a turn, as opposed to continuing one.
+ *
+ * One sentence can settle several inputs. Each is its own `write` event, because the audit is a
+ * record of what was written and each of them was written - but the agenda is recomputed ONCE for
+ * the batch, so only the last of them carries `runs`. That makes the recompute the marker for
+ * where one utterance ends and the next begins, without threading a turn counter through state
+ * that two separate counters would then have to agree about.
+ *
+ * A skip or a miss is a turn with no recompute, so each counts on its own.
+ */
+export function isTurnStart(e: InterviewEvent): boolean {
+  if (e.kind === 'skip' || e.kind === 'miss') return true;
+  return e.kind === 'write' && e.runs > 0;
+}
+
+/**
+ * The cost of the whole conversation, for the ledger's cost line.
+ *
+ * A TURN IS WHAT THE PERSON SAID, NOT WHAT IT WROTE. These counted write events, which was exact
+ * while one sentence could only ever settle one field. Now that "nine thousand on the liquid side
+ * and a thousand on the air side" writes two, the same count read "2 answered - 2 turns" for one
+ * sentence, and the cost line is a claim about the conversation rather than about the inputs.
+ *
+ * `isTurnStart` keys on the recompute: a batch is measured once, so only its last write carries
+ * `runs`, and the writes before it are continuations of the same thing somebody said. A skip or a
+ * miss is a turn with no recompute at all, so each of those counts on its own.
+ */
 export function cost(state: Interview): { runs: number; ms: number; turns: number } {
   return {
     runs: state.events.reduce((t, e) => t + e.runs, 0),
     ms: Math.round(state.events.reduce((t, e) => t + e.ms, 0)),
-    turns: state.events.filter((e) => e.kind === 'write' || e.kind === 'skip' || e.kind === 'miss').length,
+    turns: state.events.filter(isTurnStart).length,
   };
 }
 

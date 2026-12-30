@@ -18,6 +18,13 @@ import { parseNamedWrite, parseNamedWrites } from '../parse.js';
  * The app's own guard teaches a two-field sentence - "9,000 here and 1,000 on the air side" - so
  * this is the phrasing being invited, not an exotic one.
  */
+/*
+ * Opened ONCE for the whole file. `openInterview` carries a panel measurement costing about 2.5s,
+ * and `Interview` is immutable, so every case below can start from the same opening instead of
+ * paying for its own - which is what made a sibling file time out under load.
+ */
+const OPENED = openInterview(defaultInputs('dubai')).state;
+
 describe('one sentence that names several fields', () => {
   it('takes every field whose value sits beside its name', () => {
     const got = parseNamedWrites('seventy per cent gearing, eight year tenor');
@@ -87,7 +94,7 @@ describe('one sentence that names several fields', () => {
   it('counts one sentence as one turn, however many fields it settled', () => {
     const { state } = openInterview(defaultInputs('dubai'));
     const two = respond(state, 'seventy per cent gearing, eight year tenor');
-    const one = respond(openInterview(defaultInputs('dubai')).state, 'set the gearing to seventy');
+    const one = respond(OPENED, 'set the gearing to seventy');
     expect(cost(two.state).turns, 'one sentence, two fields').toBe(cost(one.state).turns);
   });
 
@@ -95,7 +102,7 @@ describe('one sentence that names several fields', () => {
   it('recomputes once for the batch', () => {
     const { state } = openInterview(defaultInputs('dubai'));
     const two = respond(state, 'seventy per cent gearing, eight year tenor');
-    const one = respond(openInterview(defaultInputs('dubai')).state, 'set the gearing to seventy');
+    const one = respond(OPENED, 'set the gearing to seventy');
     expect(cost(two.state).runs).toBe(cost(one.state).runs);
   });
 
@@ -116,8 +123,8 @@ describe('one sentence that names several fields', () => {
  */
 describe('prose said on more than one path', () => {
   it('says the criterion line identically whether one field was named or two', () => {
-    const one = respond(openInterview(defaultInputs('dubai')).state, 'set the max gearing to 60');
-    const two = respond(openInterview(defaultInputs('dubai')).state, 'max gearing of 60, gearing seventy per cent');
+    const one = respond(OPENED, 'set the max gearing to 60');
+    const two = respond(OPENED, 'max gearing of 60, gearing seventy per cent');
     const noteOf = (ls: readonly { text: string }[]): string | undefined =>
       ls.map((l) => l.text).find((t) => t.includes('your own criteria'));
     expect(noteOf(one.lines), 'the single-field path says it').toBe(CRITERION_NOTE);

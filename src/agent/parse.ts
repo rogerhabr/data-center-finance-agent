@@ -18,7 +18,7 @@
  * **What it refuses.** Anything it cannot read returns null, and the caller re-states the
  * question rather than writing a number nobody said.
  */
-import { FIELDS, type Field, type Unit } from './fieldMap.js';
+import { FIELDS, type Field, type FieldKind, type Unit } from './fieldMap.js';
 import { optionWord } from './phrasing.js';
 
 export interface Parsed {
@@ -276,6 +276,21 @@ const UNIT_SAID: Readonly<Record<Unit, string>> = {
 const figure = (n: number): string =>
   Number.isInteger(n) ? n.toLocaleString('en-US') : String(Number(n.toFixed(4)));
 
+/**
+ * The VALUE alone, without the field it belongs to.
+ *
+ * `readBack` names the field as well - "the share of the cost funded by debt to 65%" - which is
+ * right in a read-back and wrong in any sentence that has already said which field it means. Put
+ * one inside the other and you get "the gearing reads the gearing to 65%", which is what the first
+ * version of the undo line actually said out loud.
+ */
+export function valueSaid(field: Field, value: Parsed['value']): string {
+  if (value === null) return 'whatever the model derives';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value === 'string') return field.optionLabel?.[value] ?? field.options?.[value]?.[0] ?? value;
+  return `${figure(value)}${UNIT_SAID[field.unit]}`;
+}
+
 export function readBack(field: Field, value: Parsed['value']): string {
   if (value === null) return `${field.name}, left for the model to derive`;
   if (typeof value === 'boolean') return `${field.name}, ${value ? 'yes' : 'no'}`;
@@ -294,6 +309,56 @@ const PASS = /^(skip|pass|next|move on|dunno|dont know|do not know|no idea|not s
 
 /** Done asking. */
 const HALT = /^(stop|thats enough|enough|quit|finish|were done|that is enough|no more questions)\b/;
+
+/**
+ * Putting right the figure just given, rather than answering the question that followed it.
+ *
+ * THE MOST ORDINARY THING A PERSON DOES AFTER HEARING A NUMBER READ BACK, and before this the agent
+ * got every form of it wrong. Measured on 30 Dec 2026, after "set the gearing to 65" was answered
+ * with "Got it - 65%" and a question about the colocation price:
+ *
+ *   actually make that 55   -> wrote commercial.priceUsdPerKwMonth = 55, gearing left at 65
+ *   change that to 55       -> the same
+ *   make it 55 instead      -> the same
+ *
+ * The figure went to the standing question, which is right for a bare "55" and wrong for all three
+ * of these. #138's guard could not help: it fires when somebody NAMES another field, and a
+ * correction names none - it points backwards instead.
+ *
+ * WHERE THE LINE IS DRAWN, and why it is not drawn wider. A bare value answers the question; it
+ * takes an explicit marker to make it point back. "make it 55" is an answer - "it" is as likely to
+ * mean the price just asked about as the gearing just set - while "make it 55 instead" is not. So
+ * the marker is required, and the ambiguous middle is left to the question, which is the reading
+ * that was always correct for it.
+ *
+ * "no" is a marker only where the question is not a yes/no one: `DENY` above reads "no" as a
+ * boolean ANSWER, and a correction must never swallow one.
+ */
+const MEANT_LAST = /(^|[^a-z])(actually|instead|rather|i meant|i mean|make that|change that|correction|sorry)([^a-z]|$)/;
+const DENY_AS_MARKER = /^(no|nope|nah)\b/;
+
+/*
+ * "scratch that" and its relatives. These say the correction is a REMOVAL rather than a
+ * replacement, and they are correction markers in their own right - an earlier version listed them
+ * only as the removal test, so "scratch that" was not recognised as being about the last write at
+ * all and fell through to "I didn't catch a number in that".
+ */
+const UNDO = /(^|[^a-z])(scratch|undo|forget|ignore|disregard|take that back|never ?mind)([^a-z]|$)/;
+
+/**
+ * Whether this utterance corrects the figure just written.
+ *
+ * `questionKind` is the kind of the question standing when it was said; pass it so a "no" answered
+ * to a yes/no question is never mistaken for a correction.
+ */
+export const correctsLastWrite = (utterance: string, questionKind?: FieldKind): boolean => {
+  const text = plain(utterance);
+  if (MEANT_LAST.test(text) || UNDO.test(text)) return true;
+  return questionKind !== 'boolean' && DENY_AS_MARKER.test(text);
+};
+
+/** Whether that correction is a removal - put the field back - rather than a new value. */
+export const undoesLastWrite = (utterance: string): boolean => UNDO.test(plain(utterance));
 
 export const wantsDerived = (utterance: string): boolean => DERIVE.test(plain(utterance));
 export const wantsSkipped = (utterance: string): boolean => PASS.test(plain(utterance));

@@ -29,7 +29,7 @@
 import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
-import { acknowledge, CRITERION_NOTE, refusal, doubt, theme } from './phrasing.js';
+import { acknowledge, CRITERION_NOTE, putRight, refusal, doubt, theme, undone } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -40,7 +40,7 @@ import {
   type Obligation,
   type Question,
 } from './driver.js';
-import { missLine, parseAnswer, parseNamedWrite, parseNamedWrites, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
+import { correctsLastWrite, undoesLastWrite, valueSaid, missLine, parseAnswer, parseNamedWrite, parseNamedWrites, readBack, wantsSkipped, wantsStopped, whatWouldWork, inviteFor, namedFieldFor, type Parsed } from './parse.js';
 
 /** How many times one question is re-stated before the interview moves on. */
 export const MAX_MISSES = 2;
@@ -88,7 +88,12 @@ export interface Interview {
   /** Consecutive unreadable replies to the current question. */
   misses: number;
   /** Writes made, in order, so the panel can show what the interview changed. */
-  writes: readonly { path: string; value: Parsed['value']; spoken: string }[];
+  /*
+   * `was` is the value the field held BEFORE the write, so a correction can put it back. Recorded
+   * at write time because afterwards there is nowhere to read it from: the case holds the new
+   * value and the engine keeps no history.
+   */
+  writes: readonly { path: string; value: Parsed['value']; spoken: string; was: Parsed['value'] }[];
   events: readonly InterviewEvent[];
   closed: boolean;
   /** Set once the interview opened, for the relative clock on each event. */
@@ -209,6 +214,12 @@ function write(inputs: ModelInputs, field: Field, value: Parsed['value']): Model
   return { ...inputs, [field.section]: { ...section, [field.key]: value } } as ModelInputs;
 }
 
+/** What the field holds now. Beside `write` because a correction has to know what it is undoing. */
+function read(inputs: ModelInputs, field: Field): Parsed['value'] {
+  const section = (inputs as unknown as Record<string, Record<string, unknown>>)[field.section];
+  return section?.[field.key] as Parsed['value'];
+}
+
 const ids = (obligations: readonly Obligation[]): Set<string> => new Set(obligations.map((o) => o.id));
 
 /** What a write did to the agenda, in the engine's own terms. */
@@ -246,6 +257,12 @@ function applyWrite(
    * every existing test and both golden sets check.
    */
   writes: ReadonlyArray<{ field: Field; parsed: Parsed }>,
+  /*
+   * What to say instead of reading the figure back. An undo is a write - the case has no history to
+   * rewind - but "Right, 65%." is not what somebody who just said "scratch that" needs to hear, so
+   * the caller can supply the sentence while the write itself goes the ordinary way.
+   */
+  ack?: string,
 ): { state: Interview; lines: InterviewLine[] } {
   const first = writes[0];
   if (first === undefined) return { state, lines: [] };
@@ -323,7 +340,15 @@ function applyWrite(
     asked,
     question,
     misses: 0,
-    writes: [...state.writes, ...writes.map((w) => ({ path: w.field.path, value: w.parsed.value, spoken: w.parsed.spoken }))],
+    writes: [
+      ...state.writes,
+      ...writes.map((w) => ({
+        path: w.field.path,
+        value: w.parsed.value,
+        spoken: w.parsed.spoken,
+        was: read(state.inputs, w.field),
+      })),
+    ],
     /*
      * One event per field, because the audit is a record of what was WRITTEN and each of these is
      * a write. The move is recorded on the last of them only: settled and raised describe the one
@@ -347,10 +372,12 @@ function applyWrite(
     closed: question === null,
   };
 
-  const lines: InterviewLine[] = writes.map((w, i) => ({
-    from: 'agent' as const,
-    text: acknowledge(w.parsed.spoken, state.writes.length + i),
-  }));
+  const lines: InterviewLine[] = ack !== undefined
+    ? [{ from: 'agent' as const, text: ack }]
+    : writes.map((w, i) => ({
+        from: 'agent' as const,
+        text: acknowledge(w.parsed.spoken, state.writes.length + i),
+      }));
 
   /*
    * A DOUBT ABOUT THE FIGURE JUST WRITTEN, FROM THE MODEL'S OWN ADVICE.
@@ -478,6 +505,47 @@ export function respond(state: Interview, utterance: string): { state: Interview
 
   if (state.question && wantsSkipped(said)) {
     return moveOn(state, 'skip', `Left ${state.question.field.name} as it is.`);
+  }
+
+  /*
+   * PUTTING RIGHT THE FIGURE JUST GIVEN.
+   *
+   * "set the gearing to 65" ... "Got it - 65%" ... "and the colocation price?" ... "actually make
+   * that 55" meant the gearing, and before this the 55 went to the PRICE - a figure nobody gave for
+   * a field nobody mentioned, which is the defect #138 was about arriving by a different road.
+   * #138's guard cannot see it: that one fires when somebody names another field, and a correction
+   * names none. It points backwards.
+   *
+   * Two shapes, and the difference is whether a figure came with it:
+   *   with a figure    - "actually make that 55" - the last field written takes the new value.
+   *   without one      - "scratch that", "actually, no" - the last write is undone, back to what
+   *                      the field held before, which is why `was` is recorded at write time.
+   *
+   * Both go through `applyWrite`, so the agenda, the events and the read-back are the same
+   * machinery as any other write. An undo IS a write: the case has no history to rewind, and
+   * pretending otherwise would leave the ledger claiming a figure that is no longer there.
+   */
+  const correcting = correctsLastWrite(said, state.question?.field.kind);
+  const lastWrite = state.writes[state.writes.length - 1];
+  if (correcting && lastWrite !== undefined) {
+    const field = FIELD_BY_PATH.get(lastWrite.path);
+    if (field) {
+      const replacement = parseAnswer(field, said);
+      if (replacement) return applyWrite(state, [{ field, parsed: replacement }]);
+      if (!undoesLastWrite(said)) {
+        /* A marker with no figure and no undo word - "actually..." trailing off. Ask rather than
+         * guess which of the two they meant. */
+        return {
+          state,
+          lines: [
+            { from: 'agent', text: putRight(lastWrite.spoken, state.asked.size) },
+            ...(state.question ? [askLine(state.question)] : []),
+          ],
+        };
+      }
+      const back: Parsed = { value: lastWrite.was, spoken: `${field.name} back to ${readBack(field, lastWrite.was)}` };
+      return applyWrite(state, [{ field, parsed: back }], undone(field, valueSaid(field, lastWrite.was), state.asked.size));
+    }
   }
 
   /*

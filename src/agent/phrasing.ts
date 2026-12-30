@@ -427,3 +427,63 @@ export function undone(field: Field, back: string, seed: number): string {
     seed,
   );
 }
+
+/**
+ * What has been set so far, read back from the writes themselves.
+ *
+ * Answerable with nothing new measured - the writes are already kept so the panel can show what the
+ * conversation changed - so there is no reason for "what do you have so far?" to be a miss.
+ */
+export function whatIsSet(writes: readonly { spoken: string }[]): string {
+  if (writes.length === 0) return `Nothing from you yet — the case is on its opening assumptions.`;
+  /* Most recent last, as a person would recount them, and the whole list: an agent that says "and
+   * 6 others" about figures somebody dictated is hiding their own work from them. */
+  const said = writes.map((w) => w.spoken);
+  const all = said.length === 1 ? said[0] : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
+  return `So far: ${all}.`;
+}
+
+/**
+ * Said to a question this agent cannot answer.
+ *
+ * It names what it CAN do rather than only what it cannot, and it does not pretend the utterance
+ * was an unreadable answer - "I didn't catch a number in that" was the old reply to "why does that
+ * matter?", which is false twice over: nothing numeric was missing, and the person was not
+ * answering.
+ *
+ * Honest about the boundary. This agent sets up a case; reading the result back out is the panel's
+ * job and not yet this one's, and saying so is better than a plausible-sounding guess at an IRR.
+ */
+export function cannotAnswer(seed: number): string {
+  return pick(
+    [
+      `I can't answer that one yet — I'm here to set the case up, not to read it back.`,
+      `That's beyond me for now: I can take figures and tell you what's still owed, not interpret the result.`,
+      `Not something I can tell you yet — setting the inputs is my half of this.`,
+    ],
+    'cannot',
+    seed,
+  ) + ` Ask me what's left or what you've set, and I'll answer those.`;
+}
+
+/**
+ * Why the question on the table is being asked.
+ *
+ * Answerable from the question itself: a question exists in this agent only because some input was
+ * MEASURED to move a named obligation, so the reason is already recorded and need not be invented.
+ * That is the whole difference between this and a help manual - the answer is specific to the case
+ * in front of the person, not a paragraph about what gearing is.
+ */
+export function whyAsking(
+  question: { field: { name: string }; settles: readonly string[] },
+  labelOf: (id: string) => string,
+): string {
+  if (question.settles.length === 0) {
+    return `It's on the list because the case can't be judged without it, not because anything specific turns on it yet.`;
+  }
+  const named = question.settles.slice(0, 3).map(labelOf);
+  const rest = question.settles.length - named.length;
+  const list = named.length === 1 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+  const more = rest > 0 ? `, and ${rest} more` : '';
+  return `Because ${question.field.name} was measured to move ${list}${more} — that's what's standing between this case and a clean read.`;
+}

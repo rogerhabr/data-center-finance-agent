@@ -59,7 +59,9 @@ describe('what the voice is handed', () => {
     expect(heard).toBeGreaterThan(20);
     expect(titles.size).toBeGreaterThan(20);
     expect(breaches).toEqual([]);
-  });
+  /* Four driven conversations: about two hundred engine runs a turn. 16 s here, 27 s on a
+   * hosted runner, against a 20 s default. */
+  }, 120_000);
 
   it('keeps the exact titles on the screen when something moves', () => {
     let { state, lines } = openInterview(inputsFor('dubai'));

@@ -1,5 +1,46 @@
 # SESSION_STATE.md
-*Last updated: 2026-12-30 by Claude*
+*Last updated: 2026-12-31 by Claude*
+
+## 2026-12-31 — the repository went public, and the voice stopped reading the panel
+
+### What was done to publish
+- CI fitted inside the free plan's included minutes (#150): hosted runners as the literal
+  target, a path filter that runs only the jobs a change can affect, timeouts on every job.
+- Identifying details replaced with placeholders (#151): the work address, a tenant id, a
+  name and title, a laptop path.
+- The three branches carrying figures read from vendor-confidential documents were pushed
+  to a private archive repository under the same account, pull request #46 was closed and
+  reset, and no ref the public repository advertises reaches those commits. The dangling
+  objects remain in GitHub's store until Support purges them; the request text was given to
+  the owner.
+- The owner made the repository public. #150, #151 and #147 merged on GitHub's runners.
+
+### Iteration three — a check is said by a name a person would use
+Measured by driving the corpus conversations and printing exactly what `lineToSpeech` was
+handed: every engine line appended the panel's check titles verbatim through `because`
+("Cleared: Minimum DSCR above covenant; Operating economics clear levelised cost"), and the
+close read every outstanding title with its status in brackets. The owner's call: the voice
+names the check by a simpler title derived from the printed one, and the printed one stays
+on the screen.
+
+- `src/agent/said.ts`: `spokenName(id, label)` — a rule (expand the acronyms a person would
+  not say, drop the heading's qualifier, add the article) with a table keyed by id where the
+  rule gives up. Every `Obligation` now carries `said` beside `label`.
+- `Line.detail` / `InterviewLine.detail`: the exact titles, rendered beneath the line and
+  never spoken. `because` keeps its meaning and is still spoken.
+- Measured: 208 titles the engine, panel and registries can produce, all named under eight
+  words with no spelled acronym; 54 of 97 unique titles come from the table, 43 from the
+  rule, and 54 is a ceiling that only falls. Four corpus conversations: 64 spoken lines, 35
+  titles in play, none reaches the voice in printed form.
+- Nine mutations each caught (2, 3, 8, 1, 1, 4, 1, 3, 2 tests). Suite 3,058 passed.
+
+### Still heard, queued as the next two iterations
+1. Figures said as digit strings ("4375800 dollars per megawatt"), wrong number ("1
+   kilowatts", "1 years"), "per kilowatt hour" where a person says "a kilowatt-hour", and
+   "it is" closing most answers.
+2. The question is not last: in three of six gate lines the reason follows it, so the voice
+   keeps talking after it has asked. The dash becomes ", " with a stray space before it.
+
 
 ## 2026-12-30 — the improvement loop moved from the laptop to a cloud session
 

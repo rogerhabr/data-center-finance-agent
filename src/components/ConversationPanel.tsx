@@ -276,6 +276,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       from: line.from,
       text: line.text,
       ...(line.because ? { because: line.because } : {}),
+      ...(line.detail ? { detail: line.detail } : {}),
     }));
     setSaid((before) => [...before, ...mapped]);
     if (!speakingOn.current) return;
@@ -569,6 +570,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
           <li key={line.id} className={`convLine convLine-${line.from}`}>
             {line.text ? <p className="convText">{line.text}</p> : null}
             {line.because ? <p className="convBecause">{line.because}</p> : null}
+            {line.detail ? <p className="convBecause">{line.detail}</p> : null}
             {line.steps?.length ? (
               <ol className="convSteps">
                 {line.steps.map((step, i) => (

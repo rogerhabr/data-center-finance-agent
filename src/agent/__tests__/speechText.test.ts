@@ -136,9 +136,10 @@ describe('lineToSpeech', () => {
 
   it('names the checks that did not pass', () => {
     const said = lineToSpeech(
-      line({ text: 'Here is the answer', failingChecks: [{ id: 'dscr', label: 'DSCR covenant' }] }),
+      line({ text: 'Here is the answer', failingChecks: [{ id: 'dscr-covenant', label: 'Minimum DSCR above covenant' }] }),
     );
-    expect(said).toBe('Here is the answer. A check did not pass: D S C R covenant.');
+    /* By the name a person uses, not the title the panel prints. */
+    expect(said).toBe('Here is the answer. A check did not pass: the debt cover against the covenant.');
   });
 
   /*

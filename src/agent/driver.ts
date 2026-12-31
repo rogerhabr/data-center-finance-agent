@@ -302,15 +302,19 @@ function sentence(
       ? ` ${nudge(hint.from, hint.way, seed, field.path)}`
       : '';
   /*
-   * The question lands LAST when the reason leads, which is the whole point of leading with
-   * it: the listener's turn comes the moment the sentence stops, so whatever they are being
-   * asked for should be the last thing they heard. Putting the nudge after the question
-   * buries it - by the time the figure and the direction are said, the question is two
-   * clauses back.
+   * The question lands LAST. Always.
    *
-   * Reason first every third question. Any oftener and the inversion becomes its own tic.
+   * The listener's turn comes the moment the sentence stops, so whatever they are being
+   * asked for should be the last thing they heard. The previous version led with the reason
+   * on every third question and otherwise put the question first with the reason and the
+   * nudge after it, on the theory that leading with the reason every time would become a
+   * tic. Measured on the Dubai case, that meant the voice kept talking after it had asked in
+   * four gate lines out of six: "Where does the electrical land, per megawatt? It's what
+   * settles the return. It touches one other thing too." The person starts answering and
+   * the voice is still going. The variety belongs in the words, which `phrasing.ts` already
+   * rotates by seed, not in where the question sits.
    */
-  return seed % 3 === 1 ? `${why}${told} ${ask}` : `${ask} ${why}${told}`;
+  return `${why}${told} ${ask}`;
 }
 
 export interface DriverState {

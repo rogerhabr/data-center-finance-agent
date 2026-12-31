@@ -1,5 +1,51 @@
 # SESSION_STATE.md
-*Last updated: 2026-10-15 by Claude*
+*Last updated: 2026-12-30 by Claude*
+
+## 2026-12-30 — the improvement loop moved from the laptop to a cloud session
+
+The session titled "DC FINANCE AGENT" ran `/loop learn, ideate, test, deploy verify. repeat` against
+this repository from a checkout on the laptop from
+14 Dec to 30 Dec. It shipped #127–#146 on 29–30 Dec alone, each one a defect found by handing the
+agent's own words back to its parser. The laptop became unreachable on 30 Dec at 09:31 UTC; the work
+moved here and the old session was archived.
+
+### What the move could not carry
+- **Uncommitted laptop edits are gone from reach.** The branch `feat/hear-the-figures-it-invites`
+  existed only on the laptop, never pushed: a FRACTION value map, "and a half", "half a million",
+  decimal-with-multiplier, the vague-quantifier refusal, and a test file `everyExampleParses.test.ts`.
+  Rebuilt here from the session transcript's probe results, with four further findings the laptop
+  session had not reached (`4.5 million` → 4.5, `1,200 thousand` → 1,200, `a couple of thousand` →
+  1,000, `several hundred` → 100). If the laptop comes back, `git stash` or discard that branch
+  there; do not merge it, the rebuilt one supersedes it.
+- **Background watchers on the laptop** (CI watch for the #146 main run, a parser probe) died with
+  it. The CI watch was restarted here.
+
+### The dependency the move could not carry: CI runs on the laptop
+- `ci.yml` routes every job to a self-hosted runner, a WSL2 distro on the delivery
+  laptop, because GitHub-hosted minutes have been refused since 17 Dec for a failed payment (the
+  comment above `runs-on` in `.github/workflows/ci.yml` has the history). **If that laptop sleeps or
+  the runner service stops, every run queues indefinitely**, from the cloud or anywhere else.
+- The `verify` job on main dropped mid-step twice on 30 Dec (`Typecheck` blank, `Test` cancelled,
+  everything after skipped) and `flex-parity` on the #146 main run dropped the same way at
+  `npm ci` — the runner-drop signature, not a test failure. Both times the laptop was running the
+  full local suite beside its own runner. From the cloud the local suite no longer competes with
+  it; if drops continue, the runner itself is the thing to look at. Re-running the failed jobs is
+  the remedy either way.
+- Remedy for the dependency: clear the payment and delete the `CI_RUNNER` repository variable, which
+  returns the matrix to `ubuntu-latest` with no change to the workflow. This session's proxy cannot
+  read Actions variables or runner state, so neither was checked from here.
+
+### Decision log (this move)
+| Decision | Rationale | Date |
+|---|---|---|
+| Rebuild the lost branch rather than wait for the laptop | The transcript carried every probe expectation; waiting carried no information | 2026-12-30 |
+| Carry `a quarter of a million` and `three quarters of a million`; still refuse `two thirds` | A fraction of a stated scale is countable; a fraction of nothing is not, and the field would take 0.67 kW | 2026-12-30 |
+| Refuse `nine fifty` | 950 to one listener, 9.50 to another, 59 to the old parser; a refusal asks, a guess writes | 2026-12-30 |
+
+---
+
+# Earlier ledger
+*2026-10-15 by Claude*
 
 Branch `claude/project-data-center-finance-hav8la` · commit `b153173` · no PR opened.
 

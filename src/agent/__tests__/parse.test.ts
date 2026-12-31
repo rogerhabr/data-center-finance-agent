@@ -214,9 +214,20 @@ describe('a figure only half read is refused, not written', () => {
     expect(value('technical.dlcLoadKw', 'eight or ten thousand')).toBeNull();
   });
 
+  /*
+   * This one stopped being a refusal, and that is the improvement. It read 9 kW for "nine and a
+   * half thousand" once - stopped at "a", never saw "thousand" - and was then refused, which was
+   * honest until the kilowatt hint itself invited the phrase. Now it is read as what it says.
+   */
+  it('carries the fraction the agent itself invites, instead of refusing it', () => {
+    expect(value('technical.dlcLoadKw', 'nine and a half thousand')).toBe(9500);
+  });
+
   it('refuses when a multiplier was left behind, rather than dropping three orders of magnitude', () => {
-    // Read 9 kW for nine and a half thousand: it stopped at "a" and never saw "thousand".
-    expect(value('technical.dlcLoadKw', 'nine and a half thousand')).toBeNull();
+    // "ish" stops the read at nine; the thousand behind it says nine is not the figure.
+    expect(value('technical.dlcLoadKw', 'nine ish thousand')).toBeNull();
+    // A count fraction it cannot carry, with the thousand still behind it.
+    expect(value('technical.dlcLoadKw', 'nine and two thirds thousand')).toBeNull();
   });
 
   it('refuses a fraction it cannot carry', () => {

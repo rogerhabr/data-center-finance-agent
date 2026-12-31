@@ -60,6 +60,44 @@ first, the old every-third rule, nudge after the question) each fail both tests.
 Nothing measured outstanding from the 2026-12-31 transcripts. The next measurement is a live
 one: the owner listening on the deployed site, since every finding above came from reading
 the text handed to the voice rather than hearing it.
+### Still heard, queued as the next two iterations
+1. Figures said as digit strings ("4375800 dollars per megawatt"), wrong number ("1
+   kilowatts", "1 years"), "per kilowatt hour" where a person says "a kilowatt-hour", and
+   "it is" closing most answers.
+2. The question is not last: in three of six gate lines the reason follows it, so the voice
+   keeps talking after it has asked. The dash becomes ", " with a stray space before it.
+## 2026-12-31 — iteration two: a range is not a figure
+
+Left by the previous iteration and taken up: the numeral path read a band as its first end.
+
+### Found
+- **Typed bands wrote one end.** `65-70%` → 65, `65 to 70` → 65, `between 65 and 70` → 65, `$9-10 per
+  kW` → 9. The words path has refused `sixty five to seventy` since the range check was written; the
+  numeral path had no check at all. Fix: `plain` spells a dash between two digits as `to`, and one
+  `spansARange` is shared by both paths; a figure led in by `between` and followed by `and` a number
+  is a band read from the other side.
+- **A mixed band took the numeral.** `sixty five to 70` → 70, because numerals are read before words.
+  Fix: a word figure before the numeral with a marker between them is a band.
+- **The words path's own blind spot.** `between one hundred and two hundred` → 10,200; `one thousand
+  and two thousand` → 3,000; `between one hundred and one fifty` → 151. The "and" rule let any
+  remainder through once a hundred was in hand. Fix: a remainder never carries a `hundred` when
+  hundreds are in hand, nor a scale as large as the one just applied, and `between … and` is never a
+  remainder.
+- **`clauseAround` cut a band at its own "and".** `set the gearing to between 65 and 70` → clause
+  `… to between 65` → wrote 65. Fix: an `and` with a figure on both sides stays inside its clause.
+
+### Proof
+- `aRangeIsNotAFigure.test.ts`: 22 bands refused on `spokenNumber`, `parseAnswer` and the named path;
+  19 non-bands still read, including every "hundred and" shape that must survive (`one hundred and
+  fifty thousand`, `one thousand and two hundred`, `two thousand and twenty six`). One interview case.
+- Eight mutations, one at a time: 10, 13, 3, 1, 2, 1, 1, 1 tests fail; restored, all pass. The
+  `between` rule in the words path survived its first mutation because every case was caught by a
+  neighbour; `between one hundred and one fifty` (151) was the case only it catches, and is in.
+- Full suite 3,543 passed; typecheck, provenance (223), palette (122), build clean. No engine change.
+
+### State
+- Branch `feat/a-range-is-not-a-figure`, stacked on `feat/the-sign-stays-with-its-figure` (#148),
+  itself on #147. Three deep now; the next iteration waits for a merge rather than stacking a fourth.
 
 ## 2026-12-31 — the loop's first cloud iteration: the sign stays with its figure
 

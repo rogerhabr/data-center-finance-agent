@@ -148,6 +148,14 @@ describe('an answer has to do something', () => {
     expect(state.inputs.commercial.priceEscalationPct).toBe(-2);
   });
 
+  it('writes neither end of a band, and asks again', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const before = opened.inputs.finance.gearingPct;
+    const { state } = respond(opened, 'set the gearing to 65-70%');
+    expect(state.inputs.finance.gearingPct).toBe(before);
+    expect(state.writes).toHaveLength(0);
+  });
+
   it('keeps the sign when it was typed as a symbol, not said as a word', () => {
     const { state: opened } = openInterview(caseInputs());
     const { state, lines } = respond(opened, 'set the price escalation to -2%');

@@ -46,7 +46,7 @@ const safeParse = (s: string): unknown => {
 beforeEach(() => {
   query.mockReset();
   authenticateAdmin.mockReset();
-  authenticateAdmin.mockResolvedValue({ email: 'roger@gulfdatahubfzco.ae', oid: 'o', name: 'R' });
+  authenticateAdmin.mockResolvedValue({ email: 'owner@gulfdatahubfzco.ae', oid: 'o', name: 'R' });
 });
 
 describe('the door is the same width it was', () => {

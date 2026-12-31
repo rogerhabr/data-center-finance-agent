@@ -1,7 +1,7 @@
 /**
  * Rebuild the financials of saved models on the current engine.
  *
- *   POSTGRES_URL=... npx tsx scripts/rebuild/rebuild.ts --owner roger@gulfdatahubfzco.ae --out <dir>
+ *   POSTGRES_URL=... npx tsx scripts/rebuild/rebuild.ts --owner <email> --out <dir>
  *     -> <dir>/cases.json      inputs for the Excel parity gate (scripts/flex-parity)
  *     -> <dir>/rebuild.json    per model: old vs new headline figures, integrity
  *     -> <dir>/REBUILD.md      the same, for a reader
@@ -29,7 +29,9 @@ const arg = (flag: string) => {
   const i = process.argv.indexOf(flag);
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
-const owner = (arg('--owner') ?? 'roger@gulfdatahubfzco.ae').toLowerCase();
+const ownerArg = arg('--owner');
+if (!ownerArg) throw new Error('--owner <email> is required: whose cases to rebuild');
+const owner = ownerArg.toLowerCase();
 const out = arg('--out') ?? 'rebuild-out';
 const apply = process.argv.includes('--apply');
 const parityPath = arg('--parity');

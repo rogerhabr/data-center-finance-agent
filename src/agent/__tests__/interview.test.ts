@@ -147,6 +147,13 @@ describe('an answer has to do something', () => {
     const { state } = respond(opened, 'set the price escalation to minus two per cent');
     expect(state.inputs.commercial.priceEscalationPct).toBe(-2);
   });
+
+  it('keeps the sign when it was typed as a symbol, not said as a word', () => {
+    const { state: opened } = openInterview(caseInputs());
+    const { state, lines } = respond(opened, 'set the price escalation to -2%');
+    expect(state.inputs.commercial.priceEscalationPct).toBe(-2);
+    expect(lines.map((l) => l.text).join(' ')).toContain('-2%');
+  });
 });
 
 describe('a field somebody names', () => {

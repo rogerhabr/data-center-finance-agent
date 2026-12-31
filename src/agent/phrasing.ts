@@ -213,7 +213,9 @@ export function acknowledge(spoken: string, nth: number): string {
   const what = at === -1 ? '' : spoken.slice(0, at);
   const value = at === -1 ? spoken : spoken.slice(at + 4);
   if (what !== '' && nth % 3 === 2) return `${capitalise(what)}, ${value}.`;
-  return pick([`Got it — ${value}.`, `Right, ${value}.`, `${capitalise(value)} it is.`], spoken, nth);
+  /* Five frames, because three of them left "it is" closing most answers in a measured
+   * conversation; the seed is the turn, so the same answer twice is not the same sentence. */
+  return pick([`Got it — ${value}.`, `Right, ${value}.`, `${capitalise(value)} it is.`, `Okay, ${value}.`, `${capitalise(value)}. Noted.`], spoken, nth);
 }
 
 /**

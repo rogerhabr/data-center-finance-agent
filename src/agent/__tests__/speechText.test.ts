@@ -18,6 +18,23 @@ const metric = (over: Partial<MetricDelta> = {}): MetricDelta => ({
 
 const line = (over: Partial<Line> = {}): Line => ({ seq: 1, from: 'agent', text: '', ...over });
 
+/**
+ * Whether a figure the voice said is one the line held, or that figure said the way a
+ * person says it: scaled to millions or billions, or dollars under one said as cents, and
+ * then rounded to the three significant figures the speech layer keeps. "4.38" for 4,375,800
+ * is the same number to the ear; "4.4" would not be, and nor would any figure that no scaling
+ * of any written one produces.
+ */
+function rounds(heard: number, present: Set<number>): boolean {
+  if (present.has(heard)) return true;
+  for (const p of present) {
+    for (const scale of [1e6, 1e9, 0.01]) {
+      if (Number((p / scale).toPrecision(3)) === heard) return true;
+    }
+  }
+  return false;
+}
+
 /** Every number in a string, by value, commas and currency marks ignored. */
 function figures(text: string): number[] {
   return [...text.matchAll(/-?\d[\d,]*(?:\.\d+)?/g)]
@@ -41,13 +58,13 @@ describe('speakable', () => {
 
   it('moves the currency mark behind the figure', () => {
     expect(speakable('$85')).toBe('85 dollars');
-    expect(speakable('$1,250,000')).toBe('1250000 dollars');
+    expect(speakable('$1,250,000')).toBe('1.25 million dollars');
     expect(speakable('-$400')).toBe('-400 dollars');
   });
 
   it('reads a unit price as a rate', () => {
-    expect(speakable('$85/MWh')).toBe('85 dollars per megawatt hour');
-    expect(speakable('140 kW/rack')).toBe('140 kilowatts per rack');
+    expect(speakable('$85/MWh')).toBe('85 dollars a megawatt hour');
+    expect(speakable('140 kW/rack')).toBe('140 kilowatts a rack');
   });
 
   /*
@@ -57,14 +74,14 @@ describe('speakable', () => {
    * because it was written against the code rather than against the answer.
    */
   it('does not read a sentence’s full stop as part of the figure', () => {
-    expect(speakable('Project NPV falls to $9,400,000.')).toBe('Project N P V falls to 9400000 dollars.');
-    expect(speakable('$12,500,000. Next.')).toBe('12500000 dollars. Next.');
+    expect(speakable('Project NPV falls to $9,400,000.')).toBe('Project N P V falls to 9.4 million dollars.');
+    expect(speakable('$12,500,000. Next.')).toBe('12.5 million dollars. Next.');
   });
 
   it('says a rate’s denominator in the singular', () => {
-    expect(speakable('$85/MWh')).toBe('85 dollars per megawatt hour');
-    expect(speakable('$0.0985/kWh')).toBe('0.0985 dollars per kilowatt hour');
-    expect(speakable('140 kW/rack')).toBe('140 kilowatts per rack');
+    expect(speakable('$85/MWh')).toBe('85 dollars a megawatt hour');
+    expect(speakable('$0.0985/kWh')).toBe('9.85 cents a kilowatt hour');
+    expect(speakable('140 kW/rack')).toBe('140 kilowatts a rack');
     expect(speakable('50 MWh')).toBe('50 megawatt hours');
   });
 
@@ -174,9 +191,56 @@ describe('lineToSpeech', () => {
         ),
       );
       for (const heard of figures(said)) {
-        expect(present, `heard ${heard} in "${said}"`).toContain(heard);
+        expect(rounds(heard, present), `heard ${heard} in "${said}"`).toBe(true);
       }
     }
+  });
+});
+
+describe('a figure the way a person says it', () => {
+  /*
+   * Measured 2026-12-31 by reading every unit's acknowledgement through `speakable`: the
+   * written forms below are what the panel printed and the voice was handed verbatim.
+   */
+  it('agrees the noun with a count of one', () => {
+    expect(speakable('1 megawatts it is.')).toBe('1 megawatt it is.');
+    expect(speakable('Right, 1 kilowatts.')).toBe('Right, 1 kilowatt.');
+    expect(speakable('Right, 1 years.')).toBe('Right, 1 year.');
+    expect(speakable('1 months it is.')).toBe('1 month it is.');
+    expect(speakable('Got it — 1 dollars.')).toBe('Got it, 1 dollar.');
+    expect(speakable('1 thing is still outstanding')).toBe('1 thing is still outstanding');
+    /* Only one: "11 years" and "21 years" keep their plural. */
+    expect(speakable('11 years')).toBe('11 years');
+  });
+
+  it('says millions and billions as a person does, to three figures', () => {
+    expect(speakable('4375800 dollars per megawatt it is.')).toBe('4.38 million dollars a megawatt it is.');
+    expect(speakable('Right, 12500000 dollars per megawatt.')).toBe('Right, 12.5 million dollars a megawatt.');
+    expect(speakable('Got it — 1250000000 dollars.')).toBe('Got it, 1.25 billion dollars.');
+    expect(speakable('2500000 dollars a year it is.')).toBe('2.5 million dollars a year it is.');
+    /* Under a million the voice already says it well, and the figure stays exact. */
+    expect(speakable('Right, 85000 dollars.')).toBe('Right, 85000 dollars.');
+    /* A decimal is not a count of millions. */
+    expect(speakable('4375800.5 dollars')).toBe('4375800.5 dollars');
+  });
+
+  it('prices under a dollar in cents', () => {
+    expect(speakable('Got it — 0.0935 dollars per kilowatt hour.')).toBe('Got it, 9.35 cents a kilowatt hour.');
+    expect(speakable('Got it — 0.12 dollars per kilowatt hour.')).toBe('Got it, 12 cents a kilowatt hour.');
+    expect(speakable('0.01 dollars')).toBe('1 cent');
+    expect(speakable('Right, 1 dollars per kilowatt hour.')).toBe('Right, 1 dollar a kilowatt hour.');
+  });
+
+  it('says a rate the way it is said', () => {
+    expect(speakable('206.25 dollars per kilowatt-month it is.')).toBe('206.25 dollars a kilowatt a month it is.');
+    expect(speakable('85000 dollars per megawatt-year')).toBe('85000 dollars a megawatt a year');
+    expect(speakable('Right, 12.5 kg per kilowatt hour.')).toBe('Right, 12.5 kilograms a kilowatt hour.');
+    expect(speakable('Got it — 250 kPa.')).toBe('Got it, 250 kilopascals.');
+  });
+
+  it('gives a dash a pause without a stumble before it', () => {
+    expect(speakable("Right — here's where the case stands.")).toBe("Right, here's where the case stands.");
+    expect(speakable('That cleared 3 things — the debt cover')).toBe('That cleared 3 things, the debt cover');
   });
 });
 

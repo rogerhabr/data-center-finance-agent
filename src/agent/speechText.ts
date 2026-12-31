@@ -51,10 +51,54 @@ const UNITS: readonly (readonly [RegExp, string])[] = [
   [/\bMW\b/g, 'megawatts'],
   [/\bkW\b/g, 'kilowatts'],
   [/\bGW\b/g, 'gigawatts'],
+  [/\bkPa\b/g, 'kilopascals'],
+  [/\bkg\b/g, 'kilograms'],
   [/\bbps\b/g, 'basis points'],
   [/°C/g, ' degrees Celsius'],
   [/\bm²/g, ' square metres'],
 ];
+
+/*
+ * A figure the way a person says it.
+ *
+ * Measured on 2026-12-31 by reading every unit's acknowledgement back through this module:
+ * "4375800 dollars per megawatt it is", "Right, 1 kilowatts", "1 years it is", "0.0935 dollars
+ * per kilowatt hour". Each is a figure the screen prints correctly and the ear has to decode.
+ * A person says "four point three eight million dollars a megawatt", "one kilowatt", "one
+ * year", "nine point three five cents a kilowatt hour". The written line keeps the exact
+ * figure; what is rounded here is heard beside a screen that shows it in full, and it is
+ * rounded to three significant figures, the precision anyone reads a spoken number at. The
+ * test asserts that every spoken figure rounds the written one.
+ */
+const SIGNIFICANT = 3;
+
+/** 4375800 → "4.38 million"; 1250000000 → "1.25 billion". Below a million a voice already says it well. */
+function millions(text: string): string {
+  return text.replace(/\b(\d{7,})\b(?!\.\d)/g, (whole) => {
+    const n = Number(whole);
+    const [scale, word] = n >= 1e9 ? [1e9, 'billion'] : [1e6, 'million'];
+    return `${Number((n / scale).toPrecision(SIGNIFICANT))} ${word}`;
+  });
+}
+
+/** "0.0935 dollars" → "9.35 cents": nobody prices power in fractions of a dollar out loud. */
+function cents(text: string): string {
+  return text.replace(/\b0\.(\d+) dollars\b/g, (_m, frac: string) => {
+    const figure = Number((Number(`0.${frac}`) * 100).toPrecision(SIGNIFICANT));
+    return `${figure} ${figure === 1 ? 'cent' : 'cents'}`;
+  });
+}
+
+/** "per megawatt" → "a megawatt"; "per kilowatt-month" → "a kilowatt a month": the rate as it is said. */
+const PER_SAID: readonly (readonly [RegExp, string])[] = [
+  [/\bper kilowatt-month\b/g, 'a kilowatt a month'],
+  [/\bper (megawatt|kilowatt|gigawatt)-year\b/g, 'a $1 a year'],
+  [/\bper (megawatt|kilowatt|gigawatt) hour\b/g, 'a $1 hour'],
+  [/\bper (megawatt|kilowatt|gigawatt|rack|year|month|day|hour|tonne|ton|unit|square metre|kilogram)\b/g, 'a $1'],
+];
+
+/** "1 megawatts" → "1 megawatt": the count came as a figure, so the noun agrees with it. */
+const PLURALS = /\b(1|one) (megawatt|kilowatt|gigawatt|kilopascal|kilogram|month|year|dollar|cent|degree|hour|day|tonne|rack|phase|point|time|thing)s\b/g;
 
 /** A slash is "per" only in front of something it could be per. Otherwise it is left alone. */
 const PER = /\/(?=(MWh|kWh|GWh|MW|kW|GW|rack|racks|year|yr|month|day|hour|hr|kg|unit|m²)\b)/g;
@@ -97,7 +141,9 @@ export function speakable(text: string): string {
     .replace(/[→➔]/g, ' to ')
     .replace(/(\d)\s*%/g, '$1 percent')
     .replace(/%/g, ' percent')
-    .replace(/–|—/g, ', ')
+    /* A dash is a pause. The comma gives the voice one; the spaces round the dash would
+     * otherwise be heard as a stumble before it: "Right , here's" was measured. */
+    .replace(/\s*[–—]\s*/g, ', ')
     .replace(/\bvs\.?\b/gi, 'versus')
     /*
      * A rate's denominator is singular: "dollars per megawatt hour", never "per megawatt
@@ -109,6 +155,9 @@ export function speakable(text: string): string {
   for (const [written, said] of Object.entries(SPELLED)) {
     out = out.replace(new RegExp(`\\b${written}\\b`, 'g'), said);
   }
+  out = cents(millions(out));
+  for (const [pattern, said] of PER_SAID) out = out.replace(pattern, said);
+  out = out.replace(PLURALS, '$1 $2');
   return out.replace(/\s{2,}/g, ' ').trim();
 }
 

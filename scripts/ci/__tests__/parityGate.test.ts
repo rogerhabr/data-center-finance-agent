@@ -128,7 +128,7 @@ describe('the CI gate on flex-parity', () => {
   // The fail-safe sets every flag, not only parity: a doubt about the diff must run the
   // fuzz and browser jobs too, or they would skip on the same unknown diff.
   it('turns every flag on when it cannot tell what changed', () => {
-    expect(workflow).toMatch(/all_on\(\) \{\s*\n\s*printf 'parity=true\\nui=true\\nengine=true\\n'/);
+    expect(workflow).toMatch(/all_on\(\) \{\s*\n\s*printf 'parity=true\\nui=true\\nengine=true\\nagent=true\\n'/);
   });
 
   it('needs the full history, or the base commit may be absent from the clone', () => {

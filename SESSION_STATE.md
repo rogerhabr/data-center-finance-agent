@@ -45,9 +45,21 @@ written line keeps the exact figure; the fidelity test now accepts a spoken figu
 rounds a written one and nothing else. `acknowledge` has five frames instead of three.
 Seven mutations each caught (2, 3, 2, 5, 5, 6, and the billion scale). Suite green.
 
-### Still heard, queued as the next iteration
-The question is not last: in three of six gate lines the reason follows it, so the voice
-keeps talking after it has asked.
+### Iteration five — the question lands last
+Measured on the Dubai case: four gate lines of six carried the reason and the nudge after
+the question mark ("Where does the electrical land, per megawatt? It's what settles the
+return. It touches one other thing too."), so the person started answering while the voice
+was still explaining. `sentence()` in `driver.ts` had led with the reason on every third
+question only, to avoid a tic. Now the reason and the nudge come first and the question is
+the last thing said, always; the variety stays in the words, which `phrasing.ts` rotates by
+seed. Test drives the four corpus conversations (17 gate lines) and fails on any gate line
+that does not end on its question mark or says anything after it. Three reversions (question
+first, the old every-third rule, nudge after the question) each fail both tests.
+
+### What the voice still does that a person would not
+Nothing measured outstanding from the 2026-12-31 transcripts. The next measurement is a live
+one: the owner listening on the deployed site, since every finding above came from reading
+the text handed to the voice rather than hearing it.
 
 
 ## 2026-12-30 — the improvement loop moved from the laptop to a cloud session

@@ -4,7 +4,7 @@
 ## 2026-12-30 — the improvement loop moved from the laptop to a cloud session
 
 The session titled "DC FINANCE AGENT" ran `/loop learn, ideate, test, deploy verify. repeat` against
-this repository from the laptop checkout at `C:\Users\Roger\data-center-finance-agent` from
+this repository from a checkout on the laptop from
 14 Dec to 30 Dec. It shipped #127–#146 on 29–30 Dec alone, each one a defect found by handing the
 agent's own words back to its parser. The laptop became unreachable on 30 Dec at 09:31 UTC; the work
 moved here and the old session was archived.
@@ -21,7 +21,7 @@ moved here and the old session was archived.
   it. The CI watch was restarted here.
 
 ### The dependency the move could not carry: CI runs on the laptop
-- `ci.yml` routes every job to the self-hosted runner `wsl-dcfa`, a WSL2 distro on the delivery
+- `ci.yml` routes every job to a self-hosted runner, a WSL2 distro on the delivery
   laptop, because GitHub-hosted minutes have been refused since 17 Dec for a failed payment (the
   comment above `runs-on` in `.github/workflows/ci.yml` has the history). **If that laptop sleeps or
   the runner service stops, every run queues indefinitely**, from the cloud or anywhere else.

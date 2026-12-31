@@ -47,6 +47,13 @@ export function plain(text: string): string {
      * brackets or behind a dollar are the same sign, written by a keyboard that had them.
      */
     .replace(/\u2212/g, '-')
+    /*
+     * A DASH BETWEEN TWO FIGURES IS A RANGE, and the words path already refuses one: "sixty
+     * five to seventy" is asked again. Typed, the same band read as its first end - "65-70%"
+     * wrote 65, because the dash became a space here and `fromNumeral` took the first number it
+     * met. Spelt as the word, the band reaches the range check below like any other.
+     */
+    .replace(/(\d)\s*[-\u2010-\u2015]\s*(?=\d)/g, '$1 to ')
     .replace(/\$\s*-/g, '-$')
     .replace(/(^|[\s(])-\s*(?=[\d.$])/g, '$1minus ')
     .replace(/[\u2010-\u2015]/g, ' ')
@@ -151,6 +158,22 @@ function fromWords(tokens: readonly string[]): number | null {
        * range has no single answer, so it is refused and asked again rather than guessed.
        */
       if (next !== undefined && next in SMALL && current % 100 !== 0) return null;
+      /*
+       * The remainder test above lets "one hundred and fifty" through and stops "eight and
+       * ten", and was blind to a second figure that happened to start where a remainder
+       * could: "between one hundred and two hundred" read 10,200 and "one thousand and two
+       * thousand" read 3,000. A figure led in by "between" has no remainder, only another
+       * end. And a remainder never carries a "hundred" when hundreds are already in hand,
+       * nor a scale as large as the one just applied - those are the next number, not the
+       * rest of this one.
+       */
+      if (before === 'between') return null;
+      let j = i + 1;
+      while (j < tokens.length && (tokens[j] in SMALL || tokens[j] === 'hundred')) j += 1;
+      const run = tokens.slice(i + 1, j);
+      if (current > 0 && run.includes('hundred')) return null;
+      const nextScale = tokens[j];
+      if (current === 0 && nextScale !== undefined && nextScale in SCALE && SCALE[nextScale] >= scaled) return null;
       continue;
     }
     if (t === 'a' || t === 'an') {
@@ -268,12 +291,26 @@ function fromWords(tokens: readonly string[]): number | null {
    * and means exactly what it says, so refusing on a stray number alone would reject the way
    * people really talk to buy nothing.
    */
-  const RANGE = new Set(['to', 'or', 'through', 'til', 'till', 'until', 'between']);
-  if (tail.some((t, k) => {
-    const next = tail[k + 1];
-    return RANGE.has(t) && next !== undefined && (next in SMALL || next in SCALE || /^\d/.test(next));
-  })) return null;
+  if (spansARange(tokens, end)) return null;
   return value;
+}
+
+const RANGE: ReadonlySet<string> = new Set(['to', 'or', 'through', 'til', 'till', 'until', 'between']);
+const numberish = (t: string | undefined): boolean =>
+  t !== undefined && (t in SMALL || t in SCALE || /^\$?\d/.test(t));
+
+/**
+ * Whether what follows a figure makes it one end of a band rather than the figure itself.
+ *
+ * Shared by the words path and the numeral path, because the second had none of its own:
+ * "65 to 70", "65 or 70" and "between 65 and 70" all read 65 while their spoken twins were
+ * refused. "between" is read from the other side - the marker sits before the first figure
+ * and "and" after it - so a figure led in by "between" and followed by "and" a number is a
+ * band too.
+ */
+function spansARange(tokens: readonly string[], from: number): boolean {
+  const tail = tokens.slice(from);
+  return tail.some((t, k) => RANGE.has(t) && numberish(tail[k + 1]));
 }
 
 /** A figure said as a numeral, with its magnitude suffix where it carried one. */
@@ -316,6 +353,12 @@ export function spokenNumber(utterance: string): number | null {
   const numeral = fromNumeral(text);
   if (numeral !== null) {
     const at = tokens.findIndex((t) => t === '$' || /^\$?\d/.test(t));
+    if (tokens[at - 1] === 'between' && tokens[at + 1] === 'and' && numberish(tokens[at + 2])) return null;
+    if (spansARange(tokens, at + 1)) return null;
+    /* "sixty five to 70": the numeral came second, and the words before it were the other end. */
+    let w = 0;
+    while (w < at && !startsAFigure(tokens, w)) w += 1;
+    if (w < at && spansARange(tokens, w)) return null;
     return signAt(tokens, at) * numeral;
   }
   let i = 0;
@@ -649,6 +692,16 @@ function clauseAround(text: string, at: number, len: number): { before: string; 
   for (const m of text.matchAll(/(?<!\d),(?!\d)|;|\band\b/g)) {
     const i = m.index ?? 0;
     const to = i + (m[0]?.length ?? 0);
+    /*
+     * "between 65 and 70" is one clause, and the "and" in it is the band's own. Cut there and
+     * the name's clause ends at "65", which is then read as the answer - the one end the
+     * speaker declined to pick. An "and" with a figure on both sides stays inside its clause.
+     */
+    if (m[0] === 'and') {
+      const left = text.slice(0, i).trim().split(' ').pop();
+      const right = text.slice(to).trim().split(' ')[0];
+      if (numberish(left) && numberish(right)) continue;
+    }
     if (to <= at) start = to;
     else if (i >= at + len) {
       end = i;

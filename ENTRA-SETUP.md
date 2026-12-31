@@ -1,8 +1,8 @@
 # Request to IT — two Entra app registrations
 
-**Requested by:** Roger Habr, Chief of Data Center Delivery
+**Requested by:** the tool's owner
 **For:** an internal data-centre project-finance modelling tool, staff-only
-**Tenant:** `c5d73668-483d-49f6-99dd-3693d4d50f71` (gulfdatahubfzco.ae)
+**Tenant:** `<tenant id>` (the organisation's domain)
 
 Two app registrations are needed so the tool can use Entra ID sign-in instead of
 its own accounts and passwords. Both are **single tenant**, so only

@@ -15,7 +15,7 @@ Gulf Data Hub's directory, confirmed from the public discovery document at
 `https://login.microsoftonline.com/gulfdatahubfzco.ae/v2.0/.well-known/openid-configuration`:
 
 ```
-TENANT_ID = c5d73668-483d-49f6-99dd-3693d4d50f71
+TENANT_ID = <tenant id>
 ```
 
 The other two ids do not exist until the registrations below are created — they
@@ -98,7 +98,7 @@ Values, using the ids recorded above:
 | `ENTRA_TENANT_ID` | `<TENANT_ID>` |
 | `ENTRA_API_AUDIENCE` | `api://<API_CLIENT_ID>` |
 | `ALLOWED_EMAIL_DOMAINS` | `gulfdatahubfzco.ae` |
-| `ADMIN_EMAILS` | `roger@gulfdatahubfzco.ae` |
+| `ADMIN_EMAILS` | `admin@example.com` |
 
 **`VITE_` variables are compiled into the browser bundle.** Client ids belong
 there and are public by design. Never put `POSTGRES_URL` or anything secret

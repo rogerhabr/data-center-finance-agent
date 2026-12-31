@@ -30,7 +30,7 @@ reference/nvidia-dsx/
 On Windows, from the source this reference was built for:
 
 ```
-robocopy "C:\Users\Roger\OneDrive - Gulfdatahubfzco\DATA CENTERS\NVIDIA DSX" ^
+robocopy "<path to the DSX folder on OneDrive>" ^
          "<repo>\reference\nvidia-dsx" /E
 ```
 

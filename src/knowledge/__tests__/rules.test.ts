@@ -45,7 +45,7 @@ const note = (over: Partial<KnowledgeDraft> = {}): KnowledgeDraft => ({
   region: 'kuwait-city',
   statement: 'Local banks resist gearing above seventy percent on colocation.',
   basis: 'estimated',
-  source: { from: 'Roger Habr', description: 'Own notes from lender meetings', format: 'note', receivedAt: '2026-10-01' },
+  source: { from: 'the owner', description: 'Own notes from lender meetings', format: 'note', receivedAt: '2026-10-01' },
   validUntil: '2027-10-01',
   ...over,
 });

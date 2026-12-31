@@ -14,7 +14,7 @@ const load = async () => {
   process.env.ENTRA_TENANT_ID = TENANT;
   process.env.ENTRA_API_AUDIENCE = AUDIENCE;
   process.env.ALLOWED_EMAIL_DOMAINS = 'gulfdatahubfzco.ae,gdh-contractor.ae';
-  process.env.ADMIN_EMAILS = 'roger@gulfdatahubfzco.ae';
+  process.env.ADMIN_EMAILS = 'owner@gulfdatahubfzco.ae';
   return import('../auth.js');
 };
 
@@ -47,8 +47,8 @@ describe('domain allowlist', () => {
 describe('admin list', () => {
   it('admits only the listed accounts, case insensitively', async () => {
     const { isAdmin } = await load();
-    expect(isAdmin('roger@gulfdatahubfzco.ae')).toBe(true);
-    expect(isAdmin('Roger@GulfDataHubFzco.ae')).toBe(true);
+    expect(isAdmin('owner@gulfdatahubfzco.ae')).toBe(true);
+    expect(isAdmin('Owner@GulfDataHubFzco.ae')).toBe(true);
   });
 
   it('refuses a valid colleague', async () => {
@@ -60,7 +60,7 @@ describe('admin list', () => {
     vi.resetModules();
     process.env.ADMIN_EMAILS = '';
     const { isAdmin } = await import('../auth.js');
-    expect(isAdmin('roger@gulfdatahubfzco.ae')).toBe(false);
+    expect(isAdmin('owner@gulfdatahubfzco.ae')).toBe(false);
   });
 });
 
@@ -83,7 +83,7 @@ describe('bearer token handling', () => {
         aud: AUDIENCE,
         tid: TENANT,
         oid: 'x',
-        preferred_username: 'roger@gulfdatahubfzco.ae',
+        preferred_username: 'owner@gulfdatahubfzco.ae',
         exp: Math.floor(Date.now() / 1000) + 3600,
       }),
     ).toString('base64url');
@@ -193,7 +193,7 @@ describe('guest accounts from an invited domain', () => {
 
   it('leaves an ordinary address untouched', async () => {
     const { unwrapGuestAddress } = await load();
-    expect(unwrapGuestAddress('roger@gulfdatahubfzco.ae')).toBe('roger@gulfdatahubfzco.ae');
+    expect(unwrapGuestAddress('owner@gulfdatahubfzco.ae')).toBe('owner@gulfdatahubfzco.ae');
   });
 
   it('admits the unwrapped domain when it is on the allowlist', async () => {

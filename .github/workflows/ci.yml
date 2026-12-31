@@ -48,25 +48,49 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Where these jobs run is a repository variable, not a literal.
+  # Where these jobs run, and what they may cost.
   #
-  # On 2026-12-17 every run on this repository began dying in seconds with no runner and no
-  # log: "The job was not started because recent account payments have failed or your
-  # spending limit needs to be increased". It is a failed payment rather than exhausted
-  # minutes — a workflow_dispatch raised four days later, across a billing-period boundary,
-  # was refused identically, and exhaustion clears on a reset while a failed charge does not.
-  # This repository is private, so GitHub-hosted minutes are billed; a self-hosted runner is
-  # free and unmetered.
+  # GitHub-hosted, on the free plan's included minutes. The repository is private and
+  # stays so; the owner does not want a paid plan, so the budget is the free allowance
+  # (as published for the Free plan, 2,000 Linux minutes a month for private
+  # repositories) and this file is written to fit inside it. Check the figure on the
+  # account's Billing page rather than trusting this comment.
   #
-  # So `runs-on` reads CI_RUNNER and falls back to ubuntu-latest when it is unset. Set the
-  # variable to a self-hosted label to move the matrix onto a runner of our own; delete it
-  # to go straight back to GitHub-hosted, with no change to this file and nothing to revert.
-  # `gh variable list` says which is in force.
+  # THE ARITHMETIC, measured 2026-12-31 on the last green run before this change:
   #
-  # The runner this was built for is an Ubuntu 24.04 WSL2 distro on the delivery laptop,
-  # labelled `wsl-dcfa`, running as an unprivileged `ghrunner` account under systemd. It is
-  # the same distribution ubuntu-latest resolves to, which is why the jobs below need no
-  # conditionals: the only hosted-only assumption they ever made was the runner itself.
+  #   verify        15 min   of which typecheck+build+test  5.5 min, the agent proofs
+  #                          (harness selftest 202s, interview loop 259s, ratchet 20s,
+  #                          run 2s) 8 min, dead branches 106s, everything else < 1 min
+  #   browser        5 min   only when src/ or the audits changed
+  #   flex-parity    3 min   only when the engine, workbook or state changed
+  #   fuzz           1 min   only when the engine changed
+  #
+  # December had 167 pull-request runs and 68 pushes to main. At the old shape that is
+  # about 235 x 18 min = 4,200 min a month, twice the allowance, and it is why the
+  # minutes ran out on 2026-12-17 and the runs went to a laptop. A laptop is not a
+  # runner: it slept on 30 Dec and every run queued for a day.
+  #
+  # So three things change here, each of which only removes work that was duplicated:
+  #
+  #   1. The agent proofs and the dead-branch sweep leave `verify` for jobs of their
+  #      own, run only when a path they import from changed. `verify` is the 5.5-minute
+  #      core every push pays; a docs push pays that and nothing else.
+  #   2. A push to main is filtered like any other push. It used to run everything on
+  #      the grounds that "the run on main is the record" - but a squash-merge's diff
+  #      against the previous head of main IS the pull request's diff, which the
+  #      pull-request run already checked out as a merge commit and ran in full. The
+  #      weekly run below stays unconditional and bounds any hole in the filters at a
+  #      week, as it always has for parity.
+  #   3. Every job carries a timeout. A hung job on billed minutes runs for six hours
+  #      and spends a fifth of the month; a timeout turns that into a named failure.
+  #
+  # Expected shape afterwards: a parser change pays verify + agent, about 14 min; an
+  # engine change pays verify + agent + fuzz + dead branches + parity, about 20; a docs
+  # change pays 5.5. At December's 235 runs that is roughly 1,900 min only if every run
+  # were an engine change, and most are not. Watch the Billing page, not this estimate.
+  #
+  # The CI_RUNNER variable that routed these jobs to the laptop is no longer read. It
+  # can be deleted from the repository's Actions variables; nothing here consults it.
   #
   # Is the fourteen-minute parity check worth paying for on this push?
   #
@@ -95,11 +119,13 @@ jobs:
   # push, a first push, a base commit missing from the clone, an event with no diff at all —
   # runs the check. Only a successful diff that matched nothing skips it.
   changes:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       parity: ${{ steps.filter.outputs.parity }}
       ui: ${{ steps.filter.outputs.ui }}
       engine: ${{ steps.filter.outputs.engine }}
+      agent: ${{ steps.filter.outputs.agent }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -111,10 +137,11 @@ jobs:
         # No `set -e`: the grep below is a question, and a question that answers "no" must
         # not end the script.
         #
-        # Three flags, one per job that costs real minutes, each true when a path that job
-        # depends on changed. Every path that cannot establish what changed sets all three
-        # true, so a doubt runs the job rather than skips it. Pushes to main and manual runs
-        # never reach the diff: the run on main is the record and runs everything.
+        # Four flags, one per job that costs real minutes, each true when a path that job
+        # depends on changed. Every path that cannot establish what changed sets all four
+        # true, so a doubt runs the job rather than skips it. Manual and scheduled runs
+        # never reach the diff and run everything; a push to main is diffed against the
+        # head it replaced, which for a squash-merge is exactly the pull request's diff.
         #
         # The ui flag is deliberately wide. The browser audits drive the built app, and a
         # change anywhere under src/ can move what is on screen, so only a push that touches
@@ -124,15 +151,13 @@ jobs:
         run: |
           set -uo pipefail
           all_on() {
-            printf 'parity=true\nui=true\nengine=true\n' >> "$GITHUB_OUTPUT"
+            printf 'parity=true\nui=true\nengine=true\nagent=true\n' >> "$GITHUB_OUTPUT"
             echo "running every job: $1"
             exit 0
           }
           case "${GITHUB_EVENT_NAME}" in
             pull_request) base='${{ github.event.pull_request.base.sha }}' ;;
-            push)
-              [ "${GITHUB_REF}" = "refs/heads/main" ] && all_on "a push to main runs everything"
-              base='${{ github.event.before }}' ;;
+            push)         base='${{ github.event.before }}' ;;
             *)            all_on "a ${GITHUB_EVENT_NAME} event carries no diff to inspect" ;;
           esac
           case "${base}" in
@@ -155,9 +180,17 @@ jobs:
           flag parity '^(src/engine/|src/excel/|src/state\.ts$|scripts/flex-parity/|package-lock\.json$|\.github/workflows/ci\.yml$)' flex-parity
           flag engine '^(src/engine/|scripts/fuzz|package-lock\.json$|\.github/workflows/ci\.yml$)' fuzz
           flag ui '^(src/|index\.html$|vite\.config|public/|scripts/audit-|scripts/verify-|scripts/lib/|package-lock\.json$|\.github/workflows/ci\.yml$)' browser
+          # The agent proofs import from src/agent, api/_lib/agent and src/engine, read the
+          # golden cases and the ratchet baseline under evals/, and live in the scripts
+          # named here. The brief files are in because verify:rodge2 is the brief's done
+          # condition as a command.
+          flag agent '^(src/agent/|api/_lib/agent/|src/engine/|evals/|scripts/(harness-eval/|verify-rodge2|score-rodge2|rodge2-corpus|verify-run)|AGENT_BRIEF|package-lock\.json$|\.github/workflows/ci\.yml$)' agent
 
   verify:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
+    # Typecheck, build and the suite are about 5.5 minutes on a hosted runner; twenty is
+    # room for a slow one and a cap on what a hang can cost.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -207,6 +240,23 @@ jobs:
         # repository has been caught by before. Blinding every layer must take it to zero,
         # and at least one layer must catch something the others miss.
         run: npm run audit:eval:selftest
+
+  # The agent proofs: what the two agents promise, as commands, run when something they
+  # are built from changed. They were steps of `verify` and cost it eight of its fifteen
+  # minutes on every push, including pushes that touched nothing they read.
+  agent:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: ubuntu-latest
+    # The four steps total about eight minutes on a hosted runner.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Prove the harness evaluation can fail
         # Rodge's grader (docs/harness.md). No key, no model, about a minute and a half:
         # 105 generated cases, each re-checked to move its own metric and to satisfy the
@@ -214,31 +264,6 @@ jobs:
         # saboteurs must fail the one check it targets on all of them. The live score needs
         # a key and is not run here.
         run: npm run harness:eval:selftest
-      - name: Prove every declared verdict can be reached
-        # Until now this ran nowhere: not here, not in browser, not on a schedule. It only
-        # ever ran when somebody remembered to, and on 2026-12-22 it was the thing that
-        # caught a problem twice on one afternoon — both times only because it was run by
-        # hand. A gate nobody runs is not a gate.
-        #
-        # It sweeps every check in src/engine/checks.ts through ~50 deliberate pushes and
-        # reports any verdict a check declares in its source but never reaches. A verdict
-        # that cannot be reached is either a tautology — a check comparing one copy of a
-        # value with another, which cannot fail even when the engine is wrong — or an
-        # invariant, which cannot fail while the engine is right and is the most valuable
-        # check there is. They are indistinguishable from outside, so the audit proves the
-        # difference: each verdict registered as an invariant carries a source mutation,
-        # and the audit applies it, re-runs, and requires the verdict to fire. One that
-        # does not fire is a tautology wearing an invariant's clothes, and the audit says
-        # so rather than letting the entry assert it is tested.
-        #
-        # It edits src/engine/architecture.ts in place to do that and restores it in a
-        # finally block. Safe on a self-hosted runner, where the workspace persists between
-        # runs, because actions/checkout resets and cleans an existing clone before every
-        # job — so even a run killed mid-mutation cannot carry a broken engine into the next
-        # one. Worth knowing before moving this step anywhere that checkout does not front.
-        #
-        # About 90s. It was hard to justify on billed minutes and trivial to justify now.
-        run: npm run audit:dead-branches
       - name: Prove the interview still cannot loop
         # AGENT_BRIEF.md's done condition, as a command. The unit suite covers the pieces;
         # this covers the five claims the brief actually makes — the map reaches every
@@ -288,10 +313,11 @@ jobs:
   fuzz:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # Was 25, for a 100,000-case sweep. The sweep is 2,000 cases and finishes in about
-    # twenty seconds; five minutes is room for the mutation probe and a slow runner.
-    timeout-minutes: 5
+    # twenty seconds; the dead-branch sweep below is about ninety. Ten minutes is room for
+    # both, the mutation probe and a slow runner.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -326,6 +352,32 @@ jobs:
         # that has gone blind reports a clean engine exactly like a clean engine does, so
         # the zeros above mean nothing until this passes. It exits 1 when nothing is seen.
         run: npm run fuzz -- --mutate --n 4000
+      - name: Prove every declared verdict can be reached
+        # Until now this ran nowhere: not here, not in browser, not on a schedule. It only
+        # ever ran when somebody remembered to, and on 2026-12-22 it was the thing that
+        # caught a problem twice on one afternoon — both times only because it was run by
+        # hand. A gate nobody runs is not a gate.
+        #
+        # It sweeps every check in src/engine/checks.ts through ~50 deliberate pushes and
+        # reports any verdict a check declares in its source but never reaches. A verdict
+        # that cannot be reached is either a tautology — a check comparing one copy of a
+        # value with another, which cannot fail even when the engine is wrong — or an
+        # invariant, which cannot fail while the engine is right and is the most valuable
+        # check there is. They are indistinguishable from outside, so the audit proves the
+        # difference: each verdict registered as an invariant carries a source mutation,
+        # and the audit applies it, re-runs, and requires the verdict to fire. One that
+        # does not fire is a tautology wearing an invariant's clothes, and the audit says
+        # so rather than letting the entry assert it is tested.
+        #
+        # It edits src/engine/architecture.ts in place to do that and restores it in a
+        # finally block. On a hosted runner the workspace is thrown away after the job, and
+        # actions/checkout resets a persisting one before every job, so a run killed
+        # mid-mutation cannot carry a broken engine anywhere. Worth knowing before moving
+        # this step anywhere that checkout does not front.
+        #
+        # About 90s, paid only when the engine changed, which is the only time it can
+        # say anything new.
+        run: npm run audit:dead-branches
 
   # Does the thing on screen actually work? Nothing answered that in CI until now: the
   # browser audits existed, imported playwright, and playwright was not a dependency —
@@ -335,7 +387,7 @@ jobs:
   browser:
     needs: changes
     if: needs.changes.outputs.ui == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # Four audits total about 70s locally and the suite now bounds each one at 360s, so a
     # hang is reported as a named failure rather than cancelled by this limit. The limit
     # is the backstop, not the mechanism: the first run of this job was cancelled here
@@ -482,7 +534,7 @@ jobs:
   flex-parity:
     needs: changes
     if: needs.changes.outputs.parity == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

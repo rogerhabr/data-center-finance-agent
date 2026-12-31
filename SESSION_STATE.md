@@ -34,12 +34,20 @@ on the screen.
   titles in play, none reaches the voice in printed form.
 - Nine mutations each caught (2, 3, 8, 1, 1, 4, 1, 3, 2 tests). Suite 3,058 passed.
 
-### Still heard, queued as the next two iterations
-1. Figures said as digit strings ("4375800 dollars per megawatt"), wrong number ("1
-   kilowatts", "1 years"), "per kilowatt hour" where a person says "a kilowatt-hour", and
-   "it is" closing most answers.
-2. The question is not last: in three of six gate lines the reason follows it, so the voice
-   keeps talking after it has asked. The dash becomes ", " with a stray space before it.
+### Iteration four — a figure the way a person says it
+Measured by reading every unit's acknowledgement through `speakable`: "4375800 dollars per
+megawatt it is", "Right, 1 kilowatts", "1 years it is", "0.0935 dollars per kilowatt hour",
+"Got it , 250 kPa". Six rules in `speechText.ts`, all after the units are spelt: a count of
+one takes a singular noun; seven digits and up are said in millions or billions to three
+significant figures; dollars under one are said in cents; "per X" is said "a X" ("a kilowatt
+a month"); kPa and kg are spelt; a dash becomes a pause with no stumble before it. The
+written line keeps the exact figure; the fidelity test now accepts a spoken figure that
+rounds a written one and nothing else. `acknowledge` has five frames instead of three.
+Seven mutations each caught (2, 3, 2, 5, 5, 6, and the billion scale). Suite green.
+
+### Still heard, queued as the next iteration
+The question is not last: in three of six gate lines the reason follows it, so the voice
+keeps talking after it has asked.
 
 
 ## 2026-12-30 — the improvement loop moved from the laptop to a cloud session

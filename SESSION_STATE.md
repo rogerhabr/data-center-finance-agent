@@ -1,6 +1,52 @@
 # SESSION_STATE.md
 *Last updated: 2026-12-31 by Claude*
 
+## 2026-12-31 — the voice stops reading the screen: a composer, a guard and a neural voice
+
+The owner listened on an iPhone after iterations three to five and said it was still bad:
+voice, tone, cadence, and language parroting the platform text. He was right, and the
+transcript showed why: every line was a template, so every gate line had the same three
+sentences in the same order, "It's what settles the return. It touches one other thing too."
+three turns running; the acknowledgement echoed the figure back; and the browser's own
+synthesiser (Samantha on iOS) set the sound. Regexes over templates were the wrong layer.
+
+### What was built
+- `api/_lib/voice/brief.ts` + `compose.ts`: Claude Haiku composes each spoken line from the
+  exact screen text, its detail titles and the last eight things said, under a written brief.
+- `api/_lib/voice/guard.ts`: the gate the brief cannot reach. A composed line is spoken only
+  if every numeral in it rounds a numeral on screen (3 s.f., at units, thousands, millions,
+  billions, cents or percent), every number word is on screen or equals one, no abbreviation
+  or symbol survives, and a question stays a single question said last. Refused → the screen
+  wording is spoken instead, so a bad composition sounds like the old voice for one turn.
+- `api/_lib/voice/speech.ts`: neural speech through Vercel's AI Gateway with the deployment's
+  OIDC token, so no provider key exists anywhere. Chain: ElevenLabs v4 turbo (George) →
+  ElevenLabs flash v2.5 → OpenAI tts-1-hd (onyx) → 503, and the browser speaks.
+- Both ride on the agent function as `voice-say` / `voice-speak` (the plan allows twelve
+  functions; this would have been the thirteenth).
+- `src/agent/spokenQueue.ts`: lines prepared in parallel, spoken in screen order; the
+  person's words enter the history; flush on barge-in. `prepareLine.ts`: template → composed
+  → audio, each step with its fallback; lines carrying a diff, steps or failing checks are
+  never recomposed. `speech.ts` gained `play(text, audio)` and `unlock()`, the latter run
+  inside the tap that turns the voice on, because iOS only plays audio through an element a
+  gesture once started.
+
+### Measured
+Guard, composer, speech chain, queue and route: 38 tests. Eleven deliberate defects each
+caught (any figure admitted 1; one-figure rounding 4; number words unchecked 2; question
+anywhere 1; abbreviations spoken 1; scale word always allowed 1; play-as-ready 4; flush
+ignored 1; history unbounded 1; guard bypassed 1; chain stops at first refusal 2). Full
+suite, typecheck, provenance, palette and build clean.
+
+### Not verified from the cloud session, and why
+- The composed lines themselves: the session has no model key and no route to the model.
+  The route logs every composition as one JSON line (role, admitted, ms, reason, spoken) so
+  the first live conversation can be read back from Vercel's logs and the brief tuned.
+- Neural audio: the team's AI Gateway has never been used and refuses calls until a card is
+  on file (its free credit needs one). Until then the speak route answers 503 and the browser
+  voice is heard, exactly as before. Cost once enabled: about 0.4 cents per 100 characters
+  on ElevenLabs, so roughly 5 to 10 cents for a ten-turn conversation; Haiku adds well under
+  a tenth of a cent a turn.
+
 ## 2026-12-31 — the repository went public, and the voice stopped reading the panel
 
 ### What was done to publish

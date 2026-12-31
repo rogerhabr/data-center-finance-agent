@@ -149,6 +149,13 @@ export default handler(async (req: VercelRequest, res: VercelResponse) => {
     await knowledgeRoute(req, res);
     return;
   }
+  /* The voice rides here for the same reason (api/_lib/voice/route.ts). */
+  if (asked.startsWith('voice-')) {
+    req.query.action = asked.slice('voice-'.length);
+    const { voiceRoute } = await import('../_lib/voice/route.js');
+    await voiceRoute(req, res);
+    return;
+  }
   const principal = await authenticate(req.headers.authorization);
   await ensureSchema();
   const pool = db();

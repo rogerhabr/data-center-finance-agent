@@ -183,7 +183,16 @@ export interface VoiceChannel {
   listen: () => void;
   hush: () => void;
   /** Queue a sentence. Cancels nothing; call `silence` first to interrupt. */
-  say: (text: string) => void;
+  /** Speak with the browser's own synthesiser. Resolves when the line has finished or been cut. */
+  say: (text: string) => Promise<void>;
+  /** Play synthesised audio for `text`. Same bookkeeping as `say`; the audio is the only difference. */
+  play: (text: string, audio: Blob) => Promise<void>;
+  /**
+   * Prime the audio element inside a user gesture. iOS refuses to start audio that was not
+   * begun by a tap, but allows an element that was once started by one to be reused, so the
+   * tap that turns the voice on primes the element every later line plays through.
+   */
+  unlock: () => void;
   silence: () => void;
   dispose: () => void;
 }
@@ -217,6 +226,22 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   let wantLocal = startLocal && canProcessLocally();
   let onDevice = false;
   const guard = createEchoGuard();
+  /** Whoever is waiting for the line in progress to end; resolved by `done` and by a cut. */
+  let waiting: Array<() => void> = [];
+  const resolveWaiting = () => {
+    const w = waiting;
+    waiting = [];
+    for (const r of w) r();
+  };
+  const awaitEnd = () => new Promise<void>((r) => waiting.push(r));
+  /** The one audio element every neural line plays through; created by `unlock`. */
+  let player: HTMLAudioElement | null = null;
+  let playingUrl: string | null = null;
+  const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAAB9AAACABAAZGF0YQAAAAA=';
+  const dropUrl = () => {
+    if (playingUrl) URL.revokeObjectURL(playingUrl);
+    playingUrl = null;
+  };
 
   /**
    * A capture the canceller has had a chance to work on.
@@ -406,25 +431,78 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
   /** Cut the sentence in progress and let the guard know the agent has stopped. */
   function stopSpeaking() {
-    if (!support.speak) return;
-    window.speechSynthesis.cancel();
+    if (player && !player.paused) {
+      player.pause();
+      player.currentTime = 0;
+    }
+    dropUrl();
+    if (support.speak) window.speechSynthesis.cancel();
     speaking = false;
     guard.finished();
     settle();
+    resolveWaiting();
   }
 
-  const say = (text: string) => {
-    if (disposed || !support.speak || !text.trim()) return;
+  /** What every spoken line does before a sound is made, whichever voice makes it. */
+  const beginLine = (text: string) => {
     speaking = true;
     hearing = false;
-    /*
-     * The guard is told before a word is played, because recognition can return the opening
-     * of the sentence before this function has finished running.
-     */
     guard.spoke(text);
-    /* Half duplex stops the microphone outright; full duplex leans on the guard instead. */
     if (duplex === 'half') recognition?.stop();
     announce('speaking');
+  };
+
+  /** What every spoken line does when its sound has stopped. */
+  const endLine = () => {
+    speaking = false;
+    guard.finished();
+    if (wanted && duplex === 'half') startListening();
+    else settle();
+    resolveWaiting();
+  };
+
+  const unlock = () => {
+    if (disposed || typeof Audio === 'undefined') return;
+    if (!player) {
+      player = new Audio();
+      player.preload = 'auto';
+    }
+    if (player.paused) {
+      player.src = SILENCE;
+      void player.play().catch(() => undefined);
+    }
+  };
+
+  const play = (text: string, audio: Blob): Promise<void> => {
+    if (disposed || !text.trim() || typeof Audio === 'undefined') return Promise.resolve();
+    if (!player) {
+      player = new Audio();
+      player.preload = 'auto';
+    }
+    beginLine(text);
+    dropUrl();
+    playingUrl = URL.createObjectURL(audio);
+    const done = () => {
+      if (!speaking) return;
+      dropUrl();
+      endLine();
+    };
+    player.onended = done;
+    player.onerror = done;
+    player.src = playingUrl;
+    const ended = awaitEnd();
+    void player.play().catch(done);
+    return ended;
+  };
+
+  const say = (text: string): Promise<void> => {
+    if (disposed || !support.speak || !text.trim()) return Promise.resolve();
+    /*
+     * The guard is told before a word is played, because recognition can return the opening
+     * of the sentence before this function has finished running. Half duplex stops the
+     * microphone outright; full duplex leans on the guard instead.
+     */
+    beginLine(text);
 
     /*
      * Spoken a sentence at a time, not all at once.
@@ -463,11 +541,9 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     const done = () => {
       /* Only the last sentence in the queue hands the microphone back. */
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
-      speaking = false;
-      guard.finished();
-      if (wanted && duplex === 'half') startListening();
-      else settle();
+      endLine();
     };
+    const ended = awaitEnd();
     utterance.onend = done;
     utterance.onerror = done;
 
@@ -488,6 +564,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       next.onerror = done;
       window.speechSynthesis.speak(next);
     }
+    return ended;
   };
 
   return {
@@ -519,6 +596,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       settle();
     },
     say,
+    play,
+    unlock,
     silence: stopSpeaking,
     dispose: () => {
       disposed = true;
@@ -529,6 +608,12 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       release();
       guard.clear();
       if (support.speak) window.speechSynthesis.cancel();
+      if (player) {
+        player.pause();
+        player = null;
+      }
+      dropUrl();
+      resolveWaiting();
     },
   };
 }

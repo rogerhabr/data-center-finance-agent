@@ -19,7 +19,10 @@ import {
   type VoiceState,
 } from '../agent/speech.js';
 import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js';
-import { lineToSpeech } from '../agent/speechText.js';
+import { prepareLine } from '../agent/prepareLine.js';
+import { createSpokenQueue, type SpokenQueue } from '../agent/spokenQueue.js';
+import { remoteEnabled } from '../remote.js';
+import { composeLine, fetchSpeech } from '../agent/voiceRemote.js';
 import { hydrate } from '../state.js';
 import type { ModelInputs } from '../engine/types.js';
 
@@ -98,6 +101,9 @@ interface Props {
 }
 
 type Said = Line & { id: string };
+
+/** The queue's network side, less `remote`, which is read from the build at call time. */
+const DEFAULT_PREPARE = { compose: composeLine, speech: fetchSpeech } as const;
 
 /** A line the panel itself says: never a figure, only what it did or could not do. */
 let saidCount = 0;
@@ -212,6 +218,28 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const sendNow = useRef<(utterance: string) => void>(() => {});
   const speakingOn = useRef(false);
   speakingOn.current = handsFree;
+  /*
+   * Every line the ear gets goes through this queue: composed by the model where the server
+   * can be asked, synthesised where a neural voice answers, and otherwise spoken by the
+   * browser from the screen's wording. The order on the ear is the order on the screen.
+   */
+  const spoken = useRef<SpokenQueue<Line>>(
+    createSpokenQueue<Line, Blob>({
+      prepare: (line, history) => prepareLine(line, history, { ...DEFAULT_PREPARE, remote: remoteEnabled }),
+      play: async (item) => {
+        const channel = voice.current;
+        if (!channel) return;
+        if (item.audio) await channel.play(item.spoken, item.audio);
+        else await channel.say(item.spoken);
+      },
+      label: (line, said) => `${line.from}: ${said}`,
+    }),
+  );
+  /** Stop the line in progress and drop the ones waiting; what the person says next comes first. */
+  const quiet = useCallback(() => {
+    spoken.current.flush();
+    voice.current?.silence();
+  }, []);
 
   useEffect(() => {
     const channel = createVoice({
@@ -261,10 +289,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
      * characters it was written with.
      */
     if (!speakingOn.current) return;
-    for (const line of lines) {
-      const sentence = lineToSpeech(line);
-      if (sentence) voice.current?.say(sentence);
-    }
+    spoken.current.push(lines);
   }, []);
 
   /** The interview's own lines, rendered and spoken through the same path the run uses. */
@@ -280,10 +305,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     }));
     setSaid((before) => [...before, ...mapped]);
     if (!speakingOn.current) return;
-    for (const line of mapped) {
-      const sentence = lineToSpeech(line);
-      if (sentence) voice.current?.say(sentence);
-    }
+    spoken.current.push(mapped);
   }, []);
 
   /*
@@ -368,7 +390,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       if (turn.kind === 'nothing') return;
       /* Saying something new stops the sentence in progress: a surface you must wait for is
        * the thing hands-free was supposed to remove. */
-      voice.current?.silence();
+      quiet();
+      spoken.current.heard(utterance);
       setDraft('');
       setBusy(true);
       setSaid((before) => [...before, { ...aside(utterance, 'you') }]);
@@ -423,7 +446,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const answerInterview = useCallback(
     async (utterance: string) => {
       if (!interview || interview.closed) return;
-      voice.current?.silence();
+      quiet();
+      spoken.current.heard(utterance);
       setDraft('');
       setBusy(true);
       setSaid((before) => [...before, aside(utterance, 'you')]);
@@ -484,16 +508,18 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     setMicTrouble(null);
     if (handsFree) {
       channel.hush();
-      channel.silence();
+      quiet();
       setHeard('');
       setHandsFree(false);
       return;
     }
     setHandsFree(true);
     speakingOn.current = true;
+    /* Inside the tap, so iOS lets the lines that follow play through the primed element. */
+    channel.unlock();
     channel.listen();
-    channel.say('Listening.');
-  }, [handsFree]);
+    void channel.say('Listening.');
+  }, [handsFree, quiet]);
 
   /**
    * Turn local recognition on, fetching the model first where that is what it takes.
@@ -634,7 +660,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
           </button>
           {voiceState === 'speaking' ? (
             <>
-              <button type="button" className="linkButton" onClick={() => voice.current?.silence()}>
+              <button type="button" className="linkButton" onClick={quiet}>
                 Stop speaking
               </button>
               {/*

@@ -1,4 +1,5 @@
 import { metricText, type Line } from './narrate.js';
+import { spokenName } from './said.js';
 
 /*
  * What a line sounds like.
@@ -144,7 +145,7 @@ export function lineToSpeech(line: Line): string | null {
   }
 
   if (line.failingChecks?.length) {
-    const named = line.failingChecks.map((c) => c.label ?? c.id).join(', ');
+    const named = line.failingChecks.map((c) => spokenName(c.id, c.label ?? c.id)).join(', ');
     parts.push(sentence(`${line.failingChecks.length === 1 ? 'A check did' : 'Checks did'} not pass: ${named}`));
   }
 

@@ -59,12 +59,16 @@ import { runPanel } from '../agents/panel.js';
 import type { Discipline, FindingStatus } from '../agents/types.js';
 import type { ModelInputs } from '../engine/types.js';
 import { ASKABLE, FIELD_BY_PATH, type Field } from './fieldMap.js';
+import { spokenName } from './said.js';
 
 /** One thing the case still owes, as the platform itself reports it. */
 export interface Obligation {
   /** A real check or finding id. Never composed here. */
   id: string;
+  /** The title the platform prints: exact, for the eye. */
   label: string;
+  /** What it is called out loud: derived from the title, for the ear. See `said.ts`. */
+  said: string;
   status: Owed;
   owner: Discipline | 'engine';
   detail: string;
@@ -196,7 +200,7 @@ export function obligations(inputs: ModelInputs): Obligation[] {
   const out: Obligation[] = [];
   for (const c of runChecks(inputs, results)) {
     if (owed(c.status)) {
-      out.push({ id: `check:${c.id}`, label: c.label, status: c.status, owner: 'engine', detail: c.detail });
+      out.push({ id: `check:${c.id}`, label: c.label, said: spokenName(c.id, c.label), status: c.status, owner: 'engine', detail: c.detail });
     }
   }
   /*
@@ -210,7 +214,7 @@ export function obligations(inputs: ModelInputs): Obligation[] {
     for (const f of a.findings) {
       if (owed(f.status) && !already.has(f.label)) {
         already.add(f.label);
-        out.push({ id: `${a.discipline}:${f.id}`, label: f.label, status: f.status, owner: a.discipline, detail: f.detail });
+        out.push({ id: `${a.discipline}:${f.id}`, label: f.label, said: spokenName(f.id, f.label), status: f.status, owner: a.discipline, detail: f.detail });
       }
     }
   }

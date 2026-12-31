@@ -46,6 +46,15 @@ export interface Line {
    * guarantee rather than becoming a claim about whatever the model happened to write.
    */
   because?: string;
+  /**
+   * The exact titles behind a spoken summary, for the eye alone.
+   *
+   * Never spoken. `because` is the agent's own reason and is worth hearing; this is the
+   * platform's precise wording — check titles with their status — which the voice used to
+   * read out in lists after every answer, and which is where the machine was heard. The
+   * panel renders it beneath the line; `lineToSpeech` does not read it.
+   */
+  detail?: string;
   /** Steps of a plan, where the line is one. Rendered as a list rather than a sentence. */
   steps?: readonly string[];
   /** Set on a gate: what it would change, for the surface to render beside the question. */

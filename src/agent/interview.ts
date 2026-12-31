@@ -29,7 +29,7 @@
 import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
 import { FIELD_BY_PATH, type Field } from './fieldMap.js';
-import { acknowledge, cannotAnswer, CRITERION_NOTE, putRight, refusal, doubt, theme, undone, whatIsSet, whyAsking } from './phrasing.js';
+import { acknowledge, cannotAnswer, CRITERION_NOTE, putRight, refusal, doubt, undone, whatIsSet, whyAsking } from './phrasing.js';
 import {
   isThreshold,
   nextQuestion,
@@ -52,6 +52,8 @@ export interface InterviewLine {
   text: string;
   /** The supporting detail, kept apart so the claim and its evidence are separable. */
   because?: string;
+  /** The platform's exact titles behind the line, shown and never spoken. See `Line.detail`. */
+  detail?: string;
 }
 
 /** One thing that happened, for the run ledger and the cost line. */
@@ -133,18 +135,30 @@ function owedLine(agenda: Agenda): InterviewLine {
    * failure wearing a different coat. The claim is kept to exactly what was measured - that
    * no input was measured to move it - and not widened into a diagnosis of why.
    */
-  const byId = new Map(agenda.obligations.map((o) => [o.id, o.label]));
-  const stuck = agenda.unreachable.map((id) => byId.get(id)).filter((l): l is string => Boolean(l));
+  const byId = new Map(agenda.obligations.map((o) => [o.id, o]));
+  const stuck = agenda.unreachable.map((id) => byId.get(id)).filter((o): o is Obligation => Boolean(o));
   const opener = workable.length > 0 ? 'Starting with' : 'Outstanding:';
   const beyond = stuck.length > 0
-    ? ` ${stuck.length === 1 ? 'One of them is something' : `${stuck.length} of them are things`} no input on this map was measured to move: ${stuck.slice(0, 4).join('; ')}${stuck.length > 4 ? `, and ${stuck.length - 4} more` : ''}.`
+    ? ` ${stuck.length === 1 ? 'One of them is something' : `${stuck.length} of them are things`} no input on this map was measured to move: ${stuck.slice(0, 4).map((o) => o.label).join('; ')}${stuck.length > 4 ? `, and ${stuck.length - 4} more` : ''}.`
+    : '';
+  /*
+   * SAID BY NAME, SHOWN BY TITLE.
+   *
+   * The spoken line names the first three by what a person calls them and says how many of
+   * the rest nothing here can reach. The exact titles, with the full list of what is out of
+   * reach, go on `detail`, which the panel shows and the voice never reads.
+   */
+  const first = (workable.length > 0 ? workable : agenda.obligations).slice(0, 3).map((o) => o.said);
+  const start = `${workable.length > 0 ? "I'd start with" : 'Top of the list:'} ${spokenList(first)}.`;
+  const beyondSaid = stuck.length > 0
+    ? ` Nothing I can ask about will move ${stuck.length === 1 ? 'one' : stuck.length} of them.`
     : '';
   return {
     from: 'engine',
     /* An opening somebody would say out loud, not a status line. The figures are exact
      * either way; what changes is that it sounds like being told where you stand. */
-    text: `Right — here's where the case stands. It owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}.`,
-    because: `${opener} ${worst.join('; ')}.${beyond}`,
+    text: `Right — here's where the case stands. It owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}. ${start}${beyondSaid}`,
+    detail: `${opener} ${worst.join('; ')}.${beyond}`,
   };
 }
 
@@ -161,10 +175,12 @@ function verdict(agenda: Agenda): InterviewLine {
     return { from: 'agent', text: 'Nothing outstanding — every check and every finding passes on this case.' };
   }
   const named = agenda.obligations.map((o) => `${o.label} (${o.status})`);
+  const heard = agenda.obligations.slice(0, 3).map((o) => o.said);
+  const rest = agenda.obligations.length - heard.length;
   return {
     from: 'agent',
-    text: `That's as far as I can take it — nothing left on my map moves any of this. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding.`,
-    because: named.join('; '),
+    text: `That's as far as I can take it — nothing left on my map moves any of this. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding: ${rest > 0 ? `${heard.join(', ')} and ${count(rest, 'more', 'more')}` : spokenList(heard)}.`,
+    detail: named.join('; '),
   };
 }
 
@@ -234,6 +250,17 @@ function moved(before: Agenda, after: Agenda): { settled: string[]; raised: stri
 
 function label(agenda: Agenda, id: string): string {
   return agenda.obligations.find((o) => o.id === id)?.label ?? id;
+}
+
+/** What the obligation is called out loud; the id itself if the agenda has lost it. */
+function saidOf(agenda: Agenda, id: string): string {
+  return agenda.obligations.find((o) => o.id === id)?.said ?? id;
+}
+
+/** "a", "a and b", "a, b and c": a list the way it is said, not the way it is typed. */
+function spokenList(items: readonly string[]): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
 /**
@@ -421,27 +448,27 @@ function applyWrite(
      */
     const cleared = settled.map((id) => label(state.agenda, id));
     const opened = raised.map((id) => label(agenda, id));
+    const clearedSaid = settled.map((id) => saidOf(state.agenda, id));
+    const openedSaid = raised.map((id) => saidOf(agenda, id));
     /* Two get named. "the cooling and 1 other side of it" is a count standing in for a word
      * it already had room to say, which is the machine voice creeping back in. */
-    const about = (ls: readonly string[]): string => {
-      const themes = [...new Set(ls.map(theme))];
-      if (themes.length === 1) return themes[0];
-      if (themes.length === 2) return `${themes[0]} and ${themes[1]}`;
-      return `${themes[0]}, ${themes[1]} and ${themes.length - 2} other${themes.length > 3 ? 's' : ''}`;
+    const about = (names: readonly string[]): string => {
+      if (names.length <= 2) return spokenList(names);
+      return `${names[0]}, ${names[1]} and ${names.length - 2} other${names.length > 3 ? 's' : ''}`;
     };
     const parts: string[] = [];
-    if (cleared.length > 0) parts.push(`That cleared ${count(cleared.length, 'thing', 'things')} — ${about(cleared)}.`);
+    if (cleared.length > 0) parts.push(`That cleared ${count(cleared.length, 'thing', 'things')} — ${about(clearedSaid)}.`);
     if (opened.length > 0) {
       parts.push(cleared.length > 0
-        ? `It opened ${count(opened.length, 'more', 'more')}, though — ${about(opened)}.`
-        : `That opened ${count(opened.length, 'thing', 'things')} — ${about(opened)}.`);
+        ? `It opened ${count(opened.length, 'more', 'more')}, though — ${about(openedSaid)}.`
+        : `That opened ${count(opened.length, 'thing', 'things')} — ${about(openedSaid)}.`);
     }
     lines.push({
       from: 'engine',
       text: parts.join(' '),
       /* The precise titles, for the reader who wants them. Unquoted: a semicolon list reads
        * as a list, where quotation marks round every item read as a transcript. */
-      because: [
+      detail: [
         cleared.length > 0 ? `Cleared: ${cleared.join('; ')}.` : '',
         opened.length > 0 ? `Opened: ${opened.join('; ')}.` : '',
       ].filter((t) => t !== '').join(' '),

@@ -105,14 +105,16 @@ describe('an answer has to do something', () => {
     const report = lines.find((l) => l.from === 'engine');
     /*
      * "from the engine and not from prose" is the point of this test, and the headline no
-     * longer carries the proof: it is said short, and the exact titles sit on the `because`
+     * longer carries the proof: it is said short, and the exact titles sit on the `detail`
      * line beneath it. So the detail is checked against the agenda itself - a label it
      * reports must be a label the engine produced, never one the sentence invented.
      */
     expect(report?.text).toMatch(/cleared|opened|didn't shift anything/);
-    if (report?.because) {
+    if (/cleared|opened/.test(report?.text ?? '')) {
+      /* Something moved, so the exact titles must be there for the eye. */
+      expect(report?.detail).toBeDefined();
       const real = new Set(opened.agenda.obligations.map((o) => o.label));
-      const named = report.because.replace(/^(Cleared|Opened): /gm, '').split('; ').map((t) => t.replace(/\.$/, '').trim());
+      const named = (report?.detail ?? '').replace(/^(Cleared|Opened): /gm, '').split('; ').map((t) => t.replace(/\.$/, '').trim());
       expect(named.some((t) => real.has(t))).toBe(true);
     }
     const written = state.events.find((e) => e.kind === 'write');

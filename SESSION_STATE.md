@@ -41,6 +41,46 @@ on the screen.
 2. The question is not last: in three of six gate lines the reason follows it, so the voice
    keeps talking after it has asked. The dash becomes ", " with a stray space before it.
 
+## 2026-12-31 — the loop's first cloud iteration: the sign stays with its figure
+
+Method unchanged: hand the agent's own words back to its parser. This round the words were the
+read-back lines (`readBack`, `valueSaid`), every numeric field × several values, 400 lines.
+
+### Found
+- **A typed minus was lost on the named path.** `plain` stripped `-` with the hyphens, and the one
+  sign test ran on the raw utterance, which the clause `parseNamedWrite` slices out of the plain
+  text is not. `set the price escalation to -2%` wrote **+2**, read back "2%". Three escalation
+  fields take a negative in earnest. Fix: `plain` spells a minus in front of a figure as the word
+  `minus`, so the sign travels through every slice; U+2212, `(-2%)` and `$-5` normalised the same way.
+- **The sign was applied from anywhere in the utterance.** `65, and the price escalation is minus
+  2` → gearing **−65**; `a negative outlook, call it 60%` → **−60**; `2 - 3` → **−2**. Fix: the sign is
+  read from the token immediately before the figure, nowhere else.
+- **Two fields were read back under a name none of their phrases matched**: "the share of the cost
+  funded by debt" (gearing) and "the weighted average life cap". The agent's own line, said back to
+  it, named nothing. Fix: a field's `name`, article dropped, is one of its phrases, from one helper
+  (`saidNames`) shared by the three matchers, so name and phrase list cannot drift apart.
+
+### Proof
+- `readBackReadsBack.test.ts`: 400 read-back lines across 94 fields and 16 units round-trip to the
+  same field and value by three routes; the denominator is printed. Before the fixes: 49/50 on the
+  per-unit probe, and the full sweep then exposed the two unrecognised names.
+- `theSignStaysWithItsFigure.test.ts` + one interview-level case. Six mutations, one at a time:
+  typed-minus rule removed → 51 fail; sign-from-anywhere → 3; U+2212 → 1; `$-` → 1; name-not-a-phrase
+  → 10; article kept → 1; restored → 440 pass. Full suite 3,500 passed; typecheck, provenance (223,
+  unchanged), palette (122, unchanged), build all clean. No engine change, so no fuzz/parity.
+
+### Next candidate, found and left
+- **A numeral range reads as its first end.** `65-70%` and `65 to 70` return 65 on the numeral path;
+  the words path refuses `sixty five to seventy`. Same class, different route. Not fixed here because
+  `plain` has turned the dash into a space before `fromNumeral` sees it; it wants a range check of
+  its own, before `plain`, with its own tests.
+
+### State
+- Branch `feat/the-sign-stays-with-its-figure`, stacked on `feat/hear-the-figures-it-invites` (#147,
+  unmerged: CI queued behind the laptop runner since 30 Dec 11:53Z). The PR for this branch targets
+  #147's branch and retargets to `main` when #147 merges.
+
+---
 
 ## 2026-12-30 — the improvement loop moved from the laptop to a cloud session
 

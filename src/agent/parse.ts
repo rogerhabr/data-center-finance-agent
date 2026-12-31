@@ -35,6 +35,20 @@ export function plain(text: string): string {
     /* Dropped, not spaced: "that's" has to stay one word, or every contraction below needs
      * a second spelling. */
     .replace(/['\u2018\u2019]/g, '')
+    /*
+     * A MINUS IN FRONT OF A FIGURE IS A WORD, NOT PUNCTUATION.
+     *
+     * The line below strips every dash to a space, which is right for "dry-bulb" and was wrong
+     * for "-2%": the sign went with the hyphens, and the one place that looked for it - the
+     * raw utterance, before this function ran - never sees the clause `parseNamedWrite` cuts
+     * out of the PLAIN text. So "set the price escalation to -2%" wrote +2, read back as
+     * "2%", and nothing downstream could tell. Spelt as the word here, the sign travels with
+     * the figure through every slice. The typographic minus (U+2212) and a sign inside
+     * brackets or behind a dollar are the same sign, written by a keyboard that had them.
+     */
+    .replace(/\u2212/g, '-')
+    .replace(/\$\s*-/g, '-$')
+    .replace(/(^|[\s(])-\s*(?=[\d.$])/g, '$1minus ')
     .replace(/[\u2010-\u2015]/g, ' ')
     .replace(/[-/_]/g, ' ')
     .replace(/[^a-z0-9.,$%\s]/g, ' ')
@@ -276,23 +290,38 @@ function fromNumeral(text: string): number | null {
 }
 
 /**
- * A figure said as a negative.
+ * A figure said as a negative: the word stands right in front of it.
  *
- * Read from the raw text, because `plain` drops the minus sign along with the rest of the
- * punctuation. Without this "minus one million" read as a positive million and was written
- * as one, which is a sign error nobody would see until the model ran.
+ * ADJACENT, NOT ANYWHERE. The first version tested the whole utterance for "minus" or
+ * "negative" and applied the sign to whatever figure was then read, which kept the sign on
+ * "minus one million" and put one on things that never had it:
+ *
+ *   "65, and the price escalation is minus 2"   -> gearing -65
+ *   "a negative outlook, call it 60%"            -> gearing -60
+ *   "2 - 3"                                      -> -2
+ *
+ * A sign belongs to the figure it is said against, so it is read from the token before the
+ * one the figure starts on, and from nowhere else. `plain` has already spelt a typed "-2" as
+ * "minus 2", so the symbol and the word arrive here the same way.
  */
-const NEGATED = /(^|[^a-z0-9])(minus|negative)([^a-z0-9]|$)|(^|\s)-\s*[\d.]/;
+const NEGATIVE: ReadonlySet<string> = new Set(['minus', 'negative']);
+const signAt = (tokens: readonly string[], i: number): number =>
+  i > 0 && NEGATIVE.has(tokens[i - 1]) ? -1 : 1;
 
 /** The figure in an utterance, however it was said. */
 export function spokenNumber(utterance: string): number | null {
   const text = plain(utterance);
   if (!text) return null;
-  const sign = NEGATED.test(utterance.toLowerCase()) ? -1 : 1;
+  const tokens = text.split(' ');
   const numeral = fromNumeral(text);
-  if (numeral !== null) return sign * numeral;
-  const words = fromWords(text.split(' '));
-  return words === null ? null : sign * words;
+  if (numeral !== null) {
+    const at = tokens.findIndex((t) => t === '$' || /^\$?\d/.test(t));
+    return signAt(tokens, at) * numeral;
+  }
+  let i = 0;
+  while (i < tokens.length && !startsAFigure(tokens, i)) i += 1;
+  const words = fromWords(tokens);
+  return words === null ? null : signAt(tokens, i) * words;
 }
 
 const SAID_MW = /(^|[^a-z])(mw|megawatts?)([^a-z]|$)/;
@@ -540,6 +569,22 @@ const said = (phrase: string): RegExp =>
  * would set the wrong field with no sign that it had.
  */
 /**
+ * Every way a field can be named: its phrases, and the name the agent itself reads it back by.
+ *
+ * The read-back line is the agent's own sentence - "the share of the cost funded by debt to
+ * 65%" - and a reader who repeats it, or repeats it with the figure changed, is naming the field
+ * in the agent's words. Two fields were read back under names none of their phrases matched, so
+ * the agent's own line, said back to it, named nothing: measured 31 Dec 2026 over every numeric
+ * field's read-back, 94 fields, 2 unrecognised. Rather than copy each name into its phrase list,
+ * where the two would drift apart, the name IS a phrase, article dropped, from one place.
+ */
+const saidNames = (field: Field): string[] => {
+  const name = plain(field.name).replace(/^(the|a|an) /, '');
+  const phrases = field.phrases.map((phrase) => plain(phrase));
+  return phrases.includes(name) ? phrases : [...phrases, name];
+};
+
+/**
  * Option values that belong to exactly one field, so saying the value names the field.
  *
  * "Set the cooling to direct to chip" and a bare "immersion" both mean one thing, because
@@ -617,7 +662,7 @@ export function parseNamedWrite(utterance: string): { field: Field; parsed: Pars
   const text = plain(utterance);
   if (!text) return null;
   const hits = FIELDS
-    .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
+    .flatMap((field) => saidNames(field).map((phrase) => ({ field, phrase })))
     .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
     .sort((a, b) => b.phrase.length - a.phrase.length);
   /*
@@ -770,7 +815,7 @@ export function namedFieldFor(utterance: string): Field | null {
   const text = plain(utterance);
   if (!text) return null;
   const hits = FIELDS
-    .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
+    .flatMap((field) => saidNames(field).map((phrase) => ({ field, phrase })))
     .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
     .sort((a, b) => b.phrase.length - a.phrase.length);
   return hits[0]?.field ?? null;
@@ -803,7 +848,7 @@ export function parseNamedWrites(utterance: string): Array<{ field: Field; parse
   const text = plain(utterance);
   if (!text) return [];
   const hits = FIELDS
-    .flatMap((field) => field.phrases.map((phrase) => ({ field, phrase: plain(phrase) })))
+    .flatMap((field) => saidNames(field).map((phrase) => ({ field, phrase })))
     .filter(({ phrase }) => phrase.length >= 3 && said(phrase).test(text))
     .map((h) => ({ ...h, at: text.indexOf(h.phrase) }))
     .sort((a, b) => b.phrase.length - a.phrase.length);

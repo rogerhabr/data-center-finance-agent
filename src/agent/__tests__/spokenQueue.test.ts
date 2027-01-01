@@ -18,9 +18,18 @@ function harness(delays: Record<string, number>) {
       await wait(delays[l.text] ?? 0);
       if (l.text === 'skip') return null;
       if (l.text === 'boom') throw new Error('prepare failed');
-      return { spoken: l.text.toUpperCase(), audio: l.text.startsWith('a') ? 'audio' : null };
+      return { spoken: l.text.toUpperCase(), audio: l.text === 'two parts' ? 'two-part' : l.text.startsWith('a') ? 'audio' : null };
     },
-    play: async (item) => { played.push(item.spoken); await wait(1); },
+    play: async (item, live) => {
+      played.push(item.spoken);
+      await wait(1);
+      /* A two-part player: the second part is only said if the queue is still live. */
+      if (item.audio === 'two-part') {
+        await wait(15);
+        if (live()) played.push(`${item.spoken} (part 2)`);
+        else played.push('(cut)');
+      }
+    },
     label: (l, said) => `${l.from}: ${said}`,
     keep: 4,
   });
@@ -66,6 +75,18 @@ describe('the spoken queue', () => {
     await h.queue.idle();
     expect(h.seenHistory).toEqual([['person: hello'], ['person: hello', 'engine: one']]);
     expect(h.queue.history()).toEqual(['person: hello', 'engine: ONE', 'gate: TWO']);
+  });
+  it('tells a player made of parts when it has been flushed between them', async () => {
+    const h = harness({});
+    h.queue.push([line('engine', 'two parts')]);
+    await wait(5);
+    h.queue.flush();
+    await wait(40);
+    expect(h.played).toEqual(['TWO PARTS', '(cut)']);
+    const calm = harness({});
+    calm.queue.push([line('engine', 'two parts')]);
+    await calm.queue.idle();
+    expect(calm.played).toEqual(['TWO PARTS', 'TWO PARTS (part 2)']);
   });
   it('keeps only the last lines of history', async () => {
     const h = harness({});

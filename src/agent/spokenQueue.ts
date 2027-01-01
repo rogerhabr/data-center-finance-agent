@@ -19,8 +19,11 @@ export interface Prepared<A> {
 export interface QueueDeps<L, A> {
   /** Turn a line into what is said, given what was said before it. Must not throw; return null to skip. */
   prepare: (line: L, history: readonly string[]) => Promise<Prepared<A> | null>;
-  /** Play one prepared line; resolve when it has finished (or been cut). */
-  play: (item: Prepared<A>) => Promise<void>;
+  /**
+   * Play one prepared line; resolve when it has finished (or been cut). `live` turns false
+   * when the queue has been flushed, so a player made of several parts stops between them.
+   */
+  play: (item: Prepared<A>, live: () => boolean) => Promise<void>;
   /** The spoken form to record in history, so the next composition can refer back. */
   label: (line: L, spoken: string) => string;
   /** Lines of history kept. */
@@ -68,7 +71,7 @@ export function createSpokenQueue<L, A>(deps: QueueDeps<L, A>): SpokenQueue<L> {
           if (generation !== mine) return;
           if (!item) continue;
           remember(deps.label(lines[i], item.spoken));
-          await deps.play(item);
+          await deps.play(item, () => generation === mine);
         }
       });
     },

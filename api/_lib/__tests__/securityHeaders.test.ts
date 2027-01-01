@@ -66,8 +66,25 @@ describe('the policy closes the holes it exists to close', () => {
    * and calls no `eval`, so neither escape is needed — and a policy carrying them would
    * pass a scanner looking for the header's presence while stopping almost nothing.
    */
-  it('allows no inline script and no eval', () => {
-    expect(directives.get('script-src')).toEqual(["'self'"]);
+  it('allows no inline script and no eval, only WebAssembly compiled from our own origin', () => {
+    /*
+     * 'wasm-unsafe-eval' admits WebAssembly.compile and nothing else: no eval(), no
+     * Function(), no inline script. It is what lets the natural voice (Kokoro, in a worker)
+     * run, with the runtime served from this deployment rather than a CDN.
+     */
+    expect(directives.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    expect(directives.get('worker-src')).toEqual(["'self'"]);
+  });
+  it('lets the speech model be fetched from its public repository, and nowhere else new', () => {
+    const sources = directives.get('connect-src') ?? [];
+    expect(sources).toEqual([
+      "'self'",
+      'https://login.microsoftonline.com',
+      'https://huggingface.co',
+      'https://*.huggingface.co',
+      'https://*.hf.co',
+    ]);
+    expect(directives.get('media-src')).toEqual(["'self'", 'blob:', 'data:']);
   });
 
   it('has a floor, so an unnamed fetch destination is denied rather than open', () => {
@@ -88,7 +105,7 @@ describe('the policy closes the holes it exists to close', () => {
    * policy, it breaks sign-in — `frame-src` most quietly of the three, because losing the
    * silent-renewal iframe just signs people out early.
    */
-  it.each(['form-action', 'connect-src', 'frame-src'])(
+  it.each(['form-action', 'frame-src'])(
     'lets %s reach Entra, and only Entra',
     (name) => {
       const sources = directives.get(name) ?? [];

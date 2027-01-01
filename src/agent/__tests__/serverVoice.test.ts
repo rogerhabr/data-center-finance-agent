@@ -39,6 +39,36 @@ describe('the server voice', () => {
     expect(v.counts()).toEqual({ spoken: 1, missed: 0, lastFailure: null, lastMs: 700 });
     expect(v.state()).toBe('ready 0.7s');
   });
+  it('sends one sentence at a time, in order, each with its own allowance', async () => {
+    const pending: Array<{ text: string; resolve: (r: Response) => void }> = [];
+    let inFlight = 0;
+    let mostInFlight = 0;
+    const v = createServerVoice({
+      doFetch: ((_: string, init: RequestInit) => new Promise<Response>((resolve) => {
+        inFlight += 1;
+        mostInFlight = Math.max(mostInFlight, inFlight);
+        pending.push({ text: (JSON.parse(init.body as string) as { text: string }).text, resolve: (r) => { inFlight -= 1; resolve(r); } });
+      })) as unknown as typeof fetch,
+    });
+    const a = v.synthesise('First.');
+    const b = v.synthesise('Second.');
+    const c = v.synthesise('Third.');
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    await settle();
+    expect(pending.map((p) => p.text)).toEqual(['First.']);
+    pending[0].resolve(wav());
+    expect(await a).not.toBeNull();
+    await settle();
+    expect(pending.map((p) => p.text)).toEqual(['First.', 'Second.']);
+    pending[1].resolve(refusal(500, 'x'));
+    expect(await b).toBeNull();
+    await settle();
+    expect(pending.map((p) => p.text)).toEqual(['First.', 'Second.', 'Third.']);
+    pending[2].resolve(wav());
+    expect(await c).not.toBeNull();
+    expect(mostInFlight).toBe(1);
+    expect(v.counts()).toMatchObject({ spoken: 2, missed: 1 });
+  });
   it('sends nothing for an empty sentence', async () => {
     let called = 0;
     const v = createServerVoice({ doFetch: (async () => { called += 1; return wav(); }) as unknown as typeof fetch });

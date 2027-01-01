@@ -294,12 +294,12 @@ function sentence(
   const ask = question(field, seed);
   if (settles.length === 0) return ask;
   const worst = settles[0];
-  const why = because(worst.status, worst.label);
+  const why = because(worst.status, worst.said);
   /* Only where the case holds a figure to be relative to. On an empty case "lower than
    * nothing" is nonsense, so the question stands on its own. */
   const told =
     hint && (hint.way === 'lower' || hint.way === 'higher') && hint.from !== null && hint.from !== 0
-      ? ` ${nudge(hint.from, hint.way, seed, field.path)}`
+      ? ` ${nudge(hint.from, hint.way)}`
       : '';
   /*
    * The question lands LAST. Always.

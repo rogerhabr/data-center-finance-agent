@@ -109,15 +109,15 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 /** What the case owes, said once, with the worst of it named. */
 function owedLine(agenda: Agenda): InterviewLine {
   if (agenda.obligations.length === 0) {
-    return { from: 'engine', text: `That's it — every check and every discipline finding passes on this case as it stands.` };
+    return { from: 'engine', text: 'Every check and every discipline finding passes.' };
   }
   const tally = (status: string) => agenda.obligations.filter((o) => o.status === status).length;
   /* All three named, because an empty case is all untestable and reporting it as "no
    * failures" would read as a clean case rather than one nothing can be judged on. */
   const parts = [
-    [tally('fail'), `don't pass`],
-    [tally('untestable'), `can't be tested yet`],
-    [tally('warn'), 'are warnings'],
+    [tally('fail'), 'fail'],
+    [tally('untestable'), 'cannot be tested'],
+    [tally('warn'), 'warn'],
   ] as const;
   const said = parts.filter(([n]) => n > 0).map(([n, how]) => `${n} ${how}`);
   /* Named from what it can ACTUALLY work on. Listing the worst obligation outright and then
@@ -139,7 +139,7 @@ function owedLine(agenda: Agenda): InterviewLine {
    */
   const byId = new Map(agenda.obligations.map((o) => [o.id, o]));
   const stuck = agenda.unreachable.map((id) => byId.get(id)).filter((o): o is Obligation => Boolean(o));
-  const opener = workable.length > 0 ? 'Starting with' : 'Outstanding:';
+  const opener = workable.length > 0 ? 'First:' : 'Outstanding:';
   const beyond = stuck.length > 0
     ? ` ${stuck.length === 1 ? 'One of them is something' : `${stuck.length} of them are things`} no input on this map was measured to move: ${stuck.slice(0, 4).map((o) => o.label).join('; ')}${stuck.length > 4 ? `, and ${stuck.length - 4} more` : ''}.`
     : '';
@@ -151,9 +151,9 @@ function owedLine(agenda: Agenda): InterviewLine {
    * reach, go on `detail`, which the panel shows and the voice never reads.
    */
   const first = (workable.length > 0 ? workable : agenda.obligations).slice(0, 3).map((o) => o.said);
-  const start = `${workable.length > 0 ? "I'd start with" : 'Top of the list:'} ${spokenList(first)}.`;
+  const start = `${workable.length > 0 ? 'First:' : 'Outstanding:'} ${spokenList(first)}.`;
   const beyondSaid = stuck.length > 0
-    ? ` Nothing I can ask about will move ${stuck.length === 1 ? 'one' : stuck.length} of them.`
+    ? ` No input on this map is measured to move ${stuck.length === 1 ? 'one' : stuck.length} of them.`
     : '';
   /*
    * The short form, for a voice with no composer behind it: the failures, the untestable
@@ -162,17 +162,17 @@ function owedLine(agenda: Agenda): InterviewLine {
    */
   const fails = tally('fail');
   const untested = tally('untestable');
-  const where = first.length > 0 ? ` I'd start with ${first[0]}.` : '';
+  const where = first.length > 0 ? ` First: ${first[0]}.` : '';
   const shortOpen = fails > 0
-    ? `Right. ${count(fails, 'thing', 'things')} ${fails === 1 ? "doesn't" : "don't"} pass.${where}`
+    ? `${count(fails, 'check fails', 'checks fail')}.${where}`
     : untested > 0
-      ? `Nothing fails yet, but ${count(untested, 'thing', 'things')} can't be judged.${where}`
-      : `Right. ${count(agenda.obligations.length, 'warning', 'warnings')} to look at.${where}`;
+      ? `Nothing fails; ${count(untested, 'check', 'checks')} cannot be tested.${where}`
+      : `${count(agenda.obligations.length, 'warning', 'warnings')}.${where}`;
   return {
     from: 'engine',
     /* An opening somebody would say out loud, not a status line. The figures are exact
      * either way; what changes is that it sounds like being told where you stand. */
-    text: `Right — here's where the case stands. It owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}. ${start}${beyondSaid}`,
+    text: `${count(agenda.obligations.length, 'check', 'checks')} outstanding: ${said.join(', ')}. ${start}${beyondSaid}`,
     detail: `${opener} ${worst.join('; ')}.${beyond}`,
     said: shortOpen,
   };
@@ -197,17 +197,16 @@ function verdict(agenda: Agenda): InterviewLine {
   const rest = agenda.obligations.length - heard.length;
   return {
     from: 'agent',
-    text: `That's as far as I can take it — nothing left on my map moves any of this. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding: ${rest > 0 ? `${heard.join(', ')} and ${count(rest, 'more', 'more')}` : spokenList(heard)}.`,
+    text: `No remaining input is measured to move the ${count(agenda.obligations.length, 'check', 'checks')} outstanding: ${rest > 0 ? `${heard.join(', ')} and ${count(rest, 'more', 'more')}` : spokenList(heard)}.`,
     detail: named.join('; '),
-    said: `That's as far as I can take it. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding.`,
+    said: `No remaining input moves the ${count(agenda.obligations.length, 'check', 'checks')} outstanding.`,
   };
 }
 
-const capitalise = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
-const askLine = (question: Question, again = false): InterviewLine => ({
+const askLine = (question: Question): InterviewLine => ({
   from: 'gate',
-  text: again ? `Back to it. ${question.ask}` : question.ask,
+  text: question.ask,
 });
 
 function event(state: Pick<Interview, 'started'>, fields: Omit<InterviewEvent, 'at'>): InterviewEvent {
@@ -242,7 +241,7 @@ export function openInterview(inputs: ModelInputs): { state: Interview; lines: I
   const lines: InterviewLine[] = [
     owedLine(agenda),
     /* The thresholds are on the screen in full; the voice says only that it holds to them. */
-    { from: 'engine', text: policyStatement(inputs), said: "I'm holding it to your numbers. Say if any of those should move." },
+    { from: 'engine', text: policyStatement(inputs), said: '' },
   ];
   lines.push(question ? askLine(question) : verdict(agenda));
   return { state, lines };
@@ -352,7 +351,7 @@ function applyWrite(
     return {
       state: { ...state, misses: state.misses + 1 },
       lines: [
-        { from: 'agent', text: refusal(first.field, whatWouldWork(first.field), state.asked.size) },
+        { from: 'agent', text: refusal(first.field, whatWouldWork(first.field)) },
         ...(state.question ? [askLine(state.question)] : []),
       ],
     };
@@ -424,9 +423,9 @@ function applyWrite(
 
   const lines: InterviewLine[] = ack !== undefined
     ? [{ from: 'agent' as const, text: ack }]
-    : writes.map((w, i) => ({
+    : writes.map((w) => ({
         from: 'agent' as const,
-        text: acknowledge(w.parsed.spoken, state.writes.length + i),
+        text: acknowledge(w.parsed.spoken),
       }));
 
   /*
@@ -480,12 +479,8 @@ function applyWrite(
       return `${names[0]}, ${names[1]} and ${names.length - 2} other${names.length > 3 ? 's' : ''}`;
     };
     const parts: string[] = [];
-    if (cleared.length > 0) parts.push(`That cleared ${count(cleared.length, 'thing', 'things')} — ${about(clearedSaid)}.`);
-    if (opened.length > 0) {
-      parts.push(cleared.length > 0
-        ? `It opened ${count(opened.length, 'more', 'more')}, though — ${about(openedSaid)}.`
-        : `That opened ${count(opened.length, 'thing', 'things')} — ${about(openedSaid)}.`);
-    }
+    if (cleared.length > 0) parts.push(`Cleared ${count(cleared.length, 'check', 'checks')}: ${about(clearedSaid)}.`);
+    if (opened.length > 0) parts.push(`Opened ${count(opened.length, 'check', 'checks')}: ${about(openedSaid)}.`);
     lines.push({
       from: 'engine',
       text: parts.join(' '),
@@ -497,9 +492,9 @@ function applyWrite(
       ].filter((t) => t !== '').join(' '),
     });
   } else {
-    lines.push({ from: 'engine', text: `That didn't shift anything — the case owes exactly what it did before.` });
+    lines.push({ from: 'engine', text: 'No check moved.' });
   }
-  lines.push(question ? askLine(question, Boolean(interrupted)) : verdict(agenda));
+  lines.push(question ? askLine(question) : verdict(agenda));
   return { state: next, lines };
 }
 
@@ -585,7 +580,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
     }
     return {
       state,
-      lines: [{ from: 'agent', text: cannotAnswer(state.asked.size) }, ...(state.question ? [askLine(state.question)] : [])],
+      lines: [{ from: 'agent', text: cannotAnswer() }, ...(state.question ? [askLine(state.question)] : [])],
     };
   }
 
@@ -620,13 +615,13 @@ export function respond(state: Interview, utterance: string): { state: Interview
         return {
           state,
           lines: [
-            { from: 'agent', text: putRight(lastWrite.spoken, state.asked.size) },
+            { from: 'agent', text: putRight(lastWrite.spoken) },
             ...(state.question ? [askLine(state.question)] : []),
           ],
         };
       }
       const back: Parsed = { value: lastWrite.was, spoken: `${field.name} back to ${readBack(field, lastWrite.was)}` };
-      return applyWrite(state, [{ field, parsed: back }], undone(field, valueSaid(field, lastWrite.was), state.asked.size));
+      return applyWrite(state, [{ field, parsed: back }], undone(field, valueSaid(field, lastWrite.was)));
     }
   }
 

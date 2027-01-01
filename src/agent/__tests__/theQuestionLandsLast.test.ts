@@ -41,7 +41,7 @@ describe('a gate line', () => {
   it('puts the nudge before the question, where it can be acted on', () => {
     const { lines } = openInterview(inputsFor('dubai'));
     const gate = lines.find((l) => l.from === 'gate');
-    expect(gate?.text).toMatch(/(up|down) (is what helps|is the way out)|wants to come (up|down)/);
+    expect(gate?.text).toMatch(/Currently [\d,.]+; (higher|lower) is the measured direction\./);
     expect(gate?.text).toMatch(/\?$/);
     expect(gate?.text.indexOf('?')).toBe((gate?.text.length ?? 0) - 1);
   });

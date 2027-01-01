@@ -141,6 +141,19 @@ const WHY_NOT: Record<string, string> = {
   not_found: 'That run is gone.',
 };
 
+/** The natural voice's state in a word or two, for the counter line. */
+function naturalWord(k: NaturalVoice | null): string {
+  if (!k || !k.wanted()) return 'off';
+  const slow = k.slow();
+  if (slow) return `paused (${slow.replace(/^This device makes speech at /, '').replace(/,.*$/, '')})`;
+  const status = k.status();
+  if (status === 'loading') {
+    const p = k.progress();
+    return p && p.total > 0 ? `loading ${Math.round((p.loaded / p.total) * 100)}%` : 'loading';
+  }
+  return status;
+}
+
 export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClose, autoListen = true }: Props) {
   const [said, setSaid] = useState<Said[]>([]);
   const [draft, setDraft] = useState('');
@@ -256,6 +269,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
    * the ear is the order on the screen. The parts are promises, so the first sentence plays
    * while the second is still being made.
    */
+  /** Which voice said each sentence: read out on the counter line under the cloud. */
+  const spokenBy = useRef({ natural: 0, browser: 0 });
   const spoken = useRef<SpokenQueue<Line>>(
     createSpokenQueue<Line, SpokenPart[]>({
       prepare: (line, history) => {
@@ -271,6 +286,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         const channel = voice.current;
         if (!channel) return;
         if (!item.audio) {
+          spokenBy.current.browser += 1;
           await channel.say(item.spoken);
           return;
         }
@@ -278,8 +294,13 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
           if (!live()) return;
           const audio = await part.audio;
           if (!live()) return;
-          if (audio) await channel.play(part.text, audio);
-          else await channel.say(part.text);
+          if (audio) {
+            spokenBy.current.natural += 1;
+            await channel.play(part.text, audio);
+          } else {
+            spokenBy.current.browser += 1;
+            await channel.say(part.text);
+          }
         }
       },
       label: (line, said) => `${line.from}: ${said}`,
@@ -671,7 +692,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             {heard ? <p className="convHeard">{heard}</p> : null}
             {handsFree && voice.current ? (
               /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
-              <p className="convDiag">{diagnosticsLine(voice.current.diagnostics())}</p>
+              <p className="convDiag">{diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current) })}</p>
             ) : null}
           </div>
         ) : null}

@@ -1,6 +1,25 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — the ear works; the sound out is the question
+
+Seventh listen, a 50 s recording with the counter line in frame. **The engine heard him.**
+`results 7/0` → `18/0` → `26/0` → `32/1 final` while the face showed his sentence word by
+word ("I need to build a 50 MW AI data centre in Abu Dhabi using Nvidia GB 300 NV"), then
+"Working it out…", then the footer went from "0 answered" to "1 answered · 1 turn · 395
+engine runs". The empty utterance (#161) was the deafness. The face then sat green on
+"Speaking" for 16 s and he heard nothing; his status bar shows the bell crossed out and a
+Ringer slider mid-recording, so the phone is in silent mode, which mutes the browser's own
+synthesiser on iOS but not a media element. On first load the natural voice is still
+downloading, so the browser voice spoke, silently.
+
+**What was done.** The counter line now also says which voice said each sentence and the
+natural voice's state ("said by natural 0 / browser 3 · natural voice loading 42%"), so the
+next screenshot distinguishes a muted fallback voice from a natural voice that never played.
+
+**Not verified.** That silent mode is the whole of the silence; that the natural voice, once
+loaded, is heard in silent mode on his phone (media elements should be).
+
 ## 2027-01-01 — the empty utterance
 
 Sixth listen, a 62 s screen recording. Two facts in it. At 5 s: "The microphone did not

@@ -60,3 +60,13 @@ describe('the diagnostics line', () => {
     );
   });
 });
+
+describe('the spoken counts on the diagnostics line', () => {
+  it('say which voice said each sentence and what state the natural voice is in', () => {
+    const d = { asked: 1, started: 1, audio: 1, sound: 0, speech: 1, results: 32, finals: 1, lastError: null, captureHeld: false, duplex: 'half', running: false, sinceAskS: 25 };
+    expect(diagnosticsLine(d, { natural: 0, browser: 3, naturalState: 'loading 42%' })).toMatch(
+      /· said by natural 0 \/ browser 3 · natural voice loading 42%$/,
+    );
+    expect(diagnosticsLine(d)).not.toMatch(/said by/);
+  });
+});

@@ -84,10 +84,19 @@ export function faceWords(mode: CloudMode, ctx: FaceContext): string {
 /**
  * The diagnostics as one line a person can read out over the phone. Counts, not adjectives.
  */
+export interface SpokenCounts {
+  /** Sentences played through the natural voice's audio element. */
+  natural: number;
+  /** Sentences given to the browser's own synthesiser, which an iPhone mutes in silent mode. */
+  browser: number;
+  /** The natural voice's state in a word or two: "off", "loading 42%", "ready", "paused". */
+  naturalState: string;
+}
+
 export function diagnosticsLine(d: {
   asked: number; started: number; audio: number; sound: number; speech: number; results: number; finals: number;
   lastError: string | null; captureHeld: boolean; duplex: string; running: boolean; sinceAskS: number | null;
-}): string {
+}, out?: SpokenCounts): string {
   const parts = [
     `engine ${d.running ? 'running' : 'stopped'}`,
     `asked ${d.asked}`,
@@ -101,5 +110,6 @@ export function diagnosticsLine(d: {
   ];
   if (d.sinceAskS !== null) parts.push(`${d.sinceAskS}s since ask`);
   if (d.lastError) parts.push(`last error ${d.lastError}`);
+  if (out) parts.push(`said by natural ${out.natural} / browser ${out.browser}`, `natural voice ${out.naturalState}`);
   return parts.join(' · ');
 }

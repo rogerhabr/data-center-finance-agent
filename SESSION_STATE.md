@@ -1,6 +1,41 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — one face, one line: the twenty-second wait, the count nobody asked for, and a microphone that was not open
+
+The owner's second listen: twenty seconds of silence before a line, then "it touches 6
+others", then nothing; a red cloud over "No microphone was found"; and four controls saying
+overlapping things so that he could not tell whose turn it was.
+
+**Causes, each found in the code.** (1) The natural voice waited up to 20 s per sentence
+before the browser voice took over. His phone makes speech slower than this sandbox, so
+every sentence ran to that budget: the wait was the budget. (2) "It touches N others" was
+`because()` in `phrasing.ts` counting the checks a figure moves, appended to every gate line.
+(3) A recognition error other than the two benign ones left `wanted` true, so `settle()` kept
+announcing the microphone as open after it had failed. (4) The controls were four separate
+elements with four vocabularies.
+
+**What was done.** `allowanceMs(chars)` in `localVoice.ts`: a sentence may take as long as it
+would take to say plus 1.5 s of grace (speech rate 12 chars/s, derived from the four sentences
+measured on 2027-01-01), under the old 20 s ceiling; two late sentences in a row and the voice
+steps aside for the session with the measured pace on the settings button, until tapped
+again. `because()` gives one reason and no count. Any non-benign recognition error now sets
+`wanted` false, aborts the session, releases the device and settles to idle, so the face goes
+grey under the trouble line. The cloud is the one control (tap: talk, stop, or cut in while
+it speaks) with one line under it from `faceWords()`: "Your turn. Go ahead.", "Hearing you…",
+"Working it out…", "Speaking. Tap the cloud to cut in.", "Tap the cloud to talk.", "Microphone
+off. Tap the cloud to try again." The on-device and natural-voice switches and the privacy
+notice are under a "Voice settings" disclosure.
+
+**Measured.** 194 files, 3,632 tests passing; palette 122/122 with no new literal colour;
+provenance 223. Eleven mutations on the speed guard, the face words and the gate reason caught
+by the tests, two of them after tests were added for misses (the per-sentence allowance under
+a large ceiling; the count-free reason).
+
+**Not verified.** On the phone: the real pace of Kokoro there (the settings button will say
+it once the voice steps aside); whether "No microphone was found" recurs on auto-start, whose
+cause on iOS is still unknown; the new header layout on a narrow screen.
+
 ## 2027-01-01 — the ear hears whole sentences, the microphone opens itself, and the voice has a face
 
 The owner's first listen on the iPhone with the natural voice on: the screen showed "Build a

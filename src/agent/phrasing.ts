@@ -177,15 +177,18 @@ export function theme(label: string): string {
   return 'the wider case';
 }
 
-/** Why this question, said as a reason rather than a citation. */
-export function because(status: string, label: string, others: number): string {
+/**
+ * Why this question, said as a reason rather than a citation.
+ *
+ * One reason, and no count. This used to add "It touches six others too": a figure the
+ * person had not asked for, said in every gate line, and heard as noise. How many checks a
+ * figure moves is on the screen for whoever wants it; the voice gives the one that matters.
+ */
+export function because(status: string, label: string): string {
   const what = theme(label);
-  const head =
-    status === 'fail' ? `That's the one standing between you and ${what}.`
+  return status === 'fail' ? `That's the one standing between you and ${what}.`
     : status === 'untestable' ? `Nothing about ${what} can be judged until that's in.`
     : `It's what settles ${what}.`;
-  const more = others === 0 ? '' : others === 1 ? ' It touches one other thing too.' : ` It touches ${others} others too.`;
-  return head + more;
 }
 
 /** The figure already in the case, and which way it wants to move. */

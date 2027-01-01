@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { openInterview, respond, type InterviewLine } from '../interview.js';
 import { answerFor, inputsFor, REGIONS } from '../../../scripts/rodge2-corpus.js';
+import { because } from '../phrasing.js';
 
 /**
  * The question is the last thing the voice says before it stops.
@@ -43,5 +44,15 @@ describe('a gate line', () => {
     expect(gate?.text).toMatch(/(up|down) (is what helps|is the way out)|wants to come (up|down)/);
     expect(gate?.text).toMatch(/\?$/);
     expect(gate?.text.indexOf('?')).toBe((gate?.text.length ?? 0) - 1);
+  });
+});
+
+describe('the reason for a question', () => {
+  it('gives the one reason and no count of other checks, in every status', () => {
+    for (const status of ['fail', 'untestable', 'warn', 'pass']) {
+      const why = because(status, 'Liquid rack density within cooling envelope');
+      expect(why).not.toMatch(/touches|others|\d/);
+      expect(why.split(/(?<=[.?!])\s+/)).toHaveLength(1);
+    }
   });
 });

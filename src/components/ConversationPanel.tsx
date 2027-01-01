@@ -22,7 +22,7 @@ import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js
 import { prepareLine, type SpokenPart } from '../agent/prepareLine.js';
 import { createSpokenQueue, type SpokenQueue } from '../agent/spokenQueue.js';
 import { createNaturalVoice, naturalLabel, naturalSupported, type NaturalVoice } from '../agent/localVoice.js';
-import type { CloudMode } from '../agent/cloud.js';
+import { faceWords, type CloudMode } from '../agent/cloud.js';
 import { VoiceCloud } from './VoiceCloud.js';
 import { remoteEnabled } from '../remote.js';
 import { composeLine } from '../agent/voiceRemote.js';
@@ -84,14 +84,6 @@ const saveLocalPref = (on: boolean): void => {
   } catch {
     /* Private browsing, or storage full. The preference simply does not persist. */
   }
-};
-
-/** What the indicator says in each state, in the words of what is actually happening. */
-const VOICE_LABEL: Record<VoiceState, string> = {
-  idle: 'Use voice',
-  armed: 'Microphone open',
-  listening: 'Hearing you',
-  speaking: 'Speaking',
 };
 
 interface Props {
@@ -264,7 +256,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         const ready = k !== null && k.wanted() && k.status() === 'ready';
         return prepareLine(line, history, {
           compose: composeLine,
-          synth: ready ? (sentence) => k.synthesise(sentence).then((out) => out?.blob ?? null) : null,
+          synth: ready && !k.slow() ? (sentence) => k.synthesise(sentence).then((out) => out?.blob ?? null) : null,
           remote: remoteEnabled,
         });
       },
@@ -621,8 +613,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
    * knows about the microphone, so the run's own status supplies this.
    */
   const waiting = handsFree && atAGate && voiceState !== 'speaking';
-  const voiceShown = waiting ? 'waiting' : voiceState;
-  const voiceLabel = waiting ? 'Waiting on your answer' : VOICE_LABEL[voiceState];
   /*
    * The face. Speaking and working out what to say are read off the channel and the queue;
    * listening is the microphone being open, whether or not words have started, because the
@@ -636,7 +626,20 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         : voiceState === 'listening' || voiceState === 'armed'
           ? 'listening'
           : 'idle';
-  const cloudLabel = { idle: 'Voice off', listening: 'Listening', thinking: 'Working out what to say', speaking: 'Speaking' }[cloudMode];
+  const cloudLabel = faceWords(cloudMode, {
+    hearing: voiceState === 'listening' || Boolean(heard),
+    waiting,
+    trouble: micTrouble,
+    bargeIn: duplex === 'full',
+  });
+  /* One control. What a tap does is what the line under the face says it does. */
+  const faceTap = useCallback(() => {
+    if (cloudMode === 'speaking') {
+      quiet();
+      return;
+    }
+    toggleVoice();
+  }, [cloudMode, quiet, toggleVoice]);
 
   /*
    * Over the case, not under it.
@@ -650,7 +653,17 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     <div className="helpOverlay" role="dialog" aria-modal="true" aria-label="Ask the model">
     <section className="convPanel">
       <header className="convHead">
-        <VoiceCloud mode={cloudMode} label={cloudLabel} />
+        {support.listen ? (
+          <div className="convFace" data-mode={cloudMode}>
+            <button type="button" className="convFaceButton" onClick={faceTap} aria-label={cloudLabel}>
+              <VoiceCloud mode={cloudMode} label="" />
+            </button>
+            <p className="convState" aria-live="polite">
+              {cloudLabel}
+            </p>
+            {heard ? <p className="convHeard">{heard}</p> : null}
+          </div>
+        ) : null}
         <span className="convEyebrow">ASK THE MODEL</span>
         <h2>Say what you want from this case</h2>
         {onClose ? (
@@ -724,80 +737,63 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       ) : null}
 
       {support.listen ? (
-        <div className="convVoice" data-state={voiceShown}>
-          <button
-            type="button"
-            className="convMic"
-            aria-pressed={handsFree}
-            onClick={toggleVoice}
-            title={handsFree ? 'Stop using the microphone' : 'Ask and be answered out loud'}
-          >
-            <span className="convMicDot" aria-hidden="true" />
-            {voiceLabel}
-          </button>
-          {voiceState === 'speaking' ? (
-            <>
-              <button type="button" className="linkButton" onClick={quiet}>
-                Stop speaking
+        <details className="convVoiceMore">
+          <summary>Voice settings</summary>
+          <div className="convVoice">
+            {canProcessLocally() ? (
+              <button
+                type="button"
+                className="convLocal"
+                aria-pressed={onDevice}
+                disabled={installing || localStat === 'unavailable' || localStat === 'downloading'}
+                onClick={() => void toggleLocal()}
+              >
+                {installing ? 'Downloading the speech model…' : toggleLabel(localStat, wantLocal)}
               </button>
-              {/*
-               * Said only where it is true. Barge-in needs both a microphone this page owns and
-               * the track overload on recognition; where either is missing the microphone is
-               * stopped for the sentence and this control is the only way to cut it short.
-               */}
-              {duplex === 'full' ? <span className="convMicNote">or just talk over it</span> : null}
-            </>
-          ) : null}
-          {heard ? <p className="convHeard">{heard}</p> : null}
-          {canProcessLocally() ? (
-            <button
-              type="button"
-              className="convLocal"
-              aria-pressed={onDevice}
-              disabled={installing || localStat === 'unavailable' || localStat === 'downloading'}
-              onClick={() => void toggleLocal()}
-            >
-              {installing ? 'Downloading the speech model…' : toggleLabel(localStat, wantLocal)}
-            </button>
-          ) : null}
-          {kokoro.current && handsFree ? (
-            <button
-              type="button"
-              className="convLocal"
-              aria-pressed={kokoro.current.wanted() && kokoro.current.status() === 'ready'}
-              disabled={kokoro.current.status() === 'unsupported' || kokoro.current.status() === 'loading'}
-              onClick={() => {
-                const k = kokoro.current;
-                if (!k) return;
-                if (k.wanted() && k.status() !== 'failed') k.disable();
-                else void k.enable();
-              }}
-            >
-              {naturalLabel(kokoro.current.status(), kokoro.current.wanted(), kokoro.current.progress(), kokoro.current.lastMs())}
-            </button>
-          ) : null}
-
-          {handsFree && !heard ? (
-            /*
-             * Said where the microphone is, not in a settings page nobody opens, and composed
-             * from what is observed rather than from what was asked for. Somebody dictating a
-             * tariff out of a document under an NDA is entitled to know where it goes at the
-             * moment they say it, and entitled to not be told the comforting version.
-             */
-            <p className="convMicNote">
-              {audioNotice({ listening: true, onDevice })}
-              {duplex === 'full' ? ' You can interrupt it by speaking.' : ''}
-            </p>
-          ) : null}
-
-          {/*
-            * Asked for but not in force. Said plainly, because the gap between the two is the
-            * only thing a reader could be misled by here.
-            */}
-          {handsFree && wantLocal && !onDevice && !installing ? (
-            <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
-          ) : null}
-        </div>
+            ) : null}
+            {kokoro.current ? (
+              <button
+                type="button"
+                className="convLocal"
+                aria-pressed={kokoro.current.wanted() && kokoro.current.status() === 'ready' && !kokoro.current.slow()}
+                disabled={kokoro.current.status() === 'unsupported' || kokoro.current.status() === 'loading'}
+                onClick={() => {
+                  const k = kokoro.current;
+                  if (!k) return;
+                  if (k.wanted() && k.status() !== 'failed' && !k.slow()) k.disable();
+                  else void k.enable();
+                }}
+              >
+                {naturalLabel(
+                  kokoro.current.status(),
+                  kokoro.current.wanted(),
+                  kokoro.current.progress(),
+                  kokoro.current.lastMs(),
+                  kokoro.current.slow(),
+                )}
+              </button>
+            ) : null}
+            {handsFree ? (
+              /*
+               * Said where the microphone is, not in a settings page nobody opens, and composed
+               * from what is observed rather than from what was asked for. Somebody dictating a
+               * tariff out of a document under an NDA is entitled to know where it goes at the
+               * moment they say it, and entitled to not be told the comforting version.
+               */
+              <p className="convMicNote">
+                {audioNotice({ listening: true, onDevice })}
+                {duplex === 'full' ? ' You can interrupt it by speaking.' : ''}
+              </p>
+            ) : null}
+            {/*
+              * Asked for but not in force. Said plainly, because the gap between the two is the
+              * only thing a reader could be misled by here.
+              */}
+            {handsFree && wantLocal && !onDevice && !installing ? (
+              <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
+            ) : null}
+          </div>
+        </details>
       ) : null}
 
       {micTrouble ? (

@@ -1,6 +1,39 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — the phrasing layer has been dead all day; short without a model
+
+Ninth listen, a 149 s recording with the trail in frame, and the first one he could hear.
+"Machine-like", and "regurgitating the platform's text".
+
+**Measured.** (1) `said by natural 0 / browser 5 · natural voice paused (slower than it
+plays)`: Kokoro loaded on the phone, missed its allowance twice and stepped aside as designed;
+every line was the iPhone's built-in voice. (2) The ear is fine: `56s speech › 73s result
+68/1`, a 50-word request taken whole. (3) Vercel runtime log, every `voice-say` call in the
+hour, ~200 ms each: `400 invalid_request_error: Your credit balance is too low to access the
+Anthropic API`. The composer (Layer A, Haiku) has answered nothing all day. Every spoken line
+was the raw platform text through `speakable()`, 54 and 41 words for the two opening lines.
+(4) Kokoro in Node with the native runtime on this sandbox's 2.1 GHz Xeon, 4 threads: 1.32×,
+1.66×, 1.73×, 1.77× realtime on 6, 8, 24 and 12 words; model load 3.1 s. The same voice that
+cannot keep up in Safari on the phone runs faster than it plays on a plain server CPU.
+
+**What was done.** `Line.said` / `InterviewLine.said`: a short spoken form, used by
+`lineToSpeech()` when present (empty string: shown, not spoken), so a dead composer no longer
+means the platform reads itself out. Opening: "Right. 3 things don't pass. I'd start with the
+float against the go-live date." Policy line: "I'm holding it to your numbers. Say if any of
+those should move." Cost line: unspoken. Verdict: one sentence. The composer's outcomes are
+counted on the client (`composeStatus()`), the server reason shortened to a few words
+(`shortReason()`: "no API credit", "no key on server", "rate limited", "timed out", "http N"),
+and shown at the end of the counter line: `composed 0 / raw 5 (no API credit)`.
+
+**Not done, his call.** The API credit. And the voice: server-side Kokoro on the existing
+voice route (measured feasible above) is the free path to a human voice on the phone; the
+phone's own enhanced voices are the other, zero-latency path but need a download in iOS
+settings. Neither is Bruce Springsteen; Kokoro is the ceiling of free.
+
+**Tests.** 196 files, 3,663; nine mutations, all caught (one after the cost-line test was made
+non-vacuous by calling `costLine` directly).
+
 ## 2027-01-01 — the trail
 
 Eighth report, in words: first arm red but deaf; off, on, red again, heard; blue; green; nothing.

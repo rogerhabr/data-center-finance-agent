@@ -176,6 +176,11 @@ const sentence = (s: string): string => (/[.!?]$/.test(s.trim()) ? s.trim() : `$
  */
 export function lineToSpeech(line: Line): string | null {
   if (line.from === 'you') return null;
+  /* A line that carries its own short form is said in that form, or, when it is empty, not at all. */
+  if (line.said !== undefined) {
+    const short = speakable(line.said);
+    return short.length > 0 ? short : null;
+  }
 
   const parts: string[] = [];
   if (line.text) parts.push(sentence(line.text));

@@ -289,3 +289,19 @@ describe('breaking a line into what it should be spoken as', () => {
     }
   });
 });
+
+describe('a line with its own short form', () => {
+  it('is said in that form, respelled, and not in its text', () => {
+    const line = { seq: 1, from: 'engine', text: 'A long line about 20 things that owes and owes.', said: 'Right. 3 things don\'t pass.' } as unknown as Line;
+    expect(lineToSpeech(line)).toBe(speakable("Right. 3 things don't pass."));
+    expect(lineToSpeech(line)).not.toMatch(/owes/);
+  });
+  it('is not said at all when the short form is empty', () => {
+    const line = { seq: 1, from: 'engine', text: 'Measured against 50 inputs, 201 engine runs, 30 ms.', said: '' } as unknown as Line;
+    expect(lineToSpeech(line)).toBeNull();
+  });
+  it('is said from its text when it has no short form', () => {
+    const line = { seq: 1, from: 'engine', text: 'Three things remain.' } as unknown as Line;
+    expect(lineToSpeech(line)).toBe('Three things remain.');
+  });
+});

@@ -54,6 +54,8 @@ export interface InterviewLine {
   because?: string;
   /** The platform's exact titles behind the line, shown and never spoken. See `Line.detail`. */
   detail?: string;
+  /** The short spoken form for when no composer can be reached. See `Line.said`. */
+  said?: string;
 }
 
 /** One thing that happened, for the run ledger and the cost line. */
@@ -153,12 +155,26 @@ function owedLine(agenda: Agenda): InterviewLine {
   const beyondSaid = stuck.length > 0
     ? ` Nothing I can ask about will move ${stuck.length === 1 ? 'one' : stuck.length} of them.`
     : '';
+  /*
+   * The short form, for a voice with no composer behind it: the failures, the untestable
+   * count where there are no failures, and one place to start. Nothing else. The long form
+   * above stays on the screen, where a list is a list and not a speech.
+   */
+  const fails = tally('fail');
+  const untested = tally('untestable');
+  const where = first.length > 0 ? ` I'd start with ${first[0]}.` : '';
+  const shortOpen = fails > 0
+    ? `Right. ${count(fails, 'thing', 'things')} ${fails === 1 ? "doesn't" : "don't"} pass.${where}`
+    : untested > 0
+      ? `Nothing fails yet, but ${count(untested, 'thing', 'things')} can't be judged.${where}`
+      : `Right. ${count(agenda.obligations.length, 'warning', 'warnings')} to look at.${where}`;
   return {
     from: 'engine',
     /* An opening somebody would say out loud, not a status line. The figures are exact
      * either way; what changes is that it sounds like being told where you stand. */
     text: `Right — here's where the case stands. It owes ${count(agenda.obligations.length, 'thing', 'things')}: ${said.join(', ')}. ${start}${beyondSaid}`,
     detail: `${opener} ${worst.join('; ')}.${beyond}`,
+    said: shortOpen,
   };
 }
 
@@ -167,6 +183,8 @@ const costLine = (agenda: Agenda): InterviewLine => ({
   from: 'engine',
   text: `Measured against ${count(agenda.influence.size, 'input', 'inputs')} that move something — `
     + `${agenda.runs} engine runs, ${Math.round(agenda.ms)} ms.`,
+  /* A cost is read, not heard. */
+  said: '',
 });
 
 /** Nothing left to ask: say which it is, because the two are different answers. */
@@ -181,6 +199,7 @@ function verdict(agenda: Agenda): InterviewLine {
     from: 'agent',
     text: `That's as far as I can take it — nothing left on my map moves any of this. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding: ${rest > 0 ? `${heard.join(', ')} and ${count(rest, 'more', 'more')}` : spokenList(heard)}.`,
     detail: named.join('; '),
+    said: `That's as far as I can take it. ${capitalise(count(agenda.obligations.length, 'thing is', 'things are'))} still outstanding.`,
   };
 }
 
@@ -220,7 +239,11 @@ export function openInterview(inputs: ModelInputs): { state: Interview; lines: I
     ...base,
     events: [event(base, { kind: 'open', runs: agenda.runs, ms: agenda.ms })],
   };
-  const lines: InterviewLine[] = [owedLine(agenda), { from: 'engine', text: policyStatement(inputs) }];
+  const lines: InterviewLine[] = [
+    owedLine(agenda),
+    /* The thresholds are on the screen in full; the voice says only that it holds to them. */
+    { from: 'engine', text: policyStatement(inputs), said: "I'm holding it to your numbers. Say if any of those should move." },
+  ];
   lines.push(question ? askLine(question) : verdict(agenda));
   return { state, lines };
 }

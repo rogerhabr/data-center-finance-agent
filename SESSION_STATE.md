@@ -21,10 +21,11 @@ speech in 3.2 s, a valid 24 kHz 16-bit mono WAV (ffprobe).
 `api/_lib/voice/speak.ts`: model loaded once per instance, WAV encoder with clipping, the
 model found under `api/_lib/voice/model/` (put there by `scripts/fetch-voice-model.mjs` at
 build; gitignored; skipped in CI without a deployment) or downloaded to `/tmp` and said so.
-`vercel.json`: a first, specific `functions` entry for `api/agent/[action].ts` with
-`includeFiles` (model + four voices) and `excludeFiles` (other platforms' binaries); the
-platform takes the first matching pattern (`getLambdaOptionsFromFunction` in
-@vercel/build-utils). Client: `src/agent/serverVoice.ts` replaces the on-device worker:
+`vercel.json`: `includeFiles` (model + four voices) and `excludeFiles` (other platforms'
+binaries) on the one `functions` pattern. A second, specific pattern without `runtime` made
+the platform install the default builder (@vercel/node@44) beside the pinned one (5.0.0) and
+fail the production build with "version-mismatch" (#165's deploy); one pattern, one builder.
+The cost: every function carries the 94 MB model in its bundle, not only the voice's. Client: `src/agent/serverVoice.ts` replaces the on-device worker:
 every sentence posted, played as it comes; allowance 3 s + chars/12 s, ceiling 20 s; a miss
 goes to the browser's voice; two misses in a row rest the server 60 s; no preference, no
 button. Removed: `localVoice.ts`, `kokoro.worker.ts`, the wasm runtime plugin in

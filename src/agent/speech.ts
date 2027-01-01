@@ -33,6 +33,7 @@ import { createEchoGuard } from './echo.js';
 import { pickVoice, type VoiceTier } from './voicePick.js';
 import { sentences } from './phrasing.js';
 import type { LocalStatus } from './onDevice.js';
+import { createCollector } from './utterance.js';
 
 /** The constructor is not in TypeScript's DOM lib, though the result types are. */
 interface Recognition extends EventTarget {
@@ -272,6 +273,19 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
   const announce = (state: VoiceState) => handlers.onState?.(state);
 
+  /*
+   * Segments are gathered into a sentence and handed over after a quiet gap, not at the
+   * first final result: Safari finalises on a breath, and acting on "Build a 50 me" stopped
+   * the microphone for the answer while the rest of the sentence was still being said.
+   */
+  const collector = createCollector({
+    onUtterance: (utterance) => {
+      if (speaking) stopSpeaking();
+      handlers.onHeard(utterance);
+    },
+    onGuess: (guess) => handlers.onHearing?.(guess),
+  });
+
   const settle = () => {
     if (disposed) return;
     if (speaking) return announce('speaking');
@@ -297,25 +311,22 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      */
     next.onstart = () => {
       onDevice = wantLocal && canProcessLocally();
+      collector.session();
       settle();
     };
 
     next.onresult = (event) => {
+      const segments = [];
       let partial = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      for (let i = 0; i < event.results.length; i += 1) {
         const result = event.results[i];
-        const said = result[0]?.transcript ?? '';
-        if (result.isFinal) {
-          const utterance = said.trim();
-          if (!utterance) continue;
-          /* The agent hearing itself. Dropped silently: it is not something anybody said. */
-          if (guard.isEcho(utterance)) continue;
-          if (speaking) stopSpeaking();
-          handlers.onHeard(utterance);
-        } else {
-          partial += said;
-        }
+        const said = (result[0]?.transcript ?? '').trim();
+        /* The agent hearing itself. Blanked, not dropped, so the list keeps its indices. */
+        const text = said && guard.isEcho(said) ? '' : said;
+        segments.push({ text, final: result.isFinal });
+        if (!result.isFinal) partial += ` ${text}`;
       }
+      collector.results(segments);
       const guess = partial.trim();
       /*
        * Interrupting on the guess rather than on the finished sentence.
@@ -329,7 +340,6 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       if (speaking && guess && !guard.isEcho(guess) && guess.split(/\s+/).length >= 2) {
         stopSpeaking();
       }
-      handlers.onHearing?.(guess);
     };
 
     /* Words have started arriving: this is the state the stylesheet calls `listen`. */
@@ -339,6 +349,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     };
     next.onspeechend = () => {
       hearing = false;
+      collector.speechEnd();
       settle();
     };
 
@@ -372,6 +383,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      */
     next.onend = () => {
       hearing = false;
+      collector.ended();
       /* In full duplex a lapsed session is restarted even mid-sentence: that is the point. */
       if (disposed || !wanted || (speaking && duplex === 'half')) {
         settle();
@@ -470,6 +482,17 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     if (player.paused) {
       player.src = SILENCE;
       void player.play().catch(() => undefined);
+    }
+    /*
+     * iOS also refuses the first spoken line from the browser's own synthesiser unless one
+     * was begun by a tap. An empty utterance inside the tap is that one, and makes no sound.
+     */
+    if (support.speak && !speaking) {
+      try {
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+      } catch {
+        /* Nothing to prime. */
+      }
     }
   };
 
@@ -589,6 +612,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       wanted = false;
       hearing = false;
       onDevice = false;
+      collector.clear();
       recognition?.stop();
       /* Give the device back: an open microphone nobody asked for is the thing to avoid. */
       release();

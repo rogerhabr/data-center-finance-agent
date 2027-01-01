@@ -22,6 +22,8 @@ import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js
 import { prepareLine, type SpokenPart } from '../agent/prepareLine.js';
 import { createSpokenQueue, type SpokenQueue } from '../agent/spokenQueue.js';
 import { createNaturalVoice, naturalLabel, naturalSupported, type NaturalVoice } from '../agent/localVoice.js';
+import type { CloudMode } from '../agent/cloud.js';
+import { VoiceCloud } from './VoiceCloud.js';
 import { remoteEnabled } from '../remote.js';
 import { composeLine } from '../agent/voiceRemote.js';
 import { hydrate } from '../state.js';
@@ -99,6 +101,12 @@ interface Props {
   onAdopt?: (scenario: ModelInputs) => void;
   client?: Pick<RunClient, 'createRun' | 'stepRun' | 'steerRun' | 'decideRun'>;
   onClose?: () => void;
+  /**
+   * Open the microphone as the panel opens. On by default: the panel opens from a tap, and a
+   * tap is what iOS requires before a microphone or a spoken line. Opened any other way the
+   * start is refused and the button remains.
+   */
+  autoListen?: boolean;
 }
 
 type Said = Line & { id: string };
@@ -141,7 +149,7 @@ const WHY_NOT: Record<string, string> = {
   not_found: 'That run is gone.',
 };
 
-export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClose }: Props) {
+export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClose, autoListen = true }: Props) {
   const [said, setSaid] = useState<Said[]>([]);
   const [draft, setDraft] = useState('');
   const [run, setRun] = useState<AgentRunView | null>(null);
@@ -224,8 +232,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [installing, setInstalling] = useState(false);
   const [heard, setHeard] = useState('');
   const [micTrouble, setMicTrouble] = useState<string | null>(null);
-  /* Bumped whenever the natural voice changes state, so the button re-reads it. */
+  /* Bumped whenever the natural voice or the spoken queue changes state, so the face re-reads them. */
   const [, naturalChanged] = useState(0);
+  const [, queueChanged] = useState(0);
   const kokoro = useRef<NaturalVoice | null>(null);
   if (kokoro.current === null) kokoro.current = natural(() => naturalChanged((n) => n + 1));
   /* The highest entry already shown, so each step asks only for what is new. */
@@ -275,6 +284,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         }
       },
       label: (line, said) => `${line.from}: ${said}`,
+      onChange: () => queueChanged((n) => n + 1),
     }),
   );
   /** Stop the line in progress and drop the ones waiting; what the person says next comes first. */
@@ -302,6 +312,18 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       },
     });
     voice.current = channel;
+    /*
+     * Inside the tap that opened the panel (React flushes a click's effects before the
+     * gesture lapses), so iOS lets the microphone open and primes both voices. No spoken
+     * "Listening." any more: it cost a second before the microphone could start in half
+     * duplex, and the face turning red says the same thing sooner.
+     */
+    if (autoListen && channel.support.listen) {
+      setHandsFree(true);
+      speakingOn.current = true;
+      channel.unlock();
+      channel.listen();
+    }
     return () => {
       channel.dispose();
       voice.current = null;
@@ -392,7 +414,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       live = false;
       window.clearTimeout(timer);
     };
-    /* eslint-disable-next-line react-hooks/exhaustive-deps -- opened once, deliberately. */
   }, []);
 
   /**
@@ -560,7 +581,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     /* Inside the tap, so iOS lets the lines that follow play through the primed element. */
     channel.unlock();
     channel.listen();
-    void channel.say('Listening.');
   }, [handsFree, quiet]);
 
   /**
@@ -603,6 +623,20 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const waiting = handsFree && atAGate && voiceState !== 'speaking';
   const voiceShown = waiting ? 'waiting' : voiceState;
   const voiceLabel = waiting ? 'Waiting on your answer' : VOICE_LABEL[voiceState];
+  /*
+   * The face. Speaking and working out what to say are read off the channel and the queue;
+   * listening is the microphone being open, whether or not words have started, because the
+   * red is the reader's cue that they may start.
+   */
+  const cloudMode: CloudMode =
+    voiceState === 'speaking'
+      ? 'speaking'
+      : busy || spoken.current.preparing() > 0
+        ? 'thinking'
+        : voiceState === 'listening' || voiceState === 'armed'
+          ? 'listening'
+          : 'idle';
+  const cloudLabel = { idle: 'Voice off', listening: 'Listening', thinking: 'Working out what to say', speaking: 'Speaking' }[cloudMode];
 
   /*
    * Over the case, not under it.
@@ -616,6 +650,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     <div className="helpOverlay" role="dialog" aria-modal="true" aria-label="Ask the model">
     <section className="convPanel">
       <header className="convHead">
+        <VoiceCloud mode={cloudMode} label={cloudLabel} />
         <span className="convEyebrow">ASK THE MODEL</span>
         <h2>Say what you want from this case</h2>
         {onClose ? (

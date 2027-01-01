@@ -28,6 +28,8 @@ export interface QueueDeps<L, A> {
   label: (line: L, spoken: string) => string;
   /** Lines of history kept. */
   keep?: number;
+  /** Called when the number of lines being prepared changes; for showing that output is being made. */
+  onChange?: () => void;
 }
 
 export interface SpokenQueue<L> {
@@ -41,6 +43,8 @@ export interface SpokenQueue<L> {
   history: () => readonly string[];
   /** Resolves when nothing queued remains; for tests. */
   idle: () => Promise<void>;
+  /** Lines pushed whose preparation has not yet finished. */
+  preparing: () => number;
 }
 
 export function createSpokenQueue<L, A>(deps: QueueDeps<L, A>): SpokenQueue<L> {
@@ -48,6 +52,12 @@ export function createSpokenQueue<L, A>(deps: QueueDeps<L, A>): SpokenQueue<L> {
   const said: string[] = [];
   let chain: Promise<void> = Promise.resolve();
   let generation = 0;
+  let preparing = 0;
+
+  const count = (by: number) => {
+    preparing += by;
+    deps.onChange?.();
+  };
 
   const remember = (entry: string) => {
     said.push(entry);
@@ -61,9 +71,12 @@ export function createSpokenQueue<L, A>(deps: QueueDeps<L, A>): SpokenQueue<L> {
       /* History is snapshotted now, and each line in the batch sees the screen text of the
        * ones before it, since their spoken form does not exist yet. */
       const before = [...said];
+      count(lines.length);
       const pending = lines.map((line, i) => {
         const earlier = lines.slice(0, i).map((l) => deps.label(l, String((l as { text?: string }).text ?? '')));
-        return deps.prepare(line, [...before, ...earlier]).catch(() => null);
+        return deps.prepare(line, [...before, ...earlier])
+          .catch(() => null)
+          .finally(() => count(-1));
       });
       chain = chain.then(async () => {
         for (let i = 0; i < pending.length; i += 1) {
@@ -82,5 +95,6 @@ export function createSpokenQueue<L, A>(deps: QueueDeps<L, A>): SpokenQueue<L> {
     },
     history: () => said,
     idle: () => chain,
+    preparing: () => preparing,
   };
 }

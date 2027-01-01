@@ -1,6 +1,49 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — the ear hears whole sentences, the microphone opens itself, and the voice has a face
+
+The owner's first listen on the iPhone with the natural voice on: the screen showed "Build a
+50 me" as what was heard. He asked for three things: the microphone open as soon as the panel
+opens, a continuously morphing cloud that is red while it listens and blue while it prepares,
+and an ear that does not cut speech short.
+
+**Cause of the cut.** Not mishearing: the first final segment was acted on the moment it
+arrived. Safari finalises on a breath, so "Build a 50 me" was handed to the interview, the
+answer began, half duplex stopped the microphone for the answer, and the rest of the sentence
+("gawatt campus...") was never heard. Separately, the spoken "Listening." prompt held the
+microphone back by its own length on iOS, because half duplex does not start recognition
+while a line is being said.
+
+**What was done.** `src/agent/utterance.ts`: a collector reads the whole results list each
+event (Safari rewrites earlier entries, Chrome appends), joins the final segments, and hands
+the sentence over after 900 ms of quiet, or 350 ms after the engine's own speech-end; a word
+still in progress holds the sentence back up to three times, then is taken as it stands; a
+session end hands over whatever is held; committed entries are remembered by count so
+Chrome's growing list is not heard twice. The quiet gap is an estimate tuned by ear, labelled
+as such. `src/agent/speech.ts` feeds it and no longer calls `onHeard` itself; `unlock()` also
+primes the browser synthesiser with an empty utterance inside the tap. The panel starts the
+microphone in its mount effect, which React flushes inside the click that opened it, so iOS
+permits it; the spoken "Listening." is gone. `src/agent/cloud.ts` and
+`src/components/VoiceCloud.tsx`: a 96-point outline bent by three slow waves, redrawn every
+frame, red (`--voice-listen`) while the microphone is open, blue (`--cyan`) while the panel is
+busy or the spoken queue is preparing a line, green (`--voice-speak`) while speaking, grey
+between; still under reduced motion. The queue gained a `preparing()` count and `onChange` for
+that. No new literal colour: the palette audit stays at 122.
+
+**Measured.** 194 files, 3,626 tests passing. Eighteen mutations on the collector, the cloud
+geometry and the queue's count caught by the new tests (one mutation of the queue, `.finally`
+to `.then` after a `.catch`, was equivalent and is not counted). The cloud rendered in headless
+Chromium at two moments in each state and looked like a soft blob in each colour, not a gear.
+
+**Not verified.** None of the three on the owner's phone: whether iOS honours a microphone
+start from the mount effect rather than the button's own handler; the 900 ms gap against his
+pace of speech; the cloud's motion on the device. Half duplex on iOS still restarts
+recognition after every spoken line, with the engine's own start-up latency each time: the red
+cloud is now the cue for when the microphone is open, but words said before it turns red are
+still lost, and nothing in the browser can change that without the track overload Safari
+does not offer.
+
 ## 2027-01-01 — the voice becomes free: Kokoro in the browser replaces the paid speaker
 
 The neural speaker shipped the day before ran through a gateway that refuses every call

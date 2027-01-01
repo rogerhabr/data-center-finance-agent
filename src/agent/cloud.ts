@@ -1,0 +1,51 @@
+/**
+ * The shape of the voice: a cloud that never stops moving.
+ *
+ * Four states, told apart by colour in the stylesheet and by temperament here: listening is
+ * alert and quick, thinking rolls slowly, speaking breathes with a steadier pulse, idle is
+ * nearly still. The outline is a circle whose radius is bent by three slow waves of different
+ * periods, so it never repeats and never looks like a gear. Pure, so it can be measured: the
+ * path is a function of the state and the time, nothing else.
+ */
+
+export type CloudMode = 'idle' | 'listening' | 'thinking' | 'speaking';
+
+interface Temperament {
+  /** How far the outline strays from the circle, as a fraction of the radius. */
+  sway: number;
+  /** How fast the waves travel. */
+  pace: number;
+}
+
+export const TEMPERAMENT: Record<CloudMode, Temperament> = {
+  idle: { sway: 0.05, pace: 0.35 },
+  listening: { sway: 0.16, pace: 1.6 },
+  thinking: { sway: 0.12, pace: 0.8 },
+  speaking: { sway: 0.1, pace: 1.1 },
+};
+
+export const POINTS = 96;
+
+/** Radius at angle θ and time t (seconds), in units of the base radius. */
+export function radiusAt(theta: number, t: number, mode: CloudMode, phase = 0): number {
+  const { sway, pace } = TEMPERAMENT[mode];
+  const s = t * pace + phase;
+  const wave =
+    0.5 * Math.sin(3 * theta + s * 0.9) +
+    0.3 * Math.sin(5 * theta - s * 1.3 + 1.7) +
+    0.2 * Math.sin(2 * theta + s * 0.5 + 0.4);
+  return 1 + sway * wave;
+}
+
+/** An SVG path for the outline, centred at (cx, cy), base radius r. Closed, in absolute coordinates. */
+export function cloudPath(t: number, mode: CloudMode, cx: number, cy: number, r: number, phase = 0): string {
+  const parts: string[] = [];
+  for (let i = 0; i < POINTS; i += 1) {
+    const theta = (i / POINTS) * 2 * Math.PI;
+    const rr = r * radiusAt(theta, t, mode, phase);
+    const x = cx + rr * Math.cos(theta);
+    const y = cy + rr * Math.sin(theta);
+    parts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`);
+  }
+  return `${parts.join(' ')} Z`;
+}

@@ -66,24 +66,17 @@ describe('the policy closes the holes it exists to close', () => {
    * and calls no `eval`, so neither escape is needed — and a policy carrying them would
    * pass a scanner looking for the header's presence while stopping almost nothing.
    */
-  it('allows no inline script and no eval, only WebAssembly compiled from our own origin', () => {
+  it('allows no inline script, no eval and no WebAssembly', () => {
     /*
-     * 'wasm-unsafe-eval' admits WebAssembly.compile and nothing else: no eval(), no
-     * Function(), no inline script. It is what lets the natural voice (Kokoro, in a worker)
-     * run, with the runtime served from this deployment rather than a CDN.
+     * The natural voice is made on the server now (api/_lib/voice/speak.ts), so the page
+     * compiles no WebAssembly and 'wasm-unsafe-eval' is gone with it.
      */
-    expect(directives.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    expect(directives.get('script-src')).toEqual(["'self'"]);
     expect(directives.get('worker-src')).toEqual(["'self'"]);
   });
-  it('lets the speech model be fetched from its public repository, and nowhere else new', () => {
+  it('lets the page talk to itself and to sign-in, and nowhere else', () => {
     const sources = directives.get('connect-src') ?? [];
-    expect(sources).toEqual([
-      "'self'",
-      'https://login.microsoftonline.com',
-      'https://huggingface.co',
-      'https://*.huggingface.co',
-      'https://*.hf.co',
-    ]);
+    expect(sources).toEqual(["'self'", 'https://login.microsoftonline.com']);
     expect(directives.get('media-src')).toEqual(["'self'", 'blob:', 'data:']);
   });
 

@@ -89,7 +89,7 @@ export interface SpokenCounts {
   natural: number;
   /** Sentences given to the browser's own synthesiser, which an iPhone mutes in silent mode. */
   browser: number;
-  /** The natural voice's state in a word or two: "off", "loading 42%", "ready", "paused". */
+  /** The natural voice's state in a word or two: "warming", "ready 0.7s", "resting (timed out)". */
   naturalState: string;
   /** The composer's fortunes this page, where known. */
   composer?: { composed: number; failed: number; lastFailure: string | null };

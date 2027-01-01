@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 // From `vitest/config` rather than `vite`, which is the same `defineConfig` with the test
@@ -56,45 +55,11 @@ function buildStamp(): Plugin {
   };
 }
 
-/**
- * The WebAssembly runtime the natural voice runs on, served from this origin.
- *
- * Transformers.js would otherwise load it from a CDN, which the content-security policy
- * refuses on purpose: a script source outside this deployment is a hole the policy exists
- * to close. The three files are copied from the installed package into `ort/` at build
- * time, and served from the package in development, so the policy stays at 'self'.
- */
-function ortRuntime(): Plugin {
-  const sources: Record<string, string> = {
-    'ort-wasm-simd-threaded.jsep.mjs': 'node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs',
-    'ort-wasm-simd-threaded.jsep.wasm': 'node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm',
-    'ort-wasm-simd-threaded.wasm': 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
-  };
-  const typeOf = (name: string) => (name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
-  return {
-    name: 'ort-runtime',
-    generateBundle() {
-      for (const [name, from] of Object.entries(sources)) {
-        this.emitFile({ type: 'asset', fileName: `ort/${name}`, source: readFileSync(from) });
-      }
-    },
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const match = /^\/ort\/([^/?]+)/.exec(req.url ?? '');
-        const from = match ? sources[match[1]] : undefined;
-        if (!from) return next();
-        res.setHeader('Content-Type', typeOf(match![1]));
-        res.end(readFileSync(from));
-      });
-    },
-  };
-}
-
 export default defineConfig({
   // Relative base so the same build serves from a domain root, a GitHub Pages
   // project path, or the local file system without rebuilding.
   base: './',
-  plugins: [react(), buildStamp(), ortRuntime()],
+  plugins: [react(), buildStamp()],
   build: {
     outDir: 'dist',
     sourcemap: true,

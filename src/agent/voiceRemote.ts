@@ -6,7 +6,7 @@ import { silentApiToken } from '../auth/msal.js';
  * Best-effort and bounded: a line that cannot be composed within its budget is spoken from
  * the screen's wording. It never throws into the conversation. No key is held here; the
  * server holds the key and this sends the signed-in person's own token. The speaking itself
- * is local (`localVoice.ts`), so nothing about audio passes through here.
+ * is the server's too (`voice-speak`, see `serverVoice.ts`); nothing about audio passes through here.
  */
 
 export type SpokenRole = 'engine' | 'gate' | 'agent';

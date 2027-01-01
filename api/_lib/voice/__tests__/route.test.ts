@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   key: 'k' as string | undefined,
   composed: { spoken: 'Said.' as string | null, reason: null as string | null, ms: 5, model: 'm' },
   calls: [] as unknown[],
+  spoken: [] as Array<{ text: string; voice: string }>,
 }));
 
 vi.mock('../../auth.js', async () => {
@@ -24,6 +25,16 @@ vi.mock('../../auth.js', async () => {
   };
 });
 vi.mock('../../modelKey.js', () => ({ modelKeyFromEnv: () => state.key }));
+vi.mock('../speak.js', async () => {
+  const actual = await vi.importActual<typeof import('../speak.js')>('../speak.js');
+  return {
+    ...actual,
+    speak: async (text: string, voice: string) => {
+      state.spoken.push({ text, voice });
+      return { wav: Buffer.from('RIFF....WAVEfake'), seconds: 1.25, ms: 800, loadMs: null };
+    },
+  };
+});
 vi.mock('../compose.js', () => ({
   anthropicAsk: () => async () => 'unused',
   compose: async (input: unknown) => { state.calls.push(input); return state.composed; },
@@ -52,6 +63,38 @@ beforeEach(() => {
   state.key = 'k';
   state.composed = { spoken: 'Said.', reason: null, ms: 5, model: 'm' };
   state.calls = [];
+  state.spoken = [];
+});
+
+describe('POST /api/agent/voice-speak', () => {
+  it('refuses an unsigned caller before speaking', async () => {
+    state.principal = null;
+    const out = await call('speak', { text: 'Right.' });
+    expect(out.status).toBe(401);
+    expect(state.spoken).toEqual([]);
+  });
+  it('answers with the wav, its length in a header, and no store', async () => {
+    const out = await call('speak', { text: '  Right. Three things do not pass. ' });
+    expect(out.status).toBe(200);
+    expect(out.headers['content-type']).toBe('audio/wav');
+    expect(out.headers['cache-control']).toBe('private, no-store');
+    expect(out.headers['x-voice-seconds']).toBe('1.250');
+    expect(out.headers['x-voice-ms']).toBe('800');
+    expect(out.raw?.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(state.spoken).toEqual([{ text: 'Right. Three things do not pass.', voice: 'bm_george' }]);
+  });
+  it('takes one of its own voices and refuses any other', async () => {
+    expect((await call('speak', { text: 'Right.', voice: 'bf_emma' })).status).toBe(200);
+    expect(state.spoken.at(-1)?.voice).toBe('bf_emma');
+    const out = await call('speak', { text: 'Right.', voice: 'hal_9000' });
+    expect(out.status).toBe(400);
+    expect((out.body as { error: string }).error).toMatch(/voice must be one of/);
+  });
+  it('refuses an empty or over-long text without speaking', async () => {
+    expect((await call('speak', { text: '   ' })).status).toBe(400);
+    expect((await call('speak', { text: 'x'.repeat(401) })).status).toBe(400);
+    expect(state.spoken).toEqual([]);
+  });
 });
 
 describe('POST /api/agent/voice-say', () => {
@@ -100,7 +143,7 @@ describe('riding on the agent function', () => {
 describe('the route', () => {
   it('allows POST only and names unknown actions', async () => {
     expect((await call('say', {}, 'GET')).status).toBe(405);
-    expect((await call('speak', { text: 'x' })).status).toBe(404);
     expect((await call('hum', { text: 'x' })).status).toBe(404);
+    expect((await call('sing', { text: 'x' })).status).toBe(404);
   });
 });

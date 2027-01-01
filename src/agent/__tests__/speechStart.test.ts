@@ -238,3 +238,38 @@ describe('a page that goes to the background', () => {
     expect(winListeners.get('pagehide')?.size ?? 0).toBe(0);
   });
 });
+
+describe('unlocking inside the tap', () => {
+  it('primes the audio element and queues nothing on the browser synthesiser', () => {
+    const played: string[] = [];
+    class FakeAudio {
+      preload = '';
+      paused = true;
+      src = '';
+      play() {
+        played.push(this.src);
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+    const speak = vi.fn();
+    Object.defineProperty(globalThis, 'Audio', { value: FakeAudio, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { webkitSpeechRecognition: ChromeRecognition, speechSynthesis: { speak, cancel: () => {}, getVoices: () => [], speaking: false, pending: false }, ...listen(winListeners) },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const h = channel();
+      h.voice.unlock();
+      expect(played).toHaveLength(1);
+      expect(played[0]).toMatch(/^data:audio\/wav;base64,/);
+      expect(speak).not.toHaveBeenCalled();
+    } finally {
+      delete (globalThis as { Audio?: unknown }).Audio;
+    }
+  });
+});

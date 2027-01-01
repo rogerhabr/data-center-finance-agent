@@ -669,6 +669,10 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
               {cloudLabel}
             </p>
             {heard ? <p className="convHeard">{heard}</p> : null}
+            {handsFree && voice.current ? (
+              /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
+              <p className="convDiag">{diagnosticsLine(voice.current.diagnostics())}</p>
+            ) : null}
           </div>
         ) : null}
         <span className="convEyebrow">ASK THE MODEL</span>
@@ -798,10 +802,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
               */}
             {handsFree && wantLocal && !onDevice && !installing ? (
               <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
-            ) : null}
-            {voice.current ? (
-              /* What the engine has reported, as counts. The instrument for a microphone nobody can see into. */
-              <p className="convMicNote convDiag">{diagnosticsLine(voice.current.diagnostics())}</p>
             ) : null}
           </div>
         </details>

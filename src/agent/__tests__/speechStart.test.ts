@@ -18,6 +18,8 @@ class FakeRecognition {
   maxAlternatives = 1;
   lang = '';
   onstart: (() => void) | null = null;
+  onaudiostart: (() => void) | null = null;
+  onsoundstart: (() => void) | null = null;
   onresult: ((e: unknown) => void) | null = null;
   onerror: ((e: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
@@ -41,8 +43,28 @@ class FakeRecognition {
   }
 }
 
+/**
+ * The base class is Safari's shape: no `processLocally` on the prototype, so no sign of the
+ * track overload. Chrome's shape adds it, on the prototype as the real attribute is.
+ */
+class ChromeRecognition extends FakeRecognition {}
+Object.defineProperty(ChromeRecognition.prototype, 'processLocally', { value: false, writable: true, configurable: true });
+
 let gum: ReturnType<typeof vi.fn>;
 let stopped = 0;
+/** A document whose visibility the tests flip; the channel listens on it and on window. */
+let visibility: 'visible' | 'hidden' = 'visible';
+const docListeners = new Map<string, Set<() => void>>();
+const winListeners = new Map<string, Set<() => void>>();
+const listen = (map: Map<string, Set<() => void>>) => ({
+  addEventListener: (type: string, fn: () => void) => void (map.get(type) ?? map.set(type, new Set()).get(type))!.add(fn),
+  removeEventListener: (type: string, fn: () => void) => void map.get(type)?.delete(fn),
+});
+const fire = (map: Map<string, Set<() => void>>, type: string) => map.get(type)?.forEach((fn) => fn());
+const setVisibility = (v: 'visible' | 'hidden') => {
+  visibility = v;
+  fire(docListeners, 'visibilitychange');
+};
 
 beforeEach(() => {
   FakeRecognition.instances = [];
@@ -51,7 +73,11 @@ beforeEach(() => {
   stopped = 0;
   const track = { readyState: 'live', stop: () => void (stopped += 1) };
   gum = vi.fn(async () => ({ getAudioTracks: () => [track], getTracks: () => [track] }));
-  Object.defineProperty(globalThis, 'window', { value: { webkitSpeechRecognition: FakeRecognition }, configurable: true, writable: true });
+  visibility = 'visible';
+  docListeners.clear();
+  winListeners.clear();
+  Object.defineProperty(globalThis, 'window', { value: { webkitSpeechRecognition: ChromeRecognition, ...listen(winListeners) }, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'document', { value: { get visibilityState() { return visibility; }, ...listen(docListeners) }, configurable: true, writable: true });
   Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: gum } }, configurable: true, writable: true });
   vi.useFakeTimers();
 });
@@ -60,6 +86,7 @@ afterEach(() => {
   vi.useRealTimers();
   delete (globalThis as { window?: unknown }).window;
   delete (globalThis as { navigator?: unknown }).navigator;
+  delete (globalThis as { document?: unknown }).document;
 });
 
 function channel() {
@@ -75,6 +102,16 @@ describe('asking the engine to start', () => {
     h.voice.listen();
     expect(h.rec().starts).toEqual([[]]);
     expect(gum).toHaveBeenCalledTimes(1);
+  });
+  it('takes no capture of its own where the engine cannot be handed one (Safari)', () => {
+    Object.defineProperty(globalThis, 'window', { value: { webkitSpeechRecognition: FakeRecognition, ...listen(winListeners) }, configurable: true, writable: true });
+    const h = channel();
+    h.voice.listen();
+    expect(h.rec().starts).toEqual([[]]);
+    expect(gum).not.toHaveBeenCalled();
+    h.rec().onstart?.();
+    expect(h.states.at(-1)).toBe('armed');
+    expect(h.voice.duplex()).toBe('half');
   });
   it('is not "armed" until the engine says it has started', async () => {
     const h = channel();
@@ -132,5 +169,72 @@ describe('an engine that will not open a microphone beside ours', () => {
     h.rec().onerror?.({ error: 'not-allowed' });
     expect(h.trouble).toEqual(['The microphone is blocked for this site. Allow it in the address bar and try again.']);
     expect(h.states.at(-1)).toBe('idle');
+  });
+});
+
+describe('the diagnostics', () => {
+  it('count what the engine fired and nothing else', () => {
+    const h = channel();
+    expect(h.voice.diagnostics()).toMatchObject({ asked: 0, started: 0, running: false, sinceAskS: null, captureHeld: false });
+    h.voice.listen();
+    expect(h.voice.diagnostics()).toMatchObject({ asked: 1, started: 0, running: false, sinceAskS: 0 });
+    h.rec().onstart?.();
+    h.rec().onaudiostart?.();
+    h.rec().onsoundstart?.();
+    h.rec().onspeechstart?.();
+    h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'for' }], { isFinal: false })] });
+    h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'forty' }], { isFinal: false })] });
+    h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'forty megawatts' }], { isFinal: true })] });
+    vi.advanceTimersByTime(3_000);
+    expect(h.voice.diagnostics()).toMatchObject({ asked: 1, started: 1, audio: 1, sound: 1, speech: 1, results: 3, finals: 1, running: true, sinceAskS: 3, lastError: null });
+    h.rec().onerror?.({ error: 'network' });
+    expect(h.voice.diagnostics()).toMatchObject({ lastError: 'network', running: false });
+  });
+});
+
+describe('a page that goes to the background', () => {
+  it('lets the microphone go, and does not ask for it again until the page is back', async () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    await vi.advanceTimersByTimeAsync(0); /* the capture for full duplex is held */
+    setVisibility('hidden');
+    expect(h.rec().aborted).toBe(1);
+    expect(stopped).toBe(1);
+    expect(h.voice.listening()).toBe(false);
+    expect(h.states.at(-1)).toBe('idle');
+    /* The engine's end after the abort must not restart it. */
+    const asks = h.rec().starts.length;
+    h.rec().onend?.();
+    expect(h.rec().starts.length).toBe(asks);
+    setVisibility('visible');
+    expect(h.rec().starts.length).toBe(asks + 1);
+    expect(h.voice.listening()).toBe(true);
+  });
+  it('does the same on pagehide', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    fire(winListeners, 'pagehide');
+    expect(h.rec().aborted).toBe(1);
+    expect(h.voice.listening()).toBe(false);
+  });
+  it('does not re-arm a voice the person turned off while the page was hidden', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    setVisibility('hidden');
+    h.voice.hush();
+    const asks = h.rec().starts.length;
+    setVisibility('visible');
+    expect(h.rec().starts.length).toBe(asks);
+    expect(h.voice.listening()).toBe(false);
+  });
+  it('stops listening to the page once disposed', () => {
+    const h = channel();
+    h.voice.listen();
+    h.voice.dispose();
+    expect(docListeners.get('visibilitychange')?.size ?? 0).toBe(0);
+    expect(winListeners.get('pagehide')?.size ?? 0).toBe(0);
   });
 });

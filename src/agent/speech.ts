@@ -49,6 +49,8 @@ interface Recognition extends EventTarget {
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  onsoundstart: (() => void) | null;
   onspeechstart: (() => void) | null;
   onspeechend: (() => void) | null;
   /** Chrome's on-device switch. Absent on builds without it; see `canProcessLocally`. */
@@ -165,10 +167,39 @@ export interface VoiceHandlers {
  */
 export type Duplex = 'full' | 'half';
 
+/**
+ * What the engine has actually reported, for the person holding the phone to read out.
+ *
+ * Every number is a count of events the engine fired, not a belief of the channel's. The
+ * line exists because three screenshots in a row showed a red face over an engine nobody
+ * could see into; this is the instrument.
+ */
+export interface VoiceDiagnostics {
+  /** Times the engine was asked to start. */
+  asked: number;
+  /** Times it confirmed (`onstart`). */
+  started: number;
+  /** Times it reported audio flowing (`onaudiostart`), any sound, and speech. */
+  audio: number;
+  sound: number;
+  speech: number;
+  /** Result events, and how many carried a final segment. */
+  results: number;
+  finals: number;
+  lastError: string | null;
+  /** Whether this page holds a capture of its own beside the engine. */
+  captureHeld: boolean;
+  duplex: Duplex;
+  running: boolean;
+  /** Seconds since the last ask, or null before the first. */
+  sinceAskS: number | null;
+}
+
 export interface VoiceChannel {
   readonly support: VoiceSupport;
   /** Which mode the channel settled into, known only once listening has started. */
   duplex: () => Duplex;
+  diagnostics: () => VoiceDiagnostics;
   /**
    * Whether recognition is running on this machine. Observed from a start the engine
    * accepted, never from the preference — see `onDevice.ts` for why that distinction is the
@@ -253,8 +284,17 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
    * it is free, and because owning the stream is what lets the track be handed to recognition
    * instead of letting it open a second, unprocessed one.
    */
+  /*
+   * Only where the track overload can exist. The overload cannot be read off the function,
+   * so the modern Chrome surface (`processLocally`, added alongside it) stands in for it.
+   * Safari has neither, and on an iPhone a capture opened beside the running engine left the
+   * engine with no audio: red face, orange dot, and nothing heard. A capture that no engine
+   * can take is only a second claim on the one microphone.
+   */
+  const overloadPossible = canProcessLocally();
+
   const acquire = async (): Promise<void> => {
-    if (track || !navigator.mediaDevices?.getUserMedia) return;
+    if (track || !overloadPossible || !navigator.mediaDevices?.getUserMedia) return;
     try {
       capture = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -296,6 +336,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
    */
   let running = false;
   let watchdog: ReturnType<typeof setTimeout> | null = null;
+  const diag = { asked: 0, started: 0, audio: 0, sound: 0, speech: 0, results: 0, finals: 0, lastError: null as string | null, lastAskAt: null as number | null };
 
   const settle = () => {
     if (disposed) return;
@@ -310,8 +351,42 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   };
 
   /** If the engine has not confirmed a start within this long, it is not going to. Estimated. */
+  /*
+   * A hidden page lets the microphone go. The restart after every session end kept asking
+   * for it while the owner was in another app: the orange dot stayed on over his inbox. On
+   * return the voice is re-armed if it was wanted when the page went; the watchdog reports
+   * an engine that will not start from there.
+   */
+  let pausedByHide = false;
+  const onHidden = () => {
+    if (disposed || !wanted) return;
+    pausedByHide = true;
+    wanted = false;
+    clearWatchdog();
+    recognition?.abort();
+    release();
+    settle();
+  };
+  const onShown = () => {
+    if (disposed || !pausedByHide) return;
+    pausedByHide = false;
+    wanted = true;
+    startListening();
+  };
+  const onVisibility = () => {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') onHidden();
+    else onShown();
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onHidden);
+  }
+
   const START_WATCHDOG_MS = 4_000;
   const watchStart = () => {
+    diag.asked += 1;
+    diag.lastAskAt = Date.now();
     clearWatchdog();
     watchdog = setTimeout(() => {
       watchdog = null;
@@ -342,13 +417,22 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      */
     next.onstart = () => {
       running = true;
+      diag.started += 1;
       clearWatchdog();
       onDevice = wantLocal && canProcessLocally();
       collector.session();
       settle();
     };
 
+    next.onaudiostart = () => {
+      diag.audio += 1;
+    };
+    next.onsoundstart = () => {
+      diag.sound += 1;
+    };
+
     next.onresult = (event) => {
+      diag.results += 1;
       const segments = [];
       let partial = '';
       for (let i = 0; i < event.results.length; i += 1) {
@@ -357,7 +441,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         /* The agent hearing itself. Blanked, not dropped, so the list keeps its indices. */
         const text = said && guard.isEcho(said) ? '' : said;
         segments.push({ text, final: result.isFinal });
-        if (!result.isFinal) partial += ` ${text}`;
+        if (result.isFinal) diag.finals += 1;
+        else partial += ` ${text}`;
       }
       collector.results(segments);
       const guess = partial.trim();
@@ -378,6 +463,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     /* Words have started arriving: this is the state the stylesheet calls `listen`. */
     next.onspeechstart = () => {
       hearing = true;
+      diag.speech += 1;
       settle();
     };
     next.onspeechend = () => {
@@ -389,6 +475,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     next.onerror = (event) => {
       onDevice = false;
       running = false;
+      diag.lastError = event.error;
       clearWatchdog();
       /*
        * The engine could not open a microphone while this page holds one. Safari ignores the
@@ -666,6 +753,20 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   return {
     support,
     duplex: () => duplex,
+    diagnostics: () => ({
+      asked: diag.asked,
+      started: diag.started,
+      audio: diag.audio,
+      sound: diag.sound,
+      speech: diag.speech,
+      results: diag.results,
+      finals: diag.finals,
+      lastError: diag.lastError,
+      captureHeld: capture !== null,
+      duplex,
+      running,
+      sinceAskS: diag.lastAskAt === null ? null : Math.round((Date.now() - diag.lastAskAt) / 1000),
+    }),
     listening: () => wanted,
     listen: () => {
       wanted = true;
@@ -683,6 +784,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     },
     hush: () => {
       wanted = false;
+      pausedByHide = false;
       hearing = false;
       onDevice = false;
       clearWatchdog();
@@ -702,6 +804,10 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       wanted = false;
       onDevice = false;
       clearWatchdog();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('pagehide', onHidden);
+      }
       recognition?.abort();
       recognition = null;
       release();

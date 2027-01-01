@@ -22,7 +22,7 @@ import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js
 import { prepareLine, type SpokenPart } from '../agent/prepareLine.js';
 import { createSpokenQueue, type SpokenQueue } from '../agent/spokenQueue.js';
 import { createNaturalVoice, naturalLabel, naturalSupported, type NaturalVoice } from '../agent/localVoice.js';
-import { faceWords, type CloudMode } from '../agent/cloud.js';
+import { diagnosticsLine, faceWords, type CloudMode } from '../agent/cloud.js';
 import { VoiceCloud } from './VoiceCloud.js';
 import { remoteEnabled } from '../remote.js';
 import { composeLine } from '../agent/voiceRemote.js';
@@ -227,6 +227,13 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   /* Bumped whenever the natural voice or the spoken queue changes state, so the face re-reads them. */
   const [, naturalChanged] = useState(0);
   const [, queueChanged] = useState(0);
+  /* The diagnostics line is read off the channel each second while the microphone is on. */
+  const [, diagTick] = useState(0);
+  useEffect(() => {
+    if (!handsFree) return;
+    const timer = window.setInterval(() => diagTick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [handsFree]);
   const kokoro = useRef<NaturalVoice | null>(null);
   if (kokoro.current === null) kokoro.current = natural(() => naturalChanged((n) => n + 1));
   /* The highest entry already shown, so each step asks only for what is new. */
@@ -791,6 +798,10 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
               */}
             {handsFree && wantLocal && !onDevice && !installing ? (
               <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
+            ) : null}
+            {voice.current ? (
+              /* What the engine has reported, as counts. The instrument for a microphone nobody can see into. */
+              <p className="convMicNote convDiag">{diagnosticsLine(voice.current.diagnostics())}</p>
             ) : null}
           </div>
         </details>

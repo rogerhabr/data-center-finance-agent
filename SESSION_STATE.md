@@ -1,6 +1,33 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — "armed" means the engine said so
+
+Third listen: red cloud, "Your turn. Go ahead.", and nothing heard. The screenshot's status
+bar had no orange microphone dot: the microphone was shut. Two faults. The channel announced
+"armed" on asking the engine to start, not on the engine confirming it had. And `listen()`
+awaited the microphone permission call before asking the engine, so on an iPhone the ask came
+after the tap that opened the panel had stopped counting, and was silently refused.
+
+**What was done.** `src/agent/speech.ts`: a `running` flag set by `onstart` and cleared by
+`onend` and errors; `settle()` announces "armed" from it alone. `beginListening()` asks the
+engine first, synchronously, and acquires the processed capture afterwards; the capture is
+taken up at the session's next start, which in half duplex is after the next spoken line. A
+4 s watchdog (estimated) after every ask: if the engine has not confirmed, `wanted` goes false,
+the session is aborted, the device released, and the face says "The microphone did not start.
+Tap the cloud to try again." On an `audio-capture` error while this page holds a capture
+(Safari ignores the track argument rather than refusing it, so our capture is in the engine's
+way), the capture is released and the engine asked once more plainly.
+
+**Measured.** `src/agent/__tests__/speechStart.test.ts`, the channel's first tests, in node
+against a scripted recogniser: six tests; eight mutations, six caught, two equivalent (the
+watchdog also checks `running`, so not clearing it changes nothing; the retry also requires a
+held capture, which the retry itself releases). 195 files, 3,640 tests passing.
+
+**Not verified.** Whether the synchronous ask is accepted by iOS from the panel's mount effect.
+If it is not, the watchdog now says so within four seconds and a tap on the cloud starts it
+from a gesture, which is the path that worked on the first day.
+
 ## 2027-01-01 — one face, one line: the twenty-second wait, the count nobody asked for, and a microphone that was not open
 
 The owner's second listen: twenty seconds of silence before a line, then "it touches 6

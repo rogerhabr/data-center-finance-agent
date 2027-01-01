@@ -222,6 +222,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   let disposed = false;
   let recognition: Recognition | null = null;
   let capture: MediaStream | null = null;
+  /** One plain retry after the engine refuses to open a microphone beside ours. */
+  let retriedPlain = false;
   let track: MediaStreamTrack | null = null;
   let duplex: Duplex = 'half';
   let wantLocal = startLocal && canProcessLocally();
@@ -286,11 +288,40 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     onGuess: (guess) => handlers.onHearing?.(guess),
   });
 
+  /*
+   * Whether the engine has confirmed a session is running: set by `onstart`, cleared by
+   * `onend` and by an error. "Armed" is announced from this and from nothing else. It used
+   * to be announced on asking the engine to start, and on an iPhone the ask was silently
+   * refused: the face drew red over a microphone that was shut.
+   */
+  let running = false;
+  let watchdog: ReturnType<typeof setTimeout> | null = null;
+
   const settle = () => {
     if (disposed) return;
     if (speaking) return announce('speaking');
-    if (!wanted) return announce('idle');
+    if (!wanted || !running) return announce('idle');
     announce(hearing ? 'listening' : 'armed');
+  };
+
+  const clearWatchdog = () => {
+    if (watchdog !== null) clearTimeout(watchdog);
+    watchdog = null;
+  };
+
+  /** If the engine has not confirmed a start within this long, it is not going to. Estimated. */
+  const START_WATCHDOG_MS = 4_000;
+  const watchStart = () => {
+    clearWatchdog();
+    watchdog = setTimeout(() => {
+      watchdog = null;
+      if (disposed || running || !wanted || speaking) return;
+      wanted = false;
+      recognition?.abort();
+      release();
+      handlers.onTrouble?.('The microphone did not start. Tap the cloud to try again.');
+      settle();
+    }, START_WATCHDOG_MS);
   };
 
   const build = (): Recognition | null => {
@@ -310,6 +341,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * nothing else sets this.
      */
     next.onstart = () => {
+      running = true;
+      clearWatchdog();
       onDevice = wantLocal && canProcessLocally();
       collector.session();
       settle();
@@ -355,6 +388,25 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
     next.onerror = (event) => {
       onDevice = false;
+      running = false;
+      clearWatchdog();
+      /*
+       * The engine could not open a microphone while this page holds one. Safari ignores the
+       * track argument rather than refusing it, so the capture taken for full duplex is in
+       * the way; give it back and start once more, plainly.
+       */
+      if (event.error === 'audio-capture' && capture && !retriedPlain) {
+        retriedPlain = true;
+        duplex = 'half';
+        release();
+        try {
+          next.start();
+          watchStart();
+          return;
+        } catch {
+          /* Fall through to the report. */
+        }
+      }
       /*
        * A local session that cannot start does NOT quietly become a remote one. Somebody
        * who asked for on-device did so to keep the audio in the room, and sending it to a
@@ -391,6 +443,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      */
     next.onend = () => {
       hearing = false;
+      running = false;
       collector.ended();
       /* In full duplex a lapsed session is restarted even mid-sentence: that is the point. */
       if (disposed || !wanted || (speaking && duplex === 'half')) {
@@ -400,6 +453,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       try {
         if (track && track.readyState === 'live') next.start(track);
         else next.start();
+        watchStart();
       } catch {
         wanted = false;
         settle();
@@ -428,6 +482,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         recognition.start();
         duplex = 'half';
       }
+      watchStart();
     } catch (error) {
       if (error instanceof TypeError && track) {
         /* The overload is not here. Half duplex, and the capture is of no further use. */
@@ -435,6 +490,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         release();
         try {
           recognition.start();
+          watchStart();
         } catch {
           /* Already running, which is the state we wanted. */
         }
@@ -444,9 +500,18 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     settle();
   };
 
-  /** Begin listening, acquiring a processed capture first where one can be had. */
+  /**
+   * Begin listening: the engine is asked now, inside whatever tap brought us here, and the
+   * processed capture for full duplex is acquired afterwards for the session's next start.
+   *
+   * It was the other way round, and on an iPhone that meant the ask came after an awaited
+   * permission call, when the tap no longer counted, and was silently refused. Recognition
+   * restarts after every spoken line in half duplex, so the capture, once had, is in use
+   * within a turn wherever the engine takes it.
+   */
   const beginListening = () => {
-    void acquire().then(() => startListening());
+    startListening();
+    void acquire();
   };
 
   /** Cut the sentence in progress and let the guard know the agent has stopped. */
@@ -620,6 +685,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       wanted = false;
       hearing = false;
       onDevice = false;
+      clearWatchdog();
       collector.clear();
       recognition?.stop();
       /* Give the device back: an open microphone nobody asked for is the thing to avoid. */
@@ -635,6 +701,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       disposed = true;
       wanted = false;
       onDevice = false;
+      clearWatchdog();
       recognition?.abort();
       recognition = null;
       release();

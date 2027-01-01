@@ -1,12 +1,12 @@
 import { silentApiToken } from '../auth/msal.js';
 
 /**
- * The browser's side of the two voice routes.
+ * The browser's side of the composing route.
  *
- * Both calls are best-effort and bounded: a line that cannot be composed within its budget
- * is spoken from the screen's wording, and a line that cannot be synthesised is spoken by
- * the browser. Neither ever throws into the conversation. No key is held here; the server
- * holds the keys and this sends the signed-in person's own token.
+ * Best-effort and bounded: a line that cannot be composed within its budget is spoken from
+ * the screen's wording. It never throws into the conversation. No key is held here; the
+ * server holds the key and this sends the signed-in person's own token. The speaking itself
+ * is local (`localVoice.ts`), so nothing about audio passes through here.
  */
 
 export type SpokenRole = 'engine' | 'gate' | 'agent';
@@ -25,7 +25,6 @@ export interface ComposeReply {
 }
 
 export const COMPOSE_BUDGET_MS = 5_000;
-export const SPEECH_BUDGET_MS = 9_000;
 
 type Fetch = typeof fetch;
 
@@ -58,28 +57,6 @@ export async function composeLine(request: ComposeRequest, doFetch: Fetch = fetc
     if (!response.ok) return null;
     const reply = (await response.json()) as ComposeReply;
     return typeof reply.spoken === 'string' && reply.spoken.trim() ? reply.spoken : null;
-  } catch {
-    return null;
-  } finally {
-    done();
-  }
-}
-
-/** Audio for the line, or null when no neural voice answered within the budget. */
-export async function fetchSpeech(text: string, doFetch: Fetch = fetch, budgetMs = SPEECH_BUDGET_MS): Promise<Blob | null> {
-  const token = await bearer();
-  if (!token) return null;
-  const { signal, done } = within(budgetMs);
-  try {
-    const response = await doFetch('/api/agent/voice-speak', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal,
-    });
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return blob.size > 0 ? blob : null;
   } catch {
     return null;
   } finally {

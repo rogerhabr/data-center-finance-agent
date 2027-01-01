@@ -1,5 +1,48 @@
 # SESSION_STATE.md
-*Last updated: 2026-12-31 by Claude*
+*Last updated: 2027-01-01 by Claude*
+
+## 2027-01-01 — the voice becomes free: Kokoro in the browser replaces the paid speaker
+
+The neural speaker shipped the day before ran through a gateway that refuses every call
+until a card is on file. The owner ruled out any paid service and asked for a change of
+strategy; asked how far to take the voice, he said "human, naturally cadenced, all the way."
+
+**What was done.** Five free on-device voices synthesised one composed line here (three
+Kokoro voices, two Piper voices) and the audio went to the owner to judge by ear. Kokoro, the
+British male voice George, is the one built in. The paid route and its module are removed;
+the composer stays and still rides the agent function as `voice-say`. The model (82 million
+parameters, quantised to eight bits, about 90 MB) runs in a web worker through WebAssembly
+(`src/agent/kokoro.worker.ts`), behind a button under the microphone that says what it
+downloads before it downloads it, remembers the choice, and prints how long the last sentence
+took to make on that device (`src/agent/localVoice.ts`). Lines are synthesised sentence by
+sentence and the parts are promises, so the first sentence plays while the second is still
+being made; a sentence that is not back within twenty seconds is spoken by the browser's own
+voice instead, and a flushed queue tells a player made of parts to stop between them
+(`src/agent/prepareLine.ts`, `src/agent/spokenQueue.ts`). The WebAssembly runtime is copied
+into the build and served from this origin (`vite.config.ts`, ortRuntime), so the
+content-security policy opens no script source to a CDN; it gains `'wasm-unsafe-eval'` on
+`script-src`, a `worker-src`, a `media-src` for blob audio, and the model host on
+`connect-src`, and the header test pins each of those.
+
+**Measured.** In headless Chromium here (four vCPUs, one WebAssembly thread), against the
+built site served with the production policy and nothing else: the model loaded in 3.3 to
+4.6 s from the public repository; four sentences of 28 to 69 characters synthesised at a
+steady 0.52 to 0.54 times realtime (a 4.65 s sentence took 9.0 s to make); no request was
+refused by the policy; the only hosts contacted were this origin and the model host. With
+cross-origin isolation and four threads the same sentences reached 0.65 to 0.71 times
+realtime, a third faster, at the cost of the sign-in popup fallback, which
+`Cross-Origin-Opener-Policy: same-origin` would break; it was not adopted. The speed on the
+owner's phone is the number that decides whether the voice is usable, and it is the number the
+button prints. Tests: 192 files, 3,608 passing; the new tests caught every one of seventeen
+mutations (eight on the voice's state machine, seven on line preparation, one on the queue's
+live flag, one on the policy).
+
+**Not verified.** No sentence has yet been heard on the owner's phone from this build; the
+download size and time on a phone's connection; whether iOS Safari runs the eight-bit model at
+or above realtime. Where it is slower than realtime there will be a pause before each turn's
+first sentence, the length of that sentence's synthesis. If the phone is too slow, the next
+move is a smaller voice model (Piper's 60 MB Alan ran at 25 times realtime on CPU here, and
+sounds worse), not a paid one.
 
 ## 2026-12-31 — the voice stops reading the screen: a composer, a guard and a neural voice
 

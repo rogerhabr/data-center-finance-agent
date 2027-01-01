@@ -92,6 +92,20 @@ describe('reading a P6 export', () => {
 describe('what the PMO makes of it', () => {
   const inputs = defaultInputs('dubai');
   const results = runModel(inputs);
+  /*
+   * The default case starts on the first of next year, so its finish moves every New Year's
+   * Day. A programme "well beyond" or "well inside" it has to be placed relative to that
+   * finish, not on a calendar date: on 2027-01-01 the finish rolled to 2032-02-01 and a late
+   * date fixed at 2031-12-31 was suddenly 32 days early.
+   */
+  const modelFinish = modelFinishDate(inputs) ?? '';
+  const shifted = (days: number): string => {
+    const d = new Date(`${modelFinish}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const wellBeyond = shifted(400);
+  const wellInside = shifted(-400);
 
   it('reports on the model’s own phasing with nothing imported', () => {
     const reading = readProgramme({ ...inputs, programme: null }, results);
@@ -105,7 +119,7 @@ describe('what the PMO makes of it', () => {
 
   it('prices a slipped programme by re-running the case, not by a rate per day', () => {
     // A programme that lands well beyond the model's own COD.
-    const late = programmeFromXer(xerFixture({ scheduledEnd: '2031-12-31', planEnd: '2031-12-31' }));
+    const late = programmeFromXer(xerFixture({ scheduledEnd: wellBeyond, planEnd: wellBeyond }));
     const reading = readProgramme({ ...inputs, programme: late }, results);
     expect(reading.againstModelDays).not.toBeNull();
     expect(reading.againstModelDays ?? 0).toBeGreaterThan(0);
@@ -114,7 +128,7 @@ describe('what the PMO makes of it', () => {
   });
 
   it('charges nothing when the programme lands inside the modelled phasing', () => {
-    const early = programmeFromXer(xerFixture({ scheduledEnd: '2026-12-31', planEnd: '2026-12-31' }));
+    const early = programmeFromXer(xerFixture({ scheduledEnd: wellInside, planEnd: wellInside }));
     const reading = readProgramme({ ...inputs, programme: early }, results);
     expect(reading.againstModelDays ?? 0).toBeLessThan(0);
     expect(reading.delayCostUsd).toBeNull();

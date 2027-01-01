@@ -8003,7 +8003,11 @@ p.convMicNote {
 }
 
 .convDiag {
+  grid-column: 2;
+  margin: 2px 0 0;
   font-family: var(--mono, monospace);
   font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted-2);
   word-break: break-word;
 }

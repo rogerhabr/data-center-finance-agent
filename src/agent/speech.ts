@@ -644,16 +644,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       void player.play().catch(() => undefined);
     }
     /*
-     * iOS also refuses the first spoken line from the browser's own synthesiser unless one
-     * was begun by a tap. An empty utterance inside the tap is that one, and makes no sound.
+     * The browser's own synthesiser is NOT primed here. An empty utterance used to be queued
+     * inside the tap so that iOS would allow the first fallback line. On an iPhone that
+     * utterance never ended: it sat pending, the queue behind it never spoke (the silence
+     * after a question), and the audio session it held left the recogniser with no audio
+     * (the red face that heard nothing). The natural voice plays through the element above,
+     * which is primed; the fallback voice's first line on iOS is the lesser loss.
      */
-    if (support.speak && !speaking) {
-      try {
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
-      } catch {
-        /* Nothing to prime. */
-      }
-    }
   };
 
   const play = (text: string, audio: Blob): Promise<void> => {

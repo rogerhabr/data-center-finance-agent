@@ -1,6 +1,27 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — the empty utterance
+
+Sixth listen, a 62 s screen recording. Two facts in it. At 5 s: "The microphone did not
+start", so iOS refuses a start from the panel's mount effect (the watchdog from #159 did its
+job). After his tap: red face, orange dot, and nothing heard for 50 s. Voice settings never
+opened, so the counter line was not in the recording.
+
+**Cause, by elimination against the last build that heard words (09:19, before #157).** The
+result path cannot throw silently. What #157 added to the start path was an empty utterance
+queued on `speechSynthesis` inside every unlock, to prime the fallback voice for iOS. On an
+iPhone an empty utterance can never end: it sits pending, `speakNext` sees `pending` and never
+speaks (the silence after the cooling question), and the audio session it holds leaves the
+recogniser with no audio (red face, nothing heard; earlier, `audio-capture`). Removed; the
+natural voice plays through the primed audio element, and the fallback voice's first line on
+iOS is the lesser loss. Not proven on the device; the counter line will prove it.
+
+**Also.** The counter line now sits under the cloud while the microphone is on, not inside
+Voice settings, so the next screenshot carries it without a tap.
+
+**Measured.** 195 files, 3,648 tests; the put-back mutation caught. Palette 122/122. Build clean.
+
 ## 2027-01-01 — no capture where no engine can take it; an instrument; the background lets go
 
 Fourth and fifth listens. Safari: red face, orange dot, nothing heard. Chrome on the iPhone:

@@ -55,6 +55,13 @@ export interface Line {
    * panel renders it beneath the line; `lineToSpeech` does not read it.
    */
   detail?: string;
+  /**
+   * What the voice says when no composer can be reached: short, in plain words, with no
+   * figure that `text` does not carry. An empty string means the line is shown and not
+   * spoken. Absent, the voice reads `text` itself, which on a long line is the platform
+   * talking, and the first complaint the owner ever made.
+   */
+  said?: string;
   /** Steps of a plan, where the line is one. Rendered as a list rather than a sentence. */
   steps?: readonly string[];
   /** Set on a gate: what it would change, for the surface to render beside the question. */

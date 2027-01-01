@@ -91,6 +91,8 @@ export interface SpokenCounts {
   browser: number;
   /** The natural voice's state in a word or two: "off", "loading 42%", "ready", "paused". */
   naturalState: string;
+  /** The composer's fortunes this page, where known. */
+  composer?: { composed: number; failed: number; lastFailure: string | null };
 }
 
 export interface DiagnosticsView {
@@ -132,5 +134,9 @@ export function diagnosticsLine(d: DiagnosticsView, out?: SpokenCounts): string 
   if (d.sinceAskS !== null) parts.push(`${d.sinceAskS}s since ask`);
   if (d.lastError) parts.push(`last error ${d.lastError}`);
   if (out) parts.push(`said by natural ${out.natural} / browser ${out.browser}`, `natural voice ${out.naturalState}`);
+  if (out?.composer) {
+    const c = out.composer;
+    parts.push(`composed ${c.composed} / raw ${c.failed}${c.lastFailure ? ` (${c.lastFailure})` : ''}`);
+  }
   return parts.join(' · ');
 }

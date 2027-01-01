@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultInputs } from '../../engine/defaults.js';
 import { ASKABLE } from '../fieldMap.js';
-import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine } from '../interview.js';
+import { MAX_MISSES, cost, openInterview, respond, type Interview, type InterviewLine, costLine } from '../interview.js';
 import { adviceFor, adviseInputs } from '../../engine/advice.js';
 import { parseNamedWrite } from '../parse.js';
 import { isThreshold } from '../driver.js';
@@ -362,5 +362,30 @@ describe('a figure the engine will not take', () => {
     const { logged } = throwIt();
     expect(logged.length, 'the exception must still be recoverable').toBeGreaterThan(0);
     expect(JSON.stringify(logged[0])).toMatch(/technical\.constructionMonths/);
+  });
+});
+
+describe('the short spoken forms, for a voice with no composer behind it', () => {
+  it('opens in under twenty-five words, with the failure count from the long text and one place to start', () => {
+    const { lines } = openInterview(caseInputs());
+    const opening = lines[0];
+    expect(opening.said).toBeDefined();
+    const words = opening.said!.split(/\s+/).length;
+    expect(words).toBeLessThanOrEqual(25);
+    expect(opening.text.split(/\s+/).length).toBeGreaterThan(words);
+    /* Every figure in the short form is in the long one. */
+    for (const n of opening.said!.match(/\d+/g) ?? []) expect(opening.text).toContain(n);
+    const fails = opening.text.match(/(\d+) don't pass/);
+    if (fails) expect(opening.said).toContain(`${fails[1]} thing`);
+    expect(opening.said).toMatch(/I'd start with .+\.$/);
+    expect(opening.said).not.toMatch(/owes|can't be tested yet|Nothing I can ask/);
+  });
+  it('says only that it holds to the thresholds, and does not read the cost line', () => {
+    const { lines } = openInterview(caseInputs());
+    expect(lines[1].text).toContain('lockup DSCR');
+    expect(lines[1].said).toBe("I'm holding it to your numbers. Say if any of those should move.");
+    const cost = costLine({ influence: new Map([['a', 1]]), runs: 201, ms: 30 } as unknown as Parameters<typeof costLine>[0]);
+    expect(cost.text).toContain('201 engine runs');
+    expect(cost.said).toBe('');
   });
 });

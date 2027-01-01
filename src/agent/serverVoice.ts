@@ -10,6 +10,12 @@
  * whose audio is not back inside its allowance is said by the browser, and after two such
  * misses in a row the server is rested for a while, so a dead server costs one gap and not
  * one per sentence. The rest ends by itself.
+ *
+ * One sentence at a time. The queue hands every sentence of a line over at once, and sent
+ * together they shared one core: the first production log (2027-01-01) shows eight
+ * sentences in flight at 0.27× to 0.9× realtime, three instances loading the model, and
+ * the longer sentences missing their allowance. Sent one after another, each has the core
+ * to itself and comes back at about 1.5× while the one before it is still playing.
  */
 import { silentApiToken } from '../auth/msal.js';
 
@@ -98,9 +104,7 @@ export function createServerVoice(deps: ServerVoiceDeps = {}): ServerVoice {
     return null;
   };
 
-  const synthesise = async (sentence: string): Promise<Blob | null> => {
-    const text = sentence.trim();
-    if (!text) return null;
+  const speakOne = async (text: string): Promise<Blob | null> => {
     if (now() < restingUntil) return null;
     const auth = await token();
     if (!auth) return miss('not signed in');
@@ -136,6 +140,16 @@ export function createServerVoice(deps: ServerVoiceDeps = {}): ServerVoice {
     } finally {
       clearTimeout(timer);
     }
+  };
+
+  /* The chain every sentence joins. `speakOne` settles every failure to null, so it never breaks. */
+  let queue: Promise<unknown> = Promise.resolve();
+  const synthesise = (sentence: string): Promise<Blob | null> => {
+    const text = sentence.trim();
+    if (!text) return Promise.resolve(null);
+    const turn = queue.then(() => speakOne(text));
+    queue = turn;
+    return turn;
   };
 
   const state = (): string => {

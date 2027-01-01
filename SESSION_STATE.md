@@ -1,6 +1,23 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — first production log of the server voice; one sentence at a time
+
+The voice ran in production at 12:51 UTC: `{"voice":"load","from":"bundle","ms":983}` and
+eight `speak` lines. But eight sentences were sent at once (the queue hands a whole line over
+together), three instances each loaded the model, and the pace was 0.27× to 0.9× realtime
+against 1.5× measured alone; the long sentences missed their allowance and fell to the
+browser's voice. `serverVoice.ts` now sends one sentence at a time, in order; each has the
+core to itself and its own allowance from dispatch. Test: single concurrency, order, a miss
+in the middle does not stall the chain; the chaining mutation is caught. The composer is
+still refused for credit on every call (`voice-say`, 12:51).
+
+**Open, not diagnosed.** The first arm on the phone: red, and hears nothing; the second hears.
+No trail of a failing first arm has been seen yet. Candidates: the silent priming of the
+audio element inside the same tap as `recognition.start()` (an iOS audio-session claim), or
+a session that `onstart`s but never `onaudiostart`s. Ask for the three counter lines after a
+failed first arm before changing anything.
+
 ## 2027-01-01 — the natural voice moves to the server; always on
 
 His ruling on the voice question: "Let the natural voice server be always connected on

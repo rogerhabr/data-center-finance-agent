@@ -33,6 +33,7 @@ Rules:
 - If the text acknowledges the person's own answer, a few words are enough. Do not read their number back unless the text corrects it.
 - Do not say "the case owes" or "things". Say what is actually wrong in plain terms, using only facts from the text.
 - No greetings, no filler, no praise, no exclamation marks.
+- No opinion, recommendation, reassurance, judgement or commentary. State only what the text states.
 
 Reply with the spoken line only.`;
 

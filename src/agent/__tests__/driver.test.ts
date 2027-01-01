@@ -223,7 +223,7 @@ describe('the question driver', () => {
     for (const q of told) {
       const hint = agenda.hints.get(q.field.path)!;
       /* Up or down has to reach the reader; which word carries it is the voice's choice. */
-      expect(q.ask).toMatch(hint.way === 'higher' ? /\bup\b/ : /\bdown\b/);
+      expect(q.ask).toMatch(hint.way === 'higher' ? /\bhigher\b/ : /\blower\b/);
       /* The figure quoted is the one the probe measured from, never a figure re-read later. */
       expect(q.ask).toContain(hint.from!.toLocaleString('en-US'));
     }

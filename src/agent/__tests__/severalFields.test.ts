@@ -126,13 +126,13 @@ describe('prose said on more than one path', () => {
     const one = respond(OPENED, 'set the max gearing to 60');
     const two = respond(OPENED, 'max gearing of 60, gearing seventy per cent');
     const noteOf = (ls: readonly { text: string }[]): string | undefined =>
-      ls.map((l) => l.text).find((t) => t.includes('your own criteria'));
+      ls.map((l) => l.text).find((t) => t.includes('a criterion, not an assumption'));
     expect(noteOf(one.lines), 'the single-field path says it').toBe(CRITERION_NOTE);
     expect(noteOf(two.lines), 'the batch path says the same thing').toBe(CRITERION_NOTE);
   });
 
   it('defines it in exactly one place', () => {
     const src = readFileSync(join(__dirname, '..', 'interview.ts'), 'utf8');
-    expect(src).not.toMatch(/your own criteria rather than an assumption/);
+    expect(src).not.toMatch(/a criterion, not an assumption/);
   });
 });

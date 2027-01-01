@@ -1,6 +1,32 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — facts only: every opinion, reassurance and recommendation cut from the agent
+
+His ruling: "stop the agent from adding opinion like 'nothing about the cooling will be
+judged'. Cut all opinions." Every template the agent says or shows was rewritten to state
+only what the engine measured, with the check's own spoken name in place of a theme:
+
+- Reason for a question (`because`): "The debt cover against the covenant fails; this input
+  is measured to move it." / "… cannot be tested until this is in." / "This input is measured
+  to move …". The `theme()` mapping ("the cooling", "the wider case") is gone.
+- Direction (`nudge`): "Currently 65; lower is the measured direction." One frame.
+- Opening: "10 checks outstanding: 2 fail, 8 warn. First: …" Short form: "2 checks fail.
+  First: …". No "Right", no "owes", no "I'd start with".
+- Thresholds line: shown, not spoken (`said: ''`). Cost line: unchanged (unspoken).
+- After an answer: "Cleared 2 checks: …" / "Opened 7 checks: …" / "No check moved."
+- Close: "No remaining input is measured to move the 5 checks outstanding: …".
+- Doubt: "That is outside the range this model expects for …" / "That value stops the run:
+  … cannot carry it." Offer: "The usual figure is 24 (basis). Say "…" to use it."
+- Acknowledgement: "The gearing, 55%." (no "Got it", "Right", "Noted", "it is").
+- Refusal, put-right, undo, what-is-set, cannot-answer, why-asking, criterion note: one
+  factual frame each; the randomised `pick` variants remain only in `question()`.
+- Composer brief: "No opinion, recommendation, reassurance, judgement or commentary."
+
+Golden case `a-threshold-when-asked-for` now requires "criterion". The five invariants
+hold; the score ratchet reports no regression (addressable 0.566 → 0.577, not blessed).
+Seven wording mutations, all caught after the moved-line test was made to check the names.
+
 ## 2027-01-01 — first production log of the server voice; one sentence at a time
 
 The voice ran in production at 12:51 UTC: `{"voice":"load","from":"bundle","ms":983}` and

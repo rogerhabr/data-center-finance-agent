@@ -66,8 +66,8 @@ describe('what the voice is handed', () => {
   it('keeps the exact titles on the screen when something moves', () => {
     let { state, lines } = openInterview(inputsFor('dubai'));
     const opening = lines[0];
-    expect(opening.detail).toMatch(/^Starting with /);
-    expect(opening.text).toMatch(/I'd start with /);
+    expect(opening.detail).toMatch(/^First: /);
+    expect(opening.text).toMatch(/First: /);
     /* The first spoken name is the first obligation's name, and its title is on the detail. */
     const first = state.agenda.obligations.find((o) => !state.agenda.unreachable.includes(o.id)) ?? state.agenda.obligations[0];
     expect(opening.text).toContain(first.said);
@@ -77,9 +77,11 @@ describe('what the voice is handed', () => {
     let moved: InterviewLine | undefined;
     for (let turn = 0; turn < TURNS && state.question && !moved; turn += 1) {
       ({ state, lines } = respond(state, answerFor(state)));
-      moved = lines.find((l) => l.from === 'engine' && /cleared|opened/.test(l.text));
+      moved = lines.find((l) => l.from === 'engine' && /Cleared|Opened/.test(l.text));
     }
     expect(moved).toBeDefined();
+    /* The spoken line names what moved, by its spoken name; the count alone is not a report. */
+    expect(moved?.text).toMatch(/^(Cleared|Opened) \d+ checks?: .+\.( (Cleared|Opened) \d+ checks?: .+\.)?$/);
     expect(moved?.detail).toMatch(/^(Cleared|Opened): /);
     expect(lineToSpeech(asLine(moved as InterviewLine))).not.toMatch(/Cleared:|Opened:/);
   });
@@ -88,7 +90,7 @@ describe('what the voice is handed', () => {
     let { state, lines } = openInterview(inputsFor('dubai'));
     for (let turn = 0; turn < 12 && state.question; turn += 1) ({ state, lines } = respond(state, answerFor(state)));
     const close = lines[lines.length - 1];
-    expect(close.text).toMatch(/still outstanding: .+ and \d+ more\.$/);
+    expect(close.text).toMatch(/outstanding: .+ and \d+ more\.$/);
     expect(close.text).not.toMatch(/ and .+ and \d+ more/);
     expect(close.detail).toMatch(/\((warn|fail|untestable)\)/);
     expect(lineToSpeech(asLine(close))).not.toMatch(/\((warn|fail|untestable)\)/);

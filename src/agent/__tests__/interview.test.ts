@@ -27,7 +27,7 @@ describe('opening', () => {
   it('opens with what the case owes, the policy it is held to, and a question', () => {
     const { state, lines } = openInterview(caseInputs());
     expect(lines.length).toBeGreaterThanOrEqual(3);
-    expect(lines[0].text).toMatch(/owes|passes/);
+    expect(lines[0].text).toMatch(/outstanding|passes/);
     expect(lines[1].text).toContain('lockup DSCR');
     expect(lines[2].from).toBe('gate');
     /* A question, not a template: the opening words belong to the phrasing layer. */
@@ -109,7 +109,7 @@ describe('an answer has to do something', () => {
      * line beneath it. So the detail is checked against the agenda itself - a label it
      * reports must be a label the engine produced, never one the sentence invented.
      */
-    expect(report?.text).toMatch(/cleared|opened|didn't shift anything/);
+    expect(report?.text).toMatch(/Cleared|Opened|No check moved/);
     if (/cleared|opened/.test(report?.text ?? '')) {
       /* Something moved, so the exact titles must be there for the eye. */
       expect(report?.detail).toBeDefined();
@@ -180,7 +180,8 @@ describe('a field somebody names', () => {
     const { state, lines } = respond(opened, 'set the gearing to fifty five per cent');
     /* Answered neither — so the one that was asked is still the one on the table. */
     expect(state.question?.field.path).toBe(pending);
-    expect(lines.at(-1)?.text).toMatch(/^Back to it\./);
+    expect(lines.at(-1)?.from).toBe('gate');
+    expect(lines.at(-1)?.text).toMatch(/\?$/);
     /* And it still only grows, so this reopens nothing. */
     expect(state.asked.has('finance.gearingPct')).toBe(true);
     expect(state.asked.size).toBeGreaterThanOrEqual(opened.asked.size);
@@ -190,7 +191,7 @@ describe('a field somebody names', () => {
     const { state: opened } = openInterview(caseInputs());
     const { state, lines } = respond(opened, 'set the DSCR covenant to 1.35');
     expect(state.inputs.finance.dscrCovenant).toBe(1.35);
-    expect(lines[0].text).toMatch(/criteria|bar the checks/);
+    expect(lines[0].text).toMatch(/criterion|threshold the checks/);
   });
 });
 
@@ -263,7 +264,7 @@ describe('a value the model itself flags', () => {
     const said = sayTo('technical.constructionMonths', '240').lines.map((l) => l.text).join(' ');
     expect(said).toMatch(/240/);
     expect(
-      /long way out|well outside|unusual figure|second look/.test(said),
+      /outside the range this model expects|stops the run/.test(said),
       `a figure advice.ts flags must be doubted aloud, got: ${said}`,
     ).toBe(true);
   });
@@ -276,7 +277,7 @@ describe('a value the model itself flags', () => {
    */
   it('does not repeat the read-back phrase the acknowledgement already said', () => {
     const { lines } = sayTo('technical.constructionMonths', '240');
-    const doubted = lines.find((l) => /long way out|well outside|unusual figure|second look/.test(l.text));
+    const doubted = lines.find((l) => /outside the range this model expects|stops the run/.test(l.text));
     expect(doubted, 'no doubt line').toBeTruthy();
     expect(doubted!.text).not.toMatch(/months to /);
     expect(doubted!.text.split('240').length - 1, 'the figure belongs in the acknowledgement, once').toBeLessThanOrEqual(1);
@@ -315,7 +316,7 @@ describe('a value the model itself flags', () => {
 
   it('says nothing extra about a figure the model is content with', () => {
     const said = sayTo('technical.constructionMonths', '24').lines.map((l) => l.text).join(' ');
-    expect(/long way out|well outside|unusual figure|second look/.test(said), said).toBe(false);
+    expect(/outside the range this model expects|stops the run/.test(said), said).toBe(false);
   });
 });
 
@@ -375,15 +376,15 @@ describe('the short spoken forms, for a voice with no composer behind it', () =>
     expect(opening.text.split(/\s+/).length).toBeGreaterThan(words);
     /* Every figure in the short form is in the long one. */
     for (const n of opening.said!.match(/\d+/g) ?? []) expect(opening.text).toContain(n);
-    const fails = opening.text.match(/(\d+) don't pass/);
-    if (fails) expect(opening.said).toContain(`${fails[1]} thing`);
-    expect(opening.said).toMatch(/I'd start with .+\.$/);
-    expect(opening.said).not.toMatch(/owes|can't be tested yet|Nothing I can ask/);
+    const fails = opening.text.match(/(\d+) fail/);
+    if (fails) expect(opening.said).toContain(`${fails[1]} check`);
+    expect(opening.said).toMatch(/First: .+\.$/);
+    expect(opening.said).not.toMatch(/outstanding:|No input on this map/);
   });
-  it('says only that it holds to the thresholds, and does not read the cost line', () => {
+  it('reads neither the thresholds nor the cost line aloud', () => {
     const { lines } = openInterview(caseInputs());
     expect(lines[1].text).toContain('lockup DSCR');
-    expect(lines[1].said).toBe("I'm holding it to your numbers. Say if any of those should move.");
+    expect(lines[1].said).toBe('');
     const cost = costLine({ influence: new Map([['a', 1]]), runs: 201, ms: 30 } as unknown as Parameters<typeof costLine>[0]);
     expect(cost.text).toContain('201 engine runs');
     expect(cost.said).toBe('');

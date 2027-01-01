@@ -155,27 +155,6 @@ export function question(field: Field, seed: number): string {
   }
 }
 
-/**
- * What the check is ABOUT, in the words somebody would use for it.
- *
- * The old line quoted the title: `It is what moves "Minimum DSCR above covenant"`. That is
- * precise and it is not speech - nobody says a check's title out loud, quotation marks and
- * all. The theme is read off the title instead, so the sentence can say what the thing is
- * for. It is deliberately coarse: a handful of themes a person would recognise, and
- * "what's still open" when none of them fits, which is honest about knowing less.
- */
-export function theme(label: string): string {
-  const t = label.toLowerCase();
-  if (/dscr|cover|covenant|icr|llcr|lockup/.test(t)) return 'the debt cover';
-  if (/irr|return|yield|npv|payback|equity/.test(t)) return 'the return';
-  if (/cool|heat|chiller|loop|water|liquid|air|temperat|pue/.test(t)) return 'the cooling';
-  if (/capex|cost|price|budget|benchmark|spend/.test(t)) return 'the cost side';
-  if (/phase|cod|schedule|duration|horizon|float|programme|commission/.test(t)) return 'the programme';
-  if (/power|electric|grid|tariff|energy|utilit|load/.test(t)) return 'the power side';
-  if (/debt|gearing|tenor|lender|financ|drawdown/.test(t)) return 'the financing';
-  if (/rack|density|hall|space|envelope|footprint/.test(t)) return 'how the halls lay out';
-  return 'the wider case';
-}
 
 /**
  * Why this question, said as a reason rather than a citation.
@@ -185,21 +164,15 @@ export function theme(label: string): string {
  * figure moves is on the screen for whoever wants it; the voice gives the one that matters.
  */
 export function because(status: string, label: string): string {
-  const what = theme(label);
-  return status === 'fail' ? `That's the one standing between you and ${what}.`
-    : status === 'untestable' ? `Nothing about ${what} can be judged until that's in.`
-    : `It's what settles ${what}.`;
+  return status === 'fail' ? `${capitalise(label)} fails; this input is measured to move it.`
+    : status === 'untestable' ? `${capitalise(label)} cannot be tested until this is in.`
+    : `This input is measured to move ${label}.`;
 }
 
 /** The figure already in the case, and which way it wants to move. */
-export function nudge(from: number, way: 'lower' | 'higher', seed: number, path: string): string {
+export function nudge(from: number, way: 'lower' | 'higher'): string {
   const n = from.toLocaleString('en-US');
-  const dir = way === 'higher' ? 'up' : 'down';
-  return pick([
-    `You've got ${n} in there, and it wants to come ${dir}.`,
-    `It's sitting at ${n}; ${dir} is what helps.`,
-    `${n} at the moment — ${dir} is the way out.`,
-  ], path, seed);
+  return `Currently ${n}; ${way} is the measured direction.`;
 }
 
 /**
@@ -211,14 +184,11 @@ export function nudge(from: number, way: 'lower' | 'higher', seed: number, path:
  * filling in a form while you waited. The noun comes back every third turn, so a run of
  * answers does not lose track of what was being answered.
  */
-export function acknowledge(spoken: string, nth: number): string {
+export function acknowledge(spoken: string): string {
   const at = spoken.lastIndexOf(' to ');
   const what = at === -1 ? '' : spoken.slice(0, at);
   const value = at === -1 ? spoken : spoken.slice(at + 4);
-  if (what !== '' && nth % 3 === 2) return `${capitalise(what)}, ${value}.`;
-  /* Five frames, because three of them left "it is" closing most answers in a measured
-   * conversation; the seed is the turn, so the same answer twice is not the same sentence. */
-  return pick([`Got it — ${value}.`, `Right, ${value}.`, `${capitalise(value)} it is.`, `Okay, ${value}.`, `${capitalise(value)}. Noted.`], spoken, nth);
+  return what !== '' ? `${capitalise(what)}, ${value}.` : `${capitalise(value)}.`;
 }
 
 /**
@@ -276,75 +246,17 @@ export function sentences(text: string): string[] {
  */
 export function doubt(
   a: { label: string; level: string; recommended?: number | null; basis?: string },
-  spoken: string,
-  seed: number,
-  /*
-   * THE OFFER IS BUILT FROM THE PHRASE TABLE THAT READS IT BACK.
-   *
-   * The offer used to invite `say "use 24"`, and a bare "use 24" is read as an answer to
-   * WHATEVER QUESTION IS STANDING. By the time it can be said the agent has already moved on, so
-   * driving the conversation on 30 Dec: the doubt offered 24 for the construction, the next
-   * question was the gearing, "use 24" wrote gearingPct = 24, and the agent said "Got it - 24%."
-   * A wrong input with a plausible read-back, which is the exact failure the half-read refusals
-   * exist to prevent - invited by the sentence meant to help.
-   *
-   * `invite` is "set the construction to", taken from the field's own phrase list, so the
-   * sentence offered names its field and routes through parseNamedWrite whatever is being asked.
-   * Built from the table that parses it, it cannot drift out of step with the parser - and a test
-   * reads every offer back through parseNamedWrite to keep it that way.
-   */
+  _spoken: string,
+  _seed: number,
   invite: string,
 ): string {
-  /*
-   * THE FIGURE IS NOT REPEATED HERE, AND THAT IS NOT ONLY BREVITY.
-   *
-   * The first version opened with `spoken`, which read "The construction, months to 240 months is
-   * a long way out for construction duration per phase, though." `parsed.spoken` is a read-back
-   * phrase, not a bare figure - the acknowledgement one line above is what renders it as "Got it
-   * - 240 months." Putting it in the subject position says the number twice, the second time
-   * mangled. The unit test matched /long way out/ and passed straight over it; the browser found
-   * it in one turn, which is the standing lesson about this file - prose is verified by reading
-   * it, not by matching a fragment of it.
-   *
-   * So `spoken` seeds the wording and never appears in it.
-   */
-  const key = `${a.label}|${spoken}`;
   const thing = a.label.toLowerCase();
-  const sure =
-    a.level === 'stop'
-      ? pick(
-          [
-            `That one won't model, though — it leaves the run with nothing to work from.`,
-            `I've taken it, but that figure stops the run rather than slowing it.`,
-            `That breaks the run outright, though — ${thing} can't carry it.`,
-          ],
-          key,
-          seed,
-        )
-      : pick(
-          [
-            `That's a long way out for ${thing}, though.`,
-            `I'll flag that one — it's well outside what this model expects for ${thing}.`,
-            `That's an unusual figure for ${thing}, though.`,
-            `Worth a second look — ${thing} doesn't normally run that far out.`,
-          ],
-          key,
-          seed,
-        );
-
+  const sure = a.level === 'stop'
+    ? `That value stops the run: ${thing} cannot carry it.`
+    : `That is outside the range this model expects for ${thing}.`;
   if (a.recommended === undefined || a.recommended === null) return sure;
-  const because = a.basis !== undefined && a.basis !== '' ? ` — ${a.basis}` : '';
-  const say = `${invite} ${a.recommended}`;
-  const offer = pick(
-    [
-      `Say "${say}" if you'd rather have the usual${because}.`,
-      `I'd normally see ${a.recommended} here${because}; say "${say}" and I'll put that in.`,
-      `${a.recommended} is the figure I'd expect${because} — say "${say}" to take it.`,
-    ],
-    key,
-    seed + 1,
-  );
-  return `${sure} ${offer}`;
+  const basis = a.basis !== undefined && a.basis !== '' ? ` (${a.basis})` : '';
+  return `${sure} The usual figure is ${a.recommended}${basis}. Say "${invite} ${a.recommended}" to use it.`;
 }
 
 /**
@@ -369,18 +281,8 @@ export function doubt(
  * `works` is passed in rather than derived here because `whatWouldWork` lives in parse.ts, which
  * already imports this module.
  */
-export function refusal(field: Field, works: string, seed: number): string {
-  const key = `${field.path}|${works}`;
-  const no = pick(
-    [
-      `That one the model won't take for ${noun(field)}.`,
-      `The engine turned that down for ${noun(field)}.`,
-      `That figure won't run for ${noun(field)}.`,
-    ],
-    key,
-    seed,
-  );
-  return `${no} I need ${works} — nothing has changed, so try it again whenever you like.`;
+export function refusal(field: Field, works: string): string {
+  return `The model does not take that for ${noun(field)}. It needs ${works}. Nothing changed.`;
 }
 
 /**
@@ -394,7 +296,7 @@ export function refusal(field: Field, works: string, seed: number): string {
  * two, with no test able to tell. Prose this agent says out loud is defined once.
  */
 export const CRITERION_NOTE =
-  "That's one of your own criteria rather than an assumption — setting it moves the bar everything else is judged against.";
+  'That is a criterion, not an assumption: it sets the threshold the checks are tested against.';
 
 /**
  * Said when a correction arrived with nothing to correct it to.
@@ -404,13 +306,8 @@ export const CRITERION_NOTE =
  * nobody said or quietly undo one they meant to keep. So it asks, and says what the field holds now
  * so the question can be answered without scrolling back.
  */
-export function putRight(spoken: string, seed: number): string {
-  const frames = [
-    `Happy to change that — ${spoken} is what I have.`,
-    `I can put that right — it currently reads ${spoken}.`,
-    `Right — ${spoken} at the moment.`,
-  ];
-  return `${pick(frames, spoken, seed)} What should it be, or say "scratch that" and I'll drop it.`;
+export function putRight(spoken: string): string {
+  return `${capitalise(spoken)} is what is set. What should it be, or say "scratch that" to drop it.`;
 }
 
 /**
@@ -421,16 +318,8 @@ export function putRight(spoken: string, seed: number): string {
  * those, so saying the figure is the whole point. The case keeps no history, so the undo is itself a
  * write; this sentence is what stops that honest mechanism sounding like a fresh dictation.
  */
-export function undone(field: Field, back: string, seed: number): string {
-  return pick(
-    [
-      `Taken back out — ${field.name} is ${back} again.`,
-      `Dropped that. ${capitalise(field.name)} is back to ${back}.`,
-      `Gone — ${field.name} reads ${back} as before.`,
-    ],
-    back,
-    seed,
-  );
+export function undone(field: Field, back: string): string {
+  return `${capitalise(field.name)} is back to ${back}.`;
 }
 
 /**
@@ -440,7 +329,7 @@ export function undone(field: Field, back: string, seed: number): string {
  * conversation changed - so there is no reason for "what do you have so far?" to be a miss.
  */
 export function whatIsSet(writes: readonly { spoken: string }[]): string {
-  if (writes.length === 0) return `Nothing from you yet — the case is on its opening assumptions.`;
+  if (writes.length === 0) return `Nothing set yet; the case is on its opening assumptions.`;
   /* Most recent last, as a person would recount them, and the whole list: an agent that says "and
    * 6 others" about figures somebody dictated is hiding their own work from them. */
   const said = writes.map((w) => w.spoken);
@@ -459,16 +348,8 @@ export function whatIsSet(writes: readonly { spoken: string }[]): string {
  * Honest about the boundary. This agent sets up a case; reading the result back out is the panel's
  * job and not yet this one's, and saying so is better than a plausible-sounding guess at an IRR.
  */
-export function cannotAnswer(seed: number): string {
-  return pick(
-    [
-      `I can't answer that one yet — I'm here to set the case up, not to read it back.`,
-      `That's beyond me for now: I can take figures and tell you what's still owed, not interpret the result.`,
-      `Not something I can tell you yet — setting the inputs is my half of this.`,
-    ],
-    'cannot',
-    seed,
-  ) + ` Ask me what's left or what you've set, and I'll answer those.`;
+export function cannotAnswer(): string {
+  return 'Not answerable here: this agent sets inputs and reports what is outstanding. Ask what is left or what is set.';
 }
 
 /**
@@ -484,11 +365,11 @@ export function whyAsking(
   labelOf: (id: string) => string,
 ): string {
   if (question.settles.length === 0) {
-    return `It's on the list because the case can't be judged without it, not because anything specific turns on it yet.`;
+    return `It is a required input; no check has yet been measured to move with it.`;
   }
   const named = question.settles.slice(0, 3).map(labelOf);
   const rest = question.settles.length - named.length;
   const list = named.length === 1 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
   const more = rest > 0 ? `, and ${rest} more` : '';
-  return `Because ${question.field.name} was measured to move ${list}${more} — that's what's standing between this case and a clean read.`;
+  return `${capitalise(question.field.name)} is measured to move ${list}${more}.`;
 }

@@ -73,11 +73,11 @@ describe('the questions it can answer, it answers', () => {
     const { said } = ask("what's left?");
     /* The same sentence the opening says, from the same place - owedLine - rather than a second
      * copy that could drift from it. */
-    expect(said).toMatch(/owes \d+ things?|every check/i);
+    expect(said).toMatch(/\d+ checks? outstanding|every check/i);
   });
 
   it('recounts what has been set, and says plainly when nothing has', () => {
-    expect(ask('what do you have so far?').said).toMatch(/nothing from you yet/i);
+    expect(ask('what do you have so far?').said).toMatch(/nothing set yet/i);
     const after = respond(respond(OPENED, 'set the gearing to 55').state, 'what have I set?');
     expect(after.lines.map((l) => l.text).join(' ')).toMatch(/so far:.*55%/i);
   });
@@ -90,14 +90,14 @@ describe('the questions it can answer, it answers', () => {
    */
   it('says why the standing question is being asked, from what it was measured to move', () => {
     const { said } = ask('why does that matter?');
-    expect(said).toMatch(/because the colocation price was measured to move/i);
+    expect(said).toMatch(/the colocation price is measured to move/i);
     expect(said, "names this case's own obligations").toMatch(/DSCR|cover|cushion|economics/i);
   });
 
   it('is honest about the questions it cannot answer', () => {
     const { said } = ask("what's the equity IRR?");
-    expect(said).toMatch(/can't answer|beyond me|not something I can tell you/i);
-    expect(said, 'and says what it can do instead').toMatch(/what's left|what you've set/i);
+    expect(said).toMatch(/not answerable here/i);
+    expect(said, 'and says what it can do instead').toMatch(/what is left|what is set/i);
   });
 
   it('always leaves the question on the table', () => {

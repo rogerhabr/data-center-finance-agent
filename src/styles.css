@@ -7921,3 +7921,24 @@ p.convMicNote {
   justify-content: center;
   margin-top: 8px;
 }
+
+/* The voice's face. Colour is the state; the outline never stops moving (src/agent/cloud.ts). */
+.convCloud {
+  flex: 0 0 auto;
+  --cloud: var(--muted-2);
+}
+
+.convCloud[data-mode='listening'] { --cloud: var(--voice-listen); }
+.convCloud[data-mode='thinking'] { --cloud: var(--cyan); }
+.convCloud[data-mode='speaking'] { --cloud: var(--voice-speak); }
+
+.convCloudBack,
+.convCloudFront {
+  fill: var(--cloud);
+  transition: fill 400ms ease;
+}
+
+.convCloudBack { opacity: 0.28; }
+.convCloudFront { opacity: 0.9; }
+
+.convHead .convCloud { align-self: center; }

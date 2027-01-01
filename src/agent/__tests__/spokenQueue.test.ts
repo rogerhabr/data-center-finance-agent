@@ -88,6 +88,28 @@ describe('the spoken queue', () => {
     await calm.queue.idle();
     expect(calm.played).toEqual(['TWO PARTS', 'TWO PARTS (part 2)']);
   });
+  it('counts the lines being prepared and says when the count changes', async () => {
+    const seen: number[] = [];
+    let queue!: ReturnType<typeof createSpokenQueue<L, string>>;
+    queue = createSpokenQueue<L, string>({
+      prepare: async (l) => {
+        await wait(l.text === 'slow' ? 30 : 5);
+        if (l.text === 'boom') throw new Error('x');
+        return { spoken: l.text, audio: null };
+      },
+      play: async () => {},
+      label: (l, s) => `${l.from}: ${s}`,
+      onChange: () => seen.push(queue.preparing()),
+    });
+    expect(queue.preparing()).toBe(0);
+    queue.push([line('engine', 'slow'), line('engine', 'boom'), line('engine', 'quick')]);
+    expect(queue.preparing()).toBe(3);
+    await wait(15);
+    expect(queue.preparing()).toBe(1);
+    await queue.idle();
+    expect(queue.preparing()).toBe(0);
+    expect(seen).toEqual([3, 2, 1, 0]);
+  });
   it('keeps only the last lines of history', async () => {
     const h = harness({});
     for (const t of ['a1', 'a2', 'a3', 'a4', 'a5']) h.queue.heard(t);

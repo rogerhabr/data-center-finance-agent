@@ -1,6 +1,43 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — the natural voice moves to the server; always on
+
+His ruling on the voice question: "Let the natural voice server be always connected on
+iPhone and desktop. Always ON."
+
+**Measured first.** Kokoro-82M int8 through the native ONNX runtime in Node on this sandbox's
+2.1 GHz Xeon, pinned to one core (a Hobby function is one vCPU): 1.49× and 1.58× realtime on
+14- and 13-word sentences; two cores 1.62×/1.67×; four 1.59×/1.67×. The model barely uses a
+second thread, so one vCPU is enough. Load from disk 0.5–0.8 s. The traced function bundle:
+onnxruntime-node 80.6 MB (linux x64 + arm64; arm64, darwin and win32 excluded in vercel.json),
+sharp 17 MB (transformers imports it), the model 92 MB, four voices 2 MB; about 160 MB
+against the 250 MB ceiling. End to end through `speak()` with the bundled model: 5.63 s of
+speech in 3.2 s, a valid 24 kHz 16-bit mono WAV (ffprobe).
+
+**What was done.** `voice-speak` on the existing voice route (no thirteenth function):
+`{ text, voice? }` → `audio/wav`, signed-in callers only, 400 chars at most, four voices,
+`private, no-store`, length and make-time in headers, log line with chars not text.
+`api/_lib/voice/speak.ts`: model loaded once per instance, WAV encoder with clipping, the
+model found under `api/_lib/voice/model/` (put there by `scripts/fetch-voice-model.mjs` at
+build; gitignored; skipped in CI without a deployment) or downloaded to `/tmp` and said so.
+`vercel.json`: a first, specific `functions` entry for `api/agent/[action].ts` with
+`includeFiles` (model + four voices) and `excludeFiles` (other platforms' binaries); the
+platform takes the first matching pattern (`getLambdaOptionsFromFunction` in
+@vercel/build-utils). Client: `src/agent/serverVoice.ts` replaces the on-device worker:
+every sentence posted, played as it comes; allowance 3 s + chars/12 s, ceiling 20 s; a miss
+goes to the browser's voice; two misses in a row rest the server 60 s; no preference, no
+button. Removed: `localVoice.ts`, `kokoro.worker.ts`, the wasm runtime plugin in
+vite.config.ts, `'wasm-unsafe-eval'` and the model CDN from the CSP.
+
+**Not proven from here.** The function in production: loading the native runtime inside
+Vercel's bundle needs a signed-in call, which this session cannot make. The first use will
+write `{"voice":"load",...}` and `{"voice":"speak",...}` lines to the runtime log; read them.
+Also an iPhone in silent mode now hears the voice (media element, not speechSynthesis).
+
+**Tests.** 13 mutations across serverVoice/speak/route, all caught. The panel wiring
+(`synth: k ? … : null`) has no unit test; typecheck and the production log cover it.
+
 ## 2027-01-01 — the phrasing layer has been dead all day; short without a model
 
 Ninth listen, a 149 s recording with the trail in frame, and the first one he could hear.

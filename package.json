@@ -6,7 +6,7 @@
   "description": "Engineering-led data center project finance modelling. Configure architecture, cost basis, energy and financing; export a live nine-sheet Excel model.",
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && node scripts/fetch-voice-model.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:pg": "vitest run api/_lib/agent/__tests__/runStore.test.ts api/_lib/agent/__tests__/session.test.ts api/_lib/agent/__tests__/conversation.test.ts api/_lib/knowledge/__tests__/store.test.ts api/_lib/knowledge/__tests__/proposeFromRun.test.ts api/agent/__tests__/runCase.test.ts api/agent/__tests__/knowledgeRoute.test.ts api/agent/__tests__/proposeThroughRoute.test.ts api/_lib/agent/__tests__/lessonStore.test.ts api/_lib/agent/__tests__/conversationAuditStore.test.ts",
@@ -48,6 +48,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@azure/msal-browser": "^5.18.0",
+    "@huggingface/transformers": "^3.8.1",
     "exceljs": "^4.4.0",
     "fast-formula-parser": "^1.0.19",
     "jose": "^6.2.8",

@@ -21,7 +21,7 @@ import {
 import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js';
 import { prepareLine, type SpokenPart } from '../agent/prepareLine.js';
 import { createSpokenQueue, type SpokenQueue } from '../agent/spokenQueue.js';
-import { createNaturalVoice, naturalLabel, naturalSupported, type NaturalVoice } from '../agent/localVoice.js';
+import { createServerVoice, type ServerVoice } from '../agent/serverVoice.js';
 import { diagnosticsLine, faceWords, outputLine, trailLine, type CloudMode } from '../agent/cloud.js';
 import { VoiceCloud } from './VoiceCloud.js';
 import { remoteEnabled } from '../remote.js';
@@ -104,24 +104,15 @@ interface Props {
 type Said = Line & { id: string };
 
 /**
- * The natural voice: Kokoro, in a worker, from `src/agent/kokoro.worker.ts`. Made once per
- * page, not per panel, so the 90 MB model is loaded once and a panel closed and reopened
- * does not lose it. Null where the page has no workers (the test runner, an old browser).
+ * The natural voice, made on the server (`api/_lib/voice/speak.ts`) and played here. One per
+ * page, not per panel, so a rest after a run of misses is remembered across a panel closed
+ * and reopened. Always on where the server can be asked; the browser's voice is the fallback.
  */
-let naturalVoice: NaturalVoice | null = null;
-const natural = (onChange: () => void): NaturalVoice | null => {
-  if (!naturalSupported()) return null;
-  if (!naturalVoice) {
-    naturalVoice = createNaturalVoice({
-      spawn: () => new Worker(new URL('../agent/kokoro.worker.ts', import.meta.url), { type: 'module' }),
-      store: browserStore(),
-      supported: true,
-      /* Served by this deployment (vite.config.ts, ortRuntime), under the page's own base. */
-      ortBase: new URL('ort/', document.baseURI).href,
-      onChange,
-    });
-  }
-  return naturalVoice;
+let serverVoice: ServerVoice | null = null;
+const natural = (onChange: () => void): ServerVoice | null => {
+  if (!remoteEnabled) return null;
+  if (!serverVoice) serverVoice = createServerVoice({ onChange });
+  return serverVoice;
 };
 
 /** A line the panel itself says: never a figure, only what it did or could not do. */
@@ -142,16 +133,8 @@ const WHY_NOT: Record<string, string> = {
 };
 
 /** The natural voice's state in a word or two, for the counter line. */
-function naturalWord(k: NaturalVoice | null): string {
-  if (!k || !k.wanted()) return 'off';
-  const slow = k.slow();
-  if (slow) return `paused (${slow.replace(/^This device makes speech at /, '').replace(/,.*$/, '')})`;
-  const status = k.status();
-  if (status === 'loading') {
-    const p = k.progress();
-    return p && p.total > 0 ? `loading ${Math.round((p.loaded / p.total) * 100)}%` : 'loading';
-  }
-  return status;
+function naturalWord(k: ServerVoice | null): string {
+  return k ? k.state() : 'off (no server)';
 }
 
 export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClose, autoListen = true }: Props) {
@@ -247,7 +230,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     const timer = window.setInterval(() => diagTick((n) => n + 1), 1000);
     return () => window.clearInterval(timer);
   }, [handsFree]);
-  const kokoro = useRef<NaturalVoice | null>(null);
+  const kokoro = useRef<ServerVoice | null>(null);
   if (kokoro.current === null) kokoro.current = natural(() => naturalChanged((n) => n + 1));
   /* The highest entry already shown, so each step asks only for what is new. */
   const cursor = useRef(0);
@@ -275,10 +258,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     createSpokenQueue<Line, SpokenPart[]>({
       prepare: (line, history) => {
         const k = kokoro.current;
-        const ready = k !== null && k.wanted() && k.status() === 'ready';
         return prepareLine(line, history, {
           compose: composeLine,
-          synth: ready && !k.slow() ? (sentence) => k.synthesise(sentence).then((out) => out?.blob ?? null) : null,
+          synth: k ? (sentence) => k.synthesise(sentence) : null,
           remote: remoteEnabled,
         });
       },
@@ -788,28 +770,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
                 onClick={() => void toggleLocal()}
               >
                 {installing ? 'Downloading the speech model…' : toggleLabel(localStat, wantLocal)}
-              </button>
-            ) : null}
-            {kokoro.current ? (
-              <button
-                type="button"
-                className="convLocal"
-                aria-pressed={kokoro.current.wanted() && kokoro.current.status() === 'ready' && !kokoro.current.slow()}
-                disabled={kokoro.current.status() === 'unsupported' || kokoro.current.status() === 'loading'}
-                onClick={() => {
-                  const k = kokoro.current;
-                  if (!k) return;
-                  if (k.wanted() && k.status() !== 'failed' && !k.slow()) k.disable();
-                  else void k.enable();
-                }}
-              >
-                {naturalLabel(
-                  kokoro.current.status(),
-                  kokoro.current.wanted(),
-                  kokoro.current.progress(),
-                  kokoro.current.lastMs(),
-                  kokoro.current.slow(),
-                )}
               </button>
             ) : null}
             {handsFree ? (

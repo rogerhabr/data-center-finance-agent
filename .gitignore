@@ -72,3 +72,7 @@ docs/corpus/
 # ratchet compares against evals/rodge2-baseline.json, which IS committed.
 # Committed by accident in #124 via `git add -A`.
 evals/rodge2-scores.jsonl
+
+# The natural voice's model, 92 MB, fetched at build time by scripts/fetch-voice-model.mjs
+# and shipped with the API function from there. Public weights, refetchable; not history.
+api/_lib/voice/model/

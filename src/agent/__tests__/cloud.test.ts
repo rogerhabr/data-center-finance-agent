@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { POINTS, TEMPERAMENT, cloudPath, faceWords, radiusAt, type CloudMode } from '../cloud.js';
+import { POINTS, TEMPERAMENT, cloudPath, diagnosticsLine, faceWords, radiusAt, type CloudMode } from '../cloud.js';
 
 const MODES: CloudMode[] = ['idle', 'listening', 'thinking', 'speaking'];
 
@@ -47,5 +47,16 @@ describe('the line under the face', () => {
     expect(faceWords('thinking', ctx)).toBe('Working it out…');
     expect(faceWords('speaking', ctx)).toBe('Speaking. Tap the cloud to cut in.');
     expect(faceWords('speaking', { ...ctx, bargeIn: true })).toBe('Speaking. Talk over it or tap the cloud to cut in.');
+  });
+});
+
+describe('the diagnostics line', () => {
+  it('reads out every count, the capture, the duplex, the time and the last error', () => {
+    expect(diagnosticsLine({ asked: 2, started: 1, audio: 1, sound: 0, speech: 0, results: 0, finals: 0, lastError: null, captureHeld: true, duplex: 'half', running: true, sinceAskS: 12 })).toBe(
+      'engine running · asked 2 · started 1 · audio 1 · sound 0 · speech 0 · results 0/0 final · capture held · duplex half · 12s since ask',
+    );
+    expect(diagnosticsLine({ asked: 0, started: 0, audio: 0, sound: 0, speech: 0, results: 0, finals: 0, lastError: 'audio-capture', captureHeld: false, duplex: 'half', running: false, sinceAskS: null })).toBe(
+      'engine stopped · asked 0 · started 0 · audio 0 · sound 0 · speech 0 · results 0/0 final · capture none · duplex half · last error audio-capture',
+    );
   });
 });

@@ -80,3 +80,26 @@ export function faceWords(mode: CloudMode, ctx: FaceContext): string {
       return ctx.trouble ? 'Microphone off. Tap the cloud to try again.' : 'Tap the cloud to talk.';
   }
 }
+
+/**
+ * The diagnostics as one line a person can read out over the phone. Counts, not adjectives.
+ */
+export function diagnosticsLine(d: {
+  asked: number; started: number; audio: number; sound: number; speech: number; results: number; finals: number;
+  lastError: string | null; captureHeld: boolean; duplex: string; running: boolean; sinceAskS: number | null;
+}): string {
+  const parts = [
+    `engine ${d.running ? 'running' : 'stopped'}`,
+    `asked ${d.asked}`,
+    `started ${d.started}`,
+    `audio ${d.audio}`,
+    `sound ${d.sound}`,
+    `speech ${d.speech}`,
+    `results ${d.results}/${d.finals} final`,
+    `capture ${d.captureHeld ? 'held' : 'none'}`,
+    `duplex ${d.duplex}`,
+  ];
+  if (d.sinceAskS !== null) parts.push(`${d.sinceAskS}s since ask`);
+  if (d.lastError) parts.push(`last error ${d.lastError}`);
+  return parts.join(' · ');
+}

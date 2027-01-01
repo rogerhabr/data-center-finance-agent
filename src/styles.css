@@ -8001,3 +8001,9 @@ p.convMicNote {
 .convVoiceMore[open] summary {
   margin-bottom: 8px;
 }
+
+.convDiag {
+  font-family: var(--mono, monospace);
+  font-size: 10px;
+  word-break: break-word;
+}

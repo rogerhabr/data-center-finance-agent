@@ -1,6 +1,35 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — no capture where no engine can take it; an instrument; the background lets go
+
+Fourth and fifth listens. Safari: red face, orange dot, nothing heard. Chrome on the iPhone:
+the same, which is the same engine (Apple allows no other on iOS). Then the orange dot still
+on over his mail: the page held a microphone in the background.
+
+**Causes.** (1) The page took a processed capture for barge-in beside the engine. Only Chrome's
+engine can be handed a track; Safari has no such overload, so the capture was a second claim on
+the one microphone, and opened after the engine (since #159) it left the engine with no audio.
+(2) The restart after every session end kept asking for the microphone while the page was
+hidden, and the capture was never let go.
+
+**What was done.** `speech.ts`: the capture is taken only where `processLocally` exists on the
+engine (the modern Chrome surface, standing in for the overload that cannot be read off the
+function). On `visibilitychange` to hidden and on `pagehide`, the voice is paused: abort,
+release, idle; on return it re-arms if it was wanted, under the start watchdog; `hush()` clears
+the pause. `VoiceDiagnostics` on the channel: counts of engine events (asked, started, audio,
+sound, speech, results/finals), last error, capture held, duplex, running, seconds since the
+last ask; `diagnosticsLine()` in `cloud.ts` renders them; shown under "Voice settings", read
+off the channel each second while the microphone is on. That line is the instrument: the next
+screenshot says what the engine did, not what the face believed.
+
+**Measured.** 195 files, 3,647 tests. Mutations: capture guard 1/1; diagnostics 6/6 after an
+asymmetric fixture for the finals count; visibility 6/6. Palette 122/122, no new literal colour.
+
+**Not verified.** That releasing the capture is what frees the engine on iOS; the diagnostics
+line will show `audio`/`sound`/`speech` counts either way. That iOS lets the voice re-arm on
+return without a gesture; if not, the watchdog reports it within four seconds.
+
 ## 2027-01-01 — "armed" means the engine said so
 
 Third listen: red cloud, "Your turn. Go ahead.", and nothing heard. The screenshot's status

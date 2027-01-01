@@ -263,7 +263,7 @@ describe('breaking a line into what it should be spoken as', () => {
 
   it('breaks where a sentence really ends, so the voice can breathe', () => {
     expect(sentences(
-      "How much direct liquid cooled load are we building? Nothing about the cooling can be judged until that's in. It touches 6 others too.",
+      "How much direct liquid cooled load are we building? Nothing about the cooling can be judged until that's in. It's sitting at 40; up is what helps.",
     )).toHaveLength(3);
   });
 

@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerIn, WorkerOut } from '../kokoro.worker.js';
 import {
   DEFAULT_VOICE,
+  GRACE_MS,
   PREF_KEY,
+  SENTENCE_BUDGET_MS,
+  SPEECH_CHARS_PER_SECOND,
+  allowanceMs,
   createNaturalVoice,
   naturalLabel,
   type NaturalDeps,
@@ -176,6 +180,74 @@ describe('a sentence', () => {
     expect(await out).toBeNull();
     expect(h.workers[0].terminated).toBe(true);
     expect(h.voice.status()).toBe('downloadable');
+  });
+});
+
+describe('a device slower than speech', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it('allows a sentence as long as it takes to say, plus the grace, under the ceiling', () => {
+    expect(allowanceMs(0)).toBe(GRACE_MS);
+    expect(allowanceMs(60)).toBe(GRACE_MS + (60 / SPEECH_CHARS_PER_SECOND) * 1000);
+    expect(allowanceMs(100_000)).toBe(SENTENCE_BUDGET_MS);
+    expect(allowanceMs(60, 30)).toBe(30);
+  });
+  it('steps aside after two late sentences in a row, says the measured pace, and comes back on enable', async () => {
+    const h = harness();
+    const done = h.voice.enable();
+    h.workers[0].reply({ type: 'ready', ms: 1 });
+    await done;
+    /* One on time: the strike count stays at zero. */
+    const a = h.voice.synthesise('A.');
+    h.workers[0].reply({ type: 'audio', id: 1, wav: new Uint8Array([1]).buffer, ms: 400, seconds: 1.2 });
+    expect(await a).not.toBeNull();
+    expect(await h.voice.synthesise('Late one.')).toBeNull();
+    expect(h.voice.slow()).toBeNull();
+    expect(await h.voice.synthesise('Late two.')).toBeNull();
+    expect(h.voice.slow()).toBe('This device makes speech at 3.0× realtime, slower than it is said.');
+    /* Aside means aside: nothing more is asked of the worker. */
+    const sent = h.workers[0].sent.length;
+    expect(await h.voice.synthesise('Another.')).toBeNull();
+    expect(h.workers[0].sent.length).toBe(sent);
+    expect(naturalLabel('ready', true, null, 400, h.voice.slow())).toBe(
+      'Natural voice paused. This device makes speech at 3.0× realtime, slower than it is said. Tap to try again.',
+    );
+    await h.voice.enable();
+    expect(h.voice.slow()).toBeNull();
+    expect(h.workers[0].sent.length).toBe(sent);
+    void h.voice.synthesise('Again.');
+    expect(h.workers[0].sent.length).toBe(sent + 1);
+  });
+  it('waits for a short sentence only as long as it would take to say, not the whole ceiling', async () => {
+    vi.useFakeTimers();
+    const h = harness({ budgetMs: 5000 });
+    const done = h.voice.enable();
+    h.workers[0].reply({ type: 'ready', ms: 1 });
+    await done;
+    let settled = false;
+    const out = h.voice.synthesise('Hi.').then((r) => {
+      settled = true;
+      return r;
+    });
+    /* 3 chars: 1,500 ms grace + 250 ms of speech. Not the 5,000 ms ceiling. */
+    await vi.advanceTimersByTimeAsync(1700);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(settled).toBe(true);
+    expect(await out).toBeNull();
+  });
+  it('resets the strike count when a sentence comes back in time', async () => {
+    const h = harness();
+    const done = h.voice.enable();
+    h.workers[0].reply({ type: 'ready', ms: 1 });
+    await done;
+    expect(await h.voice.synthesise('Late.')).toBeNull();
+    const b = h.voice.synthesise('On time.');
+    h.workers[0].reply({ type: 'audio', id: 2, wav: new Uint8Array([1]).buffer, ms: 5, seconds: 1 });
+    expect(await b).not.toBeNull();
+    expect(await h.voice.synthesise('Late again.')).toBeNull();
+    expect(h.voice.slow()).toBeNull();
   });
 });
 

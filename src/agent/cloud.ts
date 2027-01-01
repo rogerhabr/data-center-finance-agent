@@ -49,3 +49,34 @@ export function cloudPath(t: number, mode: CloudMode, cx: number, cy: number, r:
   }
   return `${parts.join(' ')} Z`;
 }
+
+/**
+ * The one line under the face, in the words of what is happening. Replaces four controls
+ * that said overlapping things ("Microphone open", "Hearing you", "Speaking", "Stop
+ * speaking"): the reader could not tell when it was their turn. Every state says whose turn
+ * it is and what a tap on the face will do.
+ */
+export interface FaceContext {
+  /** Words have started arriving. */
+  hearing: boolean;
+  /** The run is at a gate: the agent is waiting on the person. */
+  waiting: boolean;
+  /** The microphone is not open because something went wrong, and this is what. */
+  trouble: string | null;
+  /** Whether the reader can cut a line short by talking over it. */
+  bargeIn: boolean;
+}
+
+export function faceWords(mode: CloudMode, ctx: FaceContext): string {
+  switch (mode) {
+    case 'speaking':
+      return ctx.bargeIn ? 'Speaking. Talk over it or tap the cloud to cut in.' : 'Speaking. Tap the cloud to cut in.';
+    case 'thinking':
+      return 'Working it out…';
+    case 'listening':
+      if (ctx.hearing) return 'Hearing you…';
+      return ctx.waiting ? 'Your turn. It is waiting on your answer.' : 'Your turn. Go ahead.';
+    default:
+      return ctx.trouble ? 'Microphone off. Tap the cloud to try again.' : 'Tap the cloud to talk.';
+  }
+}

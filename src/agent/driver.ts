@@ -294,7 +294,7 @@ function sentence(
   const ask = question(field, seed);
   if (settles.length === 0) return ask;
   const worst = settles[0];
-  const why = because(worst.status, worst.label, settles.length - 1);
+  const why = because(worst.status, worst.label);
   /* Only where the case holds a figure to be relative to. On an empty case "lower than
    * nothing" is nonsense, so the question stands on its own. */
   const told =

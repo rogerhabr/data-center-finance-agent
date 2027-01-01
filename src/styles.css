@@ -7942,3 +7942,62 @@ p.convMicNote {
 .convCloudFront { opacity: 0.9; }
 
 .convHead .convCloud { align-self: center; }
+
+/*
+ * One face, one line. The cloud is the control and the line says what a tap does; the
+ * colour of both is the state (src/agent/cloud.ts, faceWords). Everything else about voice
+ * is folded under "Voice settings".
+ */
+.convFace {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 14px;
+  --face: var(--muted-2);
+}
+
+.convFace[data-mode='listening'] { --face: var(--voice-listen); }
+.convFace[data-mode='thinking'] { --face: var(--cyan); }
+.convFace[data-mode='speaking'] { --face: var(--voice-speak); }
+
+.convFaceButton {
+  grid-row: 1 / span 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  line-height: 0;
+  border-radius: 50%;
+}
+
+.convFaceButton:focus-visible {
+  outline: 2px solid var(--face);
+  outline-offset: 4px;
+}
+
+.convState {
+  margin: 0;
+  color: var(--face);
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: color 400ms ease;
+}
+
+.convFace .convHeard {
+  grid-column: 2;
+  flex: none;
+}
+
+.convVoiceMore summary {
+  cursor: pointer;
+  color: var(--muted-2);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.convVoiceMore[open] summary {
+  margin-bottom: 8px;
+}

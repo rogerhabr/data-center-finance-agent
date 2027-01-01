@@ -371,7 +371,15 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         return;
       }
       if (BENIGN.has(event.error)) return;
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') wanted = false;
+      /*
+       * Any other error means the session is not taking words down, so the channel stops
+       * claiming it is: `wanted` goes false, the device is given back, and the state settles
+       * to idle. Before this, "No microphone was found" was shown under a microphone the
+       * face still drew as open.
+       */
+      wanted = false;
+      recognition?.abort();
+      release();
       handlers.onTrouble?.(TROUBLE[event.error] ?? `The microphone stopped: ${event.error}.`);
       settle();
     };

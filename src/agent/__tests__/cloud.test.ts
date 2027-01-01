@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { POINTS, TEMPERAMENT, cloudPath, diagnosticsLine, faceWords, radiusAt, type CloudMode } from '../cloud.js';
+import { POINTS, TEMPERAMENT, cloudPath, diagnosticsLine, faceWords, outputLine, radiusAt, trailLine, type CloudMode } from '../cloud.js';
 
 const MODES: CloudMode[] = ['idle', 'listening', 'thinking', 'speaking'];
 
@@ -68,5 +68,20 @@ describe('the spoken counts on the diagnostics line', () => {
       /· said by natural 0 \/ browser 3 · natural voice loading 42%$/,
     );
     expect(diagnosticsLine(d)).not.toMatch(/said by/);
+  });
+});
+
+describe('the output flags and the trail', () => {
+  const base = { asked: 1, started: 1, audio: 1, sound: 0, speech: 0, results: 0, finals: 0, lastError: null, captureHeld: false, duplex: 'half', running: true, sinceAskS: 2 };
+  it('say what the synthesiser and the player are doing this instant', () => {
+    expect(outputLine({ ...base, synth: { speaking: true, pending: true, paused: false }, player: { paused: true, at: 0, length: 3.25 } })).toBe(
+      'synth speaking+pending · player paused 0.0/3.3s',
+    );
+    expect(outputLine({ ...base, synth: { speaking: false, pending: false, paused: false }, player: null })).toBe('synth idle');
+    expect(outputLine(base)).toBe('');
+  });
+  it('join the trail oldest first', () => {
+    expect(trailLine({ ...base, trail: ['0s ask', '1s start', '5s say browser 12w'] })).toBe('0s ask › 1s start › 5s say browser 12w');
+    expect(trailLine(base)).toBe('');
   });
 });

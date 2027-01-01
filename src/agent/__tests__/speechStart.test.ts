@@ -273,3 +273,25 @@ describe('unlocking inside the tap', () => {
     }
   });
 });
+
+describe('the trail', () => {
+  it('records the sequence, oldest first, and keeps the last fourteen', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.rec().onaudiostart?.();
+    h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'for' }], { isFinal: false })] });
+    h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'forty' }], { isFinal: false })] });
+    h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'forty megawatts' }], { isFinal: true })] });
+    h.rec().onerror?.({ error: 'network' });
+    expect(h.voice.diagnostics().trail.map((e) => e.replace(/^\d+s /, ''))).toEqual(['ask', 'start', 'audio', 'result 1/0', 'result 3/1', 'error network']);
+    for (let i = 0; i < 20; i += 1) h.rec().onaudiostart?.();
+    expect(h.voice.diagnostics().trail).toHaveLength(14);
+    expect(h.voice.diagnostics().trail.at(-1)).toMatch(/audio$/);
+  });
+  it('reports the synthesiser flags and no player before one is made', () => {
+    const h = channel();
+    expect(h.voice.diagnostics().synth).toBeNull();
+    expect(h.voice.diagnostics().player).toBeNull();
+  });
+});

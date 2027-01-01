@@ -22,7 +22,7 @@ import { audioNotice, toggleLabel, type LocalStatus } from '../agent/onDevice.js
 import { prepareLine, type SpokenPart } from '../agent/prepareLine.js';
 import { createSpokenQueue, type SpokenQueue } from '../agent/spokenQueue.js';
 import { createNaturalVoice, naturalLabel, naturalSupported, type NaturalVoice } from '../agent/localVoice.js';
-import { diagnosticsLine, faceWords, type CloudMode } from '../agent/cloud.js';
+import { diagnosticsLine, faceWords, outputLine, trailLine, type CloudMode } from '../agent/cloud.js';
 import { VoiceCloud } from './VoiceCloud.js';
 import { remoteEnabled } from '../remote.js';
 import { composeLine } from '../agent/voiceRemote.js';
@@ -692,7 +692,13 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             {heard ? <p className="convHeard">{heard}</p> : null}
             {handsFree && voice.current ? (
               /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
-              <p className="convDiag">{diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current) })}</p>
+              <p className="convDiag">
+                {diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current) })}
+                <br />
+                {outputLine(voice.current.diagnostics())}
+                <br />
+                {trailLine(voice.current.diagnostics())}
+              </p>
             ) : null}
           </div>
         ) : null}

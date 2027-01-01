@@ -1,6 +1,24 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-01 by Claude*
 
+## 2027-01-01 — the trail
+
+Eighth report, in words: first arm red but deaf; off, on, red again, heard; blue; green; nothing.
+No screenshot. Two distinct faults and no sequence to read them from, so the page now keeps one.
+
+**What was done.** `VoiceDiagnostics` gains `synth` (the synthesiser's speaking/pending/paused
+flags this instant), `player` (the natural voice's element: paused, position, length) and
+`trail`: the last fourteen events with seconds since the channel was made (ask, start, audio,
+sound, speech, speech-end, result n/f on the first and on each final, error X, end, say
+natural|browser Nw, said, cut, hide, show, player-error, synth-error X). `outputLine()` and
+`trailLine()` in `cloud.ts` render them on two more lines under the counts. The earlier
+recording already shows the shape of the first fault: after the bot speaks in half duplex the
+restart was asked (`asked 2`) and never confirmed (`started 1`) while the face stayed red on the
+old session's `running`; the trail will say whether the stop's `end` ever came.
+
+**Measured.** 195 files, 3,653 tests; five mutations on the trail and the output line, all
+caught. Palette 122/122. Build clean.
+
 ## 2027-01-01 — the ear works; the sound out is the question
 
 Seventh listen, a 50 s recording with the counter line in frame. **The engine heard him.**

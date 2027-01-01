@@ -93,10 +93,31 @@ export interface SpokenCounts {
   naturalState: string;
 }
 
-export function diagnosticsLine(d: {
+export interface DiagnosticsView {
   asked: number; started: number; audio: number; sound: number; speech: number; results: number; finals: number;
   lastError: string | null; captureHeld: boolean; duplex: string; running: boolean; sinceAskS: number | null;
-}, out?: SpokenCounts): string {
+  synth?: { speaking: boolean; pending: boolean; paused: boolean } | null;
+  player?: { paused: boolean; at: number; length: number } | null;
+  trail?: string[];
+}
+
+/** The synthesiser's and the player's flags this instant, as words; empty where there are none. */
+export function outputLine(d: DiagnosticsView): string {
+  const parts: string[] = [];
+  if (d.synth) {
+    const flags = [d.synth.speaking ? 'speaking' : '', d.synth.pending ? 'pending' : '', d.synth.paused ? 'paused' : ''].filter(Boolean);
+    parts.push(`synth ${flags.length ? flags.join('+') : 'idle'}`);
+  }
+  if (d.player) parts.push(`player ${d.player.paused ? 'paused' : 'playing'} ${d.player.at.toFixed(1)}/${d.player.length.toFixed(1)}s`);
+  return parts.join(' · ');
+}
+
+/** The trail as one line, oldest first. */
+export function trailLine(d: DiagnosticsView): string {
+  return (d.trail ?? []).join(' › ');
+}
+
+export function diagnosticsLine(d: DiagnosticsView, out?: SpokenCounts): string {
   const parts = [
     `engine ${d.running ? 'running' : 'stopped'}`,
     `asked ${d.asked}`,

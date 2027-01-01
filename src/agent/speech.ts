@@ -193,6 +193,16 @@ export interface VoiceDiagnostics {
   running: boolean;
   /** Seconds since the last ask, or null before the first. */
   sinceAskS: number | null;
+  /** The browser synthesiser's own flags this instant, where it exists. */
+  synth: { speaking: boolean; pending: boolean; paused: boolean } | null;
+  /** The natural voice's audio element this instant: position and length in seconds. */
+  player: { paused: boolean; at: number; length: number } | null;
+  /**
+   * The last events, oldest first, each as "<seconds since the channel was made>s <event>".
+   * Counts say how many; the trail says in what order. The instrument for a sequence nobody
+   * can see from a screenshot of counts alone.
+   */
+  trail: string[];
 }
 
 export interface VoiceChannel {
@@ -336,6 +346,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
    */
   let running = false;
   let watchdog: ReturnType<typeof setTimeout> | null = null;
+  const madeAt = Date.now();
+  const TRAIL_MAX = 14;
+  const trail: string[] = [];
+  const mark = (event: string) => {
+    trail.push(`${Math.round((Date.now() - madeAt) / 1000)}s ${event}`);
+    if (trail.length > TRAIL_MAX) trail.shift();
+  };
   const diag = { asked: 0, started: 0, audio: 0, sound: 0, speech: 0, results: 0, finals: 0, lastError: null as string | null, lastAskAt: null as number | null };
 
   const settle = () => {
@@ -360,6 +377,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   let pausedByHide = false;
   const onHidden = () => {
     if (disposed || !wanted) return;
+    mark('hide');
     pausedByHide = true;
     wanted = false;
     clearWatchdog();
@@ -369,6 +387,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   };
   const onShown = () => {
     if (disposed || !pausedByHide) return;
+    mark('show');
     pausedByHide = false;
     wanted = true;
     startListening();
@@ -387,6 +406,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   const watchStart = () => {
     diag.asked += 1;
     diag.lastAskAt = Date.now();
+    mark('ask');
     clearWatchdog();
     watchdog = setTimeout(() => {
       watchdog = null;
@@ -418,6 +438,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     next.onstart = () => {
       running = true;
       diag.started += 1;
+      mark('start');
       clearWatchdog();
       onDevice = wantLocal && canProcessLocally();
       collector.session();
@@ -426,9 +447,11 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
     next.onaudiostart = () => {
       diag.audio += 1;
+      mark('audio');
     };
     next.onsoundstart = () => {
       diag.sound += 1;
+      mark('sound');
     };
 
     next.onresult = (event) => {
@@ -445,6 +468,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         else partial += ` ${text}`;
       }
       collector.results(segments);
+      if (diag.results === 1 || segments.some((g) => g.final)) mark(`result ${diag.results}/${diag.finals}`);
       const guess = partial.trim();
       /*
        * Interrupting on the guess rather than on the finished sentence.
@@ -464,9 +488,11 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     next.onspeechstart = () => {
       hearing = true;
       diag.speech += 1;
+      mark('speech');
       settle();
     };
     next.onspeechend = () => {
+      mark('speech-end');
       hearing = false;
       collector.speechEnd();
       settle();
@@ -476,6 +502,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       onDevice = false;
       running = false;
       diag.lastError = event.error;
+      mark(`error ${event.error}`);
       clearWatchdog();
       /*
        * The engine could not open a microphone while this page holds one. Safari ignores the
@@ -529,6 +556,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * by the reader — or by ducking — is not immediately undone.
      */
     next.onend = () => {
+      mark('end');
       hearing = false;
       running = false;
       collector.ended();
@@ -609,6 +637,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     }
     dropUrl();
     if (support.speak) window.speechSynthesis.cancel();
+    mark('cut');
     speaking = false;
     guard.finished();
     settle();
@@ -616,7 +645,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   }
 
   /** What every spoken line does before a sound is made, whichever voice makes it. */
-  const beginLine = (text: string) => {
+  const beginLine = (text: string, by: 'natural' | 'browser') => {
+    mark(`say ${by} ${text.trim().split(/\s+/).length}w`);
     speaking = true;
     hearing = false;
     guard.spoke(text);
@@ -626,6 +656,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
   /** What every spoken line does when its sound has stopped. */
   const endLine = () => {
+    mark('said');
     speaking = false;
     guard.finished();
     if (wanted && duplex === 'half') startListening();
@@ -659,7 +690,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       player = new Audio();
       player.preload = 'auto';
     }
-    beginLine(text);
+    beginLine(text, 'natural');
     dropUrl();
     playingUrl = URL.createObjectURL(audio);
     const done = () => {
@@ -668,7 +699,10 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       endLine();
     };
     player.onended = done;
-    player.onerror = done;
+    player.onerror = () => {
+      mark('player-error');
+      done();
+    };
     player.src = playingUrl;
     const ended = awaitEnd();
     void player.play().catch(done);
@@ -682,7 +716,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * of the sentence before this function has finished running. Half duplex stops the
      * microphone outright; full duplex leans on the guard instead.
      */
-    beginLine(text);
+    beginLine(text, 'browser');
 
     /*
      * Spoken a sentence at a time, not all at once.
@@ -725,7 +759,10 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     };
     const ended = awaitEnd();
     utterance.onend = done;
-    utterance.onerror = done;
+    utterance.onerror = (e: unknown) => {
+      mark(`synth-error ${(e as { error?: string })?.error ?? ''}`.trim());
+      done();
+    };
 
     window.speechSynthesis.speak(utterance);
     /*
@@ -763,6 +800,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       duplex,
       running,
       sinceAskS: diag.lastAskAt === null ? null : Math.round((Date.now() - diag.lastAskAt) / 1000),
+      synth: support.speak
+        ? { speaking: window.speechSynthesis.speaking, pending: window.speechSynthesis.pending, paused: window.speechSynthesis.paused }
+        : null,
+      player: player
+        ? { paused: player.paused, at: Number.isFinite(player.currentTime) ? player.currentTime : 0, length: Number.isFinite(player.duration) ? player.duration : 0 }
+        : null,
+      trail: [...trail],
     }),
     listening: () => wanted,
     listen: () => {

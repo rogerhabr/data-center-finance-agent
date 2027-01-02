@@ -287,6 +287,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
       },
       label: (line, said) => `${line.from}: ${said}`,
       onChange: () => queueChanged((n) => n + 1),
+      /* One reply, one open microphone at its end: not a red face between every sentence. */
+      hold: (on) => voice.current?.hold(on),
     }),
   );
   /** Stop the line in progress and drop the ones waiting; what the person says next comes first. */
@@ -664,34 +666,24 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
     <div className="helpOverlay" role="dialog" aria-modal="true" aria-label="Ask the model">
     <section className="convPanel">
       <header className="convHead">
+        {onClose ? (
+          <button type="button" className="linkButton convClose" onClick={onClose}>
+            Close
+          </button>
+        ) : null}
         {support.listen ? (
           <div className="convFace" data-mode={cloudMode}>
             <button type="button" className="convFaceButton" onClick={faceTap} aria-label={cloudLabel}>
-              <VoiceCloud mode={cloudMode} label="" />
+              <VoiceCloud mode={cloudMode} label="" size={112} />
             </button>
             <p className="convState" aria-live="polite">
               {cloudLabel}
             </p>
             {heard ? <p className="convHeard">{heard}</p> : null}
-            {handsFree && voice.current ? (
-              /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
-              <p className="convDiag">
-                {diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current), composer: composeStatus() })}
-                <br />
-                {outputLine(voice.current.diagnostics())}
-                <br />
-                {trailLine(voice.current.diagnostics())}
-              </p>
-            ) : null}
           </div>
-        ) : null}
-        <span className="convEyebrow">ASK THE MODEL</span>
-        <h2>Say what you want from this case</h2>
-        {onClose ? (
-          <button type="button" className="linkButton" onClick={onClose}>
-            Close
-          </button>
-        ) : null}
+        ) : (
+          <h2>Ask the model</h2>
+        )}
       </header>
 
       {said.length === 0 ? (
@@ -759,8 +751,18 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
 
       {support.listen ? (
         <details className="convVoiceMore">
-          <summary>Voice settings</summary>
+          <summary>Details</summary>
           <div className="convVoice">
+            {handsFree && voice.current ? (
+              /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
+              <p className="convDiag">
+                {diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current), composer: composeStatus() })}
+                <br />
+                {outputLine(voice.current.diagnostics())}
+                <br />
+                {trailLine(voice.current.diagnostics())}
+              </p>
+            ) : null}
             {canProcessLocally() ? (
               <button
                 type="button"
@@ -791,6 +793,76 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
             {handsFree && wantLocal && !onDevice && !installing ? (
               <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
             ) : null}
+          {/*
+            * The cost line. This is somebody's machine doing real arithmetic and the figure is
+            * theirs to see — an agent whose cost is invisible is one nobody can hold to a budget.
+            */}
+          {interview && interview.events.length > 0 ? (
+            <p className="convCost">
+              {(() => {
+                const spent = cost(interview);
+                const turns = spent.turns === 1 ? '1 turn' : `${spent.turns} turns`;
+                return `${interview.writes.length} answered · ${turns} · ${spent.runs} engine runs · ${spent.ms} ms`;
+              })()}
+            </p>
+          ) : null}
+
+          {/*
+            * What it has failed to understand, across every conversation on this machine.
+            *
+            * The ledger exists so that "nobody asked it anything" and "it understood everything
+            * it was asked" stop reading the same, and a record nothing displays is the same
+            * silence in a different place. These are the phrases to teach it next, which is why
+            * they are shown to the reader rather than only counted.
+            */}
+          {past.missed.length > 0 ? (
+            <p className="convCost">
+              {`Across ${past.runs === 1 ? 'one conversation' : `${past.runs} conversations`} on this machine it has not read ${
+                past.misses === 1 ? 'one reply' : `${past.misses} replies`
+              }: `}
+              {past.missed.slice(0, 3).map((said, i) => (
+                <span key={said}>
+                  {i > 0 ? ', ' : ''}
+                  <q>{said}</q>
+                </span>
+              ))}
+              {past.missed.length > 3 ? `, and ${past.missed.length - 3} more.` : '.'}
+            </p>
+          ) : null}
+
+          {/*
+            * What is kept, for how long, and the two things the reader can do about it.
+            *
+            * Shown whenever anything is recorded, not only when something was missed: a reader who
+            * is told their sentences are kept must be able to remove them, and a reader who was
+            * told nothing cannot. Saying the retention period beside the buttons is the point -
+            * "it is kept" and "it is kept for a month" are different promises, and the second one
+            * is the one the code actually makes.
+            */}
+          {past.runs > 0 ? (
+            <p className="convCost">
+              {`Kept on this machine for ${RETENTION_DAYS} days, then dropped.`}{' '}
+              <button type="button" className="linkButton" onClick={exportLedger}>
+                Download the record
+              </button>
+              {' · '}
+              {sureForget ? (
+                <>
+                  <button type="button" className="linkButton" onClick={forgetLedger}>
+                    Yes, forget it
+                  </button>
+                  {' · '}
+                  <button type="button" className="linkButton" onClick={() => setSureForget(false)}>
+                    Keep it
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="linkButton" onClick={() => setSureForget(true)}>
+                  Forget it
+                </button>
+              )}
+            </p>
+          ) : null}
           </div>
         </details>
       ) : null}
@@ -846,76 +918,6 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         </p>
       ) : null}
 
-      {/*
-        * The cost line. This is somebody's machine doing real arithmetic and the figure is
-        * theirs to see — an agent whose cost is invisible is one nobody can hold to a budget.
-        */}
-      {interview && interview.events.length > 0 ? (
-        <p className="convCost">
-          {(() => {
-            const spent = cost(interview);
-            const turns = spent.turns === 1 ? '1 turn' : `${spent.turns} turns`;
-            return `${interview.writes.length} answered · ${turns} · ${spent.runs} engine runs · ${spent.ms} ms`;
-          })()}
-        </p>
-      ) : null}
-
-      {/*
-        * What it has failed to understand, across every conversation on this machine.
-        *
-        * The ledger exists so that "nobody asked it anything" and "it understood everything
-        * it was asked" stop reading the same, and a record nothing displays is the same
-        * silence in a different place. These are the phrases to teach it next, which is why
-        * they are shown to the reader rather than only counted.
-        */}
-      {past.missed.length > 0 ? (
-        <p className="convCost">
-          {`Across ${past.runs === 1 ? 'one conversation' : `${past.runs} conversations`} on this machine it has not read ${
-            past.misses === 1 ? 'one reply' : `${past.misses} replies`
-          }: `}
-          {past.missed.slice(0, 3).map((said, i) => (
-            <span key={said}>
-              {i > 0 ? ', ' : ''}
-              <q>{said}</q>
-            </span>
-          ))}
-          {past.missed.length > 3 ? `, and ${past.missed.length - 3} more.` : '.'}
-        </p>
-      ) : null}
-
-      {/*
-        * What is kept, for how long, and the two things the reader can do about it.
-        *
-        * Shown whenever anything is recorded, not only when something was missed: a reader who
-        * is told their sentences are kept must be able to remove them, and a reader who was
-        * told nothing cannot. Saying the retention period beside the buttons is the point -
-        * "it is kept" and "it is kept for a month" are different promises, and the second one
-        * is the one the code actually makes.
-        */}
-      {past.runs > 0 ? (
-        <p className="convCost">
-          {`Kept on this machine for ${RETENTION_DAYS} days, then dropped.`}{' '}
-          <button type="button" className="linkButton" onClick={exportLedger}>
-            Download the record
-          </button>
-          {' · '}
-          {sureForget ? (
-            <>
-              <button type="button" className="linkButton" onClick={forgetLedger}>
-                Yes, forget it
-              </button>
-              {' · '}
-              <button type="button" className="linkButton" onClick={() => setSureForget(false)}>
-                Keep it
-              </button>
-            </>
-          ) : (
-            <button type="button" className="linkButton" onClick={() => setSureForget(true)}>
-              Forget it
-            </button>
-          )}
-        </p>
-      ) : null}
 
       {/*
         * Adopting is explicit, and only once the run has settled.

@@ -1,5 +1,34 @@
 # SESSION_STATE.md
-*Last updated: 2027-01-01 by Claude*
+*Last updated: 2027-01-02 by Claude*
+
+## 2027-01-02 — the first arm diagnosed from his recording; one microphone per reply; a control that reads as one
+
+His 24 s recording carried the trail that the first-arm fault needed: `0s ask › 1s start ›
+1s audio › 3s error audio-capture › 3s end`, with `capture none` and `player playing
+0.0/0.0s`. The silent primer was a zero-length WAV; a zero-length clip never ends, so the
+audio element sat "playing" through the first arm, held the audio session, and two seconds
+after the recogniser opened the microphone it lost it. The second tap found the element no
+longer paused, did not prime it again, and worked. Three changes in `speech.ts`:
+
+- The primer is a tenth of a second of silence built at load (`silentWav`), played inside
+  the tap and paused the instant play resolves, once per page.
+- A lost microphone (`audio-capture`) is retried once plainly whether or not a capture is
+  held (it used to need one, so an iPhone went straight to "No microphone was found" and
+  off). The `end` that follows the error no longer turns the voice off: `pendingStart`.
+- The channel can be held across a reply (`hold(on)`): the spoken queue holds before a
+  batch's first line and releases after its last; a flushed batch leaves the release to the
+  cut. Between sentences the face stays green and the microphone stays closed, instead of
+  two seconds of red that was cut again by the next sentence ("interrupts listening").
+
+The panel: the cloud is a 112 px ring-button centred under Close, with the words "Tap to
+talk." / "Listening. Tap to stop." / "Speaking. Tap to interrupt." The eyebrow and the h2
+are gone. The three counter lines, the cost line, the unheard-replies line and the
+retention line now sit inside one "Details" block with the on-device switch.
+
+Not proven on the device: whether a primer that pauses in ~20 ms still interrupts the
+recogniser. If the next trail shows `error audio-capture` on the first arm, the retry covers
+it a second later and the player line will read `paused 0.0/0.1s`; the primer then moves to
+the tap that opens the panel.
 
 ## 2027-01-01 — facts only: every opinion, reassurance and recommendation cut from the agent
 

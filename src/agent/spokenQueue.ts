@@ -30,6 +30,8 @@ export interface QueueDeps<L, A> {
   keep?: number;
   /** Called when the number of lines being prepared changes; for showing that output is being made. */
   onChange?: () => void;
+  /** A batch is one reply: true before its first item plays, false once its last has. */
+  hold?: (on: boolean) => void;
 }
 
 export interface SpokenQueue<L> {
@@ -79,12 +81,19 @@ export function createSpokenQueue<L, A>(deps: QueueDeps<L, A>): SpokenQueue<L> {
           .finally(() => count(-1));
       });
       chain = chain.then(async () => {
-        for (let i = 0; i < pending.length; i += 1) {
-          const item = await pending[i];
-          if (generation !== mine) return;
-          if (!item) continue;
-          remember(deps.label(lines[i], item.spoken));
-          await deps.play(item, () => generation === mine);
+        if (generation !== mine) return;
+        deps.hold?.(true);
+        try {
+          for (let i = 0; i < pending.length; i += 1) {
+            const item = await pending[i];
+            if (generation !== mine) return;
+            if (!item) continue;
+            remember(deps.label(lines[i], item.spoken));
+            await deps.play(item, () => generation === mine);
+          }
+        } finally {
+          /* A flushed batch leaves the hold to whoever flushed it: the cut releases the channel. */
+          if (generation === mine) deps.hold?.(false);
         }
       });
     },

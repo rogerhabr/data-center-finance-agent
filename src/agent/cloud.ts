@@ -70,14 +70,14 @@ export interface FaceContext {
 export function faceWords(mode: CloudMode, ctx: FaceContext): string {
   switch (mode) {
     case 'speaking':
-      return ctx.bargeIn ? 'Speaking. Talk over it or tap the cloud to cut in.' : 'Speaking. Tap the cloud to cut in.';
+      return ctx.bargeIn ? 'Speaking. Talk over it, or tap to interrupt.' : 'Speaking. Tap to interrupt.';
     case 'thinking':
       return 'Working it out…';
     case 'listening':
       if (ctx.hearing) return 'Hearing you…';
-      return ctx.waiting ? 'Your turn. It is waiting on your answer.' : 'Your turn. Go ahead.';
+      return ctx.waiting ? 'Listening for your answer. Tap to stop.' : 'Listening. Tap to stop.';
     default:
-      return ctx.trouble ? 'Microphone off. Tap the cloud to try again.' : 'Tap the cloud to talk.';
+      return ctx.trouble ? 'Microphone off. Tap to try again.' : 'Tap to talk.';
   }
 }
 

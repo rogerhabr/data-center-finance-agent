@@ -188,6 +188,8 @@ export interface VoiceDiagnostics {
   /** Result events, and how many carried a final segment. */
   results: number;
   finals: number;
+  /** Sessions that started, held the microphone and heard nothing within the allowance. */
+  deaf: number;
   lastError: string | null;
   /** Whether this page holds a capture of its own beside the engine. */
   captureHeld: boolean;
@@ -426,7 +428,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     trail.push(`${Math.round((Date.now() - madeAt) / 1000)}s ${event}`);
     if (trail.length > TRAIL_MAX) trail.shift();
   };
-  const diag = { asked: 0, started: 0, audio: 0, sound: 0, speech: 0, results: 0, finals: 0, lastError: null as string | null, lastAskAt: null as number | null };
+  const diag = { asked: 0, started: 0, audio: 0, sound: 0, speech: 0, results: 0, finals: 0, deaf: 0, lastError: null as string | null, lastAskAt: null as number | null };
 
   const settle = () => {
     if (disposed) return;
@@ -438,6 +440,53 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   const clearWatchdog = () => {
     if (watchdog !== null) clearTimeout(watchdog);
     watchdog = null;
+  };
+
+  let deafWatch: ReturnType<typeof setTimeout> | null = null;
+  /** Fresh sessions started in a row without a sound being heard. */
+  let deafRuns = 0;
+  const clearDeaf = () => {
+    if (deafWatch !== null) clearTimeout(deafWatch);
+    deafWatch = null;
+  };
+
+  /*
+   * Let the current engine instance go. It is never started again.
+   *
+   * iOS 27 broke the restart: once the page has played audio through an element - every
+   * natural-voice line does - a recogniser that is started again opens the microphone and
+   * delivers nothing: no sound, no result, no error, and no end (WebKit bugs 321436 and
+   * 326069). The recording that found it here was one question spoken, then a red face over
+   * an open microphone for thirty-four seconds. A new instance after the line is the
+   * workaround that held for the reporters of 321436, so every start is a new instance, and
+   * the old one is detached before it is dropped: its handlers are cleared and it is checked
+   * against the current instance besides, because an end arriving late from a dropped
+   * session would otherwise mark the new one stopped and start the dead one again.
+   */
+  const discard = () => {
+    const old = recognition;
+    clearDeaf();
+    if (!old) return;
+    recognition = null;
+    old.onstart = null;
+    old.onaudiostart = null;
+    old.onsoundstart = null;
+    old.onresult = null;
+    old.onspeechstart = null;
+    old.onspeechend = null;
+    old.onerror = null;
+    old.onend = null;
+    try {
+      old.abort();
+    } catch {
+      /* Already gone. */
+    }
+    if (running) {
+      /* Its end will not be seen: what it held is handed over now, as an end would. */
+      running = false;
+      hearing = false;
+      collector.ended();
+    }
   };
 
   /** If the engine has not confirmed a start within this long, it is not going to. Estimated. */
@@ -454,7 +503,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     pausedByHide = true;
     wanted = false;
     clearWatchdog();
-    recognition?.abort();
+    discard();
     release();
     settle();
   };
@@ -463,7 +512,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     mark('show');
     pausedByHide = false;
     wanted = true;
-    startListening();
+    restart();
   };
   const onVisibility = () => {
     if (typeof document === 'undefined') return;
@@ -486,7 +535,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       watchdog = null;
       if (disposed || running || !wanted || speaking) return;
       wanted = false;
-      recognition?.abort();
+      discard();
       release();
       handlers.onTrouble?.('The microphone did not start. Tap to try again.');
       settle();
@@ -509,7 +558,11 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * asked to be local and then started is local. Nothing else is evidence of that, and
      * nothing else sets this.
      */
+    /* Events from an instance that has been let go are nobody's business: see `discard`. */
+    const stale = () => recognition !== next;
+
     next.onstart = () => {
+      if (stale()) return;
       running = true;
       pendingStart = false;
       diag.started += 1;
@@ -517,19 +570,25 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       clearWatchdog();
       onDevice = wantLocal && canProcessLocally();
       collector.session();
+      armDeaf();
       settle();
     };
 
     next.onaudiostart = () => {
+      if (stale()) return;
       diag.audio += 1;
       mark('audio');
     };
     next.onsoundstart = () => {
+      if (stale()) return;
       diag.sound += 1;
       mark('sound');
+      heard();
     };
 
     next.onresult = (event) => {
+      if (stale()) return;
+      heard();
       diag.results += 1;
       const segments = [];
       let partial = '';
@@ -561,12 +620,15 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
     /* Words have started arriving: this is the state the stylesheet calls `listen`. */
     next.onspeechstart = () => {
+      if (stale()) return;
       hearing = true;
       diag.speech += 1;
       mark('speech');
+      heard();
       settle();
     };
     next.onspeechend = () => {
+      if (stale()) return;
       mark('speech-end');
       hearing = false;
       collector.speechEnd();
@@ -574,11 +636,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     };
 
     next.onerror = (event) => {
+      if (stale()) return;
       onDevice = false;
       running = false;
       diag.lastError = event.error;
       mark(`error ${event.error}`);
       clearWatchdog();
+      clearDeaf();
       /*
        * The engine opened the microphone and then lost it. Where this page holds a capture,
        * Safari ignored the track argument and the capture is in the way: give it back. Where
@@ -621,7 +685,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
        * face still drew as open.
        */
       wanted = false;
-      recognition?.abort();
+      discard();
       release();
       handlers.onTrouble?.(TROUBLE[event.error] ?? `The microphone stopped: ${event.error}.`);
       settle();
@@ -633,13 +697,15 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      * by the reader — or by ducking — is not immediately undone.
      */
     next.onend = () => {
+      if (stale()) return;
       mark('end');
       hearing = false;
       running = false;
+      clearDeaf();
       collector.ended();
       /*
        * The end that follows an error arrives after the retry has already asked for a start;
-       * asking again would throw, and the catch below would turn the voice off.
+       * asking again would throw.
        */
       if (pendingStart) return;
       /* In full duplex a lapsed session is restarted even mid-sentence: that is the point. */
@@ -647,14 +713,8 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         settle();
         return;
       }
-      try {
-        if (track && track.readyState === 'live') next.start(track);
-        else next.start();
-        watchStart();
-      } catch {
-        wanted = false;
-        settle();
-      }
+      /* A lapsed instance is not started again; a new one is. See `discard`. */
+      restart();
     };
 
     return next;
@@ -664,7 +724,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     if (disposed || !wanted) return;
     /* In half duplex the microphone is stopped for the sentence; in full it never stops. */
     if (speaking && duplex === 'half') return;
-    recognition ??= build();
+    /* A session that is running, or has been asked for, is the state we wanted. */
+    if (running || pendingStart) {
+      settle();
+      return;
+    }
+    discard();
+    recognition = build();
     if (!recognition) return;
     try {
       /*
@@ -696,6 +762,55 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     }
     settle();
   };
+
+  /** A stopped or lapsed session is let go and a fresh one asked for. Never the same instance twice. */
+  const restart = () => {
+    discard();
+    startListening();
+  };
+
+  /*
+   * A session that starts, holds the microphone and hears nothing at all.
+   *
+   * That is the shape of the iOS failure above when the fresh instance is not enough (WebKit
+   * 326069: on some iOS 27 builds every session after the first opens the microphone to
+   * silence), and nothing in the API reports it: no error, no end. So a session that has
+   * started and, within the allowance, reported no sound, no speech and no result is dropped
+   * and a fresh one started; after a run of them the voice stops and says so, rather than
+   * sitting red over an open microphone for as long as anybody cares to look. A sound resets
+   * the run, because a person who is thinking is not a microphone that is deaf. While the
+   * agent is speaking, or a reply is held, silence is expected and the watch is re-armed.
+   */
+  /** Estimated: how long a started session may hear nothing before it is taken for deaf. */
+  const DEAF_MS = 8_000;
+  /** Estimated: fresh sessions tried in a row, hearing nothing, before the voice stops and says so. */
+  const DEAF_REBUILDS = 3;
+  const heard = () => {
+    clearDeaf();
+    deafRuns = 0;
+  };
+  const onDeaf = () => {
+    deafWatch = null;
+    if (disposed || !wanted || !running) return;
+    if (speaking || held) return armDeaf();
+    diag.deaf += 1;
+    mark('deaf');
+    if (deafRuns >= DEAF_REBUILDS) {
+      deafRuns = 0;
+      wanted = false;
+      discard();
+      release();
+      handlers.onTrouble?.('The microphone is open but nothing is being heard. Tap to try again.');
+      settle();
+      return;
+    }
+    deafRuns += 1;
+    restart();
+  };
+  function armDeaf() {
+    clearDeaf();
+    deafWatch = setTimeout(onDeaf, DEAF_MS);
+  }
 
   /**
    * Begin listening: the engine is asked now, inside whatever tap brought us here, and the
@@ -744,7 +859,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     mark('said');
     speaking = false;
     guard.finished();
-    if (wanted && duplex === 'half' && !held) startListening();
+    if (wanted && duplex === 'half' && !held) restart();
     else settle();
     resolveWaiting();
   };
@@ -903,6 +1018,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       speech: diag.speech,
       results: diag.results,
       finals: diag.finals,
+      deaf: diag.deaf,
       lastError: diag.lastError,
       captureHeld: capture !== null,
       duplex,
@@ -920,11 +1036,12 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     hold: (on) => {
       if (held === on) return;
       held = on;
-      if (!on && wanted && !speaking && !running && duplex === 'half') startListening();
+      if (!on && wanted && !speaking && duplex === 'half') restart();
       else settle();
     },
     listen: () => {
       wanted = true;
+      deafRuns = 0;
       beginListening();
     },
     onDevice: () => onDevice,
@@ -932,8 +1049,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       wantLocal = want && canProcessLocally();
       onDevice = false;
       /* The flag is read when a session is built, so the old one has to go. */
-      recognition?.abort();
-      recognition = null;
+      discard();
       if (wanted) beginListening();
       else settle();
     },
@@ -945,7 +1061,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       onDevice = false;
       clearWatchdog();
       collector.clear();
-      recognition?.stop();
+      discard();
       /* Give the device back: an open microphone nobody asked for is the thing to avoid. */
       release();
       guard.clear();
@@ -964,8 +1080,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
         document.removeEventListener('visibilitychange', onVisibility);
         window.removeEventListener('pagehide', onHidden);
       }
-      recognition?.abort();
-      recognition = null;
+      discard();
       release();
       guard.clear();
       if (support.speak) window.speechSynthesis.cancel();

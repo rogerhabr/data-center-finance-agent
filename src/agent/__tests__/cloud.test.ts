@@ -85,3 +85,12 @@ describe('the output flags and the trail', () => {
     expect(trailLine(base)).toBe('');
   });
 });
+
+describe('the deaf count', () => {
+  const d = { asked: 1, started: 1, audio: 1, sound: 0, speech: 0, results: 0, finals: 0, lastError: null, captureHeld: false, duplex: 'half', running: true, sinceAskS: 2 };
+  it('is shown when there is one and not otherwise', () => {
+    expect(diagnosticsLine({ ...d, deaf: 2 })).toMatch(/duplex half · deaf 2/);
+    expect(diagnosticsLine(d)).not.toMatch(/deaf/);
+    expect(diagnosticsLine({ ...d, deaf: 0 })).not.toMatch(/deaf/);
+  });
+});

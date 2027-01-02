@@ -160,21 +160,14 @@ function owedLine(agenda: Agenda): InterviewLine {
    * count where there are no failures, and one place to start. Nothing else. The long form
    * above stays on the screen, where a list is a list and not a speech.
    */
-  const fails = tally('fail');
-  const untested = tally('untestable');
-  const where = first.length > 0 ? ` First: ${first[0]}.` : '';
-  const shortOpen = fails > 0
-    ? `${count(fails, 'check fails', 'checks fail')}.${where}`
-    : untested > 0
-      ? `Nothing fails; ${count(untested, 'check', 'checks')} cannot be tested.${where}`
-      : `${count(agenda.obligations.length, 'warning', 'warnings')}.${where}`;
   return {
     from: 'engine',
     /* An opening somebody would say out loud, not a status line. The figures are exact
      * either way; what changes is that it sounds like being told where you stand. */
     text: `${count(agenda.obligations.length, 'check', 'checks')} outstanding: ${said.join(', ')}. ${start}${beyondSaid}`,
     detail: `${opener} ${worst.join('; ')}.${beyond}`,
-    said: shortOpen,
+    /* Shown, not spoken: the voice opens on the first question. */
+    said: '',
   };
 }
 
@@ -207,6 +200,8 @@ function verdict(agenda: Agenda): InterviewLine {
 const askLine = (question: Question): InterviewLine => ({
   from: 'gate',
   text: question.ask,
+  ...(question.because ? { because: question.because } : {}),
+  said: question.ask,
 });
 
 function event(state: Pick<Interview, 'started'>, fields: Omit<InterviewEvent, 'at'>): InterviewEvent {
@@ -426,6 +421,7 @@ function applyWrite(
     : writes.map((w) => ({
         from: 'agent' as const,
         text: acknowledge(w.parsed.spoken),
+        said: '',
       }));
 
   /*
@@ -449,7 +445,9 @@ function applyWrite(
   for (const w of writes) {
     const flagged = adviceFor(advice, w.field.section, w.field.key);
     if (flagged !== undefined) {
-      lines.push({ from: 'agent', text: doubt(flagged, w.parsed.spoken, state.asked.size, inviteFor(w.field)) });
+      const text = doubt(flagged, w.parsed.spoken, state.asked.size, inviteFor(w.field));
+      /* A value the run cannot carry has to be heard; a value merely outside the band is shown. */
+      lines.push({ from: 'agent', text, said: text.startsWith('That value stops the run') ? text : '' });
     }
   }
   /*
@@ -484,6 +482,7 @@ function applyWrite(
     lines.push({
       from: 'engine',
       text: parts.join(' '),
+      said: '',
       /* The precise titles, for the reader who wants them. Unquoted: a semicolon list reads
        * as a list, where quotation marks round every item read as a transcript. */
       detail: [
@@ -492,7 +491,7 @@ function applyWrite(
       ].filter((t) => t !== '').join(' '),
     });
   } else {
-    lines.push({ from: 'engine', text: 'No check moved.' });
+    lines.push({ from: 'engine', text: 'No check moved.', said: '' });
   }
   lines.push(question ? askLine(question) : verdict(agenda));
   return { state: next, lines };
@@ -642,7 +641,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
   if (several.length >= 2) {
     const anyThreshold = several.some((w) => isThreshold(w.field.path));
     const note = anyThreshold
-      ? { from: 'agent' as const, text: CRITERION_NOTE }
+      ? { from: 'agent' as const, text: CRITERION_NOTE, said: '' }
       : null;
     const applied = applyWrite(state, several);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };
@@ -657,7 +656,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
      * driver still never proposes one — the rule is about whose idea it was.
      */
     const note = isThreshold(named.field.path)
-      ? { from: 'agent' as const, text: CRITERION_NOTE }
+      ? { from: 'agent' as const, text: CRITERION_NOTE, said: '' }
       : null;
     const applied = applyWrite(state, [named]);
     return { state: applied.state, lines: note ? [note, ...applied.lines] : applied.lines };

@@ -25,6 +25,7 @@ const asLine = (l: InterviewLine): Line => ({
   text: l.text,
   ...(l.because ? { because: l.because } : {}),
   ...(l.detail ? { detail: l.detail } : {}),
+  ...(l.said !== undefined ? { said: l.said } : {}),
 });
 
 const TURNS = 8;
@@ -72,7 +73,8 @@ describe('what the voice is handed', () => {
     const first = state.agenda.obligations.find((o) => !state.agenda.unreachable.includes(o.id)) ?? state.agenda.obligations[0];
     expect(opening.text).toContain(first.said);
     expect(opening.detail).toContain(first.label);
-    expect(lineToSpeech(asLine(opening))).not.toContain(first.label);
+    /* The opening report is shown, not spoken: the voice opens on the first question. */
+    expect(lineToSpeech(asLine(opening))).toBeNull();
 
     let moved: InterviewLine | undefined;
     for (let turn = 0; turn < TURNS && state.question && !moved; turn += 1) {
@@ -83,7 +85,8 @@ describe('what the voice is handed', () => {
     /* The spoken line names what moved, by its spoken name; the count alone is not a report. */
     expect(moved?.text).toMatch(/^(Cleared|Opened) \d+ checks?: .+\.( (Cleared|Opened) \d+ checks?: .+\.)?$/);
     expect(moved?.detail).toMatch(/^(Cleared|Opened): /);
-    expect(lineToSpeech(asLine(moved as InterviewLine))).not.toMatch(/Cleared:|Opened:/);
+    /* The effect is shown; the voice goes straight to the next question. */
+    expect(lineToSpeech(asLine(moved as InterviewLine))).toBeNull();
   });
 
   it('closes by naming three and counting the rest', () => {

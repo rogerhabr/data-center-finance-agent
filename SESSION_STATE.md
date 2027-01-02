@@ -1,6 +1,24 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-02 by Claude*
 
+## 2027-01-02 (later) — the voice asks and says nothing else; the page is the cloud
+
+His two rulings on the second recording: the page should have no text on it, and the agent
+should only ask for the inputs, one after another or in one go.
+
+- `driver.ts`: `Question.ask` is the bare question; the measured reason and the direction
+  move to `Question.because`, shown on the gate line, never spoken. The "question lands
+  last" rule is now trivially true.
+- `interview.ts`: the opening report, the thresholds line, the read-back, the cleared/opened
+  line, "No check moved", the soft doubt and the criterion note are `said: ''`. Still spoken:
+  every question, a refusal the model cannot write, a value that stops the run, and the
+  close. A Dubai walk now speaks five questions and nothing between them.
+- The panel: cloud, its one line, and the microphone trouble line. The transcript, the typed
+  answer, the hand-over and Details sit under one collapsed "Text" toggle.
+- The golden harness reads screen text, so its needles are unchanged.
+
+The first-arm fix held on his phone: 28 s green through the reply, then a steady red.
+
 ## 2027-01-02 — the first arm diagnosed from his recording; one microphone per reply; a control that reads as one
 
 His 24 s recording carried the trail that the first-arm fault needed: `0s ask › 1s start ›

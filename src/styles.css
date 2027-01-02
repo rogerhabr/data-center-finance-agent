@@ -8000,11 +8000,18 @@ p.convMicNote {
   flex: none;
 }
 
-.convVoiceMore summary {
+.convVoiceMore summary,
+.convWords > summary {
   cursor: pointer;
   color: var(--muted-2);
   font-size: 11px;
   letter-spacing: 0.04em;
+}
+
+.convWords {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .convVoiceMore[open] summary {

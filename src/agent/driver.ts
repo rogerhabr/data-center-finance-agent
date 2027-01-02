@@ -92,8 +92,10 @@ export type Owed = 'fail' | 'warn' | 'untestable';
 
 export interface Question {
   field: Field;
-  /** The sentence to say, built from the field and what it would settle. */
+  /** The question, and nothing else: what is said. */
   ask: string;
+  /** Why it is asked, and the measured direction: shown, never spoken. */
+  because: string;
   /** Obligations this field was measured to move. Empty only for a policy question. */
   settles: readonly string[];
   /** Higher is more worth asking. Failures count for more than warnings. */
@@ -290,9 +292,9 @@ function sentence(
   settles: readonly Obligation[],
   hint: Hint | undefined,
   seed: number,
-): string {
+): { ask: string; because: string } {
   const ask = question(field, seed);
-  if (settles.length === 0) return ask;
+  if (settles.length === 0) return { ask, because: '' };
   const worst = settles[0];
   const why = because(worst.status, worst.said);
   /* Only where the case holds a figure to be relative to. On an empty case "lower than
@@ -314,7 +316,12 @@ function sentence(
    * the voice is still going. The variety belongs in the words, which `phrasing.ts` already
    * rotates by seed, not in where the question sits.
    */
-  return `${why}${told} ${ask}`;
+  /*
+   * His ruling, 2027-01-02: the agent asks for the inputs and adds nothing. The reason and the
+   * direction are measured facts, so they stay on the screen for whoever opens the text; the
+   * voice says the question alone.
+   */
+  return { ask, because: `${why}${told}` };
 }
 
 export interface DriverState {
@@ -524,7 +531,7 @@ export function questionFor(agenda: Agenda, field: Field, seed = 0): Question | 
     + (field.curated ? 0.5 : 0);
   return {
     field,
-    ask: sentence(field, settles, agenda.hints.get(field.path), seed),
+    ...sentence(field, settles, agenda.hints.get(field.path), seed),
     settles: settles.map((o) => o.id),
     weight,
     kind: 'case',

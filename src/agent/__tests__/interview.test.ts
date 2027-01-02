@@ -6,7 +6,6 @@ import { MAX_MISSES, cost, openInterview, respond, type Interview, type Intervie
 import { adviceFor, adviseInputs } from '../../engine/advice.js';
 import { parseNamedWrite } from '../parse.js';
 import { isThreshold } from '../driver.js';
-import { question } from '../phrasing.js';
 
 const caseInputs = () => defaultInputs('dubai');
 
@@ -38,8 +37,10 @@ describe('opening', () => {
      * is held is that a reason is attached at all, beyond the bare question.
      */
     expect(state.question?.settles.length).toBeGreaterThan(0);
-    const bare = question(state.question!.field, 0);
-    expect(state.question!.ask.length).toBeGreaterThan(bare.length);
+    /* The question is said bare; the reason is shown beside it. */
+    expect(state.question!.because.length).toBeGreaterThan(0);
+    expect(lines[2].said).toBe(state.question!.ask);
+    expect(lines[2].because).toBe(state.question!.because);
   });
 
   it('never opens on a threshold', () => {
@@ -256,7 +257,7 @@ describe('a value the model itself flags', () => {
     const { state } = openInterview(inputs);
     const field = ASKABLE.find((f) => f.path === path);
     expect(field, `${path} is not askable`).toBeTruthy();
-    const question = { field: field!, ask: 'How many months is the construction?', settles: [], weight: 1, kind: 'case' as const };
+    const question = { field: field!, ask: 'How many months is the construction?', because: '', settles: [], weight: 1, kind: 'case' as const };
     return respond({ ...state, question }, said);
   };
 
@@ -335,7 +336,7 @@ describe('a figure the engine will not take', () => {
     const inputs = { ...base, technical: { ...base.technical, constructionMonths: 0 } };
     const { state } = openInterview(inputs);
     const field = ASKABLE.find((f) => f.path === 'technical.constructionMonths');
-    const question = { field: field!, ask: 'How many months is the construction?', settles: [], weight: 1, kind: 'case' as const };
+    const question = { field: field!, ask: 'How many months is the construction?', because: '', settles: [], weight: 1, kind: 'case' as const };
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       return { turn: respond({ ...state, question }, '12000'), logged: quiet.mock.calls };
@@ -376,10 +377,7 @@ describe('the short spoken forms, for a voice with no composer behind it', () =>
     expect(opening.text.split(/\s+/).length).toBeGreaterThan(words);
     /* Every figure in the short form is in the long one. */
     for (const n of opening.said!.match(/\d+/g) ?? []) expect(opening.text).toContain(n);
-    const fails = opening.text.match(/(\d+) fail/);
-    if (fails) expect(opening.said).toContain(`${fails[1]} check`);
-    expect(opening.said).toMatch(/First: .+\.$/);
-    expect(opening.said).not.toMatch(/outstanding:|No input on this map/);
+    expect(opening.said).toBe('');
   });
   it('reads neither the thresholds nor the cost line aloud', () => {
     const { lines } = openInterview(caseInputs());

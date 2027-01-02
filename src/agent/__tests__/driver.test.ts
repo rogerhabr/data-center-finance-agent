@@ -199,7 +199,7 @@ describe('the question driver', () => {
     /* The thing being asked about is named, stripped of the article the frame may drop. */
     expect(q!.ask.toLowerCase()).toContain(q!.field.name.replace(/^the /i, '').toLowerCase());
     /* A reason, not a bare prompt: it says what the answer would do. */
-    expect(q!.ask.length).toBeGreaterThan(q!.field.name.length + 20);
+    expect(q!.because.length).toBeGreaterThan(20);
     expect(q!.ask.length).toBeLessThan(260);
   }, 60_000);
 
@@ -223,9 +223,9 @@ describe('the question driver', () => {
     for (const q of told) {
       const hint = agenda.hints.get(q.field.path)!;
       /* Up or down has to reach the reader; which word carries it is the voice's choice. */
-      expect(q.ask).toMatch(hint.way === 'higher' ? /\bhigher\b/ : /\blower\b/);
+      expect(q.because).toMatch(hint.way === 'higher' ? /\bhigher\b/ : /\blower\b/);
       /* The figure quoted is the one the probe measured from, never a figure re-read later. */
-      expect(q.ask).toContain(hint.from!.toLocaleString('en-US'));
+      expect(q.because).toContain(hint.from!.toLocaleString('en-US'));
     }
   }, 120_000);
 

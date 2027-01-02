@@ -686,237 +686,244 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         )}
       </header>
 
-      {said.length === 0 ? (
-        <p className="convEmpty">
-          Reading what this case still owes, so the first question is the one worth asking. Answer in whatever
-          units you say them in — “forty megawatts”, “eight cents”, “sixty five per cent” — and each answer is
-          measured against the engine before the next question. Everything happens on a copy of this case.
-        </p>
-      ) : null}
-
-      <ol className="convThread">
-        {said.map((line) => (
-          <li key={line.id} className={`convLine convLine-${line.from}`}>
-            {line.text ? <p className="convText">{line.text}</p> : null}
-            {line.because ? <p className="convBecause">{line.because}</p> : null}
-            {line.detail ? <p className="convBecause">{line.detail}</p> : null}
-            {line.steps?.length ? (
-              <ol className="convSteps">
-                {line.steps.map((step, i) => (
-                  <li key={`${line.id}-${i}`}>{step}</li>
-                ))}
-              </ol>
-            ) : null}
-            {line.diff ? (
-              <div className="convDiff">
-                {line.diff.error ? (
-                  <p className="convDiffBroken">That change cannot be run: {line.diff.error}</p>
-                ) : (
-                  <ul className="convMetrics">
-                    {line.diff.metrics.map((metric) => (
-                      <li key={metric.key} className={`convMetric convMetric-${metric.direction}`}>
-                        {metricText(metric)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ) : null}
-            {line.failingChecks?.length ? (
-              <ul className="convChecks">
-                {line.failingChecks.map((check) => (
-                  <li key={check.id}>
-                    <strong>{check.label ?? check.id}</strong>
-                    {check.detail ? ` — ${check.detail}` : null}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-
-      {thinking ? <p className="convThinking">{thinking}</p> : null}
-
-      {atAGate ? (
-        <div className="convGateActions">
-          <button type="button" className="primaryButton" disabled={busy} onClick={() => void askTheModel('yes')}>
-            Approve it
-          </button>
-          <button type="button" className="outlineButton" disabled={busy} onClick={() => void askTheModel('no')}>
-            Decline
-          </button>
-        </div>
-      ) : null}
-
-      {support.listen ? (
-        <details className="convVoiceMore">
-          <summary>Details</summary>
-          <div className="convVoice">
-            {handsFree && voice.current ? (
-              /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
-              <p className="convDiag">
-                {diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current), composer: composeStatus() })}
-                <br />
-                {outputLine(voice.current.diagnostics())}
-                <br />
-                {trailLine(voice.current.diagnostics())}
-              </p>
-            ) : null}
-            {canProcessLocally() ? (
-              <button
-                type="button"
-                className="convLocal"
-                aria-pressed={onDevice}
-                disabled={installing || localStat === 'unavailable' || localStat === 'downloading'}
-                onClick={() => void toggleLocal()}
-              >
-                {installing ? 'Downloading the speech model…' : toggleLabel(localStat, wantLocal)}
-              </button>
-            ) : null}
-            {handsFree ? (
-              /*
-               * Said where the microphone is, not in a settings page nobody opens, and composed
-               * from what is observed rather than from what was asked for. Somebody dictating a
-               * tariff out of a document under an NDA is entitled to know where it goes at the
-               * moment they say it, and entitled to not be told the comforting version.
-               */
-              <p className="convMicNote">
-                {audioNotice({ listening: true, onDevice })}
-                {duplex === 'full' ? ' You can interrupt it by speaking.' : ''}
-              </p>
-            ) : null}
-            {/*
-              * Asked for but not in force. Said plainly, because the gap between the two is the
-              * only thing a reader could be misled by here.
-              */}
-            {handsFree && wantLocal && !onDevice && !installing ? (
-              <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
-            ) : null}
-          {/*
-            * The cost line. This is somebody's machine doing real arithmetic and the figure is
-            * theirs to see — an agent whose cost is invisible is one nobody can hold to a budget.
-            */}
-          {interview && interview.events.length > 0 ? (
-            <p className="convCost">
-              {(() => {
-                const spent = cost(interview);
-                const turns = spent.turns === 1 ? '1 turn' : `${spent.turns} turns`;
-                return `${interview.writes.length} answered · ${turns} · ${spent.runs} engine runs · ${spent.ms} ms`;
-              })()}
-            </p>
-          ) : null}
-
-          {/*
-            * What it has failed to understand, across every conversation on this machine.
-            *
-            * The ledger exists so that "nobody asked it anything" and "it understood everything
-            * it was asked" stop reading the same, and a record nothing displays is the same
-            * silence in a different place. These are the phrases to teach it next, which is why
-            * they are shown to the reader rather than only counted.
-            */}
-          {past.missed.length > 0 ? (
-            <p className="convCost">
-              {`Across ${past.runs === 1 ? 'one conversation' : `${past.runs} conversations`} on this machine it has not read ${
-                past.misses === 1 ? 'one reply' : `${past.misses} replies`
-              }: `}
-              {past.missed.slice(0, 3).map((said, i) => (
-                <span key={said}>
-                  {i > 0 ? ', ' : ''}
-                  <q>{said}</q>
-                </span>
-              ))}
-              {past.missed.length > 3 ? `, and ${past.missed.length - 3} more.` : '.'}
-            </p>
-          ) : null}
-
-          {/*
-            * What is kept, for how long, and the two things the reader can do about it.
-            *
-            * Shown whenever anything is recorded, not only when something was missed: a reader who
-            * is told their sentences are kept must be able to remove them, and a reader who was
-            * told nothing cannot. Saying the retention period beside the buttons is the point -
-            * "it is kept" and "it is kept for a month" are different promises, and the second one
-            * is the one the code actually makes.
-            */}
-          {past.runs > 0 ? (
-            <p className="convCost">
-              {`Kept on this machine for ${RETENTION_DAYS} days, then dropped.`}{' '}
-              <button type="button" className="linkButton" onClick={exportLedger}>
-                Download the record
-              </button>
-              {' · '}
-              {sureForget ? (
-                <>
-                  <button type="button" className="linkButton" onClick={forgetLedger}>
-                    Yes, forget it
-                  </button>
-                  {' · '}
-                  <button type="button" className="linkButton" onClick={() => setSureForget(false)}>
-                    Keep it
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="linkButton" onClick={() => setSureForget(true)}>
-                  Forget it
-                </button>
-              )}
-            </p>
-          ) : null}
-          </div>
-        </details>
-      ) : null}
-
       {micTrouble ? (
         <p className="convMicTrouble" id="conv-mic-trouble">
           {micTrouble}
         </p>
       ) : null}
-
-      <form
-        className="convAsk"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send(draft);
-        }}
-      >
-        <label htmlFor="conv-ask" className="visuallyHidden">
-          What do you want from this case?
-        </label>
-        <input
-          id="conv-ask"
-          type="text"
-          value={draft}
-          disabled={busy}
-          placeholder={atAGate ? 'Answer the question above, or say what to do instead' : 'Say what you want'}
-          aria-describedby={micTrouble ? 'conv-mic-trouble' : undefined}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-        <button type="submit" className="primaryButton" disabled={busy || !draft.trim()}>
-          {interview && !interview.closed ? 'Answer' : 'Ask'}
-        </button>
-      </form>
-
       {/*
-        * The other door, pressed rather than guessed.
-        *
-        * An outcome — "what price holds a twelve per cent equity return" — is a job for the
-        * agent run, which plans, spends a budget and takes minutes. Routing to it on the
-        * shape of a sentence would start that run on a misheard answer, so it is a control.
+        * His ruling, 2027-01-02: the page has no text on it. The cloud and its one line are the
+        * page; the transcript, the typed answer and the details are here for whoever opens them.
         */}
-      {interview && !interview.closed ? (
-        <p className="convHandOver">
-          <button
-            type="button"
-            className="linkButton"
-            disabled={busy || !draft.trim()}
-            onClick={() => void handOver(draft)}
+      <details className="convWords">
+        <summary>Text</summary>
+          {said.length === 0 ? (
+            <p className="convEmpty">
+              Reading what this case still owes, so the first question is the one worth asking. Answer in whatever
+              units you say them in — “forty megawatts”, “eight cents”, “sixty five per cent” — and each answer is
+              measured against the engine before the next question. Everything happens on a copy of this case.
+            </p>
+          ) : null}
+
+          <ol className="convThread">
+            {said.map((line) => (
+              <li key={line.id} className={`convLine convLine-${line.from}`}>
+                {line.text ? <p className="convText">{line.text}</p> : null}
+                {line.because ? <p className="convBecause">{line.because}</p> : null}
+                {line.detail ? <p className="convBecause">{line.detail}</p> : null}
+                {line.steps?.length ? (
+                  <ol className="convSteps">
+                    {line.steps.map((step, i) => (
+                      <li key={`${line.id}-${i}`}>{step}</li>
+                    ))}
+                  </ol>
+                ) : null}
+                {line.diff ? (
+                  <div className="convDiff">
+                    {line.diff.error ? (
+                      <p className="convDiffBroken">That change cannot be run: {line.diff.error}</p>
+                    ) : (
+                      <ul className="convMetrics">
+                        {line.diff.metrics.map((metric) => (
+                          <li key={metric.key} className={`convMetric convMetric-${metric.direction}`}>
+                            {metricText(metric)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+                {line.failingChecks?.length ? (
+                  <ul className="convChecks">
+                    {line.failingChecks.map((check) => (
+                      <li key={check.id}>
+                        <strong>{check.label ?? check.id}</strong>
+                        {check.detail ? ` — ${check.detail}` : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+
+          {thinking ? <p className="convThinking">{thinking}</p> : null}
+
+          {atAGate ? (
+            <div className="convGateActions">
+              <button type="button" className="primaryButton" disabled={busy} onClick={() => void askTheModel('yes')}>
+                Approve it
+              </button>
+              <button type="button" className="outlineButton" disabled={busy} onClick={() => void askTheModel('no')}>
+                Decline
+              </button>
+            </div>
+          ) : null}
+
+          {support.listen ? (
+            <details className="convVoiceMore">
+              <summary>Details</summary>
+              <div className="convVoice">
+                {handsFree && voice.current ? (
+                  /* What the engine has reported, as counts: the instrument for a microphone nobody can see into. */
+                  <p className="convDiag">
+                    {diagnosticsLine(voice.current.diagnostics(), { ...spokenBy.current, naturalState: naturalWord(kokoro.current), composer: composeStatus() })}
+                    <br />
+                    {outputLine(voice.current.diagnostics())}
+                    <br />
+                    {trailLine(voice.current.diagnostics())}
+                  </p>
+                ) : null}
+                {canProcessLocally() ? (
+                  <button
+                    type="button"
+                    className="convLocal"
+                    aria-pressed={onDevice}
+                    disabled={installing || localStat === 'unavailable' || localStat === 'downloading'}
+                    onClick={() => void toggleLocal()}
+                  >
+                    {installing ? 'Downloading the speech model…' : toggleLabel(localStat, wantLocal)}
+                  </button>
+                ) : null}
+                {handsFree ? (
+                  /*
+                   * Said where the microphone is, not in a settings page nobody opens, and composed
+                   * from what is observed rather than from what was asked for. Somebody dictating a
+                   * tariff out of a document under an NDA is entitled to know where it goes at the
+                   * moment they say it, and entitled to not be told the comforting version.
+                   */
+                  <p className="convMicNote">
+                    {audioNotice({ listening: true, onDevice })}
+                    {duplex === 'full' ? ' You can interrupt it by speaking.' : ''}
+                  </p>
+                ) : null}
+                {/*
+                  * Asked for but not in force. Said plainly, because the gap between the two is the
+                  * only thing a reader could be misled by here.
+                  */}
+                {handsFree && wantLocal && !onDevice && !installing ? (
+                  <p className="convMicNote">Waiting for on-device recognition to take effect.</p>
+                ) : null}
+              {/*
+                * The cost line. This is somebody's machine doing real arithmetic and the figure is
+                * theirs to see — an agent whose cost is invisible is one nobody can hold to a budget.
+                */}
+              {interview && interview.events.length > 0 ? (
+                <p className="convCost">
+                  {(() => {
+                    const spent = cost(interview);
+                    const turns = spent.turns === 1 ? '1 turn' : `${spent.turns} turns`;
+                    return `${interview.writes.length} answered · ${turns} · ${spent.runs} engine runs · ${spent.ms} ms`;
+                  })()}
+                </p>
+              ) : null}
+
+              {/*
+                * What it has failed to understand, across every conversation on this machine.
+                *
+                * The ledger exists so that "nobody asked it anything" and "it understood everything
+                * it was asked" stop reading the same, and a record nothing displays is the same
+                * silence in a different place. These are the phrases to teach it next, which is why
+                * they are shown to the reader rather than only counted.
+                */}
+              {past.missed.length > 0 ? (
+                <p className="convCost">
+                  {`Across ${past.runs === 1 ? 'one conversation' : `${past.runs} conversations`} on this machine it has not read ${
+                    past.misses === 1 ? 'one reply' : `${past.misses} replies`
+                  }: `}
+                  {past.missed.slice(0, 3).map((said, i) => (
+                    <span key={said}>
+                      {i > 0 ? ', ' : ''}
+                      <q>{said}</q>
+                    </span>
+                  ))}
+                  {past.missed.length > 3 ? `, and ${past.missed.length - 3} more.` : '.'}
+                </p>
+              ) : null}
+
+              {/*
+                * What is kept, for how long, and the two things the reader can do about it.
+                *
+                * Shown whenever anything is recorded, not only when something was missed: a reader who
+                * is told their sentences are kept must be able to remove them, and a reader who was
+                * told nothing cannot. Saying the retention period beside the buttons is the point -
+                * "it is kept" and "it is kept for a month" are different promises, and the second one
+                * is the one the code actually makes.
+                */}
+              {past.runs > 0 ? (
+                <p className="convCost">
+                  {`Kept on this machine for ${RETENTION_DAYS} days, then dropped.`}{' '}
+                  <button type="button" className="linkButton" onClick={exportLedger}>
+                    Download the record
+                  </button>
+                  {' · '}
+                  {sureForget ? (
+                    <>
+                      <button type="button" className="linkButton" onClick={forgetLedger}>
+                        Yes, forget it
+                      </button>
+                      {' · '}
+                      <button type="button" className="linkButton" onClick={() => setSureForget(false)}>
+                        Keep it
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="linkButton" onClick={() => setSureForget(true)}>
+                      Forget it
+                    </button>
+                  )}
+                </p>
+              ) : null}
+              </div>
+            </details>
+          ) : null}
+
+
+          <form
+            className="convAsk"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send(draft);
+            }}
           >
-            Ask the model to work on this instead
-          </button>
-          <span className="convMicNote"> — it plans, spends a budget and takes minutes.</span>
-        </p>
-      ) : null}
+            <label htmlFor="conv-ask" className="visuallyHidden">
+              What do you want from this case?
+            </label>
+            <input
+              id="conv-ask"
+              type="text"
+              value={draft}
+              disabled={busy}
+              placeholder={atAGate ? 'Answer the question above, or say what to do instead' : 'Say what you want'}
+              aria-describedby={micTrouble ? 'conv-mic-trouble' : undefined}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <button type="submit" className="primaryButton" disabled={busy || !draft.trim()}>
+              {interview && !interview.closed ? 'Answer' : 'Ask'}
+            </button>
+          </form>
+
+          {/*
+            * The other door, pressed rather than guessed.
+            *
+            * An outcome — "what price holds a twelve per cent equity return" — is a job for the
+            * agent run, which plans, spends a budget and takes minutes. Routing to it on the
+            * shape of a sentence would start that run on a misheard answer, so it is a control.
+            */}
+          {interview && !interview.closed ? (
+            <p className="convHandOver">
+              <button
+                type="button"
+                className="linkButton"
+                disabled={busy || !draft.trim()}
+                onClick={() => void handOver(draft)}
+              >
+                Ask the model to work on this instead
+              </button>
+              <span className="convMicNote"> — it plans, spends a budget and takes minutes.</span>
+            </p>
+          ) : null}
+      </details>
 
 
       {/*

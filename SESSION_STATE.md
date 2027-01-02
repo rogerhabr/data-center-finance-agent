@@ -1,6 +1,29 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-02 by Claude*
 
+## 2027-01-02 (fourth) — One function carries the voice
+
+Roger asked for a cleanup of unneeded function storage on Vercel. Measured with
+`VERCEL_ANALYZE_BUILD_OUTPUT=1` on a redeploy of the live build (dpl_HqKStKtA3FQBnqfkUyEvg9Pb8UA9):
+- the `api/**/*.ts` pattern gave every one of the 12 functions the 88 MB model and the four
+  voices, so `/api/me`, `/api/models/…`, the crons and the rest each weighed ~90 MB for
+  nothing;
+- `/api/agent/[action]` weighed 506.60 MB, 369.98 MB of it `onnxruntime-node/bin`: the
+  package's postinstall downloads the CUDA provider libraries on Linux x64, and the deployment
+  carried them.
+
+Changes:
+- `vercel.json`: a first entry for `api/agent/[action].ts` alone carries `includeFiles`
+  (build-utils matches the literal path first, then minimatch, first match wins); the general
+  entry keeps runtime and duration only. The exclusion also drops the CUDA/TensorRT providers
+  and the musl variants of sharp (Vercel's runtime is glibc).
+- Project env (both targets): `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` so the download does not
+  happen; `VERCEL_ANALYZE_BUILD_OUTPUT=1` so every build log reports function sizes.
+
+Not done, and not doable from here: deleting the ~250 old deployments. The Vercel tools in
+this session have no deployment delete and no retention setting, and old deployments are not
+billed on the Hobby plan.
+
 ## 2027-01-02 (third) — "Speaking" over silence, on the landing screen
 
 His screenshot: the panel open on the landing screen, the face green, "Speaking. Tap to

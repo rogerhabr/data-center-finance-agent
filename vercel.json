@@ -4,11 +4,15 @@
   "outputDirectory": "dist",
   "framework": null,
   "functions": {
-    "api/**/*.ts": {
+    "api/agent/[action].ts": {
       "runtime": "@vercel/node@5.0.0",
       "maxDuration": 60,
       "includeFiles": "{api/_lib/voice/model/**,node_modules/kokoro-js/voices/{bm_george,bf_emma,am_michael,af_heart}.bin}",
-      "excludeFiles": "node_modules/onnxruntime-node/bin/napi-v3/{linux/arm64,darwin,win32}/**"
+      "excludeFiles": "node_modules/{onnxruntime-node/bin/napi-v3/{linux/arm64,darwin,win32}/**,onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime_providers_{cuda,tensorrt}*,@img/sharp-libvips-linuxmusl-x64/**,@img/sharp-linuxmusl-x64/**}"
+    },
+    "api/**/*.ts": {
+      "runtime": "@vercel/node@5.0.0",
+      "maxDuration": 60
     }
   },
   "rewrites": [

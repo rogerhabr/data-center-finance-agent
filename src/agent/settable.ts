@@ -5,7 +5,7 @@
  * (`named.ts`) and the harness evaluation still need to know which fields are settable
  * and what each is called. Nothing here listens, speaks or converses.
  */
-import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY } from '../engine/reference.js';
+import { ELECTRICAL_REDUNDANCY, MECHANICAL_REDUNDANCY, REGIONS } from '../engine/reference.js';
 import type { LedgerEntry, ModelInputs } from '../engine/types.js';
 
 /** A change an instruction asks for. Never applied when heard; only on confirmation. */
@@ -342,6 +342,27 @@ export const SETTABLE: readonly Settable[] = Object.freeze([
     key: 'designDryBulbC',
     unit: 'plain',
     name: 'the design ambient dry-bulb',
+  },
+  {
+    /*
+     * Derived from the two loads on every run, so a write here is overwritten; it is named
+     * because the interview opens on it ("How big is the IT capacity?") and reads it back, and
+     * the derived name, "the IT load, MW", is not how anybody says it.
+     */
+    phrases: ['it capacity', 'data centre capacity', 'data center capacity', 'critical it load', 'it load'],
+    section: 'technical',
+    key: 'itLoadMw',
+    unit: 'mw-or-kw',
+    name: 'the IT capacity',
+  },
+  {
+    /* So a chosen region is read back as its label: "Dubai", not the stored key. */
+    phrases: ['location', 'region', 'site location'],
+    section: 'technical',
+    key: 'region',
+    unit: 'option',
+    name: 'the location',
+    optionLabel: Object.fromEntries(Object.values(REGIONS).map((r) => [r.key, r.label])),
   },
   {
     // "direct to chip racks" is how the first live goal said it; the racks are the field.

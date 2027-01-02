@@ -122,7 +122,9 @@ export function question(field: Field, seed: number): string {
     case 'months':
       return pick([`How many months is ${n}?`, `How long is ${n}?`], field.path, seed);
     case 'celsius':
-      return pick([`What are you designing ${n} to?`, `Where does ${n} sit?`], field.path, seed);
+      /* Not "What are you designing the design ambient to": a frame that says "design" cannot
+       * take a name that says it too. These ask for the figure and leave the verb out. */
+      return pick([`What's ${n}, in degrees?`, `Where does ${n} sit?`, `What are you taking for ${n}?`], field.path, seed);
     case 'kpa':
       return pick([`What pressure are you holding ${n} at?`, `Where does ${n} sit?`], field.path, seed);
     case 'usd':

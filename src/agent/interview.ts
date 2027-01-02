@@ -28,7 +28,8 @@
  */
 import { adviceFor, adviseInputs } from '../engine/advice.js';
 import type { ModelInputs } from '../engine/types.js';
-import { FIELD_BY_PATH, type Field } from './fieldMap.js';
+import { type Field } from './fieldMap.js';
+import { fieldAt, nextPremise, opensUndefined, readPremise, writePremise } from './intake.js';
 import { acknowledge, cannotAnswer, CRITERION_NOTE, putRight, refusal, doubt, undone, whatIsSet, whyAsking } from './phrasing.js';
 import {
   isThreshold,
@@ -91,6 +92,12 @@ export interface Interview {
   question: Question | null;
   /** Consecutive unreadable replies to the current question. */
   misses: number;
+  /**
+   * Whether this interview opened on an undefined case and so puts the premises first. Fixed
+   * at the open: the premises are how a case is begun, not a rule that applies to one that
+   * arrived defined.
+   */
+  intake: boolean;
   /** Writes made, in order, so the panel can show what the interview changed. */
   /*
    * `was` is the value the field held BEFORE the write, so a correction can put it back. Recorded
@@ -217,13 +224,15 @@ function event(state: Pick<Interview, 'started'>, fields: Omit<InterviewEvent, '
 export function openInterview(inputs: ModelInputs): { state: Interview; lines: InterviewLine[] } {
   const started = performance.now();
   const agenda = openAgenda(inputs);
-  const question = nextQuestion(agenda, { asked: new Set() });
+  const intake = opensUndefined(inputs);
+  const question = following(inputs, agenda, new Set(), intake);
   const base: Interview = {
     inputs,
     agenda,
     asked: new Set(question ? [question.field.path] : []),
     question,
     misses: 0,
+    intake,
     writes: [],
     events: [],
     closed: question === null,
@@ -242,13 +251,29 @@ export function openInterview(inputs: ModelInputs): { state: Interview; lines: I
   return { state, lines };
 }
 
+/**
+ * What comes next: a premise the case still lacks, else the heaviest measured question.
+ *
+ * The one place the order is decided, so the open, an answer and a skip cannot disagree about
+ * it. The premises are put in their fixed order while the interview is an intake and the case
+ * lacks them; the agenda takes over the moment none is owed.
+ */
+function following(inputs: ModelInputs, agenda: Agenda, asked: ReadonlySet<string>, intake: boolean): Question | null {
+  return nextPremise(inputs, asked, intake, asked.size) ?? nextQuestion(agenda, { asked });
+}
+
 function write(inputs: ModelInputs, field: Field, value: Parsed['value']): ModelInputs {
+  /* The liquid share is not stored: it is written as the two loads. */
+  const premise = writePremise(inputs, field, value);
+  if (premise) return premise;
   const section = (inputs as unknown as Record<string, Record<string, unknown>>)[field.section];
   return { ...inputs, [field.section]: { ...section, [field.key]: value } } as ModelInputs;
 }
 
 /** What the field holds now. Beside `write` because a correction has to know what it is undoing. */
 function read(inputs: ModelInputs, field: Field): Parsed['value'] {
+  const premise = readPremise(inputs, field);
+  if (premise !== undefined) return premise;
   const section = (inputs as unknown as Record<string, Record<string, unknown>>)[field.section];
   return section?.[field.key] as Parsed['value'];
 }
@@ -373,7 +398,7 @@ function applyWrite(
 
   let question = interrupted;
   if (!question) {
-    question = nextQuestion(agenda, { asked });
+    question = following(inputs, agenda, asked, state.intake);
     if (question) asked.add(question.field.path);
   }
 
@@ -501,7 +526,7 @@ function applyWrite(
 function moveOn(state: Interview, kind: 'skip' | 'miss', text: string): { state: Interview; lines: InterviewLine[] } {
   const asked = new Set(state.asked);
   if (state.question) asked.add(state.question.field.path);
-  const question = nextQuestion(state.agenda, { asked });
+  const question = following(state.inputs, state.agenda, asked, state.intake);
   if (question) asked.add(question.field.path);
   const next: Interview = {
     ...state,
@@ -604,7 +629,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
   const correcting = correctsLastWrite(said, state.question?.field.kind);
   const lastWrite = state.writes[state.writes.length - 1];
   if (correcting && lastWrite !== undefined) {
-    const field = FIELD_BY_PATH.get(lastWrite.path);
+    const field = fieldAt(lastWrite.path);
     if (field) {
       const replacement = parseAnswer(field, said);
       if (replacement) return applyWrite(state, [{ field, parsed: replacement }]);
@@ -713,7 +738,7 @@ export function respond(state: Interview, utterance: string): { state: Interview
 
 /** What the interview changed, for the adopt line and the handover. */
 export function changesMade(state: Interview): readonly string[] {
-  return state.writes.map((w) => `${FIELD_BY_PATH.get(w.path)?.name ?? w.path} = ${String(w.value)}`);
+  return state.writes.map((w) => `${fieldAt(w.path)?.name ?? w.path} = ${String(w.value)}`);
 }
 
 /**

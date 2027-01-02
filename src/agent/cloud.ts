@@ -98,6 +98,8 @@ export interface SpokenCounts {
 export interface DiagnosticsView {
   asked: number; started: number; audio: number; sound: number; speech: number; results: number; finals: number;
   lastError: string | null; captureHeld: boolean; duplex: string; running: boolean; sinceAskS: number | null;
+  /** Sessions that held the microphone and heard nothing; absent in older views. */
+  deaf?: number;
   synth?: { speaking: boolean; pending: boolean; paused: boolean } | null;
   player?: { paused: boolean; at: number; length: number } | null;
   trail?: string[];
@@ -131,6 +133,7 @@ export function diagnosticsLine(d: DiagnosticsView, out?: SpokenCounts): string 
     `capture ${d.captureHeld ? 'held' : 'none'}`,
     `duplex ${d.duplex}`,
   ];
+  if (d.deaf) parts.push(`deaf ${d.deaf}`);
   if (d.sinceAskS !== null) parts.push(`${d.sinceAskS}s since ask`);
   if (d.lastError) parts.push(`last error ${d.lastError}`);
   if (out) parts.push(`said by natural ${out.natural} / browser ${out.browser}`, `natural voice ${out.naturalState}`);

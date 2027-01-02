@@ -1,6 +1,54 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-02 by Claude*
 
+## 2027-01-02 (sixth) — The microphone that heard nothing after the first question
+
+Roger sent a 55-second iPhone recording titled only "Useless". Decoded frame by frame against
+the production log: tap New project, microphone allowed, green face for ten seconds, one line
+spoken ("How big is the IT capacity?", 27 characters, 8.7 s to synthesise on a cold instance:
+2.6 s model load, 0.37× realtime), then a red face reading "Listening" for the remaining 34
+seconds with the orange microphone indicator on and nothing heard. The recording's audio track
+is digital silence apart from that one line, so whether he spoke is not on it; a screen
+recording carries the microphone only when that is switched on.
+
+Cause, to the extent it can be known from here: the channel stopped the recogniser for the
+line and started the same instance again afterwards. WebKit bug 321436 (iOS 27) reports exactly
+that shape: after the page has played audio through an element, a kept recogniser opens the
+microphone and delivers no result, no error and no end; the reporter's working cycle was a new
+instance after each line, 21 cycles without a failure. Bug 326069 reports some iOS 27 builds on
+which every session after the first is silent whatever is done. Neither is fixed in a shipping
+iOS as of the reports read today.
+
+Fix (`src/agent/speech.ts`): no instance is ever started twice. `discard` detaches the current
+instance (handlers cleared, aborted, what it held handed over) and every restart builds a new
+one: after a line, after a lapse, on the hold lifting, on return from the background, on a
+second tap after a benign error. Each handler also checks it still belongs to the current
+instance, so a late end from a dropped session cannot mark the new one stopped or start the
+dead one. Second layer: a session that has started and reported no sound, speech or result
+within 8 s is dropped for a fresh one, three times; then the voice stops and says "The
+microphone is open but nothing is being heard. Tap to try again." rather than sitting red. A
+sound resets the run; while the agent is speaking or a reply is held, silence is expected and
+the watch is re-armed. Both constants are estimated and labelled as such. `deaf N` joins the
+diagnostics line when the count is not zero.
+
+Proof: `speechStart.test.ts` 21 → 32 tests, `cloud.test.ts` +1; 12 mutations each caught
+(reuse the instance, stale guard off, endLine on the same instance, onend on the same instance,
+watch never armed, one rebuild too many, sound or result not counted as hearing, speaking
+counted as deafness, handlers kept on discard, hold lift not restarting, second tap dropping a
+live session). The first run of the mutation round let "reuse the instance" through: every
+caller already discarded before reaching it, and no test covered a second tap after a benign
+error with no end. That test was added and the mutant now dies.
+
+Also in the log, not fixed here: `voice-say` fails on every turn with "Your credit balance is
+too low to access the Anthropic API". The phrasing step has been dead since the credit ran out;
+the spoken question is the local frame. The fallback is by design, but each turn still pays a
+240 ms round trip to be refused. Roger's rule is no paid services; his call whether the key
+stays.
+
+Not verified: any of this on an iPhone. The sandbox has no iOS; the proof is the scripted
+recogniser and the WebKit reports. The next recording, with the microphone switched on in the
+screen recording, is the measurement.
+
 ## 2027-01-02 (fifth) — The opening asks for the hall before it measures anything
 
 Roger asked why the voice bot opened on liquid cooling, and ruled the order: IT capacity,

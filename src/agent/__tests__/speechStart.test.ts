@@ -93,13 +93,26 @@ function channel() {
   const states: VoiceState[] = [];
   const trouble: string[] = [];
   const unheard: string[] = [];
+  const heard: string[] = [];
   const voice = createVoice({
-    onHeard: () => {},
+    onHeard: (u) => heard.push(u),
     onState: (s) => states.push(s),
     onTrouble: (m) => trouble.push(m),
     onUnheard: (text, why) => unheard.push(`${text} (${why})`),
   });
-  return { voice, states, trouble, unheard, rec: () => FakeRecognition.instances[0] };
+  return {
+    voice,
+    states,
+    trouble,
+    unheard,
+    heard,
+    /** The first instance the channel built. Every start after a lapse is a new one: see `cur`. */
+    rec: () => FakeRecognition.instances[0],
+    /** The instance the channel holds now. */
+    cur: () => FakeRecognition.instances[FakeRecognition.instances.length - 1],
+    /** Starts asked for, across every instance. */
+    starts: () => FakeRecognition.instances.reduce((n, r) => n + r.starts.length, 0),
+  };
 }
 
 describe('asking the engine to start', () => {
@@ -154,17 +167,18 @@ describe('an engine that will not open a microphone beside ours', () => {
     h.voice.listen();
     h.rec().onstart?.();
     await vi.advanceTimersByTimeAsync(0); /* the permission call resolves: a track is held */
-    /* The session lapses and restarts with the track, as it does after every spoken line. */
+    /* The session lapses and a new one starts with the track, as after every spoken line. */
     h.rec().onend?.();
-    expect(h.rec().starts.at(-1)).toHaveLength(1);
-    h.rec().onerror?.({ error: 'audio-capture' });
+    expect(h.cur()).not.toBe(h.rec());
+    expect(h.cur().starts.at(-1)).toHaveLength(1);
+    h.cur().onerror?.({ error: 'audio-capture' });
     expect(stopped).toBe(1);
-    expect(h.rec().starts.at(-1)).toEqual([]);
+    expect(h.cur().starts.at(-1)).toEqual([]);
     expect(h.trouble).toEqual([]);
     expect(h.voice.listening()).toBe(true);
     expect(h.voice.duplex()).toBe('half');
     /* Only once: the second refusal is reported. */
-    h.rec().onerror?.({ error: 'audio-capture' });
+    h.cur().onerror?.({ error: 'audio-capture' });
     expect(h.trouble).toEqual(['No microphone was found.']);
     expect(h.voice.listening()).toBe(false);
   });
@@ -199,15 +213,15 @@ describe('an engine that will not open a microphone beside ours', () => {
     expect(h.states.at(-1)).toBe('speaking');
     /* The sentence stopped the session; its end must not bring the red face back mid-reply. */
     h.rec().onend?.();
-    expect(h.rec().starts).toHaveLength(1);
+    expect(h.starts()).toBe(1);
     expect(h.states.at(-1)).toBe('speaking');
     h.voice.hold(false);
-    expect(h.rec().starts).toHaveLength(2);
-    h.rec().onstart?.();
+    expect(h.starts()).toBe(2);
+    h.cur().onstart?.();
     expect(h.states.at(-1)).toBe('armed');
     /* Lifting a hold that is not held asks for nothing. */
     h.voice.hold(false);
-    expect(h.rec().starts).toHaveLength(2);
+    expect(h.starts()).toBe(2);
   });
   it('does not re-arm after a spoken sentence while the reply is held', async () => {
     const queued: Array<{ onend?: () => void }> = [];
@@ -234,14 +248,14 @@ describe('an engine that will not open a microphone beside ours', () => {
       expect(h.rec().stopped).toBe(1);
       /* The engine reports the end of the stopped session, then the sentence finishes. */
       h.rec().onend?.();
-      expect(h.rec().starts).toHaveLength(1);
+      expect(h.starts()).toBe(1);
       queued[0]?.onend?.();
       await line;
       /* The sentence is over; the reply is not. No new start yet. */
-      expect(h.rec().starts).toHaveLength(1);
+      expect(h.starts()).toBe(1);
       expect(h.states.at(-1)).toBe('speaking');
       h.voice.hold(false);
-      expect(h.rec().starts).toHaveLength(2);
+      expect(h.starts()).toBe(2);
     } finally {
       delete (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
     }
@@ -290,8 +304,9 @@ describe('a line that never plays', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(over).toBe(true);
     expect(h.unheard).toEqual(['Hello there. (the browser voice never finished)']);
-    /* The conversation goes on: the microphone is asked for again. */
-    expect(h.rec().starts).toHaveLength(2);
+    /* The conversation goes on: the microphone is asked for again, on a new instance. */
+    expect(h.starts()).toBe(2);
+    expect(FakeRecognition.instances).toHaveLength(2);
     expect(h.voice.diagnostics().trail.some((t) => t.endsWith('synth-stuck'))).toBe(true);
   });
   it('does the same for audio that never ends, and says so at once when the element refuses', async () => {
@@ -377,12 +392,12 @@ describe('a page that goes to the background', () => {
     expect(stopped).toBe(1);
     expect(h.voice.listening()).toBe(false);
     expect(h.states.at(-1)).toBe('idle');
-    /* The engine's end after the abort must not restart it. */
-    const asks = h.rec().starts.length;
-    h.rec().onend?.();
-    expect(h.rec().starts.length).toBe(asks);
+    /* The engine's end after the abort must not restart it: the instance was let go. */
+    const asks = h.starts();
+    expect(h.rec().onend).toBeNull();
     setVisibility('visible');
-    expect(h.rec().starts.length).toBe(asks + 1);
+    expect(h.starts()).toBe(asks + 1);
+    expect(h.cur()).not.toBe(h.rec());
     expect(h.voice.listening()).toBe(true);
   });
   it('does the same on pagehide', () => {
@@ -471,7 +486,10 @@ describe('the trail', () => {
     h.rec().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'forty megawatts' }], { isFinal: true })] });
     h.rec().onerror?.({ error: 'network' });
     expect(h.voice.diagnostics().trail.map((e) => e.replace(/^\d+s /, ''))).toEqual(['ask', 'start', 'audio', 'result 1/0', 'result 3/1', 'error network']);
-    for (let i = 0; i < 20; i += 1) h.rec().onaudiostart?.();
+    /* The errored instance was let go; the next session is a new one. */
+    h.voice.listen();
+    h.cur().onstart?.();
+    for (let i = 0; i < 20; i += 1) h.cur().onaudiostart?.();
     expect(h.voice.diagnostics().trail).toHaveLength(14);
     expect(h.voice.diagnostics().trail.at(-1)).toMatch(/audio$/);
   });
@@ -479,5 +497,290 @@ describe('the trail', () => {
     const h = channel();
     expect(h.voice.diagnostics().synth).toBeNull();
     expect(h.voice.diagnostics().player).toBeNull();
+  });
+});
+
+/*
+ * iOS 27 (WebKit 321436, 326069): after the page has played audio, a recogniser started again
+ * opens the microphone and delivers nothing, and on some builds every session after the first
+ * does. The channel answers with a new instance for every start, and with a watch on a session
+ * that has started and heard nothing.
+ */
+describe('a session is never started twice', () => {
+  const safari = () =>
+    Object.defineProperty(globalThis, 'window', { value: { webkitSpeechRecognition: FakeRecognition, ...listen(winListeners) }, configurable: true, writable: true });
+  const audio = () => {
+    const players: Array<{ onended: (() => void) | null }> = [];
+    class FakeAudio {
+      preload = '';
+      paused = true;
+      src = '';
+      currentTime = 0;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        players.push(this);
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+    Object.defineProperty(globalThis, 'Audio', { value: FakeAudio, configurable: true, writable: true });
+    Object.defineProperty(globalThis.URL, 'createObjectURL', { value: () => 'blob:line', configurable: true, writable: true });
+    Object.defineProperty(globalThis.URL, 'revokeObjectURL', { value: () => undefined, configurable: true, writable: true });
+    return players;
+  };
+  const clip = () => new Blob([new Uint8Array(64)], { type: 'audio/wav' });
+  afterEach(() => {
+    delete (globalThis as { Audio?: unknown }).Audio;
+  });
+
+  it('asks for the microphone on a new instance after a natural-voice line, even when the stopped one never reports its end', async () => {
+    safari();
+    const players = audio();
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    const line = h.voice.play('How big is the IT capacity?', clip());
+    expect(h.rec().stopped).toBe(1);
+    /* iOS: the stopped session's end never arrives. The line plays out. */
+    players[0]?.onended?.();
+    await line;
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(h.rec().starts).toHaveLength(1);
+    expect(h.rec().aborted).toBe(1);
+    expect(h.rec().onend).toBeNull();
+    expect(h.rec().onresult).toBeNull();
+    expect(h.cur().starts).toEqual([[]]);
+    h.cur().onstart?.();
+    expect(h.states.at(-1)).toBe('armed');
+  });
+
+  it('does the same when the stopped session reports its end before the line is over, with no start in between', async () => {
+    safari();
+    const players = audio();
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    const line = h.voice.play('How big is the IT capacity?', clip());
+    h.rec().onend?.();
+    expect(FakeRecognition.instances).toHaveLength(1);
+    expect(h.states.at(-1)).toBe('speaking');
+    players[0]?.onended?.();
+    await line;
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(h.starts()).toBe(2);
+  });
+
+  it('ignores a late event from an instance it has let go', async () => {
+    safari();
+    const players = audio();
+    const h = channel();
+    h.voice.listen();
+    const old = h.rec();
+    old.onstart?.();
+    /* Handlers held by somebody other than the engine, as a browser event loop might. */
+    const lateEnd = old.onend!;
+    const lateResult = old.onresult!;
+    const line = h.voice.play('How big is the IT capacity?', clip());
+    players[0]?.onended?.();
+    await line;
+    expect(h.cur()).not.toBe(old);
+    h.cur().onstart?.();
+    expect(h.voice.diagnostics().running).toBe(true);
+    /* The dropped session's end: it must not mark the new one stopped, nor start the dead one. */
+    lateEnd();
+    expect(h.voice.diagnostics().running).toBe(true);
+    expect(old.starts).toHaveLength(1);
+    expect(h.starts()).toBe(2);
+    lateResult({ resultIndex: 0, results: [Object.assign([{ transcript: 'twenty megawatts' }], { isFinal: true })] });
+    vi.advanceTimersByTime(3_000);
+    expect(h.heard).toEqual([]);
+    expect(h.voice.diagnostics().results).toBe(0);
+  });
+
+  it('lets the instance go on hush, and listens again on a new one', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.voice.hush();
+    expect(h.rec().aborted).toBe(1);
+    expect(h.rec().onend).toBeNull();
+    expect(h.voice.listening()).toBe(false);
+    h.voice.listen();
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(h.cur().starts).toEqual([[]]);
+  });
+
+  it('starts a new instance on the next listen after a benign error whose end never came', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    /* "No speech", and on iOS no end after it: the instance is stopped and kept. */
+    h.rec().onerror?.({ error: 'no-speech' });
+    expect(h.voice.listening()).toBe(true);
+    expect(FakeRecognition.instances).toHaveLength(1);
+    h.voice.listen();
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(h.rec().starts).toHaveLength(1);
+    expect(h.rec().aborted).toBe(1);
+    expect(h.cur().starts).toEqual([[]]);
+  });
+
+  it('does not drop a running session for a second call to listen', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.voice.listen();
+    expect(FakeRecognition.instances).toHaveLength(1);
+    expect(h.rec().aborted).toBe(0);
+    expect(h.starts()).toBe(1);
+  });
+});
+
+describe('a session that hears nothing', () => {
+  const DEAF_MS = 8_000;
+  it('is dropped for a fresh one after the allowance, three times, and then the voice stops and says so', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.rec().onaudiostart?.();
+    vi.advanceTimersByTime(DEAF_MS - 1);
+    expect(FakeRecognition.instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(h.rec().aborted).toBe(1);
+    expect(h.rec().onend).toBeNull();
+    expect(h.trouble).toEqual([]);
+    expect(h.voice.listening()).toBe(true);
+    /* Each fresh session starts and is as deaf as the last. */
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(FakeRecognition.instances).toHaveLength(3);
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(FakeRecognition.instances).toHaveLength(4);
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(FakeRecognition.instances).toHaveLength(4);
+    expect(h.trouble).toEqual(['The microphone is open but nothing is being heard. Tap to try again.']);
+    expect(h.voice.listening()).toBe(false);
+    expect(h.states.at(-1)).toBe('idle');
+    expect(h.cur().aborted).toBe(1);
+    expect(h.voice.diagnostics().deaf).toBe(4);
+    expect(h.voice.diagnostics().trail.filter((t) => t.endsWith('deaf'))).toHaveLength(4);
+    /* A tap starts the run over: three more fresh sessions before it gives up again. */
+    h.voice.listen();
+    expect(FakeRecognition.instances).toHaveLength(5);
+    for (let i = 0; i < 3; i += 1) {
+      h.cur().onstart?.();
+      vi.advanceTimersByTime(DEAF_MS);
+    }
+    expect(FakeRecognition.instances).toHaveLength(8);
+    expect(h.trouble).toHaveLength(1);
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(h.trouble).toHaveLength(2);
+  });
+
+  it('is not deaf once a sound has been heard', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS - 1);
+    h.rec().onsoundstart?.();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeRecognition.instances).toHaveLength(1);
+    expect(h.voice.listening()).toBe(true);
+    expect(h.voice.diagnostics().deaf).toBe(0);
+  });
+
+  it('starts the run again after a result: a person thinking is not a deaf microphone', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(FakeRecognition.instances).toHaveLength(3);
+    /* Two deaf sessions, then one that hears. */
+    h.cur().onstart?.();
+    h.cur().onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'twenty' }], { isFinal: false })] });
+    vi.advanceTimersByTime(60_000);
+    expect(FakeRecognition.instances).toHaveLength(3);
+    /* It lapses, as Chrome's do, and three more deaf sessions are allowed before the voice stops. */
+    h.cur().onend?.();
+    expect(FakeRecognition.instances).toHaveLength(4);
+    for (let i = 0; i < 3; i += 1) {
+      h.cur().onstart?.();
+      vi.advanceTimersByTime(DEAF_MS);
+    }
+    expect(FakeRecognition.instances).toHaveLength(7);
+    expect(h.trouble).toEqual([]);
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(FakeRecognition.instances).toHaveLength(7);
+    expect(h.trouble).toHaveLength(1);
+  });
+
+  it('expects silence while the reply is held, and watches again once it lifts', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.voice.hold(true);
+    vi.advanceTimersByTime(DEAF_MS * 4);
+    expect(FakeRecognition.instances).toHaveLength(1);
+    expect(h.trouble).toEqual([]);
+    h.voice.hold(false);
+    expect(FakeRecognition.instances).toHaveLength(2);
+    h.cur().onstart?.();
+    vi.advanceTimersByTime(DEAF_MS);
+    expect(FakeRecognition.instances).toHaveLength(3);
+  });
+
+  it('expects silence while the agent speaks over an open microphone', async () => {
+    const queued: Array<{ onend?: () => void }> = [];
+    class FakeUtterance {
+      onend?: () => void;
+      constructor(public text: string) {}
+    }
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { value: FakeUtterance, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        webkitSpeechRecognition: ChromeRecognition,
+        speechSynthesis: { speak: (u: { onend?: () => void }) => queued.push(u), cancel: () => {}, getVoices: () => [], speaking: false, pending: false },
+        ...listen(winListeners),
+      },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const h = channel();
+      h.voice.listen();
+      h.rec().onstart?.();
+      await vi.advanceTimersByTimeAsync(0); /* the capture is held */
+      h.rec().onend?.();
+      expect(h.cur().starts.at(-1)).toHaveLength(1);
+      expect(h.voice.duplex()).toBe('full');
+      h.cur().onstart?.();
+      const before = FakeRecognition.instances.length;
+      /* Long enough that the line's own allowance outlasts the deaf watch. */
+      const text = 'Of the twenty megawatts, what share of the load is liquid cooled, and what is air?';
+      expect(lineAllowanceMs(text)).toBeGreaterThan(DEAF_MS);
+      const line = h.voice.say(text);
+      await vi.advanceTimersByTimeAsync(DEAF_MS);
+      expect(FakeRecognition.instances).toHaveLength(before);
+      expect(h.cur().stopped).toBe(0);
+      queued[0]?.onend?.();
+      await line;
+      await vi.advanceTimersByTimeAsync(DEAF_MS);
+      expect(FakeRecognition.instances).toHaveLength(before + 1);
+    } finally {
+      delete (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    }
   });
 });

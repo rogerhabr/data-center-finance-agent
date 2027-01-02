@@ -219,6 +219,8 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
   const [wantLocal, setWantLocal] = useState(savedLocalPref);
   const [installing, setInstalling] = useState(false);
   const [heard, setHeard] = useState('');
+  /** A line the voice could not play, so silence is never unexplained. */
+  const [unheard, setUnheard] = useState('');
   const [micTrouble, setMicTrouble] = useState<string | null>(null);
   /* Bumped whenever the natural voice or the spoken queue changes state, so the face re-reads them. */
   const [, naturalChanged] = useState(0);
@@ -304,7 +306,9 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
         sendNow.current(utterance);
       },
       onHearing: setHeard,
+      onUnheard: () => setUnheard('The voice did not play. Open Text to read it.'),
       onState: (state) => {
+        if (state === 'speaking') setUnheard('');
         setVoiceState(state);
         setDuplex(voice.current?.duplex() ?? 'half');
         /* Read back rather than assumed: the claim shown to the reader rests on this. */
@@ -680,6 +684,7 @@ export function ConversationPanel({ inputs, onAdopt, client = httpClient, onClos
               {cloudLabel}
             </p>
             {heard ? <p className="convHeard">{heard}</p> : null}
+            {unheard ? <p className="convHeard">{unheard}</p> : null}
           </div>
         ) : (
           <h2>Ask the model</h2>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createVoice, type VoiceState } from '../speech.js';
+import { createVoice, lineAllowanceMs, type VoiceState } from '../speech.js';
 
 /**
  * The channel against a scripted recogniser, in node: `window` carries only the constructor,
@@ -92,8 +92,14 @@ afterEach(() => {
 function channel() {
   const states: VoiceState[] = [];
   const trouble: string[] = [];
-  const voice = createVoice({ onHeard: () => {}, onState: (s) => states.push(s), onTrouble: (m) => trouble.push(m) });
-  return { voice, states, trouble, rec: () => FakeRecognition.instances[0] };
+  const unheard: string[] = [];
+  const voice = createVoice({
+    onHeard: () => {},
+    onState: (s) => states.push(s),
+    onTrouble: (m) => trouble.push(m),
+    onUnheard: (text, why) => unheard.push(`${text} (${why})`),
+  });
+  return { voice, states, trouble, unheard, rec: () => FakeRecognition.instances[0] };
 }
 
 describe('asking the engine to start', () => {
@@ -247,6 +253,96 @@ describe('an engine that will not open a microphone beside ours', () => {
     h.rec().onerror?.({ error: 'not-allowed' });
     expect(h.trouble).toEqual(['The microphone is blocked for this site. Allow it in the address bar and try again.']);
     expect(h.states.at(-1)).toBe('idle');
+  });
+});
+
+describe('a line that never plays', () => {
+  const synth = () => {
+    const cancel = vi.fn();
+    class FakeUtterance {
+      onend?: () => void;
+      constructor(public text: string) {}
+    }
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { value: FakeUtterance, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { webkitSpeechRecognition: ChromeRecognition, speechSynthesis: { speak: () => {}, cancel, getVoices: () => [], speaking: false, pending: false }, ...listen(winListeners) },
+      configurable: true,
+      writable: true,
+    });
+    return cancel;
+  };
+  afterEach(() => {
+    delete (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    delete (globalThis as { Audio?: unknown }).Audio;
+  });
+  it('gives a browser line its allowance, then cuts it, says so and moves on', async () => {
+    const cancel = synth();
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    let over = false;
+    void h.voice.say('Hello there.').then(() => void (over = true));
+    expect(h.states.at(-1)).toBe('speaking');
+    await vi.advanceTimersByTimeAsync(lineAllowanceMs('Hello there.') - 1);
+    expect(over).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(over).toBe(true);
+    expect(h.unheard).toEqual(['Hello there. (the browser voice never finished)']);
+    /* The conversation goes on: the microphone is asked for again. */
+    expect(h.rec().starts).toHaveLength(2);
+    expect(h.voice.diagnostics().trail.some((t) => t.endsWith('synth-stuck'))).toBe(true);
+  });
+  it('does the same for audio that never ends, and says so at once when the element refuses', async () => {
+    let refuse = false;
+    let paused = 0;
+    class FakeAudio {
+      preload = '';
+      paused = true;
+      src = '';
+      currentTime = 0;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      play() {
+        this.paused = false;
+        return refuse ? Promise.reject(new Error('NotAllowedError')) : Promise.resolve();
+      }
+      pause() {
+        paused += 1;
+        this.paused = true;
+      }
+    }
+    Object.defineProperty(globalThis, 'Audio', { value: FakeAudio, configurable: true, writable: true });
+    Object.defineProperty(globalThis.URL, 'createObjectURL', { value: () => 'blob:line', configurable: true, writable: true });
+    Object.defineProperty(globalThis.URL, 'revokeObjectURL', { value: () => undefined, configurable: true, writable: true });
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    let over = false;
+    void h.voice.play('Hello there.', new Blob([new Uint8Array(64)], { type: 'audio/wav' })).then(() => void (over = true));
+    await vi.advanceTimersByTimeAsync(lineAllowanceMs('Hello there.'));
+    expect(over).toBe(true);
+    expect(paused).toBe(1);
+    expect(h.unheard).toEqual(['Hello there. (the audio never finished)']);
+    refuse = true;
+    over = false;
+    void h.voice.play('Again.', new Blob([new Uint8Array(64)], { type: 'audio/wav' })).then(() => void (over = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(over).toBe(true);
+    expect(h.unheard.at(-1)).toBe('Again. (the audio was refused)');
+  });
+  it('clears the watch when a line ends on time', async () => {
+    synth();
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    const queued: Array<{ onend?: () => void }> = [];
+    (globalThis.window as unknown as { speechSynthesis: { speak: (u: { onend?: () => void }) => void } }).speechSynthesis.speak = (u) => queued.push(u);
+    void h.voice.say('Hello there.');
+    queued[0]?.onend?.();
+    await vi.advanceTimersByTimeAsync(lineAllowanceMs('Hello there.') + 1);
+    expect(h.unheard).toEqual([]);
   });
 });
 

@@ -1,6 +1,25 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-02 by Claude*
 
+## 2027-01-02 (third) — "Speaking" over silence, on the landing screen
+
+His screenshot: the panel open on the landing screen, the face green, "Speaking. Tap to
+interrupt.", and nothing to hear. No trail was sent, so the cause is not pinned; what the code
+allowed was a line that never ends. A browser-synthesiser utterance on an iPhone, queued
+outside a tap or in silent mode, neither starts nor ends, and `speaking` stayed true for as
+long as he looked. The natural voice falls back to that synthesiser whenever the server misses
+(not signed in, two strikes, a timeout).
+
+- `speech.ts`: every line is watched to its end (`lineAllowanceMs`: 4 s plus the text at
+  12 chars/s, ceiling 24 s). Past it the line is cut, marked `synth-stuck` / `player-stuck`
+  in the trail, reported through `onUnheard`, and the conversation moves on. An audio
+  element that refuses to play (never unlocked) is reported at once (`player-refused`).
+- The panel shows "The voice did not play. Open Text to read it." under the cloud until the
+  next line begins.
+
+Still wanted from the device: Text › Details after a silent "Speaking", which now names
+the cause in the trail.
+
 ## 2027-01-02 (later) — the voice asks and says nothing else; the page is the cloud
 
 His two rulings on the second recording: the page should have no text on it, and the agent

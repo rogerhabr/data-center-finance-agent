@@ -149,6 +149,8 @@ export interface VoiceHandlers {
   onState?: (state: VoiceState) => void;
   /** Said to the reader, so a dead microphone is never silent failure. */
   onTrouble?: (message: string) => void;
+  /** A line that could not be played to the end: the voice was refused, or never finished. */
+  onUnheard?: (text: string, why: string) => void;
   /**
    * Which voice was found, and whether it is any good.
    *
@@ -278,6 +280,14 @@ export function silentWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
+/** How long a line may take to play before it is given up on: a slow reading pace plus a margin. */
+export const LINE_CHARS_PER_SECOND = 12;
+export const LINE_GRACE_MS = 4_000;
+export const LINE_CEILING_MS = 24_000;
+export function lineAllowanceMs(text: string): number {
+  return Math.min(LINE_CEILING_MS, LINE_GRACE_MS + Math.ceil((text.length / LINE_CHARS_PER_SECOND) * 1000));
+}
+
 export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLocal = false): VoiceChannel {
   const support = voiceSupport();
   const Ctor = recognitionCtor();
@@ -306,6 +316,29 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     for (const r of w) r();
   };
   const awaitEnd = () => new Promise<void>((r) => waiting.push(r));
+  /*
+   * Every line is watched to its end. On an iPhone a browser-synthesiser utterance queued
+   * outside a tap, or in silent mode, can neither start nor end: `speaking` stayed true, the
+   * face said "Speaking" over silence for as long as he cared to look, and nothing followed.
+   * The allowance is the sentence at a slow reading pace plus a margin; past it the line is
+   * cut, counted, reported, and the conversation moves on.
+   */
+  let lineWatchdog: ReturnType<typeof setTimeout> | null = null;
+  const clearLineWatchdog = () => {
+    if (lineWatchdog !== null) clearTimeout(lineWatchdog);
+    lineWatchdog = null;
+  };
+  const watchLine = (text: string, by: 'synth' | 'player', cut: () => void) => {
+    clearLineWatchdog();
+    lineWatchdog = setTimeout(() => {
+      lineWatchdog = null;
+      if (disposed || !speaking) return;
+      mark(`${by}-stuck`);
+      cut();
+      handlers.onUnheard?.(text, by === 'synth' ? 'the browser voice never finished' : 'the audio never finished');
+      endLine();
+    }, lineAllowanceMs(text));
+  };
   /** The one audio element every neural line plays through; created by `unlock`. */
   let player: HTMLAudioElement | null = null;
   let playingUrl: string | null = null;
@@ -686,6 +719,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     }
     dropUrl();
     if (support.speak) window.speechSynthesis.cancel();
+    clearLineWatchdog();
     mark('cut');
     speaking = false;
     held = false;
@@ -706,6 +740,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
   /** What every spoken line does when its sound has stopped. */
   const endLine = () => {
+    clearLineWatchdog();
     mark('said');
     speaking = false;
     guard.finished();
@@ -767,7 +802,17 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     };
     player.src = playingUrl;
     const ended = awaitEnd();
-    void player.play().catch(done);
+    const element = player;
+    watchLine(text, 'player', () => {
+      element.pause();
+      element.currentTime = 0;
+    });
+    void player.play().catch(() => {
+      /* Refused: the element was never unlocked by a tap, or the page is not allowed to play. */
+      mark('player-refused');
+      handlers.onUnheard?.(text, 'the audio was refused');
+      done();
+    });
     return ended;
   };
 
@@ -826,6 +871,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       done();
     };
 
+    watchLine(text, 'synth', () => window.speechSynthesis.cancel());
     window.speechSynthesis.speak(utterance);
     /*
      * The rest of the sentences, each with the same voice and the same `done`, which already

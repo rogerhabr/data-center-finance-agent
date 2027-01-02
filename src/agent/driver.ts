@@ -100,8 +100,12 @@ export interface Question {
   settles: readonly string[];
   /** Higher is more worth asking. Failures count for more than warnings. */
   weight: number;
-  /** Always 'case': a question exists because it moves something. Policy is stated, not asked. */
-  kind: 'case';
+  /**
+   * 'case': it exists because it was measured to move something. 'premise': it defines the
+   * case before anything can be measured, asked first and in a fixed order by `intake.ts`.
+   * Policy is neither: it is stated, not asked.
+   */
+  kind: 'case' | 'premise';
 }
 
 /**

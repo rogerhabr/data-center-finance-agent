@@ -1,6 +1,39 @@
 # SESSION_STATE.md
 *Last updated: 2027-01-02 by Claude*
 
+## 2027-01-02 (fifth) — The opening asks for the hall before it measures anything
+
+Roger asked why the voice bot opened on liquid cooling, and ruled the order: IT capacity,
+location, ambient temperature, liquid-to-air ratio, then the main financial assumptions.
+
+Measured first (`nextQuestion` on a blank case, 2027-01-02): 20 obligations outstanding and only
+3 of 113 askable inputs moved any of them, because every check needs several premises at once.
+IT load, region, ambient, liquid share, gearing, price and tariff each measured as moving
+nothing, so the driver never asked them. It opened on "How much direct liquid cooled load are we
+building?", then the air load, then the construction months, then reported nothing left to ask.
+That is the defect: weight ordering is right for a case that exists and empty on one that does not.
+
+Fix (`src/agent/intake.ts`, wired through `interview.ts`): an interview that opens on an
+undefined case (no loads, no IT) puts the premises first, in his order, each only while the case
+lacks it; then the measured agenda takes over unchanged. The IT capacity and the liquid share are
+not stored fields (`itLoadMw` is derived from the two loads), so the share is the agent's one
+virtual field and is written as `dlcLoadKw`/`airLoadKw` by the same arithmetic `populateProject`
+uses; the cooling topology follows the share where none was chosen. The financial block opens on
+the horizon because the tenor advice is judged against it. Curated names: "the IT capacity", "the
+location" (read back by label). Celsius frames no longer say "designing the design ambient".
+
+Proof: `intake.test.ts`, 7 tests, 8 mutations each caught (order reversed, loads swapped, gate
+removed, owed check removed, skip falling back, correction blind to the share, topology not
+derived, intake flag ignored). Suite 198 files / 3,680 tests green; typecheck, provenance,
+palette (122/122), build, verify:rodge2 (all five invariants) pass.
+
+Deliberate trade, blessed: `score:rodge2` fell from retired 11 → 10 and retiredPerTurn 0.55 →
+0.50, entirely on the corpus's `empty` session, whose five turns now go to the premises instead
+of the three questions that happened to retire a check each. Addressable rose 0.566 → 0.577.
+The baseline (`evals/rodge2-baseline.json`) was re-blessed for that reason.
+
+Not verified: the spoken opening on the live site after merge (needs a signed-in browser).
+
 ## 2027-01-02 (fourth) — One function carries the voice
 
 Roger asked for a cleanup of unneeded function storage on Vercel. Measured with

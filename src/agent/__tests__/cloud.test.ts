@@ -39,14 +39,14 @@ describe('the cloud outline', () => {
 describe('the line under the face', () => {
   const ctx = { hearing: false, waiting: false, trouble: null, bargeIn: false };
   it('says whose turn it is, and what a tap does, in every state', () => {
-    expect(faceWords('idle', ctx)).toBe('Tap the cloud to talk.');
-    expect(faceWords('idle', { ...ctx, trouble: 'No microphone was found.' })).toBe('Microphone off. Tap the cloud to try again.');
-    expect(faceWords('listening', ctx)).toBe('Your turn. Go ahead.');
-    expect(faceWords('listening', { ...ctx, waiting: true })).toBe('Your turn. It is waiting on your answer.');
+    expect(faceWords('idle', ctx)).toBe('Tap to talk.');
+    expect(faceWords('idle', { ...ctx, trouble: 'No microphone was found.' })).toBe('Microphone off. Tap to try again.');
+    expect(faceWords('listening', ctx)).toBe('Listening. Tap to stop.');
+    expect(faceWords('listening', { ...ctx, waiting: true })).toBe('Listening for your answer. Tap to stop.');
     expect(faceWords('listening', { ...ctx, hearing: true, waiting: true })).toBe('Hearing you…');
     expect(faceWords('thinking', ctx)).toBe('Working it out…');
-    expect(faceWords('speaking', ctx)).toBe('Speaking. Tap the cloud to cut in.');
-    expect(faceWords('speaking', { ...ctx, bargeIn: true })).toBe('Speaking. Talk over it or tap the cloud to cut in.');
+    expect(faceWords('speaking', ctx)).toBe('Speaking. Tap to interrupt.');
+    expect(faceWords('speaking', { ...ctx, bargeIn: true })).toBe('Speaking. Talk over it, or tap to interrupt.');
   });
 });
 

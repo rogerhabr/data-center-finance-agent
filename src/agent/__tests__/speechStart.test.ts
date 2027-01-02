@@ -127,7 +127,7 @@ describe('asking the engine to start', () => {
     vi.advanceTimersByTime(3_999);
     expect(h.trouble).toEqual([]);
     vi.advanceTimersByTime(1);
-    expect(h.trouble).toEqual(['The microphone did not start. Tap the cloud to try again.']);
+    expect(h.trouble).toEqual(['The microphone did not start. Tap to try again.']);
     expect(h.voice.listening()).toBe(false);
     expect(h.states.at(-1)).toBe('idle');
     expect(h.rec().aborted).toBe(1);
@@ -161,6 +161,84 @@ describe('an engine that will not open a microphone beside ours', () => {
     h.rec().onerror?.({ error: 'audio-capture' });
     expect(h.trouble).toEqual(['No microphone was found.']);
     expect(h.voice.listening()).toBe(false);
+  });
+  it('asks once more after a lost microphone even with no capture held, and the end that follows does not undo it', () => {
+    /* Safari on an iPhone: no track overload, no capture, the first session loses the microphone. */
+    Object.defineProperty(globalThis, 'window', { value: { webkitSpeechRecognition: FakeRecognition, ...listen(winListeners) }, configurable: true, writable: true });
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.rec().onaudiostart?.();
+    h.rec().onerror?.({ error: 'audio-capture' });
+    expect(h.rec().starts).toEqual([[], []]);
+    expect(h.trouble).toEqual([]);
+    expect(h.voice.listening()).toBe(true);
+    /* The engine reports the end of the lost session after the retry was asked for. */
+    h.rec().onend?.();
+    expect(h.rec().starts).toHaveLength(2);
+    expect(h.voice.listening()).toBe(true);
+    h.rec().onstart?.();
+    expect(h.states.at(-1)).toBe('armed');
+    expect(h.voice.diagnostics().asked).toBe(2);
+    /* A second loss is reported, not retried. */
+    h.rec().onerror?.({ error: 'audio-capture' });
+    expect(h.trouble).toEqual(['No microphone was found.']);
+    expect(h.voice.listening()).toBe(false);
+  });
+  it('keeps the microphone closed between the sentences of a held reply, and re-arms when the hold lifts', () => {
+    const h = channel();
+    h.voice.listen();
+    h.rec().onstart?.();
+    h.voice.hold(true);
+    expect(h.states.at(-1)).toBe('speaking');
+    /* The sentence stopped the session; its end must not bring the red face back mid-reply. */
+    h.rec().onend?.();
+    expect(h.rec().starts).toHaveLength(1);
+    expect(h.states.at(-1)).toBe('speaking');
+    h.voice.hold(false);
+    expect(h.rec().starts).toHaveLength(2);
+    h.rec().onstart?.();
+    expect(h.states.at(-1)).toBe('armed');
+    /* Lifting a hold that is not held asks for nothing. */
+    h.voice.hold(false);
+    expect(h.rec().starts).toHaveLength(2);
+  });
+  it('does not re-arm after a spoken sentence while the reply is held', async () => {
+    const queued: Array<{ onend?: () => void }> = [];
+    class FakeUtterance {
+      onend?: () => void;
+      constructor(public text: string) {}
+    }
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { value: FakeUtterance, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        webkitSpeechRecognition: ChromeRecognition,
+        speechSynthesis: { speak: (u: { onend?: () => void }) => queued.push(u), cancel: () => {}, getVoices: () => [], speaking: false, pending: false },
+        ...listen(winListeners),
+      },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const h = channel();
+      h.voice.listen();
+      h.rec().onstart?.();
+      h.voice.hold(true);
+      const line = h.voice.say('One sentence.');
+      expect(h.rec().stopped).toBe(1);
+      /* The engine reports the end of the stopped session, then the sentence finishes. */
+      h.rec().onend?.();
+      expect(h.rec().starts).toHaveLength(1);
+      queued[0]?.onend?.();
+      await line;
+      /* The sentence is over; the reply is not. No new start yet. */
+      expect(h.rec().starts).toHaveLength(1);
+      expect(h.states.at(-1)).toBe('speaking');
+      h.voice.hold(false);
+      expect(h.rec().starts).toHaveLength(2);
+    } finally {
+      delete (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    }
   });
   it('reports any other failure and settles to idle', () => {
     const h = channel();
@@ -240,15 +318,17 @@ describe('a page that goes to the background', () => {
 });
 
 describe('unlocking inside the tap', () => {
-  it('primes the audio element and queues nothing on the browser synthesiser', () => {
+  it('primes the audio element with a clip that ends, stops it at once, once, and queues nothing on the browser synthesiser', async () => {
     const played: string[] = [];
     class FakeAudio {
       preload = '';
       paused = true;
       src = '';
+      currentTime = 0;
       play() {
         played.push(this.src);
         this.paused = false;
+        this.currentTime = 0.05;
         return Promise.resolve();
       }
       pause() {
@@ -267,6 +347,16 @@ describe('unlocking inside the tap', () => {
       h.voice.unlock();
       expect(played).toHaveLength(1);
       expect(played[0]).toMatch(/^data:audio\/wav;base64,/);
+      /* A finite clip: the old primer's data chunk was 0 bytes long and never ended. */
+      const bytes = Buffer.from(played[0].slice(played[0].indexOf(',') + 1), 'base64');
+      expect(bytes.readUInt32LE(40)).toBe(1600);
+      expect(bytes.length).toBe(44 + 1600);
+      await vi.advanceTimersByTimeAsync(0);
+      const element = h.voice.diagnostics().player;
+      expect(element).toEqual({ paused: true, at: 0, length: 0 });
+      /* Once: the second arm must not hand the audio session back to the element. */
+      h.voice.unlock();
+      expect(played).toHaveLength(1);
       expect(speak).not.toHaveBeenCalled();
     } finally {
       delete (globalThis as { Audio?: unknown }).Audio;

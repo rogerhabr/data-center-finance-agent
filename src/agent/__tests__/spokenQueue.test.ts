@@ -9,10 +9,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * The order on the ear is the order on the screen, whatever order the network answers in.
  * Driven with injected prepare/play so a browser is not needed.
  */
-function harness(delays: Record<string, number>) {
+function harness(delays: Record<string, number>, holds: boolean[] = []) {
   const played: string[] = [];
   const seenHistory: string[][] = [];
   const queue = createSpokenQueue<L, string>({
+    hold: (on) => holds.push(on),
     prepare: async (l, history) => {
       seenHistory.push([...history]);
       await wait(delays[l.text] ?? 0);
@@ -110,6 +111,23 @@ describe('the spoken queue', () => {
     expect(queue.preparing()).toBe(0);
     expect(seen).toEqual([3, 2, 1, 0]);
   });
+  it('holds once around a batch, releases after its last line, and leaves a flushed batch to the cut', async () => {
+    const holds: boolean[] = [];
+    const { queue, played } = harness({ one: 5 }, holds);
+    queue.push([line('gate', 'one'), line('engine', 'skip'), line('engine', 'two')]);
+    await queue.idle();
+    expect(played).toEqual(['ONE', 'TWO']);
+    expect(holds).toEqual([true, false]);
+    queue.push([line('gate', 'two parts')]);
+    await wait(5);
+    expect(holds).toEqual([true, false, true]);
+    queue.flush();
+    await wait(30);
+    expect(played.at(-1)).toBe('(cut)');
+    /* No release from the batch that was cut: the silence that cut it releases the channel. */
+    expect(holds).toEqual([true, false, true]);
+  });
+
   it('keeps only the last lines of history', async () => {
     const h = harness({});
     for (const t of ['a1', 'a2', 'a3', 'a4', 'a5']) h.queue.heard(t);

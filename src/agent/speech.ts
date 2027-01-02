@@ -210,6 +210,8 @@ export interface VoiceChannel {
   /** Which mode the channel settled into, known only once listening has started. */
   duplex: () => Duplex;
   diagnostics: () => VoiceDiagnostics;
+  /** Keep the microphone closed between the sentences of one reply; false re-arms it. */
+  hold: (on: boolean) => void;
   /**
    * Whether recognition is running on this machine. Observed from a start the engine
    * accepted, never from the preference — see `onDevice.ts` for why that distinction is the
@@ -250,6 +252,32 @@ const TROUBLE: Record<string, string> = {
 /** Errors that are how the API says "nothing happened", not that something went wrong. */
 const BENIGN: ReadonlySet<string> = new Set(['no-speech', 'aborted']);
 
+/** A WAV of `ms` of silence at 8 kHz, as a data URL: finite, so the element that plays it ends. */
+export function silentWav(ms: number): string {
+  const rate = 8000;
+  const samples = Math.max(1, Math.round((rate * ms) / 1000));
+  const bytes = new Uint8Array(44 + samples * 2);
+  const view = new DataView(bytes.buffer);
+  const ascii = (at: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) bytes[at + i] = text.charCodeAt(i);
+  };
+  ascii(0, 'RIFF');
+  view.setUint32(4, 36 + samples * 2, true);
+  ascii(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  ascii(36, 'data');
+  view.setUint32(40, samples * 2, true);
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return `data:audio/wav;base64,${btoa(binary)}`;
+}
+
 export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLocal = false): VoiceChannel {
   const support = voiceSupport();
   const Ctor = recognitionCtor();
@@ -281,7 +309,15 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
   /** The one audio element every neural line plays through; created by `unlock`. */
   let player: HTMLAudioElement | null = null;
   let playingUrl: string | null = null;
-  const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAAB9AAACABAAZGF0YQAAAAA=';
+  /*
+   * A tenth of a second of silence, as a WAV. The primer used to be a zero-length clip, and
+   * a zero-length clip never ends: the element sat "playing 0.0/0.0s" for the whole first
+   * arm, the audio session stayed with it, and two seconds after the recogniser opened the
+   * microphone it lost it (`audio-capture`) — the red face that heard nothing, until a second
+   * tap, which found the element no longer paused and so did not prime it again.
+   */
+  const SILENCE = silentWav(100);
+  let primed = false;
   const dropUrl = () => {
     if (playingUrl) URL.revokeObjectURL(playingUrl);
     playingUrl = null;
@@ -345,6 +381,10 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
    * refused: the face drew red over a microphone that was shut.
    */
   let running = false;
+  /** A reply is between sentences: do not re-arm until it is over. */
+  let held = false;
+  /** A start has been asked for and the engine has not yet confirmed it. */
+  let pendingStart = false;
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   const madeAt = Date.now();
   const TRAIL_MAX = 14;
@@ -357,7 +397,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
 
   const settle = () => {
     if (disposed) return;
-    if (speaking) return announce('speaking');
+    if (speaking || (held && wanted)) return announce('speaking');
     if (!wanted || !running) return announce('idle');
     announce(hearing ? 'listening' : 'armed');
   };
@@ -407,6 +447,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     diag.asked += 1;
     diag.lastAskAt = Date.now();
     mark('ask');
+    pendingStart = true;
     clearWatchdog();
     watchdog = setTimeout(() => {
       watchdog = null;
@@ -414,7 +455,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       wanted = false;
       recognition?.abort();
       release();
-      handlers.onTrouble?.('The microphone did not start. Tap the cloud to try again.');
+      handlers.onTrouble?.('The microphone did not start. Tap to try again.');
       settle();
     }, START_WATCHDOG_MS);
   };
@@ -437,6 +478,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
      */
     next.onstart = () => {
       running = true;
+      pendingStart = false;
       diag.started += 1;
       mark('start');
       clearWatchdog();
@@ -505,11 +547,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       mark(`error ${event.error}`);
       clearWatchdog();
       /*
-       * The engine could not open a microphone while this page holds one. Safari ignores the
-       * track argument rather than refusing it, so the capture taken for full duplex is in
-       * the way; give it back and start once more, plainly.
+       * The engine opened the microphone and then lost it. Where this page holds a capture,
+       * Safari ignored the track argument and the capture is in the way: give it back. Where
+       * it holds none (an iPhone), the loss was the primer's or the first session's, and the
+       * second start has always worked; it used to take a second tap, now it takes none.
+       * Either way: start once more, plainly, and report only a second loss.
        */
-      if (event.error === 'audio-capture' && capture && !retriedPlain) {
+      if (event.error === 'audio-capture' && !retriedPlain) {
         retriedPlain = true;
         duplex = 'half';
         release();
@@ -560,8 +604,13 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       hearing = false;
       running = false;
       collector.ended();
+      /*
+       * The end that follows an error arrives after the retry has already asked for a start;
+       * asking again would throw, and the catch below would turn the voice off.
+       */
+      if (pendingStart) return;
       /* In full duplex a lapsed session is restarted even mid-sentence: that is the point. */
-      if (disposed || !wanted || (speaking && duplex === 'half')) {
+      if (disposed || !wanted || ((speaking || held) && duplex === 'half')) {
         settle();
         return;
       }
@@ -639,6 +688,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     if (support.speak) window.speechSynthesis.cancel();
     mark('cut');
     speaking = false;
+    held = false;
     guard.finished();
     settle();
     resolveWaiting();
@@ -659,7 +709,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     mark('said');
     speaking = false;
     guard.finished();
-    if (wanted && duplex === 'half') startListening();
+    if (wanted && duplex === 'half' && !held) startListening();
     else settle();
     resolveWaiting();
   };
@@ -670,9 +720,21 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       player = new Audio();
       player.preload = 'auto';
     }
-    if (player.paused) {
-      player.src = SILENCE;
-      void player.play().catch(() => undefined);
+    if (!primed) {
+      primed = true;
+      const element = player;
+      element.src = SILENCE;
+      /* Play inside the tap, which is what unlocks the element, and stop at once: the
+       * microphone must not share the audio session with it for longer than that. */
+      void element
+        .play()
+        .then(() => {
+          element.pause();
+          element.currentTime = 0;
+        })
+        .catch(() => {
+          primed = false;
+        });
     }
     /*
      * The browser's own synthesiser is NOT primed here. An empty utterance used to be queued
@@ -809,6 +871,12 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
       trail: [...trail],
     }),
     listening: () => wanted,
+    hold: (on) => {
+      if (held === on) return;
+      held = on;
+      if (!on && wanted && !speaking && !running && duplex === 'half') startListening();
+      else settle();
+    },
     listen: () => {
       wanted = true;
       beginListening();
@@ -825,6 +893,7 @@ export function createVoice(handlers: VoiceHandlers, lang = VOICE_LANG, startLoc
     },
     hush: () => {
       wanted = false;
+      held = false;
       pausedByHide = false;
       hearing = false;
       onDevice = false;
